@@ -21,7 +21,20 @@ import { pluginLanguageBadge } from "./src/plugins/expressive-code/language-badg
 import iconManifest from "./src/generated/icon-manifest.json" with {
 	type: "json",
 };
+import iconCollections from "./src/generated/local-icon-collections.json" with {
+	type: "json",
+};
 import { siteMarkdownProcessor } from "./src/utils/markdown-processor.mjs";
+
+// Iconify adds the parent of every requested alias to the bundle automatically.
+// Request it once, keeping both names available for SSR and the browser.
+const astroIcons = Object.fromEntries(
+	Object.values(iconCollections).map(({ prefix, aliases }) => {
+		const names = iconManifest[prefix];
+		const parents = new Set(names.map((name) => aliases?.[name]?.parent));
+		return [prefix, names.filter((name) => !parents.has(name))];
+	}),
+);
 
 const musicWidgetEnabled =
 	sidebarConfig.enable &&
@@ -168,7 +181,7 @@ export default defineConfig({
 			skipPopStateHandling: (event) => Boolean(event.state?.url?.includes("#")),
 		}),
 		icon({
-			include: iconManifest,
+			include: astroIcons,
 		}),
 		expressiveCode({
 			themes: [

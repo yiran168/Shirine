@@ -98,8 +98,8 @@ userRouter.post("/checkin", requireAuth, async (c) => {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "You have already checked in today!" }, 400);
     }
-    console.error("Checkin error:", err);
-    return c.json({ success: false, error: err.message || "Failed to complete daily check-in" }, 500);
+    console.error("Checkin error:", err instanceof Error ? err.name : "Unexpected error");
+    return c.json({ success: false, error: "Failed to complete daily check-in" }, 500);
   }
 });
 
@@ -134,7 +134,7 @@ userRouter.get("/history", requireAuth, async (c) => {
       },
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch history" }, 500);
+    return c.json({ success: false, error: "Failed to fetch history" }, 500);
   }
 });
 
@@ -176,7 +176,7 @@ userRouter.get("/profile", requireAuth, async (c) => {
       user: userData,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch profile" }, 500);
+    return c.json({ success: false, error: "Failed to fetch profile" }, 500);
   }
 });
 
@@ -248,7 +248,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
       let isLoopback = false;
       try {
         const url = new URL(c.req.url);
-        isLoopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1";
+        isLoopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
       } catch {}
       const isProduction = c.env.ENVIRONMENT === "production";
       const secureFlag = isProduction || !isLoopback ? "; Secure" : "";
@@ -261,7 +261,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
     return c.json({
       success: true,
       message: "Profile updated successfully",
-      token,
+      token: c.req.header("X-Shirine-Session") === "cookie" ? undefined : token,
       user: {
         id: u.id,
         username: u.username,
@@ -273,6 +273,6 @@ userRouter.put("/profile", requireAuth, async (c) => {
       },
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to update profile" }, 500);
+    return c.json({ success: false, error: "Failed to update profile" }, 500);
   }
 });

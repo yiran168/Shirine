@@ -1,77 +1,50 @@
-import { eq } from "drizzle-orm";
 import type { Env } from "../types";
-import { getDb, schema } from "../db";
 import { sanitizeR2Url } from "../utils/url";
 
-export const LEGACY_R2_ORIGIN = "https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev";
+/** Only recognize origins for this deployment. Never hard-code another site's bucket. */
+export function defaultR2Origin(env: Env): string {
+  return sanitizeR2Url(env.PUBLIC_R2_URL) || sanitizeR2Url(env.MANAGED_R2_ORIGIN);
+}
 
-/**
- * Resolves the public R2 access base URL.
- * Priority: D1 site_configs (publicR2Url / site.publicR2Url) -> D1 system_configs -> c.env.PUBLIC_R2_URL -> default fallback.
- */
-export async function getPublicR2Url(env: Env): Promise<string> {
-  const fallback = (env.PUBLIC_R2_URL || LEGACY_R2_ORIGIN).trim().replace(/\/+$/, "");
+export async function mediaOrigins(env: Env, includeCustom = true): Promise<string[]> {
+  const origins = [
+    includeCustom ? await getPublicR2Url(env) : "",
+    sanitizeR2Url(env.PUBLIC_R2_URL),
+    sanitizeR2Url(env.MANAGED_R2_ORIGIN),
+  ];
+  return [...new Set(origins.filter(Boolean))].sort((a, b) => b.length - a.length);
+}
 
+function storedUrl(raw: string): string {
+  let value: unknown = raw;
   try {
-    if (env.DB) {
-      const db = getDb(env.DB);
-      // 1. Try D1 site_configs (key 'publicR2Url')
-      const r2Row = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "publicR2Url"),
-      });
-      if (r2Row && r2Row.value !== undefined && r2Row.value !== null) {
-        let val: any = r2Row.value;
-        try {
-          const parsed = JSON.parse(r2Row.value);
-          val = typeof parsed === "string" ? parsed : (parsed?.url || parsed?.publicR2Url || r2Row.value);
-        } catch {}
-        if (typeof val === "string") {
-          const sanitized = sanitizeR2Url(val);
-          if (sanitized.length > 0) {
-            return sanitized;
-          }
-          // Explicitly cleared or invalid -> immediately return fallback
-          return fallback;
-        }
-      }
+    const parsed = JSON.parse(raw);
+    value = typeof parsed === "string" ? parsed : parsed?.url || parsed?.publicR2Url;
+  } catch { /* old records can be plain URLs */ }
+  return sanitizeR2Url(value);
+}
 
-      // 2. Try D1 site_configs (key 'site')
-      const siteRow = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "site"),
-      });
-      if (siteRow && siteRow.value) {
-        try {
-          const parsed = JSON.parse(siteRow.value);
-          if (parsed && typeof parsed.publicR2Url === "string") {
-            const sanitized = sanitizeR2Url(parsed.publicR2Url);
-            if (sanitized.length > 0) {
-              return sanitized;
-            }
-          }
-        } catch {}
-      }
-
-      // 3. Try D1 system_configs (key 'publicR2Url')
-      const sysRow = await db.query.systemConfigs.findFirst({
-        where: eq(schema.systemConfigs.key, "publicR2Url"),
-      });
-      if (sysRow && sysRow.value !== undefined && sysRow.value !== null) {
-        let val: any = sysRow.value;
-        try {
-          const parsed = JSON.parse(sysRow.value);
-          val = typeof parsed === "string" ? parsed : (parsed?.url || parsed?.publicR2Url || sysRow.value);
-        } catch {}
-        if (typeof val === "string") {
-          const sanitized = sanitizeR2Url(val);
-          if (sanitized.length > 0) {
-            return sanitized;
-          }
-        }
-      }
+/** Resolve legacy R2 origins with a single round trip on every media request. */
+export async function getPublicR2Url(env: Env): Promise<string> {
+  const fallback = defaultR2Origin(env);
+  if (!env.DB) return fallback;
+  try {
+    const row = await env.DB.prepare(`SELECT
+      (SELECT value FROM site_configs WHERE key='publicR2Url') AS override_url,
+      (SELECT value FROM site_configs WHERE key='site') AS site,
+      (SELECT value FROM system_configs WHERE key='publicR2Url') AS system_url`
+    ).first<{ override_url: string | null; site: string | null; system_url: string | null }>();
+    // Clearing the standalone override explicitly disables the older settings.
+    if (row?.override_url != null) return storedUrl(row.override_url) || fallback;
+    if (row?.site) {
+      try {
+        const siteUrl = sanitizeR2Url(JSON.parse(row.site)?.publicR2Url);
+        if (siteUrl) return siteUrl;
+      } catch { /* malformed legacy site configuration */ }
     }
-  } catch (err) {
-    console.error("Failed to query custom publicR2Url from DB:", err);
+    if (row?.system_url) return storedUrl(row.system_url) || fallback;
+  } catch {
+    console.error("Unable to resolve media origin from site configuration");
   }
-
   return fallback;
 }

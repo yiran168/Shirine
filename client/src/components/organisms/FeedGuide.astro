@@ -26,8 +26,8 @@ const feedUrl = url(feedPath);
 const siteBase = Astro.site ? Astro.site.href : siteConfig.site;
 const feedAbsoluteUrl = new URL(feedUrl, siteBase).href;
 
-const allPosts = await getSortedPosts();
-const posts = allPosts.slice(0, 6);
+const allPosts = await getSortedPosts(Astro.request);
+const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);
 ---
 
 <div class="feed-guide w-full">

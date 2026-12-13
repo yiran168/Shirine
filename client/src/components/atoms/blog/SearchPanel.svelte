@@ -3,7 +3,7 @@ import Icon from "@iconify/svelte";
 
 /**
  * M3E 博客原子 — SearchPanel 搜索结果面板。
- * 数据驱动：results 为 { url, title, excerpt }[]（excerpt 可含 <mark> 高亮）；
+ * 结果标题和摘要只作为文本渲染。
  * placeholder 传入时渲染面板内胶囊搜索输入（移动端，hideInputOnDesktop 时 lg+ 隐藏）。
  * 开合 / 定位由调用方通过 class 控制（float-panel float-panel-closed + 定位类），
  * 与 DisplaySettings 面板同款约定，Layout 的点击外部关闭可直接复用。
@@ -16,6 +16,7 @@ export interface SearchResultItem {
 
 let {
 	results = [],
+	status = "",
 	query = $bindable(""),
 	placeholder = "",
 	hideInputOnDesktop = false,
@@ -23,6 +24,7 @@ let {
 	class: className = "",
 }: {
 	results?: SearchResultItem[];
+	status?: string;
 	query?: string;
 	placeholder?: string;
 	hideInputOnDesktop?: boolean;
@@ -41,13 +43,14 @@ let {
 			<input type="search" bind:value={query} {placeholder} aria-label={placeholder} />
 		</div>
 	{/if}
+	{#if status}<span class="p-3 text-sm" role="status">{status}</span>{/if}
 	{#each results as item, i (i)}
 		<a class="m3-blog-searchpanel__item" href={item.url}>
 			<span class="m3-blog-searchpanel__title">
 				{item.title}
 				<Icon icon="fa6-solid:chevron-right" />
 			</span>
-			<span class="m3-blog-searchpanel__excerpt">{@html item.excerpt}</span>
+			<span class="m3-blog-searchpanel__excerpt">{item.excerpt}</span>
 		</a>
 	{/each}
 </div>
@@ -107,7 +110,7 @@ let {
 			@media (min-width: bp-lg)
 				display: none
 
-	/* 结果项：标题（hover primary + 箭头）+ 摘要（<mark> 高亮） */
+	/* 结果项 */
 	&__item
 		display: block
 		padding: 0.5rem 0.75rem
@@ -145,7 +148,4 @@ let {
 		overflow-wrap: anywhere
 		font: var(--m3e-type-body-small)
 		color: var(--on-surface-variant)
-		:global(mark)
-			background: transparent
-			color: var(--primary)
 </style>

@@ -7,10 +7,15 @@ async function mac(value: string, secret: string) {
   const signed = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
   return Array.from(new Uint8Array(signed), x => x.toString(16).padStart(2, "0")).join("");
 }
+export function encodeMediaKey(key: string) {
+  return key.split("/").map(segment => encodeURIComponent(segment)
+    .replace(/[!'()*]/g, char => "%" + char.charCodeAt(0).toString(16).toUpperCase())).join("/");
+}
+
 export async function signedMediaUrl(key: string, env: Env) {
   const expires = Math.floor(Date.now() / 1000) + MAX_AGE;
   const signature = await mac(`${key}:${expires}`, env.JWT_SECRET);
-  return `/api/blob/${key.split("/").map(encodeURIComponent).join("/")}?expires=${expires}&signature=${signature}`;
+  return `/api/blob/${encodeMediaKey(key)}?expires=${expires}&signature=${signature}`;
 }
 export async function verifyMediaSignature(key: string, url: URL, env: Env, allowExpired = false) {
   const expires = Number(url.searchParams.get("expires"));
@@ -35,6 +40,11 @@ export async function protectMediaUrls(value: unknown, bases: string[], env: Env
     if (field === "avatar") item = normalizeLegacyAvatar(item);
     if (/(?:password|secret|token|credential|api.?key)$/i.test(field)) return item;
     const matches = [...item.matchAll(/(?:https?:\/\/[^\s"'<>()[\]\\]+|\/api\/(?:upload\/)?blob\/[^\s"'<>()[\]\\]+)/g)];
+    if (!matches.length) return item;
+    // Replace original spans exactly once. Re-scanning signed text double-signs
+    // repeated links and can corrupt longer keys with the same prefix.
+    const parts: (string | Promise<string>)[] = [];
+    let end = 0;
     for (const match of matches) {
       const url = match[0];
       let key = "";
@@ -44,9 +54,12 @@ export async function protectMediaUrls(value: unknown, bases: string[], env: Env
       if (!key) continue;
       try { key = decodeURIComponent(key); } catch { continue; }
       if (!signed.has(key)) signed.set(key, signedMediaUrl(key, env));
-      item = item.replaceAll(url, await signed.get(key)!);
+      parts.push(item.slice(end, match.index), signed.get(key)!);
+      end = match.index! + url.length;
     }
-    return item;
+    if (!parts.length) return item;
+    parts.push(item.slice(end));
+    return (await Promise.all(parts)).join("");
   }
   return visit(value);
 }

@@ -10,6 +10,7 @@ import { getDefaultSpec, getDefaultStyle } from "@/config";
 
 const STYLE_KEY = "mc-style";
 const SPEC_KEY = "mc-spec";
+const appliedSchemes = new WeakMap<HTMLElement, ReturnType<typeof resolveScheme>>();
 
 /** CSS custom-property names emitted for each M3/M3E role. */
 const ROLE_TO_CSS: Record<string, string> = {
@@ -111,6 +112,7 @@ export function applyCurrentScheme(): void {
 	const style = getStyle();
 	const spec = getSpec();
 	const scheme = resolveScheme(hue, isDark, style, spec);
+	if (appliedSchemes.get(root) === scheme && root.style.getPropertyValue("--mc-primary") === scheme.primary) return;
 
 	for (const [role, cssVar] of Object.entries(ROLE_TO_CSS)) {
 		const value = scheme[role];
@@ -120,4 +122,5 @@ export function applyCurrentScheme(): void {
 			root.style.removeProperty(cssVar);
 		}
 	}
+	appliedSchemes.set(root, scheme);
 }

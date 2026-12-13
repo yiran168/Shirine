@@ -27,26 +27,30 @@ import { browserStorage } from "@utils/browser-storage";
 
   $effect(() => {
     if (open && authStore.user) {
-      selectedUrl = authStore.user.avatar || (avatars[0]?.url ?? "");
+      selectedUrl = authStore.user.avatar || "";
+    } else {
+      error = "";
     }
   });
 
   const t = $derived(getUserMenuText(currentLang));
+  const selectedAvatar = $derived(avatars.find(avatar => avatar.url === selectedUrl));
 
   async function handleSelect(url: string) {
-    if (saving) return;
+    if (saving || url === selectedUrl || !authStore.user) return;
+    const userId = authStore.user.id;
     error = "";
     saving = true;
     try {
       const res = await userApi.updateProfile({ avatar: url });
-      if (!res.success) throw new Error(res.error || "头像保存失败，请重试");
-      if (authStore.user) {
+      if (!res.success) throw new Error(res.error || t.avatarError);
+      if (authStore.user?.id === userId) {
         selectedUrl = url;
         authStore.user.avatar = url;
         authStore.notify();
       }
     } catch (err) {
-      error = err instanceof Error ? err.message : "头像保存失败，请重试";
+      if (open && authStore.user?.id === userId) error = err instanceof Error ? err.message : t.avatarError;
     } finally {
       saving = false;
     }
@@ -73,7 +77,7 @@ import { browserStorage } from "@utils/browser-storage";
       type="button"
       class="fixed inset-0 w-full h-full cursor-default"
       onclick={onClose}
-      aria-label="关闭窗口"
+      aria-label={t.close}
     ></button>
 
     <!-- Modal Box: Semi-transparent frosted glass centered in viewport -->
@@ -82,11 +86,12 @@ import { browserStorage } from "@utils/browser-storage";
       <div class="flex items-center justify-between pb-4 border-b border-outline/10">
         <div>
           <h3 class="text-lg font-bold text-on-surface">{t.selectAvatar}</h3>
-          <p class="text-xs text-on-surface-variant mt-0.5">内置 50 款精美二次元预设头像，点击直接切换实时生效</p>
+          <p class="text-xs text-on-surface-variant mt-0.5">{t.avatarHint}</p>
         </div>
         <button
           onclick={onClose}
-          class="w-8 h-8 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition-all"
+          aria-label={t.close}
+          class="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition-all"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -110,7 +115,7 @@ import { browserStorage } from "@utils/browser-storage";
             <div class="relative w-14 h-14 sm:w-20 sm:h-20 rounded-full overflow-hidden shadow-sm bg-surface-container-high transition-transform duration-200 group-hover:scale-105">
               <img
                 src={av.thumbUrl || av.url}
-                alt={av.name}
+                alt=""
                 class="w-full h-full object-cover"
                 loading="lazy"
                 onerror={(e) => {
@@ -140,22 +145,23 @@ import { browserStorage } from "@utils/browser-storage";
 
       <!-- Footer -->
       <div class="pt-4 border-t border-outline/10 flex items-center justify-between">
-        <span class="text-xs text-on-surface-variant">
+        <span role="status" class="text-xs text-on-surface-variant">
           {#if saving}
             <span class="inline-flex items-center gap-1.5 text-primary">
               <svg class="animate-spin w-3.5 h-3.5" fill="none" viewBox="0 0 24 24">
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                 <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
               </svg>
-              正在保存切换...
+              {t.avatarSaving}
             </span>
           {:else}
-            已选用二次元专属头像
+            {#if selectedAvatar}{t.currentAvatar} · {selectedAvatar.name}{/if}
           {/if}
         </span>
         <button
           onclick={onClose}
-          class="px-5 py-2 rounded-xl bg-primary text-on-primary font-semibold text-xs shadow hover:brightness-105 active:scale-95 transition-all"
+          disabled={saving}
+          class="px-5 py-2 min-h-11 rounded-xl bg-primary text-on-primary font-semibold text-xs shadow hover:brightness-105 active:scale-95 transition-all"
         >
           {t.confirm}
         </button>

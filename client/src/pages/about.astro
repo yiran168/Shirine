@@ -8,16 +8,16 @@ import I18nKey from "../i18n/i18nKey";
 import { i18n } from "../i18n/translation";
 import MainGridLayout from "../layouts/MainGridLayout.astro";
 import { getMarkdownStylesheetAssets } from "@utils/markdown-assets";
-import { getDynamicPages } from "@utils/content-utils";
+import { fetchApi } from "@utils/content-utils";
 import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
 import { Icon } from "astro-icon/components";
 import { url } from "@utils/url-utils";
 
 let dynamicAboutContent: string | null = null;
 try {
-	const dynamicPages = await getDynamicPages(Astro.request);
-	const dbAbout = dynamicPages?.find((p: any) => p.slug === "about");
-	if (dbAbout && dbAbout.content) {
+	const response = await fetchApi("/pages/about", Astro.request);
+	const dbAbout = response?.ok ? (await response.json()).data : null;
+	if (dbAbout?.content && !dbAbout.draft) {
 		dynamicAboutContent = renderDynamicMarkdown(dbAbout.content);
 	}
 } catch {}

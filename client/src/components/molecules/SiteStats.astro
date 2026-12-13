@@ -21,7 +21,7 @@ interface Props {
 const className = Astro.props.class;
 const style = Astro.props.style;
 
-const stats = await getSiteStats();
+const stats = await getSiteStats(Astro.request);
 // 千位分隔固定 en-US：构建产物数值稳定，不随构建机 locale 漂移
 const fmt = (n: number) => n.toLocaleString("en-US");
 

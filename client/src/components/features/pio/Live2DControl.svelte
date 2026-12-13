@@ -27,6 +27,8 @@
   let speechTimer: ReturnType<typeof setTimeout>;
   let stopDrag = () => {};
   const width = 280;
+  const positionKey = $derived(mode === "admin" ? "shirine_live2d_admin_pos" : "shirine_live2d_pos");
+  let manuallyPositioned = false;
   // Keep the character above page content, below navigation and account dialogs.
   const layer = $derived(mode === "admin" ? 25 : 45);
   const characterTop = $derived(viewport.height - y - height + bounds.y);
@@ -62,6 +64,11 @@
     viewport = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
     // Wait for the model's measured silhouette before clamping a restored position.
     if (!loaded) return;
+    if (mode === "admin" && !manuallyPositioned) {
+      // A left-aligned character covers the dashboard's last navigation items.
+      x = viewport.width - bounds.x - bounds.width - 18;
+      y = bounds.y + bounds.height - height + 12;
+    }
     ({ x, y } = clampMascotPosition({ x, y }, bounds, height, viewport));
   }
   function persist() {
@@ -85,7 +92,7 @@
     window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
   function savePosition() {
-    try { localStorage.setItem("shirine_live2d_pos", JSON.stringify({ x, y })); } catch {}
+    try { localStorage.setItem(positionKey, JSON.stringify({ x, y })); } catch {}
   }
   function drag(event: PointerEvent) {
     if (event.button !== 0) return;
@@ -101,7 +108,7 @@
       if (e.pointerId !== event.pointerId) return;
       const dx = e.clientX - startX, dy = e.clientY - startY;
       if (Math.hypot(dx, dy) > 4) moved = true;
-      if (moved) { x = originX + dx; y = originY - dy; clampPosition(); }
+      if (moved) { manuallyPositioned = true; x = originX + dx; y = originY - dy; clampPosition(); }
     };
     const finish = (e: PointerEvent) => {
       if (e.pointerId !== event.pointerId) return;
@@ -125,14 +132,14 @@
   function moveWithKeyboard(event: KeyboardEvent) {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); send("l2d-talk"); }
     const moves: Record<string, number[]> = { ArrowLeft: [-10,0], ArrowRight: [10,0], ArrowUp: [0,10], ArrowDown: [0,-10] };
-    if (moves[event.key]) { event.preventDefault(); x += moves[event.key][0]; y += moves[event.key][1]; clampPosition(); savePosition(); }
+    if (moves[event.key]) { event.preventDefault(); manuallyPositioned = true; x += moves[event.key][0]; y += moves[event.key][1]; clampPosition(); savePosition(); }
   }
   onMount(() => {
     let alive = true;
     visible = readMascotVisibility(mode);
     try {
-      const pos = JSON.parse(localStorage.getItem("shirine_live2d_pos") || "null");
-      if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) { x = pos.x; y = pos.y; }
+      const pos = JSON.parse(localStorage.getItem(positionKey) || "null");
+      if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) { manuallyPositioned = true; x = pos.x; y = pos.y; }
     } catch {}
     lang = document.documentElement.lang.replace("-", "_");
     clampPosition();
@@ -170,7 +177,7 @@
         const b = e.data.bounds;
         if ([b?.x, b?.y, b?.width, b?.height].every(Number.isFinite) && b.width > 0 && b.height > 0) { bounds = b; clampPosition(); }
       }
-      if (e.data?.type === "l2d-loaded") { loaded = true; failed = false; height = Math.min(600, Number(e.data.contentHeight) || 400); }
+      if (e.data?.type === "l2d-loaded") { loaded = true; failed = false; height = Math.min(600, Number(e.data.contentHeight) || 400); clampPosition(); }
       if (e.data?.type === "l2d-speech" && typeof e.data.text === "string") {
         speech = e.data.text.slice(0, 300); speechVisible = true;
         clearTimeout(speechTimer);
@@ -178,7 +185,7 @@
       }
       if (e.data?.type === "l2d-error") { failed = true; loaded = false; }
       if (e.data?.type === "l2d-sleep") { visible = false; persist(); }
-      if (e.data?.type === "l2d-drag") { x += Number(e.data.dx) || 0; y -= Number(e.data.dy) || 0; clampPosition(); }
+      if (e.data?.type === "l2d-drag") { manuallyPositioned = true; x += Number(e.data.dx) || 0; y -= Number(e.data.dy) || 0; clampPosition(); }
       if (e.data?.type === "l2d-action" && e.data.action === "scrollToTop") window.scrollTo({ top: 0, behavior: "smooth" });
     };
     const language = (e: Event) => { lang = (e as CustomEvent).detail?.lang || lang; init(); };

@@ -17,7 +17,12 @@ type Proof = { id: string; phoneHash: string; encrypted: string; codeHash: strin
 export async function verifyRegistrationSms(c: Context<{ Bindings: Env; Variables: Variables }>, body: Record<string, unknown>): Promise<Proof | null> {
   const config = await readSmsConfig(c.env);
   if (!config.enabled) throw new SmsError("手机号注册未开启",403);
-  const phone = normalizePhone(body.phone, config.countries);
+  let phone: string;
+  try {
+    phone = normalizePhone(body.phone, config.countries);
+  } catch (err) {
+    throw new SmsError(err instanceof Error ? err.message : "请输入有效的手机号和国际区号");
+  }
   if (typeof body.smsChallengeId !== "string" || !/^[\w-]{43}$/.test(body.smsChallengeId) || typeof body.smsCode !== "string" || !/^\d{6}$/.test(body.smsCode)) throw new SmsError("请先获取并填写六位短信验证码");
   const browser = getCookie(c, "shirine_sms") || "";
   if (!/^[\w-]{43}$/.test(browser)) throw new SmsError("验证码不属于当前浏览器，请重新获取");

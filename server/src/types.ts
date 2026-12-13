@@ -3,6 +3,7 @@ export interface Env {
   STORAGE?: R2Bucket;
   JWT_SECRET: string;
   PUBLIC_R2_URL?: string;
+  MANAGED_R2_ORIGIN?: string;
   SETUP_TOKEN?: string;
   CF_TURNSTILE_SECRET?: string;
   ALLOWED_ORIGINS?: string;

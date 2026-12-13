@@ -1,4 +1,19 @@
 import type { NavBarLink } from "@/types/navBarConfig";
+import manifest from "../generated/icon-manifest.json";
+
+const availableIcons = new Set(
+	Object.entries(manifest).flatMap(([prefix, names]) =>
+		names.map((name) => `${prefix}:${name}`),
+	),
+);
+
+// An unknown icon configured by an editor must not abort the whole SSR page.
+export function resolveSiteIcon(name: unknown, fallback = "material-symbols:article-outline-rounded"): string {
+	const icon = typeof name === "string" ? name.trim() : "";
+	return availableIcons.has(icon) ? icon : fallback;
+}
+
+export type NavigationPage = { slug: string; title: string; icon?: string | null };
 
 export type ResolvedNavBarLink = Omit<NavBarLink, "children"> & {
 	children?: ResolvedNavBarLink[];
@@ -9,6 +24,31 @@ export function resolveNavBarLinks(links: NavBarLink[]): ResolvedNavBarLink[] {
 		...link,
 		children: link.children ? resolveNavBarLinks(link.children) : undefined,
 	}));
+}
+
+/** Keep the desktop menu and mobile drawer in the same order without mutating presets. */
+export function navigationWithPages(links: NavBarLink[], pages: NavigationPage[]) {
+	const resolved = resolveNavBarLinks(links);
+	const children = resolved.find((link) => link.pageKey === "more")?.children;
+	if (!children) return resolved;
+	const extra: ResolvedNavBarLink[] = [];
+	for (const page of pages) {
+		const existing = children.find((child) => child.pageKey === page.slug);
+		if (existing) {
+			if (page.title) existing.name = page.title;
+			if (page.icon) existing.icon = resolveSiteIcon(page.icon, existing.icon);
+		} else {
+			extra.push({
+				name: page.title,
+				url: `/pages/${encodeURIComponent(page.slug)}/`,
+				icon: resolveSiteIcon(page.icon),
+				pageKey: `page-${page.slug}`,
+			});
+		}
+	}
+	const index = children.findIndex((child) => child.pageKey === "about" || child.pageKey === "github");
+	children.splice(index < 0 ? children.length : index, 0, ...extra);
+	return resolved;
 }
 
 /**
@@ -49,7 +89,13 @@ export function resolvePageKey(
 	if (pathname === "/about") return "about";
 	if (pathname.startsWith("/pages/")) {
 		const slug = pathname.slice("/pages/".length).replace(/\/+$/, "");
-		if (slug) return `page-${slug}`;
+		if (slug) {
+			try {
+				return `page-${decodeURIComponent(slug)}`;
+			} catch {
+				return "";
+			}
+		}
 	}
 	return "";
 }

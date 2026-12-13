@@ -10,6 +10,8 @@ export const tr: Translation = {
 	[Key.archiveGroupCategory]: "Kategoriye göre",
 	[Key.archiveGroupTag]: "Etikete göre",
 	[Key.search]: "Ara",
+	[Key.searchNoResults]: "Eşleşen yazı bulunamadı",
+	[Key.searchFailed]: "Arama yapılamıyor. Lütfen tekrar deneyin.",
 	[Key.clear]: "Temizle",
 
 	[Key.friends]: "Arkadaşlar",

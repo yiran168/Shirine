@@ -1,0 +1,306 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { TestEnvironment } from "../helpers/test-env";
+import {
+  parseS3List,
+  validateStorageEndpoint,
+  storageObjectKey,
+  parseStorageObjectKey,
+} from "../../server/src/core/storage";
+let env: TestEnvironment;
+const originalFetch = globalThis.fetch;
+beforeEach(() => (env = new TestEnvironment()));
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  env.close();
+});
+const channel = {
+  id: "photos",
+  name: "S3 图片",
+  provider: "custom",
+  endpoint: "https://s3.storage.example",
+  bucket: "blog-photos",
+  region: "us-east-1",
+  pathStyle: true,
+  enabled: true,
+  accessKeyId: "TEST_ACCESS_KEY",
+  secretAccessKey: "TEST_SECRET_KEY",
+};
+const write = (body: any, cookie: string, method = "PUT"): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json", Cookie: cookie },
+  body: JSON.stringify(body),
+});
+
+test("seeking protected S3 audio is authorized first and streams just the requested bytes", async () => {
+  const admin = await env.createSuperadmin();
+  const user = await env.createUser();
+  await env.requestJson(
+    "/api/storage",
+    write({ channel: { ...channel, enabled: false, pathStyle: false } }, admin.cookie),
+  );
+  const url = "/api/blob/_storage/photos/audio/test.mp3";
+  await env.createPost({ content: `[audio](${url})`, permissionType: "login_required" });
+  let calls = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    calls++;
+    const req = input as Request;
+    expect(req.url).toBe("https://blog-photos.s3.storage.example/audio/test.mp3");
+    expect(req.headers.get("Cookie")).toBeNull();
+    expect(req.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
+    if (req.headers.get("Range") === "bytes=20-") {
+      return new Response("provider error", { status: 416, headers: { "Content-Range": "bytes */9" } });
+    }
+    expect(req.headers.get("Range")).toBe("bytes=3-5");
+    return new Response("def", {
+      status: 206,
+      headers: {
+        "Content-Range": "bytes 3-5/9",
+        "Content-Type": "audio/mpeg",
+        "X-Amz-Meta-Private": "internal",
+      },
+    });
+  }) as typeof fetch;
+  expect((await env.requestMedia(url, { headers: { Range: "bytes=3-5" } })).status).toBe(401);
+  expect(calls).toBe(0);
+  const result = await env.requestMedia(url, { headers: { Cookie: user.cookie, Range: "bytes=3-5" } });
+  expect(result.status).toBe(206);
+  expect(result.headers.get("content-range")).toBe("bytes 3-5/9");
+  expect(result.headers.get("content-length")).toBe("3");
+  expect(result.headers.get("x-amz-meta-private")).toBeNull();
+  expect(result.headers.get("cache-control")).toContain("no-store");
+  expect(await result.text()).toBe("def");
+  const invalid = await env.requestMedia(url, { headers: { Cookie: user.cookie, Range: "bytes=20-" } });
+  expect(invalid.status).toBe(416);
+  expect(invalid.headers.get("content-range")).toBe("bytes */9");
+  expect(await invalid.text()).toBe("");
+});
+
+test("R2 stays readable when S3 credentials are unavailable and preserves native range responses", async () => {
+  await env.d1.prepare("INSERT INTO system_configs(key,value) VALUES('storage_channels_v1','broken')").run();
+  const admin = await env.createSuperadmin();
+  const url = "/api/blob/audio/sample.mp3";
+  await env.createPost({ content: `[audio](${url})` });
+  await env.storage.put("audio/sample.mp3", "abcdefghi", { httpMetadata: { contentType: "audio/mpeg" } });
+  const full = await env.requestMedia(url);
+  expect(full.status).toBe(200);
+  expect(full.headers.get("accept-ranges")).toBe("bytes");
+  expect(await full.text()).toBe("abcdefghi");
+  const config = await env.requestJson("/api/storage", { headers: { Cookie: admin.cookie } });
+  expect(config.status).toBe(503);
+  expect(JSON.stringify(config.data)).not.toContain("broken");
+  const originalGet = env.storage.get.bind(env.storage);
+  env.storage.get = async (key: string, options?: { range: Headers }) => {
+    if (options?.range.get("Range") === "bytes=20-") throw new Error("unsatisfiable (10039)");
+    const item = await originalGet(key);
+    if (!item || !options) return item;
+    expect(options.range.get("Range")).toBe("bytes=-3");
+    Object.defineProperties(item, {
+      range: { value: { offset: 6, length: 3 } },
+      body: { value: new Response("ghi").body },
+    });
+    return item;
+  };
+  const partial = await env.requestMedia(url, { headers: { Range: "bytes=-3" } });
+  expect(partial.status).toBe(206);
+  expect(partial.headers.get("content-range")).toBe("bytes 6-8/9");
+  expect(await partial.text()).toBe("ghi");
+  const invalid = await env.requestMedia(url, { headers: { Range: "bytes=20-" } });
+  expect(invalid.status).toBe(416);
+  expect(invalid.headers.get("content-range")).toBe("bytes */9");
+});
+
+test("old R2 media with punctuation has a signed, publishable URL and active documents cannot run inline", async () => {
+  const admin = await env.createSuperadmin();
+  const key = "album/雪 (2) 'photo'.png";
+  await env.storage.put(key, "legacy", { httpMetadata: { contentType: "TEXT/HTML; charset=UTF-8" } });
+  const list = await env.requestJson("/api/upload", { headers: { Cookie: admin.cookie } });
+  const src = list.data.objects[0].url;
+  expect(src).toContain("%282%29");
+  expect(src).toContain("%27photo%27");
+  await env.createPost({ content: `![photo](${src})` });
+  const response = await env.request(src);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("application/octet-stream");
+  expect(response.headers.get("content-disposition")).toBe("attachment");
+  expect(response.headers.get("content-security-policy")).toContain("sandbox");
+});
+
+test("D1-length limits do not break published long keys and R2 aliases cannot address them", async () => {
+  const key = "uploads/" + "a".repeat(40) + "-12345678.png";
+  await env.storage.put(key, "content");
+  await env.createPost({ image: "/api/blob/" + key });
+  const originalPrepare = env.d1.prepare.bind(env.d1);
+  env.d1.prepare = (query) => {
+    const stmt = originalPrepare(query);
+    if (/\blike\b/i.test(query)) {
+      const originalBind = stmt.bind.bind(stmt);
+      stmt.bind = (...args) => {
+        if (args.some((value) => typeof value === "string" && Buffer.byteLength(value) > 50))
+          throw new Error("LIKE pattern too long");
+        return originalBind(...args);
+      };
+    }
+    return stmt;
+  };
+  const result = await env.requestMedia("/api/blob/" + key);
+  expect(result.status).toBe(200);
+  expect(result.headers.get("Content-Type")).toBe("image/png");
+  expect(() => parseStorageObjectKey("_storage/r2/" + key)).toThrow();
+});
+
+test("storage configuration is encrypted, masked, admin-only and cannot retarget existing media", async () => {
+  const admin = await env.createSuperadmin(),
+    user = await env.createUser();
+  expect((await env.requestJson("/api/storage", write({ channel }, user.cookie))).status).toBe(403);
+  expect(
+    (await env.requestJson("/api/storage", write({ channel, defaultId: "photos" }, admin.cookie))).data
+      .success,
+  ).toBe(true);
+  const row = await env.d1
+    .prepare("SELECT value FROM system_configs WHERE key='storage_channels_v1'")
+    .first<any>();
+  expect(row.value).not.toContain("TEST_SECRET");
+  const read = await env.requestJson("/api/storage", { headers: { Cookie: admin.cookie } });
+  expect(JSON.stringify(read.data)).not.toContain("TEST_SECRET");
+  expect(JSON.stringify(read.data)).not.toContain("TEST_ACCESS");
+  expect((await env.requestJson("/api/storage")).status).toBe(401);
+  expect(
+    (
+      await env.requestJson(
+        "/api/storage",
+        write({ channel: { ...channel, bucket: "replacement" } }, admin.cookie),
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (await env.requestJson("/api/storage", write({ channel: { ...channel, enabled: false } }, admin.cookie)))
+      .status,
+  ).toBe(400);
+  expect(
+    (
+      await env.requestJson(
+        "/api/storage",
+        write({ channel: { ...channel, name: "改名", accessKeyId: "", secretAccessKey: "" } }, admin.cookie),
+      )
+    ).data.success,
+  ).toBe(true);
+  expect(JSON.stringify((await env.requestJson("/api/config/system")).data)).not.toContain("TEST_SECRET");
+});
+test("S3 uploads, catalog, private proxy reads and deletes preserve R2 compatibility", async () => {
+  const admin = await env.createSuperadmin();
+  await env.requestJson("/api/storage", write({ channel, defaultId: "r2" }, admin.cookie));
+  const remote = new Map<string, { body: ArrayBuffer; type: string }>();
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(req.url);
+    calls.push(`${req.method} ${url.pathname}`);
+    expect(req.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
+    expect(req.headers.get("Authorization")).toContain("/us-east-1/s3/aws4_request");
+    expect(init?.redirect).toBe("error");
+    const key = decodeURIComponent(url.pathname.replace("/blog-photos/", ""));
+    if (req.method === "PUT") {
+      remote.set(key, { body: await req.arrayBuffer(), type: req.headers.get("content-type")! });
+      return new Response(null, { status: 200 });
+    }
+    if (req.method === "DELETE") {
+      remote.delete(key);
+      return new Response(null, { status: 204 });
+    }
+    if (url.searchParams.has("list-type"))
+      return new Response(
+        `<ListBucketResult><EncodingType>url</EncodingType><IsTruncated>false</IsTruncated>${[...remote.keys()].map((key) => `<Contents><Key>${encodeURIComponent(key)}</Key><Size>68</Size><LastModified>2026-10-04T00:00:00Z</LastModified></Contents>`).join("")}</ListBucketResult>`,
+      );
+    const obj = remote.get(key);
+    return obj
+      ? new Response(obj.body, { headers: { "content-type": obj.type, etag: '"test"' } })
+      : new Response(null, { status: 404 });
+  }) as typeof fetch;
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6wS8AAAAASUVORK5CYII=",
+    "base64",
+  );
+  const body = new FormData();
+  body.set("file", new File([png], "博文照片.png", { type: "image/png" }));
+  body.set("storage", "photos");
+  const result = await env.requestJson("/api/upload", {
+    method: "POST",
+    headers: { Cookie: admin.cookie },
+    body,
+  });
+  expect(result.status).toBe(200);
+  expect(result.data.key).toStartWith("_storage/photos/uploads/");
+  expect(result.data.url).toStartWith("/api/blob/");
+  expect(result.data.url).not.toContain("s3.storage");
+  expect(
+    (await env.requestJson("/api/storage", { headers: { Cookie: admin.cookie } })).data.data.defaultId,
+  ).toBe("r2");
+  const list = await env.requestJson("/api/upload?storage=photos", { headers: { Cookie: admin.cookie } });
+  expect(list.data.objects[0].originalName).toBe("博文照片.png");
+  const before = calls.length;
+  expect((await env.request(result.data.url)).status).toBe(403);
+  expect(calls.length).toBe(before);
+  await env.createPost({ content: `![photo](${result.data.url})` });
+  expect((await env.request(result.data.url)).status).toBe(200);
+  await env.storage.put("uploads/old.png", png, { httpMetadata: { contentType: "image/png" } });
+  expect(
+    (await env.requestMedia("/api/blob/uploads/old.png", { headers: { Cookie: admin.cookie } })).status,
+  ).toBe(200);
+  expect(
+    (await env.requestJson("/api/upload?storage=r2", { headers: { Cookie: admin.cookie } })).data.objects[0]
+      .key,
+  ).toBe("uploads/old.png");
+  await env.requestJson("/api/storage", write({ defaultId: "photos" }, admin.cookie));
+  body.set("storage", "r2");
+  const r2Upload = await env.requestJson("/api/upload", {
+    method: "POST",
+    headers: { Cookie: admin.cookie },
+    body,
+  });
+  expect(r2Upload.status).toBe(200);
+  expect(r2Upload.data.key).toStartWith("uploads/");
+  expect(remote.size).toBe(1);
+  body.set("storage", "missing");
+  expect(
+    (await env.requestJson("/api/upload", { method: "POST", headers: { Cookie: admin.cookie }, body }))
+      .status,
+  ).toBe(503);
+  expect(
+    (
+      await env.requestJson(`/api/upload/${encodeURIComponent(result.data.key)}`, {
+        method: "DELETE",
+        headers: { Cookie: admin.cookie },
+      })
+    ).data.success,
+  ).toBe(true);
+  expect(remote.size).toBe(0);
+});
+test("endpoint and XML handling reject unsafe inputs while supporting encoded object keys and pagination", () => {
+  for (const url of [
+    "http://example.com",
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://2130706433",
+    "https://localhost",
+    "https://a.internal",
+    "https://user:pass@storage.example",
+    "https://storage.example/bucket",
+    "https://storage.example:9000",
+  ])
+    expect(() => validateStorageEndpoint(url)).toThrow();
+  expect(validateStorageEndpoint("https://s3.eu-central-1.amazonaws.com/")).toBe(
+    "https://s3.eu-central-1.amazonaws.com",
+  );
+  const list = parseS3List(
+    "<ListBucketResult><EncodingType>url</EncodingType><Contents><Key>folder%2F%E7%85%A7%E7%89%87%20%231.png</Key><Size>10</Size><LastModified>2026-10-04T00:00:00Z</LastModified></Contents><IsTruncated>true</IsTruncated><NextContinuationToken>abc&amp;def</NextContinuationToken></ListBucketResult>",
+  );
+  expect(list.objects[0].key).toBe("folder/照片 #1.png");
+  expect(list.cursor).toBe("abc&def");
+  expect(() =>
+    parseS3List('<!DOCTYPE x [<!ENTITY hack SYSTEM "file:///etc/passwd">]><ListBucketResult/>'),
+  ).toThrow();
+  expect(parseStorageObjectKey(storageObjectKey("photos", "abc.png"))).toEqual({
+    id: "photos",
+    key: "abc.png",
+  });
+});

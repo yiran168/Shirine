@@ -5,7 +5,6 @@ export interface SmsSettings { enabled: boolean; provider: string; countries: st
 async function call(path: string, options: RequestInit = {}) {
   const headers=new Headers(options.headers);
   if(options.body) headers.set("Content-Type","application/json");
-  try { const token=localStorage.getItem("shirine_token"); if(token) headers.set("Authorization",`Bearer ${token}`); } catch {}
   const response=await fetch(`${getApiBase()}/auth/sms${path}`,{...options,headers,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(15000)});
   const result=await response.json();
   if(!response.ok || !result.success) throw new Error(result.error || "短信服务暂时不可用");

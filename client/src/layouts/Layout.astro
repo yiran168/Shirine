@@ -199,7 +199,10 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 			}
 
 			document.documentElement.setAttribute('data-theme', isDark ? darkTheme : lightTheme);
-			const hue = readPreference('hue') || configHue;
+			const storedHue = readPreference('hue');
+			const legacyHue = (storedHue === '315' || storedHue === '320') && readPreference('shirine-hue-default-v2') !== '1';
+			const parsedHue = storedHue === null || storedHue.trim() === '' ? NaN : Number(storedHue);
+			const hue = !legacyHue && Number.isFinite(parsedHue) && parsedHue >= 0 && parsedHue <= 360 ? parsedHue : configHue;
 			document.documentElement.style.setProperty('--hue', hue);
 			if (readPreference('mc-motion') === 'reduced') {
 				document.documentElement.classList.add('motion-reduced');

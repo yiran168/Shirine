@@ -32,7 +32,10 @@ const htmlLang = currentAdminLang.replace("_", "-");
 			} else {
 				document.documentElement.classList.remove('dark');
 			}
-			const hue = readPreference('hue') || '260';
+			const storedHue = readPreference('hue');
+			const legacyHue = (storedHue === '315' || storedHue === '320') && readPreference('shirine-hue-default-v2') !== '1';
+			const parsedHue = storedHue === null || storedHue.trim() === '' ? NaN : Number(storedHue);
+			const hue = !legacyHue && Number.isFinite(parsedHue) && parsedHue >= 0 && parsedHue <= 360 ? parsedHue : 240;
 			document.documentElement.style.setProperty('--hue', hue);
 		</script>
 	</head>

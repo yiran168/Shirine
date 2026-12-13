@@ -88,6 +88,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUBLIC_API_URL: ${{ secrets.PUBLIC_API_URL || vars.PUBLIC_API_URL }}
           API_URL: ${{ needs.deploy-server.outputs.api_url }}
+          WORKER_NAME: ${{ vars.WORKER_NAME || 'shirine-server' }}
           PAGES_NAME: ${{ vars.PAGES_NAME || 'shirine' }}
         run: bun run deploy:client
 

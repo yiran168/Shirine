@@ -112,18 +112,28 @@ export function setWallpaperMode(mode: WallpaperMode): void {
 }
 
 export function getDefaultHue(): number {
-	const fallback = "240";
-	const configCarrier = document.getElementById("config-carrier");
-	return Number.parseInt(configCarrier?.dataset.hue || fallback, 10);
+	const configCarrier = typeof document === "undefined" ? null : document.getElementById("config-carrier");
+	const configured = Number(configCarrier?.dataset.hue ?? 240);
+	return Number.isFinite(configured) && configured >= 0 && configured <= 360 ? configured : 240;
 }
 
 export function getHue(): number {
-	const stored = browserStorage.getItem("hue");
-	return stored ? Number.parseInt(stored, 10) : getDefaultHue();
+	let stored = browserStorage.getItem("hue");
+	// Migrate previous pink defaults once; later intentional choices remain valid.
+	if (browserStorage.getItem("shirine-hue-default-v2") !== "1") {
+		if (stored === "315" || stored === "320") {
+			stored = String(getDefaultHue());
+			browserStorage.setItem("hue", stored);
+		}
+		browserStorage.setItem("shirine-hue-default-v2", "1");
+	}
+	const value = stored === null || stored.trim() === "" ? NaN : Number(stored);
+	return Number.isFinite(value) && value >= 0 && value <= 360 ? value : getDefaultHue();
 }
 
 export function setHue(hue: number): void {
-	browserStorage.setItem("hue", String(hue));
+	if (hue === getDefaultHue()) browserStorage.removeItem("hue");
+	else browserStorage.setItem("hue", String(hue));
 	const r = document.querySelector(":root") as HTMLElement;
 	if (!r) {
 		return;

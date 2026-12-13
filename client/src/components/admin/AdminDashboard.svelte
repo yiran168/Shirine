@@ -1,13 +1,20 @@
 <script lang="ts">
 import { browserStorage } from "@utils/browser-storage";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import { collectMediaPages, mergeMediaFiles, type MediaFile } from "@utils/media-library";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
+  import { memberContent } from "../../../../shared/member-content";
+  import { requireUploadStorage } from "../../services/storage";
+  import StorageSettings from "./StorageSettings.svelte";
+  import StoragePicker from "./StoragePicker.svelte";
+  import DiscussionPolicy from "./DiscussionPolicy.svelte";
+  import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
+  import DiscussionModeration from "./DiscussionModeration.svelte";
   import OAuthSettings from "./OAuthSettings.svelte";
   import SmsSettings from "./SmsSettings.svelte";
   import EmailSettings from "./EmailSettings.svelte";
   import OAuthButtons from "@components/auth/OAuthButtons.svelte";
-  import { authStore } from "../../stores/auth";
+  import { authStore, initialSession } from "../../stores/auth";
   import {
     adminApi,
     authApi,
@@ -20,7 +27,6 @@ import { browserStorage } from "@utils/browser-storage";
     mediaApi,
     aiApi,
     uploadFile as uploadMediaFile,
-    setToken,
   } from "../../services/api";
   import { SUPPORTED_LANGUAGES, getAdminText, type AdminLang, type LanguageOption } from "../../i18n/adminI18n";
   import { renderDynamicMarkdown } from "../../utils/dynamic-markdown";
@@ -31,7 +37,7 @@ import { browserStorage } from "@utils/browser-storage";
   import { skillsData } from "../../data/skills";
   import { timelineData } from "../../data/timeline";
 
-  type TabType = "overview" | "posts" | "albums" | "moments" | "pages" | "friends" | "projects" | "devices" | "skills" | "compass" | "anime" | "timeline" | "media" | "guide" | "users" | "settings";
+  type TabType = "comments" | "overview" | "posts" | "albums" | "moments" | "pages" | "friends" | "projects" | "devices" | "skills" | "compass" | "anime" | "timeline" | "media" | "guide" | "users" | "settings";
 
   let currentTab = $state<TabType>("overview");
   let loading = $state(true);
@@ -98,9 +104,6 @@ import { browserStorage } from "@utils/browser-storage";
         setupToken: setupToken ? setupToken : undefined,
       });
       if (res.success && res.user) {
-        if (res.token) {
-          setToken(res.token);
-        }
         authStore.setUser(res.user);
         needsSetup = false;
         showMessage("首位超级管理员初始化成功！欢迎使用 Shirine！");
@@ -132,6 +135,41 @@ import { browserStorage } from "@utils/browser-storage";
 
   // Posts State
   let posts = $state<any[]>([]);
+  let postCommentPolicy = $state("public");
+  let albumCommentPolicy = $state("public");
+  let momentCommentPolicy = $state("public");
+  let postPage = $state(1);
+  let userPage = $state(1);
+  let userPages = $state(1);
+  let userSearch = $state("");
+  let userQuery = $state("");
+  let postSearch = $state("");
+  const listSize = 30;
+  const matchingPosts = $derived.by(() => {
+    const term = postSearch.trim().toLowerCase();
+    if (!term) return posts;
+    return posts.filter(p =>
+      [p.title, p.slug, p.category, ...(Array.isArray(p.tags) ? p.tags : [])]
+        .some(field => typeof field === "string" && field.toLowerCase().includes(term))
+    );
+  });
+  const postPages = $derived(Math.max(1, Math.ceil(matchingPosts.length / listSize)));
+  let postRequest = 0;
+  let userRequest = 0;
+  let editorRequest = 0;
+  let savingContent = $state(false);
+  let pendingUploads = $state(0);
+  const editorBusy = $derived(savingContent || pendingUploads > 0);
+  async function submitContent(save: () => Promise<void>) {
+    if (editorBusy) return;
+    savingContent = true;
+    try {
+      await save();
+    } finally {
+      savingContent = false;
+    }
+  }
+  let listBusy = $state(false);
   let postModalOpen = $state(false);
   let editingPost = $state<any>(null);
   let postForm = $state({
@@ -207,7 +245,7 @@ import { browserStorage } from "@utils/browser-storage";
 
   // Markdown live preview states
   let postEditorTab = $state<"edit" | "preview">("edit");
-  let postPreviewHtml = $derived(postEditorTab === "preview" ? renderDynamicMarkdown(postForm.content) : "");
+  let postPreviewHtml = $derived(postEditorTab === "preview" ? renderDynamicMarkdown(memberContent(postForm.content,true)) : "");
 
   let momentEditorTab = $state<"edit" | "preview">("edit");
   let momentPreviewHtml = $derived(momentEditorTab === "preview" ? renderDynamicMarkdown(momentContent) : "");
@@ -300,7 +338,7 @@ import { browserStorage } from "@utils/browser-storage";
     lang: "zh_CN",
     githubUrl: "https://github.com/yiran168/Shirine",
     liquidGlassMode: "none" as "none" | "subtle" | "vibrant" | "crystal",
-    themeHue: 315,
+    themeHue: 240,
     themeStyle: "tonalSpot",
     topAppBarAlign: "center",
     wallpaperMode: "banner",
@@ -406,32 +444,42 @@ import { browserStorage } from "@utils/browser-storage";
   let draggedTimelineIndex = $state<number | null>(null);
 
   // Media Library state
-  const R2_PUBLIC_BASE = "https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev";
-  let fallbackR2Url = $state(R2_PUBLIC_BASE);
-  let effectiveR2Base = $state(R2_PUBLIC_BASE);
+  let fallbackR2Url = $state("");
 
   const PRESET_MEDIA: Array<{ key: string; size: number; uploaded: string; url: string; fallbackUrl?: string; isPreset?: boolean }> = [
     // Audio Presets
-    { key: "audio/dazbee.mp3", size: 4521000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/dazbee.mp3`, fallbackUrl: "/assets/audio/dazbee.mp3", isPreset: true },
-    { key: "audio/hitori.mp3", size: 5120000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/hitori.mp3`, fallbackUrl: "/assets/audio/hitori.mp3", isPreset: true },
-    { key: "audio/xryx.mp3", size: 4890000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/xryx.mp3`, fallbackUrl: "/assets/audio/xryx.mp3", isPreset: true },
-    { key: "audio/cl.mp3", size: 4760000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/cl.mp3`, fallbackUrl: "/assets/audio/cl.mp3", isPreset: true },
-    { key: "audio/Baka.wav", size: 245000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/Baka.wav`, fallbackUrl: "/assets/audio/Baka.wav", isPreset: true },
-    { key: "audio/Ciallo.wav", size: 312000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/Ciallo.wav`, fallbackUrl: "/assets/audio/Ciallo.wav", isPreset: true },
-    { key: "audio/Ehe.wav", size: 198000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/Ehe.wav`, fallbackUrl: "/assets/audio/Ehe.wav", isPreset: true },
-    { key: "audio/Imoi.wav", size: 220000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/Imoi.wav`, fallbackUrl: "/assets/audio/Imoi.wav", isPreset: true },
-    { key: "audio/Zako.wav", size: 280000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/audio/Zako.wav`, fallbackUrl: "/assets/audio/Zako.wav", isPreset: true },
+    { key: "audio/dazbee.mp3", size: 4521000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/dazbee.mp3", fallbackUrl: "/assets/audio/dazbee.mp3", isPreset: true },
+    { key: "audio/hitori.mp3", size: 5120000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/hitori.mp3", fallbackUrl: "/assets/audio/hitori.mp3", isPreset: true },
+    { key: "audio/xryx.mp3", size: 4890000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/xryx.mp3", fallbackUrl: "/assets/audio/xryx.mp3", isPreset: true },
+    { key: "audio/cl.mp3", size: 4760000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/cl.mp3", fallbackUrl: "/assets/audio/cl.mp3", isPreset: true },
+    { key: "audio/Baka.wav", size: 245000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Baka.wav", fallbackUrl: "/assets/audio/Baka.wav", isPreset: true },
+    { key: "audio/Ciallo.wav", size: 312000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Ciallo.wav", fallbackUrl: "/assets/audio/Ciallo.wav", isPreset: true },
+    { key: "audio/Ehe.wav", size: 198000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Ehe.wav", fallbackUrl: "/assets/audio/Ehe.wav", isPreset: true },
+    { key: "audio/Imoi.wav", size: 220000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Imoi.wav", fallbackUrl: "/assets/audio/Imoi.wav", isPreset: true },
+    { key: "audio/Zako.wav", size: 280000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Zako.wav", fallbackUrl: "/assets/audio/Zako.wav", isPreset: true },
     // Image / Cover / Banner Presets
-    { key: "images/banner/desktop/1.webp", size: 845000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/images/banner/desktop/1.webp`, fallbackUrl: "/assets/images/banner/desktop/1.webp", isPreset: true },
-    { key: "images/banner/mobile/1.webp", size: 412000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/images/banner/mobile/1.webp`, fallbackUrl: "/assets/images/banner/mobile/1.webp", isPreset: true },
-    { key: "images/demo-avatar.webp", size: 688000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/images/demo-avatar.webp`, fallbackUrl: "/assets/images/demo-avatar.webp", isPreset: true },
-    { key: "anime/lkls.webp", size: 320000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/anime/lkls.webp`, fallbackUrl: "/assets/anime/lkls.webp", isPreset: true },
-    { key: "anime/rynh.webp", size: 310000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/anime/rynh.webp`, fallbackUrl: "/assets/anime/rynh.webp", isPreset: true },
-    { key: "anime/laxxx.webp", size: 340000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/anime/laxxx.webp`, fallbackUrl: "/assets/anime/laxxx.webp", isPreset: true },
-    { key: "anime/tz1.webp", size: 290000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/anime/tz1.webp`, fallbackUrl: "/assets/anime/tz1.webp", isPreset: true },
-    { key: "anime/cmmn.webp", size: 330000, uploaded: "2026-01-01T00:00:00.000Z", url: `${R2_PUBLIC_BASE}/anime/cmmn.webp`, fallbackUrl: "/assets/anime/cmmn.webp", isPreset: true },
+    { key: "images/banner/desktop/1.webp", size: 845000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/images/banner/desktop/1.webp", fallbackUrl: "/assets/images/banner/desktop/1.webp", isPreset: true },
+    { key: "images/banner/mobile/1.webp", size: 412000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/images/banner/mobile/1.webp", fallbackUrl: "/assets/images/banner/mobile/1.webp", isPreset: true },
+    { key: "images/demo-avatar.webp", size: 688000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/images/demo-avatar.webp", fallbackUrl: "/assets/images/demo-avatar.webp", isPreset: true },
+    { key: "anime/lkls.webp", size: 320000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/lkls.webp", fallbackUrl: "/assets/anime/lkls.webp", isPreset: true },
+    { key: "anime/rynh.webp", size: 310000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/rynh.webp", fallbackUrl: "/assets/anime/rynh.webp", isPreset: true },
+    { key: "anime/laxxx.webp", size: 340000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/laxxx.webp", fallbackUrl: "/assets/anime/laxxx.webp", isPreset: true },
+    { key: "anime/tz1.webp", size: 290000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/tz1.webp", fallbackUrl: "/assets/anime/tz1.webp", isPreset: true },
+    { key: "anime/cmmn.webp", size: 330000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/cmmn.webp", fallbackUrl: "/assets/anime/cmmn.webp", isPreset: true },
   ];
 
+  let mediaStorage = $state("");
+  let mediaCanUpload = $state(false);
+  function changeMediaStorage() {
+    mediaLoadController?.abort();
+    mediaLoading = false;
+    mediaLoadError = "";
+    mediaSearch = "";
+    mediaFilter = "all";
+    mediaFiles = [];
+    uploadsDuringMediaLoad.clear();
+    if (currentTab === "media" && mediaStorage) void loadMediaLibrary();
+  }
   let mediaFiles = $state<MediaFile[]>([]);
   let mediaVisibleCount = $state(100);
   let mediaFilter = $state<"all" | "image" | "audio" | "preset" | "uploaded">("all");
@@ -475,9 +523,8 @@ import { browserStorage } from "@utils/browser-storage";
     return list;
   });
 
-  const totalMediaStorageBytes = $derived(
-    mediaFiles.filter(f => !f.isPreset).reduce((acc, f) => acc + (f.size || 0), 0)
-  );
+  const bucketFiles = $derived(mediaFiles.filter(f => !f.isPreset));
+  const totalMediaStorageBytes = $derived(bucketFiles.reduce((acc, f) => acc + (f.size || 0), 0));
 
   // AI Writing Assistant state
   let aiModalOpen = $state(false);
@@ -490,14 +537,16 @@ import { browserStorage } from "@utils/browser-storage";
   let aiAvailableModels = $state<string[]>([]);
   let aiFetchingModels = $state(false);
 
+  let messageTimer: ReturnType<typeof setTimeout>;
+  onDestroy(() => clearTimeout(messageTimer));
   function showMessage(msg: string, isError = false) {
-    if (isError) {
-      errorMsg = msg;
-      setTimeout(() => (errorMsg = ""), 5000);
-    } else {
-      successMsg = msg;
-      setTimeout(() => (successMsg = ""), 4000);
-    }
+    clearTimeout(messageTimer);
+    errorMsg = isError ? msg : "";
+    successMsg = isError ? "" : msg;
+    messageTimer = setTimeout(() => {
+      errorMsg = "";
+      successMsg = "";
+    }, isError ? 5000 : 4000);
   }
 
   async function handleAdminLogin() {
@@ -511,9 +560,6 @@ import { browserStorage } from "@utils/browser-storage";
         if (res.user.role !== "superadmin" && res.user.role !== "admin") {
           showMessage("该账户不是管理员角色，无法进入后台控制台", true);
         } else {
-          if (res.token) {
-            setToken(res.token);
-          }
           authStore.setUser(res.user);
           loadDashboardData();
         }
@@ -556,12 +602,49 @@ import { browserStorage } from "@utils/browser-storage";
   let settingsReady = $state(false);
   let friendSettingsReady = $state(false);
 
+  async function loadPostIndex() {
+    const revision = ++postRequest;
+    listBusy = true;
+    const byId = new Map<number, any>();
+    try {
+      for (let page = 1; ; page++) {
+        const res = await postsApi.list({ page, pageSize: 500, view: "metadata" });
+        if (revision !== postRequest) return;
+        if (!res.success || !Array.isArray(res.data)) {
+          showMessage(res.error || "博文列表加载失败，请重新打开博文管理", true);
+          return;
+        }
+        for (const post of res.data) byId.set(post.id, post);
+        if (!res.data.length || page >= (res.pagination?.totalPages || 1)) break;
+      }
+      posts = [...byId.values()];
+      postPage = Math.min(postPage, postPages);
+    } finally {
+      if (revision === postRequest) listBusy = false;
+    }
+  }
+
+  async function loadUsers(page: number): Promise<void> {
+    const revision = ++userRequest;
+    listBusy = true;
+    try {
+      const res = await adminApi.getUsers({ page, pageSize: listSize, search: userQuery });
+      if (revision !== userRequest) return;
+      if (!res.success) return showMessage(res.error || "用户列表加载失败", true);
+      userPages = Math.max(1, res.pagination?.totalPages || 1);
+      if (page > userPages) return loadUsers(userPages);
+      userPage = page;
+      users = res.data || [];
+    } finally {
+      if (revision === userRequest) listBusy = false;
+    }
+  }
+
   async function loadTabData(tab: TabType) {
     if (!isAdmin) return;
     try {
       if (tab === "posts") {
-        const res = await postsApi.list({ pageSize: 100 });
-        if (res.success) posts = res.data || [];
+        await loadPostIndex();
       } else if (tab === "albums") {
         const res = await albumsApi.list();
         if (res.success) albums = res.data || [];
@@ -588,9 +671,8 @@ import { browserStorage } from "@utils/browser-storage";
           };
         }
       } else if (tab === "users") {
-        const res = await adminApi.getUsers({ pageSize: 100 });
-        if (res.success) users = res.data || [];
-      } else if (tab === "media") {
+        await loadUsers(userPage);
+      } else if (tab === "media" && mediaStorage) {
         await loadMediaLibrary();
       } else if (tab === "settings" || tab === "compass" || tab === "anime" || tab === "projects" || tab === "devices" || tab === "skills" || tab === "timeline") {
         settingsReady = false;
@@ -659,7 +741,6 @@ import { browserStorage } from "@utils/browser-storage";
           };
           if (siteRes.data.fallbackR2Url) {
             fallbackR2Url = siteRes.data.fallbackR2Url;
-            effectiveR2Base = siteRes.data.fallbackR2Url;
           }
         }
         if (sysRes.success && sysRes.data) {
@@ -677,7 +758,6 @@ import { browserStorage } from "@utils/browser-storage";
           siteConfigState.publicR2Url = customR2;
           if (sysRes.data.fallbackR2Url) {
             fallbackR2Url = sysRes.data.fallbackR2Url;
-            effectiveR2Base = sysRes.data.fallbackR2Url;
           }
         }
       }
@@ -687,14 +767,62 @@ import { browserStorage } from "@utils/browser-storage";
   }
 
   function switchTab(tab: TabType) {
+    if (currentTab !== tab) {
+      postRequest++;
+      userRequest++;
+      editorRequest++;
+      listBusy = false;
+      if (currentTab === "media") mediaLoadController?.abort();
+    }
     currentTab = tab;
     loadTabData(tab).catch((err) => {
       console.error(`Failed to load tab data for ${tab}:`, err);
     });
   }
 
+  let postContentInput: HTMLTextAreaElement | undefined;
+  let pageContentInput: HTMLTextAreaElement | undefined;
+  async function insertMemberBlock() {
+    const start = postContentInput?.selectionStart ?? postForm.content.length;
+    const end = postContentInput?.selectionEnd ?? start;
+    const selected = postForm.content.slice(start, end) || "在这里填写登录后可见的内容";
+    const before = postForm.content.slice(0, start);
+    const after = postForm.content.slice(end);
+    const prefix = before + "\n::: login\n";
+    const updated = prefix + selected + "\n:::\n" + after;
+    if (memberContent(updated, false, false) !== memberContent(before + "\n" + after, false, false)) {
+      return showMessage("请在代码块外选择完整段落，并检查 Markdown 容器是否配对", true);
+    }
+    postForm.content = updated;
+    await tick();
+    postContentInput?.focus();
+    postContentInput?.setSelectionRange(prefix.length, prefix.length + selected.length);
+  }
+
+  function uploadEditorImage(event: Event, kind: "post" | "page") {
+    const draft = kind === "post" ? postForm : pageForm;
+    const input = kind === "post" ? postContentInput : pageContentInput;
+    const original = draft.content;
+    const cursor = input?.selectionEnd ?? original.length;
+    return handleGenericUpload(event, url => {
+      const active = kind === "post" ? postModalOpen && draft === postForm : pageModalOpen && draft === pageForm;
+      if (!active || original !== draft.content) {
+        return showMessage("正文已变动，图片已保存到媒体库，可复制链接插入");
+      }
+      const image = `\n![图片](${url})\n`;
+      draft.content = original.slice(0, cursor) + image + original.slice(cursor);
+      void tick().then(() => {
+        if (!input?.isConnected) return;
+        input.focus();
+        input.setSelectionRange(cursor + image.length, cursor + image.length);
+      });
+    });
+  }
   // --- Posts Operations ---
   function openNewPostModal() {
+    editorRequest++;
+    postCommentPolicy = "public";
+    postEditorTab = "edit";
     editingPost = null;
     postForm = {
       id: 0,
@@ -718,10 +846,14 @@ import { browserStorage } from "@utils/browser-storage";
   }
 
   async function openEditPostModal(post: any) {
-    editingPost = post;
+    const request = ++editorRequest;
     try {
       const res = await postsApi.get(post.id);
-      const p = res.success && (res.data || res.post) ? res.data || res.post : post;
+      if (request !== editorRequest) return;
+      const p = res.data || res.post;
+      if (!res.success || p?.id !== post.id || typeof p.content !== "string") return showMessage(res.error || "文章正文读取失败，请重试", true);
+      editingPost = p;
+      postEditorTab = "edit";
       postForm = {
         id: p.id,
         title: p.title || "",
@@ -737,12 +869,12 @@ import { browserStorage } from "@utils/browser-storage";
         password: p.password || "",
         passwordHint: p.passwordHint || "",
         hideHomeContent: p.hideHomeContent !== undefined ? Boolean(p.hideHomeContent) : true,
-        permissionType: p.permissionType || "public",
+        permissionType: p.permissionType === "password" ? "public" : p.permissionType || "public",
         requiredPoints: p.requiredPoints || 0,
       };
       postModalOpen = true;
     } catch (e: any) {
-      showMessage("加载文章内容失败: " + e.message, true);
+      if (request === editorRequest) showMessage("加载文章内容失败: " + e.message, true);
     }
   }
 
@@ -760,7 +892,7 @@ import { browserStorage } from "@utils/browser-storage";
       tags: tagsArr,
       pinned: postForm.pinned ? 1 : 0,
       draft: postForm.draft ? 1 : 0,
-      encrypted: (postForm.encrypted || hasPassword) ? 1 : 0,
+      encrypted: hasPassword ? 1 : 0,
       password: postForm.password.trim(),
       passwordHint: postForm.passwordHint.trim(),
       hideHomeContent: postForm.hideHomeContent ? 1 : 0,
@@ -768,16 +900,15 @@ import { browserStorage } from "@utils/browser-storage";
     };
 
     try {
-      let res;
-      if (editingPost) {
-        res = await postsApi.update(editingPost.id, payload);
-      } else {
-        res = await postsApi.create(payload);
-      }
+      const current = postForm;
+      const res = payload.id
+        ? await postsApi.update(payload.id, payload)
+        : await postsApi.create({ ...payload, commentPolicy: postCommentPolicy });
       if (res.success) {
-        showMessage("文章保存成功！刷新前台即可看到最新内容");
-        postModalOpen = false;
-        loadTabData("posts");
+        showMessage(payload.draft ? "草稿已保存" : "文章已发布");
+        if (current === postForm) postModalOpen = false;
+        if (!payload.id) { postSearch = ""; postPage = 1; }
+        if (currentTab === "posts") void loadTabData("posts");
       } else {
         showMessage(res.error || "保存失败", true);
       }
@@ -803,6 +934,8 @@ import { browserStorage } from "@utils/browser-storage";
 
   // --- Albums Operations ---
   function openNewAlbumModal() {
+    editorRequest++;
+    albumCommentPolicy = "public";
     editingAlbum = null;
     albumForm = {
       id: 0,
@@ -823,11 +956,16 @@ import { browserStorage } from "@utils/browser-storage";
   }
 
   async function openEditAlbumModal(album: any) {
-    editingAlbum = album;
+    const request = ++editorRequest;
     lastUploadedAlbumPhotoUrl = "";
     try {
       const res = await albumsApi.get(album.id);
-      const a = res.success && (res.data || res.album) ? res.data || res.album : album;
+      if (request !== editorRequest) return;
+      const a = res.data || res.album;
+      if (!res.success || a?.id !== album.id || !Array.isArray(a.photos) || !a.isUnlocked) {
+        return showMessage(res.error || "相册详情读取失败，请重试", true);
+      }
+      editingAlbum = a;
       albumForm = {
         id: a.id,
         title: a.title || "",
@@ -836,7 +974,7 @@ import { browserStorage } from "@utils/browser-storage";
         cover: a.cover || "",
         layout: a.layout || "masonry",
         columns: a.columns || 3,
-        permissionType: a.permissionType || "public",
+        permissionType: a.permissionType === "public" && a.requiresPassword ? "password" : a.permissionType || "public",
         requiredPoints: a.requiredPoints || 0,
         password: a.password || "",
         passwordHint: a.passwordHint || "",
@@ -846,37 +984,37 @@ import { browserStorage } from "@utils/browser-storage";
       };
       albumModalOpen = true;
     } catch (e: any) {
-      showMessage("加载相册详情失败: " + e.message, true);
+      if (request === editorRequest) showMessage("加载相册详情失败: " + e.message, true);
     }
   }
 
   async function saveAlbum() {
     if (!albumForm.title.trim()) return showMessage("请输入相册标题", true);
+    const previousPhotos = new Map<string, any>((editingAlbum?.photos || []).map((photo: any) => [photo.src || photo.url, photo]));
     const photos = albumForm.photosText
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean)
-      .map((url) => ({ url }));
+      .map((url) => ({ ...previousPhotos.get(url), url }));
 
     const payload = {
       ...albumForm,
       photos,
       requiredPoints: Number(albumForm.requiredPoints) || 0,
-      password: albumForm.password ? albumForm.password.trim() : undefined,
-      passwordHint: albumForm.passwordHint ? albumForm.passwordHint.trim() : undefined,
+      password: albumForm.permissionType === "password" ? albumForm.password.trim() || undefined
+        : editingAlbum?.permissionType === "password" || (editingAlbum?.permissionType === "public" && editingAlbum.requiresPassword) ? "" : undefined,
+      passwordHint: albumForm.passwordHint.trim(),
     };
 
     try {
-      let res;
-      if (editingAlbum) {
-        res = await albumsApi.update(editingAlbum.id, payload);
-      } else {
-        res = await albumsApi.create(payload);
-      }
+      const current = albumForm;
+      const res = payload.id
+        ? await albumsApi.update(payload.id, payload)
+        : await albumsApi.create({ ...payload, commentPolicy: albumCommentPolicy });
       if (res.success) {
         showMessage("相册保存成功！");
-        albumModalOpen = false;
-        loadTabData("albums");
+        if (current === albumForm) albumModalOpen = false;
+        if (currentTab === "albums") void loadTabData("albums");
       } else {
         showMessage(res.error || "保存失败", true);
       }
@@ -912,7 +1050,8 @@ import { browserStorage } from "@utils/browser-storage";
         let tList: string[] = Array.isArray(p.tags) ? [...p.tags] : (typeof p.tags === "string" ? p.tags.split(/[,，]/).map((s: string) => s.trim()).filter(Boolean) : []);
         if (tList.includes(oldName)) {
           const newTags = tList.map((t: string) => (t === oldName ? newName : t));
-          await postsApi.update(p.id, { ...p, tags: newTags });
+          const saved = await postsApi.update(p.id, { tags: newTags });
+          if (!saved.success) throw new Error(saved.error || "更新标签失败，请刷新列表");
           updatedCount++;
         }
       }
@@ -937,7 +1076,8 @@ import { browserStorage } from "@utils/browser-storage";
         let tList: string[] = Array.isArray(p.tags) ? [...p.tags] : (typeof p.tags === "string" ? p.tags.split(/[,，]/).map((s: string) => s.trim()).filter(Boolean) : []);
         if (tList.includes(tagName)) {
           const newTags = tList.filter((t: string) => t !== tagName);
-          await postsApi.update(p.id, { ...p, tags: newTags });
+          const saved = await postsApi.update(p.id, { tags: newTags });
+          if (!saved.success) throw new Error(saved.error || "更新标签失败，请刷新列表");
           updatedCount++;
         }
       }
@@ -971,6 +1111,7 @@ import { browserStorage } from "@utils/browser-storage";
     if (!momentContent.trim()) return showMessage("请输入动态内容", true);
     try {
       const res = await momentsApi.create({
+        commentPolicy: momentCommentPolicy,
         content: momentContent,
         mood: momentMood,
         location: momentLocation,
@@ -979,6 +1120,7 @@ import { browserStorage } from "@utils/browser-storage";
       });
       if (res.success) {
         showMessage("动态日记发布成功！");
+        momentCommentPolicy = "public";
         momentContent = "";
         momentLocation = "";
         momentPhotos = [];
@@ -1031,6 +1173,7 @@ import { browserStorage } from "@utils/browser-storage";
   }
 
   async function saveMomentEdit() {
+    const currentMoment = editMomentForm;
     if (!editMomentForm.content.trim()) return showMessage("请输入动态内容", true);
     try {
       const payload = {
@@ -1045,9 +1188,11 @@ import { browserStorage } from "@utils/browser-storage";
       const res = await momentsApi.update(editMomentForm.id, payload);
       if (res.success) {
         showMessage("动态日记更新成功！");
-        momentModalOpen = false;
-        editingMoment = null;
-        loadTabData("moments");
+        if (currentMoment === editMomentForm) {
+          momentModalOpen = false;
+          editingMoment = null;
+        }
+        if (currentTab === "moments") void loadTabData("moments");
       } else {
         showMessage(res.error || "更新失败", true);
       }
@@ -1086,6 +1231,7 @@ import { browserStorage } from "@utils/browser-storage";
   }
 
   async function savePage() {
+    const current = pageForm;
     if (!pageForm.title.trim()) return showMessage("请输入页面标题", true);
     if (!pageForm.slug.trim()) return showMessage("请输入页面路径 slug (例如: about)", true);
     const isDraft = pageForm.status === "draft";
@@ -1106,8 +1252,8 @@ import { browserStorage } from "@utils/browser-storage";
       }
       if (res.success) {
         showMessage("页面保存成功！可在 /pages/" + payload.slug + " 预览");
-        pageModalOpen = false;
-        loadTabData("pages");
+        if (current === pageForm) pageModalOpen = false;
+        if (currentTab === "pages") void loadTabData("pages");
       } else {
         showMessage(res.error || "保存失败", true);
       }
@@ -1306,16 +1452,21 @@ import { browserStorage } from "@utils/browser-storage";
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (file) {
+      const src = URL.createObjectURL(file);
+      const release = () => URL.revokeObjectURL(src);
       try {
-        const probe = new Audio(URL.createObjectURL(file));
+        const probe = new Audio();
         probe.preload = "metadata";
         probe.onloadedmetadata = () => {
+          release();
           if (probe.duration && !isNaN(probe.duration) && isFinite(probe.duration)) {
             track.duration = Math.round(probe.duration);
           }
         };
-        probe.load();
-      } catch {}
+        probe.onerror = release;
+        probe.onabort = release;
+        probe.src = src;
+      } catch { release(); }
     }
     handleGenericUpload(e, (url) => {
       track.source = url;
@@ -1792,9 +1943,13 @@ import { browserStorage } from "@utils/browser-storage";
 
   // --- Clipboard & Upload Helpers ---
   let uploadsDuringMediaLoad = new Map<string, MediaFile>();
-  async function uploadFile(file: File) {
-    const result = await uploadMediaFile(file);
+  async function uploadFile(file: File, destination = mediaStorage) {
+    const bucket = await requireUploadStorage(destination);
+    const result = await uploadMediaFile(file, bucket);
     if (result.success && result.url && result.key) {
+      const uploadedStorage = result.key.startsWith("_storage/") ? result.key.split("/")[1] : "r2";
+      // A user may switch the browser's media bucket while an upload is in flight.
+      if (mediaStorage && uploadedStorage !== mediaStorage) return result;
       const uploaded: MediaFile = {
         key: result.key, url: result.url, size: result.size ?? file.size,
         uploaded: result.uploaded || new Date().toISOString(),
@@ -1830,7 +1985,8 @@ import { browserStorage } from "@utils/browser-storage";
     const input = e.target as HTMLInputElement;
     if (!input.files || input.files.length === 0) return;
     const file = input.files[0];
-    showMessage(`正在上传 ${file.name} 至 R2 存储...`);
+    pendingUploads++;
+    showMessage(`正在上传 ${file.name} 至所选存储桶...`);
     try {
       const res = await uploadFile(file);
       if (res.success && res.url) {
@@ -1842,13 +1998,9 @@ import { browserStorage } from "@utils/browser-storage";
     } catch (err: any) {
       showMessage(err.message || "上传异常", true);
     } finally {
+      pendingUploads--;
       input.value = "";
     }
-  }
-
-  function getR2Base(): string {
-    const custom = (systemConfigState.publicR2Url || siteConfigState.publicR2Url || "").trim().replace(/\/$/, "");
-    return custom || effectiveR2Base || fallbackR2Url || R2_PUBLIC_BASE;
   }
 
   // --- Media Library Operations ---
@@ -1866,7 +2018,8 @@ import { browserStorage } from "@utils/browser-storage";
     mediaLoadError = "";
     mediaLoading = true;
     try {
-      await collectMediaPages(mediaApi.list, (files, complete) => {
+      const selectedStorage = mediaStorage || undefined;
+      await collectMediaPages((cursor,signal)=>mediaApi.list(cursor,signal,selectedStorage), (files, complete) => {
         mediaFiles = mergeMediaFiles([
           ...(complete ? [] : previousUploads), ...files, ...uploadsDuringMediaLoad.values(),
         ], PRESET_MEDIA);
@@ -1899,15 +2052,19 @@ import { browserStorage } from "@utils/browser-storage";
         ...p,
         url: p.fallbackUrl || `/api/blob/${p.key.split("/").map(encodeURIComponent).join("/")}`,
       }));
-    } finally { if (!controller.signal.aborted) mediaLoading = false; }
+    } finally {
+      if (mediaLoadController === controller) mediaLoading = false;
+    }
   }
 
   async function deleteMediaFile(key: string) {
-    if (!confirm(`确定要从 R2 存储彻底删除文件 "${key}" 吗？此操作不可恢复！`)) return;
+    const destination = mediaStorage;
+    if (!confirm(`确定要从所属存储桶彻底删除文件 "${key}" 吗？此操作不可恢复！`)) return;
     try {
       const res = await mediaApi.delete(key);
       if (res.success) {
-        showMessage("文件已成功从 R2 删除！");
+        showMessage("文件已成功从所属存储桶删除！");
+        if (mediaStorage !== destination || currentTab !== "media") return;
         mediaFiles = mediaFiles.filter(file => file.key !== key);
         uploadsDuringMediaLoad.delete(key);
         await loadMediaLibrary();
@@ -1930,20 +2087,23 @@ import { browserStorage } from "@utils/browser-storage";
   async function handleMediaLibraryUpload(e: Event) {
     const input = e.target as HTMLInputElement;
     if (!input.files || input.files.length === 0) return;
+    const destination = mediaStorage;
+    const files = Array.from(input.files);
     mediaUploading = true;
     try {
       let failed = 0;
-      for (let i = 0; i < input.files.length; i++) {
-        const file = input.files[i];
-        showMessage(`正在上传 ${file.name} 至 R2 存储...`);
-        const res = await uploadFile(file);
-        if (!res.success) {
+      for (const file of files) {
+        showMessage(`正在上传 ${file.name} 至所选存储桶...`);
+        try {
+          const res = await uploadFile(file, destination);
+          if (!res.success) throw new Error(res.error || `上传 ${file.name} 失败`);
+        } catch (err: any) {
           failed++;
-          showMessage(res.error || `上传 ${file.name} 失败`, true);
+          showMessage(err.message || "上传失败", true);
         }
       }
-      showMessage(failed ? `${input.files.length - failed} 个文件上传成功，${failed} 个失败，请重试。` : "所有文件上传成功！", failed > 0);
-      await loadMediaLibrary();
+      showMessage(failed ? `${files.length - failed} 个文件上传成功，${failed} 个失败，请重试。` : "所有文件上传成功！", failed > 0);
+      if (currentTab === "media" && mediaStorage === destination) await loadMediaLibrary();
     } catch (err: any) {
       showMessage(err.message || "上传异常", true);
     } finally {
@@ -1954,7 +2114,8 @@ import { browserStorage } from "@utils/browser-storage";
 
   let mediaSyncing = $state(false);
 
-  async function syncPresetsToR2() {
+  async function syncPresetsToStorage() {
+    const destination = mediaStorage;
     mediaSyncing = true;
     let synced = 0;
     try {
@@ -1966,15 +2127,15 @@ import { browserStorage } from "@utils/browser-storage";
             const blob = await res.blob();
             const fileName = preset.key.split("/").pop() || "preset";
             const file = new File([blob], fileName, { type: blob.type || "application/octet-stream" });
-            const uploadRes = await uploadFile(file);
+            const uploadRes = await uploadFile(file, destination);
             if (uploadRes.success) synced++;
           }
         } catch (e) {
           console.warn(`Failed to sync preset ${preset.key}:`, e);
         }
       }
-      showMessage(`预设素材已成功同步 ${synced} 个至 Cloudflare R2！`);
-      await loadMediaLibrary();
+      showMessage(`预设素材已成功同步 ${synced} 个至所选存储桶！`);
+      if (currentTab === "media" && mediaStorage === destination) await loadMediaLibrary();
     } catch (err: any) {
       showMessage(err.message || "同步预设失败", true);
     } finally {
@@ -2025,7 +2186,6 @@ import { browserStorage } from "@utils/browser-storage";
         ? `文章标题: ${postForm.title}\n文章分类: ${postForm.category}\n已有正文:\n${postForm.content.slice(0, 2500)}`
         : `已有动态内容:\n${(momentModalOpen ? editMomentForm.content : momentContent).slice(0, 1000)}`;
 
-      const token = browserStorage.getItem("shirine_token") || "";
       const abortController = new AbortController();
       let activityTimeout = setTimeout(() => abortController.abort(), 180000);
       const resetActivityTimeout = () => {
@@ -2037,7 +2197,6 @@ import { browserStorage } from "@utils/browser-storage";
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: token ? `Bearer ${token}` : "",
         },
         body: JSON.stringify({
           apiUrl: systemConfigState.aiApiUrl,
@@ -2296,35 +2455,32 @@ import { browserStorage } from "@utils/browser-storage";
 
   // --- Image Upload Helper ---
   async function handleFileUpload(e: Event, targetField: "postCover" | "albumCover" | "momentPhoto" | "editMomentPhoto") {
-    const input = e.target as HTMLInputElement;
-    if (!input.files || input.files.length === 0) return;
-    const file = input.files[0];
-
-    showMessage("正在上传图片至 R2 存储...");
-    const res = await uploadFile(file);
-    if (res.success && res.url) {
-      showMessage("图片上传成功！");
-      if (targetField === "postCover") postForm.image = res.url;
-      else if (targetField === "albumCover") albumForm.cover = res.url;
-      else if (targetField === "momentPhoto") momentPhotos = [...momentPhotos, res.url];
-      else if (targetField === "editMomentPhoto") editMomentForm.photos = [...editMomentForm.photos, res.url];
-    } else {
-      showMessage(res.error || "上传失败", true);
-    }
-    input.value = "";
+    const post = postForm;
+    const album = albumForm;
+    const moment = editMomentForm;
+    await handleGenericUpload(e, url => {
+      if (targetField === "postCover" && post === postForm) post.image = url;
+      if (targetField === "albumCover" && album === albumForm) album.cover = url;
+      if (targetField === "momentPhoto") momentPhotos = [...momentPhotos, url];
+      if (targetField === "editMomentPhoto" && moment === editMomentForm) moment.photos = [...moment.photos, url];
+    });
   }
 
   async function handleAlbumPhotoUpload(e: Event) {
     const input = e.target as HTMLInputElement;
     if (!input.files || input.files.length === 0) return;
+    const destination = mediaStorage;
+    const album = albumForm;
     const files = Array.from(input.files);
-    showMessage(`正在上传 ${files.length} 张相片至 R2 存储...`);
+    showMessage(`正在上传 ${files.length} 张相片至存储桶...`);
     let count = 0;
+    pendingUploads++;
     try {
       for (const file of files) {
-        const res = await uploadFile(file);
-        if (res.success && res.url) {
+        const res = await uploadFile(file, destination).catch(() => null);
+        if (res?.success && res.url) {
           count++;
+          if (album !== albumForm) return showMessage("上传的图片已保存在媒体库");
           lastUploadedAlbumPhotoUrl = res.url;
           if (albumForm.photosText && albumForm.photosText.trim()) {
             albumForm.photosText += "\n" + res.url;
@@ -2334,18 +2490,20 @@ import { browserStorage } from "@utils/browser-storage";
         }
       }
       if (count > 0) {
-        showMessage(count === files.length ? `成功上传 ${count} 张相片到 R2！` : `成功上传 ${count} 张，${files.length - count} 张失败，请重试。`, count < files.length);
+        showMessage(count === files.length ? `成功上传 ${count} 张相片到所选存储桶！` : `成功上传 ${count} 张，${files.length - count} 张失败，请重试。`, count < files.length);
       } else {
         showMessage("上传失败", true);
       }
     } catch (err: any) {
       showMessage(err.message || "上传异常", true);
     } finally {
+      pendingUploads--;
       input.value = "";
     }
   }
 
-  onMount(async () => {
+  onMount(() => {
+    const events = new AbortController();
     if (typeof window !== "undefined") {
       const urlLang = new URL(window.location.href).searchParams.get("lang");
       const savedAdminLang = urlLang || browserStorage.getItem("shirine_admin_lang") || browserStorage.getItem("shirine_lang");
@@ -2356,40 +2514,42 @@ import { browserStorage } from "@utils/browser-storage";
           adminLangOpen = false;
         }
       };
-      document.addEventListener("click", onDocClick);
+      document.addEventListener("click", onDocClick, { signal: events.signal });
     }
 
-    // 1. Check if initial setup is needed
-    try {
-      const setupRes = await authApi.getSetupStatus();
-      if (setupRes.success && setupRes.needsSetup) {
-        needsSetup = true;
-      }
-    } catch {}
-
-    // 2. Check current auth status
-    const meRes = await authApi.me();
-    if (meRes.success && meRes.user) {
-      authStore.setUser(meRes.user);
-    }
-    if (isAdmin) {
-      loadDashboardData();
-    } else {
-      loading = false;
-    }
+    // Login and setup can be checked together without a second /auth/me call.
+    void Promise.all([authApi.getSetupStatus(), initialSession]).then(([setup]) => {
+      if (events.signal.aborted) return;
+      needsSetup = Boolean(setup.success && setup.needsSetup && !isAdmin);
+      if (isAdmin) void loadDashboardData();
+      else loading = false;
+    });
+    return () => events.abort();
   });
 </script>
+
+{#snippet listPager(page: number, pages: number, goto: (next: number) => void)}
+  {#if pages > 1}
+    <nav aria-label="列表分页" class="flex flex-wrap justify-end items-center gap-3 mt-4 text-sm">
+      <button type="button" class="px-4 py-2 rounded-full bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] disabled:opacity-50"
+        disabled={listBusy || page <= 1} onclick={() => goto(page - 1)}>上一页</button>
+      <span aria-live="polite">第 {page} / {pages} 页</span>
+      <button type="button" class="px-4 py-2 rounded-full bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] disabled:opacity-50"
+        disabled={listBusy || page >= pages} onclick={() => goto(page + 1)}>下一页</button>
+    </nav>
+  {/if}
+{/snippet}
 
 <div class="h-screen overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
   <!-- Toast Messages -->
   {#if errorMsg}
-    <div class="fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-rose-600 text-white shadow-2xl flex items-center gap-3 animate-fade-in border border-white/20">
+    <div role="alert" class="admin-toast fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-rose-600 text-white shadow-2xl flex items-center gap-3 animate-fade-in border border-white/20">
       <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
       <span class="text-sm font-medium">{errorMsg}</span>
     </div>
   {/if}
   {#if successMsg}
-    <div class="fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-emerald-600 text-white shadow-2xl flex items-center gap-3 animate-fade-in border border-white/20">
+    <div role="status" class="admin-toast fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-emerald-600 text-white shadow-2xl flex items-center gap-3 animate-fade-in border border-white/20">
       <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
       <span class="text-sm font-medium">{successMsg}</span>
     </div>
@@ -2697,6 +2857,13 @@ import { browserStorage } from "@utils/browser-storage";
         </button>
 
         <button
+          onclick={() => switchTab("comments")}
+          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'comments' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+        >
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9h8m-8 4h5M5 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4z"/></svg>
+          <span>评论管理</span>
+        </button>
+        <button
           onclick={() => switchTab("media")}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'media' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
@@ -2730,7 +2897,7 @@ import { browserStorage } from "@utils/browser-storage";
       </aside>
 
       <!-- Main Workspace -->
-      <main class="flex-1 p-6 md:p-8 overflow-y-auto min-h-0">
+      <main class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
         {#if currentTab === "overview"}
           <!-- Overview Cards -->
           <div class="mb-8">
@@ -2836,12 +3003,12 @@ import { browserStorage } from "@utils/browser-storage";
 
         {:else if currentTab === "posts"}
           <!-- Posts List & Controls -->
-          <div class="flex items-center justify-between mb-6">
+          <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
             <div>
               <h1 class="text-2xl font-bold">博文管理</h1>
               <p class="text-xs text-[var(--on-surface-variant)] mt-1">支持实时 Markdown 编辑与预览、分类标签管理、及 3 级权限限制</p>
             </div>
-            <div class="flex items-center gap-3">
+            <div class="flex flex-wrap items-center gap-3">
               <button
                 onclick={() => (tagManagerModalOpen = true)}
                 class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
@@ -2859,8 +3026,14 @@ import { browserStorage } from "@utils/browser-storage";
             </div>
           </div>
 
-          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-hidden shadow-sm">
-            <table class="w-full text-left text-sm">
+          <div class="flex items-center flex-wrap gap-3 mb-4">
+            <input type="search" bind:value={postSearch} oninput={() => postPage = 1}
+              class="w-full sm:max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40"
+              aria-label="搜索博文" placeholder="搜索标题、链接、分类或标签" />
+            <span role="status" class="text-xs text-[var(--on-surface-variant)]">{listBusy ? "加载中…" : `共 ${matchingPosts.length} 篇`}</span>
+          </div>
+          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
+            <table class="admin-record-table w-full min-w-[44rem] text-left text-sm" aria-busy={listBusy}>
               <thead class="bg-[var(--surface-container-low)] border-b border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)] uppercase">
                 <tr>
                   <th class="px-6 py-3.5">标题</th>
@@ -2871,24 +3044,31 @@ import { browserStorage } from "@utils/browser-storage";
                 </tr>
               </thead>
               <tbody class="divide-y divide-[var(--outline-variant)]/10">
-                {#each posts as post}
+                {#each matchingPosts.slice((postPage - 1) * listSize, postPage * listSize) as post (post.id)}
                   <tr class="hover:bg-[var(--surface-container-lowest)] transition-colors">
                     <td class="px-6 py-4">
                       <div class="font-semibold text-[var(--on-surface)] flex items-center gap-2">
                         {#if post.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">置顶</span>{/if}
-                        <span>{post.title}</span>
+                        {#if post.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">草稿</span>{/if}
+                        <span class="break-all">{post.title}</span>
                       </div>
                       <span class="text-xs text-[var(--on-surface-variant)]">{post.slug}</span>
                     </td>
                     <td class="px-4 py-4 text-xs">
                       <span class="px-2 py-0.5 rounded-md bg-[var(--surface-container)] font-medium">{post.category || "默认"}</span>
+                      {#if Array.isArray(post.tags) && post.tags.length}
+                        <div class="mt-1.5 break-words text-[var(--on-surface-variant)]">{post.tags.join(" · ")}</div>
+                      {/if}
                     </td>
                     <td class="px-4 py-4 text-xs">
+                      {#if post.requiresPassword}
+                        <span class="px-2 py-0.5 rounded bg-[var(--surface-container)] font-medium">密码保护</span>
+                      {/if}
                       {#if post.permissionType === 'login_required'}
                         <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-500 font-medium">需登录</span>
                       {:else if post.permissionType === 'points_required'}
                         <span class="px-2 py-0.5 rounded bg-purple-500/10 text-purple-500 font-medium">{post.requiredPoints} 积分解锁</span>
-                      {:else}
+                      {:else if !post.requiresPassword}
                         <span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 font-medium">公开</span>
                       {/if}
                     </td>
@@ -2901,15 +3081,16 @@ import { browserStorage } from "@utils/browser-storage";
                     </td>
                   </tr>
                 {/each}
-                {#if posts.length === 0}
+                {#if !matchingPosts.length && !listBusy}
                   <tr>
-                    <td colspan="5" class="py-8 text-center text-xs text-[var(--on-surface-variant)]">暂无博文，点击右上角撰写新文章</td>
+                    <td colspan="5" class="py-8 text-center text-xs text-[var(--on-surface-variant)]">{postSearch.trim() ? "没有符合条件的博文" : "暂无博文，点击撰写新文章"}</td>
                   </tr>
                 {/if}
               </tbody>
             </table>
           </div>
 
+          {@render listPager(postPage, postPages, next => { postPage = next; })}
         {:else if currentTab === "albums"}
           <!-- Albums Management -->
           <div class="flex items-center justify-between mb-6">
@@ -2935,9 +3116,9 @@ import { browserStorage } from "@utils/browser-storage";
                   {:else}
                     <div class="w-full h-full flex items-center justify-center text-[var(--on-surface-variant)] text-xs">无封面</div>
                   {/if}
-                  {#if album.permissionType !== 'public'}
+                  {#if album.requiresPassword || album.permissionType !== 'public'}
                     <span class="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md {album.permissionType === 'login_required' ? 'bg-amber-500/80 text-white' : 'bg-purple-600/80 text-white'}">
-                      {album.permissionType === 'login_required' ? '需登录' : `${album.requiredPoints} 积分`}
+                      {album.requiresPassword || album.permissionType === "password" ? "密码保护" : album.permissionType === "login_required" ? "需登录" : `${album.requiredPoints} 积分`}
                     </span>
                   {/if}
                 </div>
@@ -3013,19 +3194,20 @@ import { browserStorage } from "@utils/browser-storage";
               </div>
             {/if}
             <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
+              <div class="flex items-center gap-3 flex-wrap min-w-0">
                 <input
                   type="text"
                   bind:value={momentMood}
                   placeholder="心情 (如 ✨/🌸)"
-                  class="w-24 px-3 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none"
+                  class="w-24 px-3 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none min-w-0"
                 />
                 <input
                   type="text"
                   bind:value={momentLocation}
                   placeholder="地点 (可选)"
-                  class="w-32 px-3 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none"
+                  class="w-32 px-3 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none min-w-0"
                 />
+                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                 <label class="text-xs px-3 py-1.5 rounded-xl border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] cursor-pointer flex items-center gap-1.5">
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                   <span>上传图片</span>
@@ -3048,11 +3230,12 @@ import { browserStorage } from "@utils/browser-storage";
                   </button>
                 </div>
               </div>
+              <InitialCommentPolicy bind:value={momentCommentPolicy} />
               <button
-                onclick={publishMoment}
+                disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(publishMoment)}
                 class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 transition-all"
               >
-                发布动态
+                {pendingUploads ? "上传中…" : savingContent ? "发布中…" : "发布动态"}
               </button>
             </div>
             {#if momentPhotos.length > 0}
@@ -3134,8 +3317,8 @@ import { browserStorage } from "@utils/browser-storage";
             </button>
           </div>
 
-          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-hidden shadow-sm">
-            <table class="w-full text-left text-sm">
+          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
+            <table class="admin-record-table w-full min-w-[40rem] text-left text-sm">
               <thead class="bg-[var(--surface-container-low)] border-b border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)]">
                 <tr>
                   <th class="px-6 py-3.5">页面标题</th>
@@ -3272,8 +3455,8 @@ import { browserStorage } from "@utils/browser-storage";
             </div>
           </div>
 
-          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-hidden shadow-sm">
-            <table class="w-full text-left text-sm">
+          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
+            <table class="admin-record-table w-full min-w-[40rem] text-left text-sm">
               <thead class="bg-[var(--surface-container-low)] border-b border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)]">
                 <tr>
                   <th class="px-6 py-3.5">站点名称与描述</th>
@@ -3321,9 +3504,18 @@ import { browserStorage } from "@utils/browser-storage";
             <h1 class="text-2xl font-bold">注册用户管理</h1>
             <p class="text-xs text-[var(--on-surface-variant)] mt-1">查看所有用户账户、调整积分余额、晋升管理员或封禁/解封</p>
           </div>
-
-          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-hidden shadow-sm">
-            <table class="w-full text-left text-sm">
+          <form class="flex items-center gap-2 mb-4" onsubmit={event => { event.preventDefault(); userQuery = userSearch.trim(); void loadUsers(1); }}>
+            <input type="search" aria-label="搜索用户" placeholder="输入用户名或昵称" bind:value={userSearch}
+              class="min-w-0 flex-1 max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40" />
+            <button type="submit" class="rounded-full bg-primary text-on-primary px-4 py-2.5 text-sm disabled:opacity-60" disabled={listBusy}>
+              {listBusy ? "加载中…" : "搜索"}
+            </button>
+            {#if userQuery}
+              <button type="button" class="text-sm text-primary px-2 py-2.5" onclick={() => { userSearch = userQuery = ""; void loadUsers(1); }}>清除</button>
+            {/if}
+          </form>
+          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
+            <table class="admin-record-table w-full min-w-[48rem] text-left text-sm" aria-busy={listBusy}>
               <thead class="bg-[var(--surface-container-low)] border-b border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)]">
                 <tr>
                   <th class="px-6 py-3.5">用户</th>
@@ -3335,7 +3527,7 @@ import { browserStorage } from "@utils/browser-storage";
                 </tr>
               </thead>
               <tbody class="divide-y divide-[var(--outline-variant)]/10">
-                {#each users as user}
+                {#each users as user (user.id)}
                   <tr class="hover:bg-[var(--surface-container-lowest)] transition-colors">
                     <td class="px-6 py-4 flex items-center gap-3">
                       <img src={user.avatar || "/assets/avatars/frieren.webp"} alt={user.username} class="w-8 h-8 rounded-full object-cover" />
@@ -3349,10 +3541,10 @@ import { browserStorage } from "@utils/browser-storage";
                         {user.role}
                       </span>
                     </td>
-                    <td class="px-4 py-4 text-xs font-bold text-purple-600 dark:text-purple-400">
+                    <td data-label="积分" class="px-4 py-4 text-xs font-bold text-purple-600 dark:text-purple-400">
                       {user.role === 'user' ? `${user.points} 点` : '不适用'}
                     </td>
-                    <td class="px-4 py-4 text-xs text-[var(--on-surface-variant)]">
+                    <td data-label="连续签到" class="px-4 py-4 text-xs text-[var(--on-surface-variant)]">
                       {user.role === 'user' ? `${user.checkinStreak ?? user.checkinCount ?? 0} 天` : '不适用'}
                     </td>
                     <td class="px-4 py-4 text-xs">
@@ -3383,10 +3575,15 @@ import { browserStorage } from "@utils/browser-storage";
                       {/if}
                     </td>
                   </tr>
+                {:else}
+                  {#if !listBusy}
+                    <tr><td colspan="6" class="py-8 text-center text-sm text-[var(--on-surface-variant)]">{userQuery ? "没有符合条件的用户" : "暂无用户"}</td></tr>
+                  {/if}
                 {/each}
               </tbody>
             </table>
           </div>
+          {@render listPager(userPage, userPages, loadUsers)}
 
         {:else if currentTab === "projects"}
           <!-- Projects Management Panel -->
@@ -4629,6 +4826,7 @@ import { browserStorage } from "@utils/browser-storage";
               {/if}
             </div>
 
+            <StorageSettings ondefaultchange={(id) => { mediaStorage = id; changeMediaStorage(); }} />
             <!-- Storage & Cloud Services Settings -->
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
               <div class="flex items-center justify-between mb-1">
@@ -4946,10 +5144,11 @@ import { browserStorage } from "@utils/browser-storage";
               <div class="space-y-4">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <div class="flex items-center justify-between mb-1.5">
+                    <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
                       <label class="text-xs font-semibold block">桌面端横幅图片 URL（支持多图，每行一张）</label>
+                      <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                       <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
-                        <span>📤 上传到 R2</span>
+                        <span>📤 上传到存储桶</span>
                         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => {
                           siteConfigState.bannerDesktop = siteConfigState.bannerDesktop ? `${siteConfigState.bannerDesktop}\n${url}` : url;
                         })} />
@@ -4963,10 +5162,11 @@ import { browserStorage } from "@utils/browser-storage";
                     ></textarea>
                   </div>
                   <div>
-                    <div class="flex items-center justify-between mb-1.5">
+                    <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
                       <label class="text-xs font-semibold block">移动端横幅图片 URL（支持多图，每行一张）</label>
+                      <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                       <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
-                        <span>📤 上传到 R2</span>
+                        <span>📤 上传到存储桶</span>
                         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => {
                           siteConfigState.bannerMobile = siteConfigState.bannerMobile ? `${siteConfigState.bannerMobile}\n${url}` : url;
                         })} />
@@ -5062,8 +5262,9 @@ import { browserStorage } from "@utils/browser-storage";
                   />
                 </div>
                 <div>
-                  <div class="flex items-center justify-between mb-1.5">
+                  <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
                     <label class="text-xs font-semibold block">头像图片 URL</label>
+                    <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                     <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
                       <span>📤 上传新头像</span>
                       <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => { siteConfigState.avatar = url; })} />
@@ -5428,14 +5629,15 @@ import { browserStorage } from "@utils/browser-storage";
                                 placeholder="艺术家 / 歌手"
                                 class="px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none"
                               />
-                              <div class="flex items-center gap-1">
+                              <div class="flex items-center gap-1 flex-wrap min-w-0">
                                 <input
                                   type="text"
                                   bind:value={track.source}
                                   onchange={() => probeTrackDuration(track)}
                                   placeholder="音频 URL (/assets/music/... 或 https://...)"
-                                  class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono"
+                                  class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
                                 />
+                                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                                 <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title="上传音频文件 (.mp3, .flac, .wav, .ogg, .m4a)">
                                   <span>🎵 上传</span>
                                   <input type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac" class="hidden" onchange={(e) => handleAudioTrackUpload(e, track)} />
@@ -5469,13 +5671,14 @@ import { browserStorage } from "@utils/browser-storage";
                                   </span>
                                 {/if}
                               </div>
-                              <div class="flex items-center gap-1">
+                              <div class="flex items-center gap-1 flex-wrap min-w-0">
                                 <input
                                   type="text"
                                   bind:value={track.cover}
                                   placeholder="封面图片 URL"
-                                  class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono"
+                                  class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
                                 />
+                                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                                 <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title="上传封面图片">
                                   <span>🖼️ 上传</span>
                                   <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => { track.cover = url; })} />
@@ -5794,38 +5997,41 @@ import { browserStorage } from "@utils/browser-storage";
             </button>
           </div>
 
+        {:else if currentTab === "comments"}
+          <DiscussionModeration />
         {:else if currentTab === "media"}
           <!-- Media Library Panel -->
           <div class="flex items-center justify-between mb-6 flex-wrap gap-4">
             <div>
-              <h1 class="text-2xl font-bold">🖼️ 媒体库 (R2 Cloud Storage)</h1>
-              <p class="text-xs text-[var(--on-surface-variant)] mt-1">查看并管理存储在 Cloudflare R2 中的图片、音频与附件资源，支持一键上传、复制 URL 及彻底删除</p>
+              <h1 class="text-2xl font-bold">🖼️ 媒体库</h1>
+              <p class="text-xs text-[var(--on-surface-variant)] mt-1">查看并管理存储在当前存储桶中的图片、音频与附件资源，支持一键上传、复制 URL 及彻底删除</p>
             </div>
-            <div class="flex flex-wrap items-center gap-3 whitespace-nowrap">
+            <div class="flex flex-wrap items-center gap-3 whitespace-nowrap min-w-0">
               <button
                 type="button"
-                onclick={() => loadMediaLibrary()}
+                disabled={!mediaStorage || mediaLoading} onclick={() => loadMediaLibrary()}
                 class="px-4 py-2 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
               >
                 <span>🔄 刷新</span>
               </button>
               <button
                 type="button"
-                disabled={mediaSyncing}
-                onclick={syncPresetsToR2}
+                disabled={!mediaCanUpload || mediaSyncing || mediaUploading}
+                onclick={syncPresetsToStorage}
                 class="px-4 py-2.5 rounded-full border border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-98 disabled:opacity-50"
-                title="将全站内置预设音频与封面自动同步至 Cloudflare R2"
+                title="将全站内置预设音频与封面自动同步至当前存储桶"
               >
-                <span>{mediaSyncing ? "正在同步预设..." : "☁️ 同步预设至 R2"}</span>
+                <span>{mediaSyncing ? "正在同步预设..." : "☁️ 同步预设至存储桶"}</span>
               </button>
+              <StoragePicker bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label="查看与上传到" />
               <label class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                <span>{mediaUploading ? "正在上传中..." : "📤 上传文件到 R2"}</span>
+                <span>{mediaUploading ? "正在上传中..." : "📤 上传文件到存储桶"}</span>
                 <input
                   type="file"
                   multiple
                   accept="image/jpeg,image/png,image/webp,image/gif,image/avif,audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac"
-                  disabled={mediaUploading}
+                  disabled={!mediaCanUpload || mediaUploading || mediaSyncing}
                   class="hidden"
                   onchange={handleMediaLibraryUpload}
                 />
@@ -5837,10 +6043,10 @@ import { browserStorage } from "@utils/browser-storage";
           <div class="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm mb-6 flex flex-wrap items-center justify-between gap-4">
             <div class="flex flex-wrap items-center gap-4">
               <span class="text-xs font-semibold text-[var(--on-surface)]">
-                已加载文件数: <strong class="text-primary">{mediaFiles.length}</strong>
+                当前桶已加载 <strong class="text-primary">{bucketFiles.length}</strong> 个文件
               </span>
               <span class="text-xs font-semibold text-[var(--on-surface-variant)]">
-                R2 文件容量: <strong class="text-[var(--on-surface)]">{formatFileSize(totalMediaStorageBytes)}</strong>（不含内置预设）
+                已占用 <strong class="text-[var(--on-surface)]">{formatFileSize(totalMediaStorageBytes)}</strong>（不含内置预设）
               </span>
             </div>
 
@@ -5873,14 +6079,14 @@ import { browserStorage } from "@utils/browser-storage";
                   onclick={() => (mediaFilter = "uploaded")}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'uploaded' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
-                  云端上传
+                  云端上传 ({bucketFiles.length})
                 </button>
                 <button
                   type="button"
                   onclick={() => (mediaFilter = "preset")}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'preset' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
-                  全站预设
+                  全站预设 ({mediaFiles.length - bucketFiles.length})
                 </button>
               </div>
 
@@ -5899,7 +6105,7 @@ import { browserStorage } from "@utils/browser-storage";
 
           <!-- Media Files Grid -->
           <p class="mb-4 text-xs text-[var(--on-surface-variant)]" aria-live="polite">
-            {mediaLoading ? "正在读取全部云端文件，列表将持续更新…" : mediaLoadError ? `列表未完整加载：${mediaLoadError}。请点击刷新重试。` : "云端文件已全部读取，新上传的文件排在前面。外站链接和内置预设不会自动上传到 R2。"}
+            {!mediaStorage ? "请选择要查看的存储桶。" : mediaLoading ? "正在读取云端文件，列表将持续更新…" : mediaLoadError ? `列表未完整加载，${mediaLoadError}。请点击刷新重试。` : "云端文件已全部读取，新上传的文件排在前面。外站链接和内置预设不会自动上传到存储桶。"}
           </p>
           {#if filteredMediaFiles.length > 0}
             <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
@@ -5920,7 +6126,7 @@ import { browserStorage } from "@utils/browser-storage";
                           alt={customMediaNames[file.key] || file.originalName || file.key}
                           onerror={(e) => {
                             const target = e.currentTarget as HTMLImageElement;
-                            if (file.fallbackUrl && target.src !== file.fallbackUrl) {
+                            if (file.fallbackUrl && target.getAttribute("src") !== file.fallbackUrl) {
                               target.src = file.fallbackUrl;
                             }
                           }}
@@ -5943,7 +6149,7 @@ import { browserStorage } from "@utils/browser-storage";
                       </div>
                     {/if}
                     <span class="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-semibold {file.isPreset ? 'bg-secondary/80 text-on-secondary' : 'bg-primary/80 text-on-primary'} backdrop-blur-xs">
-                      {file.isPreset ? '预设' : 'R2 云端'}
+                      {file.isPreset ? '预设' : '云端文件'}
                     </span>
                     <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[9px] font-mono backdrop-blur-xs">
                       {formatFileSize(file.size)}
@@ -5997,16 +6203,16 @@ import { browserStorage } from "@utils/browser-storage";
                         type="button"
                         onclick={() => copyToClipboard(file.url)}
                         class="text-primary hover:underline text-[11px] font-medium flex items-center gap-1"
-                        title="复制外链"
+                        title="复制站内媒体链接，可粘贴到编辑器中"
                       >
-                        <span>📋 复制 URL</span>
+                        <span>📋 复制站内链接</span>
                       </button>
                       {#if !file.isPreset}
                         <button
                           type="button"
                           onclick={() => deleteMediaFile(file.key)}
                           class="text-error hover:underline text-[11px] font-medium"
-                          title="从 R2 彻底删除"
+                          title="从所属存储桶彻底删除"
                         >
                           删除
                         </button>
@@ -6022,7 +6228,7 @@ import { browserStorage } from "@utils/browser-storage";
             <div class="p-12 text-center rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 space-y-3">
               <span class="text-4xl block">🖼️</span>
               <p class="text-sm font-semibold text-[var(--on-surface)]">暂无匹配的媒体文件</p>
-              <p class="text-xs text-[var(--on-surface-variant)]">点击右上角「上传文件到 R2」，可上传图片、音频及媒体素材</p>
+              <p class="text-xs text-[var(--on-surface-variant)]">点击右上角「上传文件到存储桶」，可上传图片、音频及媒体素材</p>
             </div>
           {/if}
 
@@ -6451,7 +6657,7 @@ bun install
                   </h2>
                   <button
                     type="button"
-                    onclick={() => copyToClipboard('::bilibili[BV1GJ411x7h7]\n\n::youtube[dQw4w9WgXcQ]\n\n::artplayer{src="https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev/video/demo.mp4" title="Shirine 演示视频" preload="auto"}')}
+                    onclick={() => copyToClipboard('::bilibili[BV1GJ411x7h7]\n\n::youtube[dQw4w9WgXcQ]\n\n::artplayer{src="https://example.com/video/demo.mp4" title="Shirine 演示视频" preload="auto"}')}
                     class="px-3 py-1 rounded-lg border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] text-xs text-primary font-medium transition-colors"
                   >
                     📋 复制视频嵌入语法
@@ -6493,7 +6699,7 @@ bun install
                   </h2>
                   <button
                     type="button"
-                    onclick={() => copyToClipboard(':audio-reader[试听《口笛で愛は歌えない》音频片段]{src="https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev/audio/dazbee.mp3"}\n\n::audio[https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev/audio/demo.mp3]{title="心做し" artist="GUMI"}')}
+                    onclick={() => copyToClipboard(':audio-reader[试听《口笛で愛は歌えない》音频片段]{src="/assets/audio/dazbee.mp3"}\n\n::audio[https://example.com/audio/demo.mp3]{title="心做し" artist="GUMI"}')}
                     class="px-3 py-1 rounded-lg border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] text-xs text-primary font-medium transition-colors"
                   >
                     📋 复制音频语法
@@ -6762,14 +6968,14 @@ bun install
                   </h2>
                   <button
                     type="button"
-                    onclick={() => copyToClipboard('::artplayer{src="https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev/video/demo.mp4" title="Shirine 演示视频" preload="auto"}')}
+                    onclick={() => copyToClipboard('::artplayer{src="https://example.com/video/demo.mp4" title="Shirine 演示视频" preload="auto"}')}
                     class="px-3 py-1 rounded-lg border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] text-xs text-primary font-medium transition-colors"
                   >
                     📋 复制 Artplayer 语法
                   </button>
                 </div>
-                <p class="text-xs text-[var(--on-surface-variant)]">Shirine 原生支持接入 R2 直链的 HTML5 原生极速播放器，支持画中画、倍速播放与全屏。</p>
-                <pre class="p-4 rounded-2xl bg-[var(--surface-container-low)] text-xs font-mono overflow-x-auto text-[var(--on-surface)] leading-relaxed"><code>::artplayer&#123;src="https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev/video/demo.mp4" title="Shirine 演示视频" preload="auto"&#125;</code></pre>
+                <p class="text-xs text-[var(--on-surface-variant)]">Shirine 支持播放媒体库中的 R2 / S3 视频，通过站内受保护地址访问，支持画中画、倍速播放与全屏。</p>
+                <pre class="p-4 rounded-2xl bg-[var(--surface-container-low)] text-xs font-mono overflow-x-auto text-[var(--on-surface)] leading-relaxed"><code>::artplayer&#123;src="https://example.com/video/demo.mp4" title="Shirine 演示视频" preload="auto"&#125;</code></pre>
                 <div class="pt-2">
                   <div class="text-[11px] font-semibold text-[var(--on-surface-variant)] mb-2 flex items-center gap-1.5">
                     <span>👁️ 效果预览：</span>
@@ -6778,7 +6984,7 @@ bun install
                     <div class="aspect-video w-full rounded-2xl bg-zinc-900 border border-white/10 flex flex-col justify-between p-3 text-white shadow-md">
                       <div class="flex items-center justify-between text-xs">
                         <span class="font-bold flex items-center gap-1.5">🎬 Shirine 演示视频</span>
-                        <span class="text-[10px] bg-white/20 px-2 py-0.5 rounded">R2 极速流媒体</span>
+                        <span class="text-[10px] bg-white/20 px-2 py-0.5 rounded">媒体库视频</span>
                       </div>
                       <div class="flex items-center justify-center">
                         <div class="w-12 h-12 rounded-full bg-primary text-white flex items-center justify-center text-xl shadow-lg">▶</div>
@@ -6875,15 +7081,15 @@ bun install
                   </h2>
                   <button
                     type="button"
-                    onclick={() => copyToClipboard(':::collapse[❓ 常见问题 1：全站多媒体如何直传 Cloudflare R2？]\n配置 Cloudflare R2 绑定凭证并在 `wrangler.jsonc` 中指定 `PUBLIC_R2_URL`，系统上传的所有图片、音频与预设文件均全量使用 R2 CDN 直链。\n:::\n\n:::collapse[❓ 常见问题 2：为什么管理员无需输入密码或积分即可直读加密内容？]\nShirine 现已全面升级权限流：当检测到当前访客具有管理员身份时，SSR 端自动透传特权直出完整正文！\n:::')}
+                    onclick={() => copyToClipboard(':::collapse[❓ 常见问题 1：如何选择多媒体上传的存储桶？]\n在系统设置的媒体存储桶中添加 R2 或 S3 配置；各上传入口可选择目标桶。文件通过受保护的站内地址访问，请保持存储桶私有。\n:::\n\n:::collapse[❓ 常见问题 2：为什么管理员无需输入密码或积分即可直读加密内容？]\nShirine 现已全面升级权限流：当检测到当前访客具有管理员身份时，SSR 端自动透传特权直出完整正文！\n:::')}
                     class="px-3 py-1 rounded-lg border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] text-xs text-primary font-medium transition-colors"
                   >
                     📋 复制问答语法
                   </button>
                 </div>
                 <p class="text-xs text-[var(--on-surface-variant)]">带有记忆能力的多选项卡，以及可自由折叠展开的手风琴问答列表。</p>
-                <pre class="p-4 rounded-2xl bg-[var(--surface-container-low)] text-xs font-mono overflow-x-auto text-[var(--on-surface)] leading-relaxed"><code>:::collapse[❓ 常见问题 1：全站多媒体如何直传 Cloudflare R2？]
-配置 Cloudflare R2 凭证并在 wrangler.jsonc 中指定 PUBLIC_R2_URL。
+                <pre class="p-4 rounded-2xl bg-[var(--surface-container-low)] text-xs font-mono overflow-x-auto text-[var(--on-surface)] leading-relaxed"><code>:::collapse[❓ 常见问题 1：如何选择多媒体上传的存储桶？]
+在系统设置添加 R2 或 S3 存储，在上传入口选择目标桶。
 :::</code></pre>
                 <div class="pt-2">
                   <div class="text-[11px] font-semibold text-[var(--on-surface-variant)] mb-2 flex items-center gap-1.5">
@@ -6891,8 +7097,8 @@ bun install
                   </div>
                   <div class="p-4 rounded-2xl bg-[var(--surface-container-lowest)] border border-[var(--outline-variant)]/20 space-y-2">
                     <details class="p-3 rounded-xl bg-[var(--surface)] border border-[var(--outline-variant)]/20 text-xs">
-                      <summary class="font-bold text-[var(--on-surface)] cursor-pointer">❓ 全站多媒体如何直传 Cloudflare R2？</summary>
-                      <p class="mt-2 text-[var(--on-surface-variant)] border-t border-[var(--outline-variant)]/10 pt-2">配置 Cloudflare R2 绑定凭证并在 wrangler.jsonc 中指定 PUBLIC_R2_URL 即可。</p>
+                      <summary class="font-bold text-[var(--on-surface)] cursor-pointer">❓ 如何选择多媒体上传的存储桶？</summary>
+                      <p class="mt-2 text-[var(--on-surface-variant)] border-t border-[var(--outline-variant)]/10 pt-2">在系统设置添加 R2 或 S3 存储，在上传入口选择目标桶；文件统一通过站内地址访问。</p>
                     </details>
                   </div>
                 </div>
@@ -7288,13 +7494,19 @@ sequenceDiagram
         <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label class="text-xs font-semibold block mb-1">文章标题 *</label>
-              <input type="text" bind:value={postForm.title} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <label for="post-title" class="text-xs font-semibold block mb-1">文章标题 *</label>
+              <input id="post-title" type="text" bind:value={postForm.title} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
             </div>
             <div>
-              <label class="text-xs font-semibold block mb-1">固定链接别名 Slug (如 hello-shirine)</label>
-              <input type="text" bind:value={postForm.slug} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <label for="post-slug" class="text-xs font-semibold block mb-1">固定链接别名 Slug (如 hello-shirine)</label>
+              <input id="post-slug" type="text" bind:value={postForm.slug} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
             </div>
+          </div>
+          <div>
+            <label for="post-description" class="text-xs font-semibold block mb-1">文章摘要（选填）</label>
+            <textarea id="post-description" bind:value={postForm.description} rows="2"
+              placeholder="用于列表和搜索。留空时，公开文章会自动摘录正文，含登录可见段落的文章除外。"
+              class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none focus:border-primary"></textarea>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -7394,12 +7606,13 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">封面图片 URL (或点击右侧按钮直接上传至 R2)</label>
-            <div class="flex gap-2">
-              <input type="text" bind:value={postForm.image} placeholder="https://..." class="flex-1 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+            <label class="text-xs font-semibold block mb-1">封面图片 URL (或点击右侧按钮直接上传至存储桶)</label>
+            <div class="flex gap-2 flex-wrap min-w-0">
+              <input type="text" bind:value={postForm.image} placeholder="https://..." class="flex-1 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none min-w-0" />
+              <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
               <label class="px-4 py-2 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 shrink-0">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                <span>上传到 R2</span>
+                <span>上传到存储桶</span>
                 <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleFileUpload(e, "postCover")} />
               </label>
             </div>
@@ -7411,10 +7624,15 @@ sequenceDiagram
             {/if}
           </div>
 
+          {#if postForm.id}
+            <DiscussionPolicy target={`post:${postForm.id}`} />
+          {:else}
+            <InitialCommentPolicy bind:value={postCommentPolicy} />
+          {/if}
           <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="text-xs font-semibold">Markdown 正文内容 *</label>
-              <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <label for="post-body" class="text-xs font-semibold">Markdown 正文内容 *</label>
+              <div class="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onclick={() => openAiAssistant("post")}
@@ -7442,7 +7660,17 @@ sequenceDiagram
               </div>
             </div>
             {#if postEditorTab === "edit"}
+              <div class="flex flex-wrap items-center gap-3 mb-2 text-xs">
+                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+                <label class="cursor-pointer px-3 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 focus-within:ring-2">
+                  插入图片
+                  <input class="sr-only" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" onchange={event => uploadEditorImage(event, "post")} />
+                </label>
+                <button type="button" onclick={insertMemberBlock} class="px-3 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20">选中内容设为登录可见</button>
+              </div>
               <textarea
+                id="post-body"
+                bind:this={postContentInput}
                 bind:value={postForm.content}
                 rows="28"
                 placeholder="# 欢迎来到 Shirine 博文..."
@@ -7462,7 +7690,8 @@ sequenceDiagram
 
         <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
           <button onclick={() => (postModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
-          <button onclick={savePost} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">保存并发布</button>
+
+          <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(savePost)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : postForm.draft ? '保存草稿' : '保存并发布'}</button>
         </div>
       </div>
     </div>
@@ -7484,14 +7713,19 @@ sequenceDiagram
         </div>
 
         <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
+          {#if albumForm.id}
+            <DiscussionPolicy target={`album:${albumForm.id}`} />
+          {:else}
+            <InitialCommentPolicy bind:value={albumCommentPolicy} />
+          {/if}
           <div class="grid grid-cols-2 gap-4">
             <div>
-              <label class="text-xs font-semibold block mb-1">相册名称 *</label>
-              <input type="text" bind:value={albumForm.title} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <label for="album-title" class="text-xs font-semibold block mb-1">相册名称 *</label>
+              <input id="album-title" type="text" bind:value={albumForm.title} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
             </div>
             <div>
-              <label class="text-xs font-semibold block mb-1">Slug 别名</label>
-              <input type="text" bind:value={albumForm.slug} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <label for="album-slug" class="text-xs font-semibold block mb-1">Slug 别名</label>
+              <input id="album-slug" type="text" bind:value={albumForm.slug} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
             </div>
           </div>
 
@@ -7502,8 +7736,9 @@ sequenceDiagram
 
           <div>
             <label class="text-xs font-semibold block mb-1">封面图片 URL</label>
-            <div class="flex gap-2">
-              <input type="text" bind:value={albumForm.cover} class="flex-1 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+            <div class="flex gap-2 flex-wrap min-w-0">
+              <input type="text" bind:value={albumForm.cover} class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
               <label class="px-4 py-2 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 shrink-0">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                 <span>上传封面</span>
@@ -7543,7 +7778,7 @@ sequenceDiagram
                 <input
                   type="text"
                   bind:value={albumForm.password}
-                  placeholder="设置访问密码"
+                  placeholder={albumForm.id && editingAlbum?.requiresPassword ? "留空沿用原密码" : "设置访问密码"}
                   class="w-full px-3.5 py-2 rounded-xl border border-rose-500/30 bg-[var(--surface)] text-sm outline-none font-mono"
                 />
               </div>
@@ -7560,11 +7795,12 @@ sequenceDiagram
           {/if}
 
           <div>
-            <div class="flex items-center justify-between mb-1">
+            <div class="flex items-center justify-between mb-1 flex-wrap min-w-0">
               <label class="text-xs font-semibold block">照片地址列表 (每行一张图片 URL)</label>
+              <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
               <label class="px-3 py-1.5 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-colors">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                <span>上传相片到 R2</span>
+                <span>上传相片到所选存储桶</span>
                 <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple class="hidden" onchange={handleAlbumPhotoUpload} />
               </label>
             </div>
@@ -7585,7 +7821,7 @@ sequenceDiagram
 
         <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
           <button onclick={() => (albumModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
-          <button onclick={saveAlbum} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">保存相册</button>
+          <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(saveAlbum)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存相册'}</button>
         </div>
       </div>
     </div>
@@ -7607,6 +7843,7 @@ sequenceDiagram
         </div>
 
         <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
+          {#if editingMoment?.id}<DiscussionPolicy target={`moment:${editingMoment.id}`} />{/if}
           <div>
             <div class="flex items-center justify-between mb-1">
               <label class="text-xs font-semibold">动态正文内容 *</label>
@@ -7678,7 +7915,7 @@ sequenceDiagram
           <div>
             <div class="flex items-center justify-between mb-2 gap-2 flex-wrap">
               <label class="text-xs font-semibold">附带图片列表 ({editMomentForm.photos.length} 张)</label>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap min-w-0">
                 <div class="flex items-center gap-1">
                   <input
                     type="text"
@@ -7695,6 +7932,7 @@ sequenceDiagram
                     添加
                   </button>
                 </div>
+                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                 <label class="text-xs px-3 py-1.5 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5">
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                   <span>上传新图片</span>
@@ -7743,7 +7981,7 @@ sequenceDiagram
 
         <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
           <button onclick={() => (momentModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
-          <button onclick={saveMomentEdit} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">保存修改</button>
+          <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(saveMomentEdit)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存修改'}</button>
         </div>
       </div>
     </div>
@@ -7767,12 +8005,12 @@ sequenceDiagram
         <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label class="text-xs font-semibold block mb-1">页面标题 *</label>
-              <input type="text" bind:value={pageForm.title} placeholder="例如：关于我们" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <label for="page-title" class="text-xs font-semibold block mb-1">页面标题 *</label>
+              <input id="page-title" type="text" bind:value={pageForm.title} placeholder="例如：关于我们" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
             </div>
             <div>
-              <label class="text-xs font-semibold block mb-1">访问路径 (Slug) *</label>
-              <input type="text" bind:value={pageForm.slug} placeholder="例如：about" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono" />
+              <label for="page-slug" class="text-xs font-semibold block mb-1">访问路径 (Slug) *</label>
+              <input id="page-slug" type="text" bind:value={pageForm.slug} placeholder="例如：about" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono" />
             </div>
           </div>
 
@@ -7861,7 +8099,15 @@ sequenceDiagram
             </div>
 
             {#if pageEditorTab === "edit"}
-              <textarea
+              <div class="flex flex-wrap items-center gap-3 mb-2 text-xs">
+                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+                <label class="cursor-pointer px-3 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 focus-within:ring-2">
+                  插入图片
+                  <input class="sr-only" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" onchange={event => uploadEditorImage(event, "page")} />
+                </label>
+              </div>
+              <textarea aria-label="页面正文"
+                bind:this={pageContentInput}
                 bind:value={pageForm.content}
                 rows="14"
                 placeholder="在此输入页面正文 Markdown 内容..."
@@ -7892,7 +8138,7 @@ sequenceDiagram
           </div>
           <div class="flex items-center gap-3">
             <button onclick={() => (pageModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
-            <button onclick={savePage} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">保存页面</button>
+            <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(savePage)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存页面'}</button>
           </div>
         </div>
       </div>
@@ -8301,3 +8547,74 @@ sequenceDiagram
     </div>
   {/if}
 </div>
+
+<style>
+  .admin-toast {
+    pointer-events: none;
+    top: 4.5rem;
+    max-width: min(30rem, 100vw - 2.5rem);
+    overflow-wrap: anywhere;
+  }
+  .admin-record-table td {
+    overflow-wrap: anywhere;
+  }
+  button[aria-busy]:disabled {
+    cursor: progress;
+    opacity: .65;
+  }
+  @media (max-width: 767px) {
+    .admin-record-table td:first-child span:not(.break-all) {
+      flex-shrink: 0;
+    }
+    .admin-record-table td:first-child .break-all {
+      word-break: normal;
+    }
+    .admin-record-table, .admin-record-table tbody {
+      display: block;
+      width: 100%;
+      min-width: 0;
+    }
+    .admin-record-table thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .admin-record-table tbody tr {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .6rem .9rem;
+      padding: 1rem;
+    }
+    .admin-record-table td {
+      padding: 0;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .admin-record-table td:first-child, .admin-record-table td:last-child {
+      flex: 0 0 100%;
+    }
+    .admin-record-table td[data-label]::before {
+      content: attr(data-label);
+      margin-inline-end: .35rem;
+      font-weight: 400;
+      color: var(--on-surface-variant);
+    }
+    .admin-record-table td:last-child:not([colspan]) {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .4rem;
+      text-align: start;
+    }
+    .admin-record-table td button {
+      min-height: 44px;
+      padding: .45rem .9rem;
+      margin: 0;
+      background: var(--surface-container);
+      border-radius: var(--shape-corner-m, 14px);
+    }
+  }
+</style>

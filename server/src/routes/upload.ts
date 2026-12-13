@@ -1,9 +1,10 @@
+import { storageAdapter, storageObjectKey, parseStorageObjectKey, StorageError } from "../core/storage";
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
 import { stripExifFromBuffer } from "../utils/exif";
 import { handleBlobStream } from "../core/blob-handler";
-import { getPublicR2Url } from "../core/r2-config";
+import { encodeMediaKey } from "../core/media-access";
 
 export const uploadRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -114,51 +115,46 @@ function validateAudioMagicBytes(buffer: ArrayBuffer, mime: string): boolean {
   return false;
 }
 
-// GET /api/upload (List files in R2 storage for Media Library)
+// GET /api/upload (List files in the selected media library)
 uploadRouter.get("/", requireAdmin, async (c) => {
-  if (!c.env.STORAGE) {
-    return c.json({ success: false, error: "R2 存储未配置，无法读取媒体库" }, 503);
-  }
   try {
     const options: R2ListOptions & { include: ("httpMetadata" | "customMetadata")[] } = {
       limit: 100, cursor: c.req.query("cursor") || undefined, include: ["httpMetadata", "customMetadata"],
     };
-    const listed = await c.env.STORAGE.list(options);
-    const publicUrlBase = await getPublicR2Url(c.env);
+    const adapter = await storageAdapter(c.env,c.req.query("storage"));
+    const listed = await adapter.bucket.list(options);
     const objects = listed.objects.map((obj) => ({
-      key: obj.key,
+      key: storageObjectKey(adapter.id,obj.key),
       size: obj.size,
       uploaded: obj.uploaded ? new Date(obj.uploaded).toISOString() : new Date().toISOString(),
       httpMetadata: obj.httpMetadata,
       originalName: obj.customMetadata?.originalName || obj.key.split("/").pop() || obj.key,
-      url: `${publicUrlBase}/${obj.key.split("/").map(encodeURIComponent).join("/")}`,
+      url: `/api/blob/${encodeMediaKey(storageObjectKey(adapter.id,obj.key))}`,
     }));
     return c.json({ success: true, objects, cursor: listed.truncated ? listed.cursor : null });
-  } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to list media" }, 500);
+  } catch (err) {
+    return c.json({ success: false, error: err instanceof StorageError ? err.message : "读取媒体库失败" }, err instanceof StorageError ? err.status : 500);
   }
 });
 
-// DELETE /api/upload/:key{.+$} (Delete file from R2)
+// DELETE /api/upload/:key{.+$} (Delete from the original bucket)
 uploadRouter.delete("/:key{.+$}", requireAdmin, async (c) => {
   const key = c.req.param("key");
   if (!key) {
     return c.json({ success: false, error: "Key is required" }, 400);
   }
-  if (!c.env.STORAGE) {
-    return c.json({ success: false, error: "R2 存储未配置，无法删除文件" }, 503);
-  }
   try {
-    await c.env.STORAGE.delete(key);
+    const destination = parseStorageObjectKey(key);
+    const { bucket } = await storageAdapter(c.env,destination.id);
+    await bucket.delete(destination.key);
     return c.json({ success: true });
-  } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete file" }, 500);
+  } catch (err) {
+    return c.json({ success: false, error: err instanceof StorageError ? err.message : "删除媒体文件失败" }, err instanceof StorageError ? err.status : 500);
   }
 });
 
-// POST /api/upload (Upload image/audio to R2 with MIME, magic-byte & size validation)
+// POST /api/upload (Validate MIME, magic bytes and size before writing)
 uploadRouter.post("/", requireAdmin, async (c) => {
-  if (!c.env.STORAGE) return c.json({ success: false, error: "R2 存储未配置，文件未上传，请先配置存储绑定" }, 503);
   try {
     const body = await c.req.parseBody();
     const file = body.file as File | undefined;
@@ -215,17 +211,18 @@ uploadRouter.post("/", requireAdmin, async (c) => {
     const hash = buf2hex(hashBuffer);
     const entropy = crypto.randomUUID().slice(0, 8);
     const prefix = isAudio ? "audio" : "uploads";
-    const key = `${prefix}/${hash}-${entropy}.${safeExt}`;
+    const adapter = await storageAdapter(c.env,typeof body.storage === "string" ? body.storage : undefined);
+    const rawKey = `${prefix}/${hash}-${entropy}.${safeExt}`;
+    const key = storageObjectKey(adapter.id,rawKey);
 
     const originalName = (file.name.split(/[\\/]/).pop() || `file.${safeExt}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200);
-    const stored = await c.env.STORAGE.put(key, fileBuffer, {
+    const stored = await adapter.bucket.put(rawKey, fileBuffer, {
       httpMetadata: { contentType: mime },
       customMetadata: { originalName },
     });
-    if (!stored) return c.json({ success: false, error: "文件未能写入 R2，请重试" }, 503);
+    if (!stored) return c.json({ success: false, error: "文件未能写入存储桶，请重试" }, 503);
 
-    const publicUrlBase = await getPublicR2Url(c.env);
-    const publicUrl = `${publicUrlBase}/${key}`;
+    const publicUrl = `/api/blob/${key}`;
 
     return c.json({
       success: true,
@@ -236,13 +233,12 @@ uploadRouter.post("/", requireAdmin, async (c) => {
       originalName,
       uploaded: stored.uploaded.toISOString(),
     });
-  } catch (err: any) {
-    console.error("Upload error:", err);
-    return c.json({ success: false, error: err.message || "Failed to upload file" }, 500);
+  } catch (err) {
+    return c.json({ success: false, error: err instanceof StorageError ? err.message : "上传文件失败" }, err instanceof StorageError ? err.status : 500);
   }
 });
 
-// GET /api/upload/blob/* (Stream file from R2 using secure ACL check)
+// GET /api/upload/blob/* (Legacy media proxy alias)
 uploadRouter.get("/blob/*", async (c) => {
   return handleBlobStream(c);
 });

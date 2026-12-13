@@ -2,19 +2,19 @@
 /**
  * Shirine Cloudflare Full-Stack Deployment Runner
  *
- * Implements deterministic deployment parity with Rin:
+ * Deployment sequence
  * 1. Resolves Cloudflare API credentials and target environment variables.
  * 2. Ensures D1 database exists (creates on Cloudflare if missing).
  * 3. Dynamically fetches the real Cloudflare D1 database UUID via `wrangler d1 list --json`.
  * 4. Ensures R2 storage bucket exists (creates on Cloudflare if missing).
- * 5. Injects the actual D1 UUID into server configuration (`server/wrangler.jsonc` & `server/wrangler.json`).
+ * 5. Generates an ignored Wrangler configuration without rewriting the tracked template.
  * 6. Executes D1 database schema migration (`./src/db/schema.sql`) non-interactively with `-y`.
  * 7. Deploys the backend Cloudflare Worker (`shirine-server`).
  * 8. Synchronizes production secrets (e.g. JWT_SECRET) if provided.
  * 9. Builds and deploys the frontend Astro application to Cloudflare Pages.
  */
 
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const rootDir = process.cwd();
@@ -32,13 +32,12 @@ const WORKER_NAME = getEnv("WORKER_NAME", "shirine-server");
 const R2_BUCKET_NAME = getEnv("R2_BUCKET_NAME", "shirine-storage");
 const PAGES_NAME = getEnv("PAGES_NAME", "shirine");
 const PUBLIC_API_URL = getEnv("PUBLIC_API_URL", getEnv("API_URL", ""));
-const JWT_SECRET = getEnv("JWT_SECRET", "");
 const PUBLIC_R2_URL = getEnv("PUBLIC_R2_URL", "");
 const D1_DATABASE_ID = getEnv("D1_DATABASE_ID", "");
 const CF_API_TOKEN = getEnv("CLOUDFLARE_API_TOKEN", getEnv("CF_API_TOKEN", ""));
 const CF_ACCOUNT_ID = getEnv("CLOUDFLARE_ACCOUNT_ID", getEnv("CF_ACCOUNT_ID", ""));
 
-// Production secrets aligned with Rin parity
+// Production bindings sent to the Worker secret store.
 const WORKER_SECRET_KEYS = [
   "JWT_SECRET",
   "CF_TURNSTILE_SECRET",
@@ -63,7 +62,7 @@ function checkCredentials(isPrepareOnly = false) {
 }
 
 // Run wrangler with Bun runner
-function runWrangler(args: string[], cwd: string = serverDir): { exitCode: number; stdout: string; stderr: string } {
+function runWrangler(args: string[], cwd: string = serverDir, stdin?: string): { exitCode: number; stdout: string; stderr: string } {
   const envVars = {
     ...process.env,
     ...(CF_API_TOKEN ? { CLOUDFLARE_API_TOKEN: CF_API_TOKEN } : {}),
@@ -72,6 +71,7 @@ function runWrangler(args: string[], cwd: string = serverDir): { exitCode: numbe
 
   const proc = Bun.spawnSync([bunExec, "run", "--cwd", cwd, "wrangler", ...args], {
     env: envVars,
+    ...(stdin !== undefined ? { stdin: Buffer.from(stdin) } : {}),
     cwd,
   });
 
@@ -130,41 +130,33 @@ async function syncWorkerSecrets(workerName: string): Promise<void> {
   }
 
   console.log(`🔐 Synchronizing ${keys.length} worker secret(s) (${keys.join(", ")})...`);
-  const tempFile = path.join(serverDir, ".wrangler-secrets.json");
-  writeFileSync(tempFile, JSON.stringify(secrets, null, 2), "utf-8");
-
-  try {
-    const bulkRes = runWrangler(["secret", "bulk", ".wrangler-secrets.json", "--name", workerName], serverDir);
-    if (bulkRes.exitCode === 0) {
-      console.log(`✅ Synced ${keys.length} worker secret(s) successfully via bulk upload.`);
-    } else {
-      console.warn(`⚠️ Note from secret bulk: ${bulkRes.stderr.trim() || bulkRes.stdout.trim()}`);
-      // Fallback: Individual secret put
-      for (const [k, v] of Object.entries(secrets)) {
-        try {
-          const putProc = Bun.spawnSync([bunExec, "run", "--cwd", serverDir, "wrangler", "secret", "put", k, "--name", workerName], {
-            stdin: Buffer.from(v),
-            env: {
-              ...process.env,
-              ...(CF_API_TOKEN ? { CLOUDFLARE_API_TOKEN: CF_API_TOKEN } : {}),
-              ...(CF_ACCOUNT_ID ? { CLOUDFLARE_ACCOUNT_ID: CF_ACCOUNT_ID } : {}),
-            },
-          });
-          if (putProc.exitCode === 0) {
-            console.log(`  ✅ Synced secret ${k}`);
-          } else {
-            throw new Error(`Failed to synchronize worker secret ${k}`);
-          }
-        } catch (error) { throw error; }
-      }
-    }
-  } finally {
-    if (existsSync(tempFile)) {
-      try {
-        unlinkSync(tempFile);
-      } catch {}
-    }
+  // Pass the payload through stdin. No plaintext secret file or command line argument.
+  const bulk = runWrangler(["secret", "bulk", "--name", workerName], serverDir, JSON.stringify(secrets));
+  if (bulk.exitCode === 0) return;
+  console.warn("Bulk secret upload failed. Retrying each binding individually.");
+  for (const [key, value] of Object.entries(secrets)) {
+    const result = runWrangler(["secret", "put", key, "--name", workerName], serverDir, value);
+    if (result.exitCode !== 0) throw new Error(`Failed to synchronize worker secret ${key}`);
   }
+}
+
+// Discover the former r2.dev host without enabling public access. A site can also
+// have an independent historical custom domain configured in D1 or PUBLIC_R2_URL.
+export async function managedR2Origin(account: string, bucket: string, token: string, request = fetch): Promise<string> {
+  if (!account || !bucket || !token) return "";
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/r2/buckets/${encodeURIComponent(bucket)}/domains/managed`;
+  const response = await request(endpoint, {
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`Could not read the R2 domain (HTTP ${response.status})`);
+  const data = await response.json() as { success?: boolean; result?: { domain?: string; enabled?: boolean } };
+  const host = data.result?.domain;
+  if (!data.success || typeof host !== "string" || !/^pub-[a-z0-9-]+\.r2\.dev$/i.test(host)) {
+    throw new Error("Invalid R2 domain response. Refusing to publish with an unverified storage origin.");
+  }
+  return "https://" + host.toLowerCase();
 }
 
 // 1. Prepare Backend Configuration (D1 creation, UUID discovery, R2 creation, config patch)
@@ -178,7 +170,7 @@ export async function prepareBackendConfig(isPrepareOnly = false): Promise<strin
 
   let resolvedUuid = D1_DATABASE_ID;
 
-  if (!resolvedUuid) {
+  if (!resolvedUuid && !isPrepareOnly) {
     // Attempt to create D1 database if not exists
     console.log(`📦 Checking D1 Database "${DB_NAME}"...`);
     const createResult = runWrangler(["d1", "create", DB_NAME]);
@@ -229,7 +221,7 @@ export async function prepareBackendConfig(isPrepareOnly = false): Promise<strin
   }
 
   // Ensure R2 bucket exists when Cloudflare token is available
-  if (R2_BUCKET_NAME && CF_API_TOKEN) {
+  if (!isPrepareOnly && R2_BUCKET_NAME && CF_API_TOKEN) {
     console.log(`🪣 Checking R2 Bucket "${R2_BUCKET_NAME}"...`);
     const r2Result = runWrangler(["r2", "bucket", "create", R2_BUCKET_NAME]);
     if (r2Result.exitCode === 0) {
@@ -244,58 +236,50 @@ export async function prepareBackendConfig(isPrepareOnly = false): Promise<strin
     }
   }
 
-  // Update server/wrangler.jsonc and server/wrangler.json
-  const wranglerJsoncPath = path.join(serverDir, "wrangler.jsonc");
-  const wranglerJsonPath = path.join(serverDir, "wrangler.json");
+  const template = readFileSync(path.join(serverDir, "wrangler.jsonc"), "utf-8");
+  const config = JSON.parse(stripJsonCommentsAndTrailingCommas(template));
+  const database = config.d1_databases.find((item: any) => item.binding === "DB");
+  const storage = config.r2_buckets.find((item: any) => item.binding === "STORAGE");
+  if (!database || !storage) throw new Error("Expected DB and STORAGE bindings in server/wrangler.jsonc");
+  database.database_id = resolvedUuid || database.database_id;
+  database.database_name = DB_NAME;
+  storage.bucket_name = R2_BUCKET_NAME;
+  config.name = WORKER_NAME;
+  config.vars.PUBLIC_R2_URL = PUBLIC_R2_URL;
+  if (!isPrepareOnly) {
+    config.vars.ENVIRONMENT = "production";
+    delete config.vars.JWT_SECRET;
+    const origin = await managedR2Origin(CF_ACCOUNT_ID, R2_BUCKET_NAME, CF_API_TOKEN);
+    if (origin) config.vars.MANAGED_R2_ORIGIN = origin;
+  }
+  writeFileSync(path.join(serverDir, "wrangler.json"), JSON.stringify(config, null, 2), "utf-8");
+  console.log("Generated server/wrangler.json from the deployment template.");
+  return resolvedUuid;
+}
 
-  if (existsSync(wranglerJsoncPath)) {
-    let content = readFileSync(wranglerJsoncPath, "utf-8");
-
-    if (resolvedUuid) {
-      console.log(`🆔 Injecting resolved D1 UUID: ${resolvedUuid}`);
-      content = content.replace(/"database_id":\s*"[^"]*"/, `"database_id": "${resolvedUuid}"`);
-    } else {
-      console.warn(`⚠️ Warning: Could not resolve Cloudflare D1 UUID. Retaining existing config value.`);
-    }
-
-    if (DB_NAME) {
-      content = content.replace(/"database_name":\s*"[^"]*"/, `"database_name": "${DB_NAME}"`);
-    }
-    if (WORKER_NAME) {
-      content = content.replace(/"name":\s*"[^"]*"/, `"name": "${WORKER_NAME}"`);
-    }
-    if (R2_BUCKET_NAME) {
-      content = content.replace(/"bucket_name":\s*"[^"]*"/, `"bucket_name": "${R2_BUCKET_NAME}"`);
-    }
-    if (PUBLIC_R2_URL) {
-      content = content.replace(/"PUBLIC_R2_URL":\s*"[^"]*"/, `"PUBLIC_R2_URL": "${PUBLIC_R2_URL}"`);
-    }
-
-    writeFileSync(wranglerJsoncPath, content, "utf-8");
-    console.log(`📝 Updated server/wrangler.jsonc successfully.`);
-
-    // Also write a sanitized server/wrangler.json for maximum tool compatibility
-    try {
-      const cleanJson = JSON.parse(stripJsonCommentsAndTrailingCommas(content));
-      if (!isPrepareOnly) {
-        cleanJson.vars = { ...cleanJson.vars, ENVIRONMENT: "production" };
-        // Never redeploy the publicly known development key over a Worker secret.
-        delete cleanJson.vars.JWT_SECRET;
-      }
-      writeFileSync(wranglerJsonPath, JSON.stringify(cleanJson, null, 2), "utf-8");
-      console.log(`📝 Generated server/wrangler.json successfully.`);
-    } catch (error) {
-      // If parsing fails, remove wrangler.json so it does not shadow wrangler.jsonc with stale data
-      if (existsSync(wranglerJsonPath)) {
-        try {
-          unlinkSync(wranglerJsonPath);
-        } catch {}
-      }
-      if (!isPrepareOnly) throw new Error("Invalid backend configuration; refusing production deployment", { cause: error });
+// Wrangler emits one result set per PRAGMA in command order. Fall back to
+// idempotent ALTERs if an older CLI does not report a complete schema.
+export function columnMigrationPlan(commands: string[], inspect: (sql: string) => string): string[] {
+  const entries = commands.map(command => {
+    const match = /^ALTER TABLE (\w+) ADD COLUMN (\w+) /i.exec(command);
+    if (!match) throw new Error("Expected an additive D1 column migration");
+    return { table: match[1], column: match[2], command };
+  });
+  const tables = [...new Set(entries.map(entry => entry.table))];
+  if (!tables.length) return [];
+  const output = inspect(tables.map(table => `PRAGMA table_info("${table}");`).join("\n"));
+  const results = extractJsonArray(output);
+  if (!results || results.length !== tables.length) return commands;
+  const existing = new Set<string>();
+  for (const [i, table] of tables.entries()) {
+    const result = results[i];
+    if (!result?.success || !Array.isArray(result.results) || !result.results.length) return commands;
+    for (const row of result.results) {
+      if (typeof row?.name !== "string") return commands;
+      existing.add(`${table}.${row.name}`);
     }
   }
-
-  return resolvedUuid;
+  return entries.filter(({ table, column }) => !existing.has(`${table}.${column}`)).map(item => item.command);
 }
 
 // 2. Run D1 Database Migration
@@ -321,12 +305,7 @@ export async function migrateDatabase(): Promise<void> {
     console.error(`❌ Migration failed with exit code ${res.exitCode}:`);
     if (res.stdout) console.error(res.stdout.trim());
     if (res.stderr) console.error(res.stderr.trim());
-    // If in CI, do not swallow migration errors unless explicitly specified
-    if (process.env.STRICT_MIGRATION === "true") {
-      process.exit(1);
-    } else {
-      console.warn(`⚠️ Continuing deployment (schema may already be up to date or partly initialized).`);
-    }
+    throw new Error("Required D1 schema migration failed. Deployment stopped before changing the Worker.");
   }
 
   // Ensure existing deployments have all newly added columns
@@ -395,14 +374,23 @@ export async function migrateDatabase(): Promise<void> {
     "ALTER TABLE pages ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;",
     "ALTER TABLE pages ADD COLUMN uid INTEGER REFERENCES users(id) ON DELETE SET NULL;",
   ];
-  for (const cmd of migrationCommands) {
-    try {
-      runWrangler(["d1", "execute", DB_NAME, "--remote", `--command=${cmd}`, "-y"], serverDir);
-    } catch {}
+  const pending = columnMigrationPlan(migrationCommands, command => {
+    const result = runWrangler(["d1", "execute", DB_NAME, "--remote", `--command=${command}`, "--json", "-y"], serverDir);
+    return result.exitCode === 0 ? result.stdout : "";
+  });
+  console.log(`D1 column migrations to check: ${pending.length} of ${migrationCommands.length}`);
+  for (const cmd of pending) {
+    const result = runWrangler(["d1", "execute", DB_NAME, "--remote", `--command=${cmd}`, "-y"], serverDir);
+    if (result.exitCode && !/duplicate column name/i.test(result.stderr + result.stdout)) {
+      throw new Error(`D1 column migration failed. Deployment stopped at ${cmd}`);
+    }
   }
   const profileMigration = runWrangler(["d1", "execute", DB_NAME, "--remote", "--file=./src/db/migrations/20261001-profile-socials.sql", "-y"], serverDir);
   if (profileMigration.exitCode !== 0) throw new Error("Profile social link migration failed; deployment stopped.");
   console.log("✅ Profile social links migration checked.");
+  const hueMigration = runWrangler(["d1", "execute", DB_NAME, "--remote", "--file=./src/db/migrations/20261005-default-hue.sql", "-y"], serverDir);
+  if (hueMigration.exitCode !== 0) throw new Error("Default hue migration failed; deployment stopped.");
+  console.log("✅ Default hue migration checked.");
 }
 
 let detectedWorkerApiUrl = "";
@@ -412,25 +400,14 @@ export async function deployServer(): Promise<void> {
   console.log(`\n⚡ [3/4] Deploying Backend Worker to Cloudflare Workers...`);
 
   checkCredentials(false);
-  await prepareBackendConfig(false);
+  const databaseId = await prepareBackendConfig(false);
+  if (!databaseId || databaseId === "shirine-db-id") {
+    throw new Error("Missing D1 database UUID. Check D1 permissions or set D1_DATABASE_ID.");
+  }
   await migrateDatabase();
 
-  // Fail-fast guard: ensure database_id is not the invalid placeholder
-  const wranglerJsoncPath = path.join(serverDir, "wrangler.jsonc");
-  if (existsSync(wranglerJsoncPath)) {
-    const raw = readFileSync(wranglerJsoncPath, "utf-8");
-    if (raw.includes('"database_id": "shirine-db-id"')) {
-      console.error(`\n❌ [Fatal Deploy Error] Cloudflare D1 database UUID is still configured as placeholder "shirine-db-id".`);
-      console.error(`Cloudflare Workers deployment requires a real 36-character UUID of an existing D1 database.`);
-      console.error(`Please check:`);
-      console.error(`1. CLOUDFLARE_API_TOKEN has 'Workers D1:Edit' permissions so it can create or list the database.`);
-      console.error(`2. Or provide the D1 database UUID explicitly via D1_DATABASE_ID secret or variable in GitHub Actions.\n`);
-      process.exit(1);
-    }
-  }
-
-  console.log(`🚀 Running "wrangler deploy" in ./server ...`);
-  const deployRes = runWrangler(["deploy"], serverDir);
+  console.log("🚀 Running wrangler deploy in ./server ...");
+  const deployRes = runWrangler(["deploy", "--config", "wrangler.json"], serverDir);
 
   if (deployRes.exitCode !== 0) {
     console.error(`❌ Worker deployment failed:`);
@@ -455,7 +432,7 @@ export async function deployServer(): Promise<void> {
     }
   }
 
-  // Bulk synchronize production secrets with Rin parity
+  // Synchronize production secrets after the Worker has been created.
   await syncWorkerSecrets(WORKER_NAME);
 }
 

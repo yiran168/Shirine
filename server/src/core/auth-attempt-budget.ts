@@ -2,10 +2,10 @@ import type { MiddlewareHandler } from "hono";
 import type { Env, Variables } from "../types";
 
 /** Separate IP budgets protect password endpoints even when CAPTCHA is disabled. */
-export function authAttemptBudget(limit: number, seconds: number): MiddlewareHandler<{ Bindings: Env; Variables: Variables }> {
+export function authAttemptBudget(limit: number, seconds: number, scope?: string): MiddlewareHandler<{ Bindings: Env; Variables: Variables }> {
   return async (c, next) => {
     const now = Math.floor(Date.now() / 1000);
-    const input = `${c.env.JWT_SECRET}\0${c.req.path}\0${c.req.header("CF-Connecting-IP") || "local"}`;
+    const input = `${c.env.JWT_SECRET}\0${scope || c.req.path}\0${c.req.header("CF-Connecting-IP") || "local"}`;
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
     const bucket = `password-auth:${Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("")}`;
     try {
@@ -19,7 +19,7 @@ export function authAttemptBudget(limit: number, seconds: number): MiddlewareHan
         return c.json({ success: false, error: "尝试次数过多，请稍后再试", code: "AUTH_RATE_LIMITED" }, 429);
       }
     } catch {
-      return c.json({ success: false, error: "登录安全服务暂时不可用，请稍后再试" }, 503);
+      return c.json({ success: false, error: "请求安全服务暂时不可用，请稍后再试" }, 503);
     }
     await next();
   };

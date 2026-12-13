@@ -113,7 +113,7 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "
 function finish(c: AppContext, target: string, success: boolean, message: string) {
   const nonce = randomValue();
   c.header("Content-Security-Policy", `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`);
-  const script = success ? `try { localStorage.removeItem('shirine_token'); } catch {} history.replaceState(null, '', '/auth/complete'); location.replace(${JSON.stringify(target).replace(/</g, "\\u003c")});` : "";
+  const script = success ? `try { localStorage.removeItem('shirine_token'); localStorage.setItem('shirine-session-change', crypto.randomUUID()); } catch {} history.replaceState(null, '', '/auth/complete'); location.replace(${JSON.stringify(target).replace(/</g, "\\u003c")});` : "";
   return c.html(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shirine · 第三方登录</title><style nonce="${nonce}">body{font:16px system-ui;margin:10vh auto;padding:24px;max-width:480px;line-height:1.8;background:#f4f5fa;color:#24273b}main{border-radius:24px;background:white;padding:32px}a{color:#4856bd}</style></head><body><main><h1>Shirine</h1><p>${escapeHtml(message)}</p><a href="${escapeHtml(target)}">返回原页面</a></main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`, success ? 200 : 400);
 }
 

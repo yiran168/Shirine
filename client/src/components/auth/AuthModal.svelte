@@ -5,7 +5,7 @@
   import EmailVerification from "./EmailVerification.svelte";
   import { smsApi } from "../../services/sms";
   import { authStore } from "../../stores/auth";
-  import { authApi, setToken } from "../../services/api";
+  import { authApi } from "../../services/api";
 
   let username = $state("");
   let email = $state("");
@@ -53,8 +53,7 @@
           turnstileToken: turnstileToken || undefined,
         });
 
-        if (res.success && res.token && res.user) {
-          setToken(res.token);
+        if (res.success && res.user) {
           authStore.setUser(res.user);
           authStore.closeAuthModal();
           resetForm();
@@ -72,8 +71,7 @@
           turnstileToken: turnstileToken || undefined,
         });
 
-        if (res.success && res.token && res.user) {
-          setToken(res.token);
+        if (res.success && res.user) {
           authStore.setUser(res.user);
           authStore.closeAuthModal();
           resetForm();

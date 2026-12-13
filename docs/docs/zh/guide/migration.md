@@ -1,83 +1,41 @@
 # Shirine 升级与迁移指南
 
-本指南旨在指导现有用户顺利升级或迁移至 Shirine 最新版本。
+前台由 Astro SSR 和 Svelte 5 渲染，部署在 Cloudflare Pages。Worker 通过 D1 存储文章、评论、用户、积分及站点设置，通过 R2 绑定或私有 S3 兼容桶读写媒体。
 
----
+## 1. 确认部署目标并备份
 
-## 架构概览
+升级前请备份 D1，记录现有的数据库 ID、Worker 名称、Pages 项目名和 R2 桶名。保留原有的 `JWT_SECRET`。除登录签名外，存储凭据的加密也使用此密钥，直接替换会导致已有凭据无法解密。
 
-Shirine 采用前沿的 Cloudflare 全栈解耦架构：
+在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中核对以下配置。不要将令牌、密码或实际桶域名提交到公开仓库。
 
-- **前端客户端 (Client)**：基于 Astro 5 SSR + Svelte 5，部署于 **Cloudflare Pages**。
-- **后端服务 (Server)**：基于 Cloudflare Workers + Hono + Drizzle ORM，毫秒级冷启动。
-- **数据与存储**：
-  - **Cloudflare D1**：持久化保存文章、动态、相册、用户积分与系统配置。
-  - **Cloudflare R2**：海量多媒体与音乐音频存储，支持自定义公共域名绑定。
+| 设置 | 用途 |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` | 部署 Cloudflare 资源和核验 R2 公共访问状态 |
+| `JWT_SECRET` | 新站使用至少 32 个随机字符，升级时保留原值 |
+| `DB_NAME`、`D1_DATABASE_ID` | 已有站点指定原 D1 数据库，避免指向空库 |
+| `WORKER_NAME`、`PAGES_NAME`、`R2_BUCKET_NAME` | 已有站点沿用原资源名称，变量放在 Actions 的 Variables 中 |
+| `PUBLIC_API_URL` | 可选，独立后端的 HTTPS API 地址。默认采用同源代理和 Worker 服务绑定 |
+| `PUBLIC_R2_URL` | 可选，旧图片曾使用的域名，仅用于识别并转换旧链接 |
+| `CF_TURNSTILE_SECRET` | 可选，Turnstile 私钥。站点密钥和启用状态在后台设置 |
 
----
+## 2. 核对媒体存储
 
-## 升级与迁移步骤
+Worker 使用 `server/wrangler.jsonc` 模板中的 `STORAGE` 绑定。使用独立的私有桶。若桶同时给其他网站提供公开服务，请先分离这些资源。自动部署会在前后端发布成功后关闭并核验目标桶的 [r2.dev 和自定义域名公共访问](https://developers.cloudflare.com/r2/buckets/public-buckets/)。
 
-### 第一步：同步最新代码仓库
+部署脚本通过 [Cloudflare 管理接口](https://developers.cloudflare.com/api/r2/buckets/domains/managed/methods/get/) 读取当前桶的历史域名。旧站如使用过自定义域名，在 **系统设置 → 历史 R2 资源域名** 中填写。浏览器通过站内短期签名地址加载媒体，无需开放源桶。已有对象不会自动复制至新桶。新增 S3 存储和切换上传目标请参阅[评论、局部登录可见与多存储桶](./comments-storage)。
 
-```bash
-git fetch origin
-git checkout main
-git merge origin/main
-```
+## 3. 部署和迁移
 
-### 第二步：数据库结构平滑更新 (D1 Migration)
+将测试通过的代码推送至 `main`，在 GitHub Actions 中确认 **Deploy Shirine** 完成。部署脚本先解析目标 D1 数据库，再执行 `server/src/db/schema.sql`、缺失字段和一次性配置迁移。只执行建表 SQL 会遗漏旧表的字段更新。
 
-Shirine 的数据库表结构定义位于 `server/src/db/schema.sql`，具备严格的幂等性（包含 `IF NOT EXISTS` 与安全索引约束）。
-
-运行以下命令将最新数据表同步至生产环境 D1 数据库：
+如需在已配置上述环境变量的终端手工部署，请从项目根目录运行以下命令。
 
 ```bash
-cd server
-# 登录 Cloudflare 认证
-npx wrangler login
-
-# 执行 SQL 模式同步至远程 D1 数据库
-npx wrangler d1 execute DB --remote --file=./src/db/schema.sql
+bun install --frozen-lockfile
+bun run check
+bun test
+bun run deploy
+bun scripts/secure-r2.mjs
 ```
 
-> **提示**：若已有旧版本数据，幂等 SQL 会自动新增缺失的数据表（如 `users`, `points_ledger`, `site_configs`, `system_configs` 等）而不破坏已有文章记录。
-
-### 第三步：配置 R2 对象存储与跨域 (CORS)
-
-如需启用自定义音乐和图床附件直传：
-
-1. 在 Cloudflare Dashboard 中创建 R2 存储桶（例如 `shirine-media`）。
-2. 在 `server/wrangler.toml` 中绑定 R2：
-   ```toml
-   [[r2_buckets]]
-   binding = "MEDIA_BUCKET"
-   bucket_name = "shirine-media"
-   ```
-3. 在管理后台 **「系统设置」** 中填写您解析至 R2 的自定义公共域名（如 `https://pub-xxxx.r2.dev` 或自定义二级域名），保存后全站图片与音频即刻生效。
-
-### 第四步：环境变量检查
-
-确保您的 GitHub Actions 或 Cloudflare 环境变量已配置以下核心项：
-
-| 变量名 | 必填 | 说明 |
-| :--- | :--- | :--- |
-| `JWT_SECRET` | 是 | 用于管理员与用户身份签名的安全密钥（建议 32 位以上随机字符） |
-| `PUBLIC_API_URL` | 是 | 生产环境前端访问后端 API 的公开绝对地址（如 `https://api.yourdomain.com`） |
-| `PUBLIC_R2_URL` | 否 | R2 存储桶公共访问域名 |
-| `TURNSTILE_SITE_KEY` | 否 | Cloudflare Turnstile 人机验证公钥 |
-| `TURNSTILE_SECRET_KEY` | 否 | Cloudflare Turnstile 人机验证私钥 |
-
-### 第五步：部署前端与后端
-
-运行根目录部署脚本或通过 GitHub Actions 自动化触发：
-
-```bash
-# 部署后端 Worker
-cd server && bun run deploy
-
-# 构建并部署前端 Pages
-cd ../client && bun run build
-```
-
-升级完成后，进入 `/admin` 管理后台，检查全站外观、音乐曲目与 Live2D 看板娘配置。
+最后一条命令将关闭目标桶的公共访问，运行前请确认桶名。升级后检查首页和后台，查看历史图片、音乐和受保护的相册，确认评论权限与媒体库目标。旧默认色相 315 或 320 一次性迁移到 240，其他自定义值保留。

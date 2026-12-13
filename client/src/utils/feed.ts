@@ -1,3 +1,4 @@
+import { memberContent } from "../../../shared/member-content";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { getPublishedInstant, getUpdatedInstant } from "@utils/content-date";
@@ -62,7 +63,7 @@ export function stripInvalidXmlChars(str: string): string {
 export async function getFeedPosts(site: URL): Promise<FeedPostItem[]> {
 	const blog = await getSortedPosts();
 
-	return blog.map((post) => {
+	return blog.filter(post => !post.data.draft).map((post) => {
 		const isEncrypted = isEncryptedPost(post.data);
 		const permissionType = (post.data as any).permissionType || "public";
 		const isProtected = isEncrypted || permissionType !== "public";
@@ -80,7 +81,7 @@ export async function getFeedPosts(site: URL): Promise<FeedPostItem[]> {
 			const contentToRender = isMdx
 				? sanitizeMdxForFeed(rawContent) || post.data.description || ""
 				: rawContent;
-			const cleanedContent = stripInvalidXmlChars(contentToRender);
+			const cleanedContent = stripInvalidXmlChars(memberContent(contentToRender, false));
 			contentHtml = sanitizeHtml(parser.render(cleanedContent), {
 				allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
 			});
@@ -99,7 +100,7 @@ export async function getFeedPosts(site: URL): Promise<FeedPostItem[]> {
 			description:
 				isProtected && post.data.hideHomeContent
 					? i18n(I18nKey.postEncryptedSummary)
-					: post.data.description || "",
+					: memberContent(post.data.description || "", false),
 			contentHtml,
 			category: post.data.category || undefined,
 			tags: post.data.tags || [],

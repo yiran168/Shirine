@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { eq, desc, and, sql, inArray } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAuth, requireAdmin } from "../core/middleware";
+import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signAlbumGrant, verifyAlbumGrant } from "../core/auth";
 import type { AlbumIndexDto, AlbumDetailDto, AlbumPhotoDto } from "../types/dto";
 
@@ -30,7 +31,7 @@ function extractAlbumGrant(c: any, albumId: number): string | undefined {
 }
 
 // Every entry point applies all configured access requirements.
-async function albumAccess(c: any, album: typeof schema.albums.$inferSelect, unlockedIds?: Set<number>, passwordVerified = false) {
+export async function albumAccess(c: any, album: typeof schema.albums.$inferSelect, unlockedIds?: Set<number>, passwordVerified = false) {
   const user = c.get("user");
   const privileged = user && (user.role === "admin" || user.role === "superadmin" || user.id === album.uid);
   const hasPassword = album.permissionType === "password" || album.encrypted === 1 || Boolean(album.password);
@@ -64,7 +65,7 @@ albumsRouter.get("/", async (c) => {
 
     const allAlbums = await db.query.albums.findMany({
       where: !isAdmin ? eq(schema.albums.draft, 0) : undefined,
-      orderBy: [desc(schema.albums.createdAt)],
+      orderBy: [desc(schema.albums.createdAt), desc(schema.albums.id)],
     });
 
     if (allAlbums.length === 0) {
@@ -80,15 +81,14 @@ albumsRouter.get("/", async (c) => {
       unlockedAlbumIds = new Set(userUnlocks.map((u) => u.albumId));
     }
 
-    // Eliminate N+1 query: fetch photo counts in a single batch query (#46)
-    const albumIds = allAlbums.map((a) => a.id);
+    // Group by the indexed foreign key. Binding every album ID hits D1's
+    // parameter limit on large libraries. Only visible albums are mapped below.
     const photoCountRows = await db
       .select({
         albumId: schema.albumPhotos.albumId,
         count: sql<number>`count(*)`,
       })
       .from(schema.albumPhotos)
-      .where(inArray(schema.albumPhotos.albumId, albumIds))
       .groupBy(schema.albumPhotos.albumId);
 
     const countMap = new Map<number, number>();
@@ -129,7 +129,7 @@ albumsRouter.get("/", async (c) => {
 
     return c.json({ success: true, data: albumsWithPerms });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch albums" }, 500);
+    return c.json({ success: false, error: "Failed to fetch albums" }, 500);
   }
 });
 
@@ -174,14 +174,6 @@ albumsRouter.get("/:id", async (c) => {
       userPoints = u?.points ?? 0;
     }
 
-    // Get total photo count regardless of unlock status (#10)
-    const countRes = await c.env.DB.prepare(
-      "SELECT COUNT(*) as total FROM album_photos WHERE album_id = ?"
-    )
-      .bind(album.id)
-      .first<{ total: number }>();
-    const totalPhotoCount = countRes?.total ?? 0;
-
     // Get photos only if unlocked
     let photos: AlbumPhotoDto[] = [];
     if (isUnlocked) {
@@ -210,6 +202,10 @@ albumsRouter.get("/:id", async (c) => {
         };
       });
     }
+
+    const totalPhotoCount = isUnlocked ? photos.length : (await c.env.DB.prepare(
+      "SELECT COUNT(*) as total FROM album_photos WHERE album_id = ?"
+    ).bind(album.id).first<{ total: number }>())?.total ?? 0;
 
     const albumDetail: AlbumDetailDto = {
       id: album.id,
@@ -243,7 +239,7 @@ albumsRouter.get("/:id", async (c) => {
       album: albumDetail, // Backward compatibility alias (#13)
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch album" }, 500);
+    return c.json({ success: false, error: "Failed to fetch album" }, 500);
   }
 });
 
@@ -473,7 +469,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       photos,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to unlock album" }, 500);
+    return c.json({ success: false, error: "Failed to unlock album" }, 500);
   }
 });
 
@@ -579,7 +575,7 @@ albumsRouter.post("/:id/password/verify", async (c) => {
       photos,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Password verification failed" }, 500);
+    return c.json({ success: false, error: "Password verification failed" }, 500);
   }
 });
 
@@ -602,8 +598,15 @@ albumsRouter.post("/", requireAdmin, async (c) => {
       passwordHint = "",
       draft = false,
       photos = [],
+      commentPolicy,
     } = body;
 
+    if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
+      return c.json({ success: false, error: "评论权限无效" }, 400);
+    }
+    if (permissionType === "password" && !(typeof password === "string" && password.trim())) {
+      return c.json({ success: false, error: "请先设置相册访问密码" }, 400);
+    }
     if (!title || typeof title !== "string" || !title.trim()) {
       return c.json({ success: false, error: "Title is required" }, 400);
     }
@@ -639,6 +642,9 @@ albumsRouter.post("/", requireAdmin, async (c) => {
     const createAlbum = async () => {
       const insert = db.insert(schema.albums).values(valuesToInsert).toSQL();
       const statements = [c.env.DB.prepare(insert.sql).bind(...insert.params)];
+      if (commentPolicy !== undefined) {
+        statements.push(initialDiscussion(c.env.DB, "album", commentPolicy));
+      }
       for (const [i, p] of (Array.isArray(photos) ? photos : []).entries()) {
         const photoUrl = typeof p === "string" ? p : p?.src || p?.url;
         if (typeof photoUrl !== "string" || !photoUrl.trim()) continue;
@@ -650,6 +656,7 @@ albumsRouter.post("/", requireAdmin, async (c) => {
           alt: typeof p === "object" ? String(p.alt || "") : "",
           title: typeof p === "object" ? String(p.title || "") : "",
           description: typeof p === "object" ? String(p.description || "") : "",
+          tags: JSON.stringify(Array.isArray(p?.tags) ? p.tags : []),
           sortOrder: i,
         }).toSQL();
         statements.push(c.env.DB.prepare(photo.sql).bind(...photo.params));
@@ -676,7 +683,7 @@ albumsRouter.post("/", requireAdmin, async (c) => {
       album: newAlbum,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to create album" }, 500);
+    return c.json({ success: false, error: "Failed to create album" }, 500);
   }
 });
 
@@ -733,6 +740,9 @@ albumsRouter.put("/:id", requireAdmin, async (c) => {
       updates.requiredPoints = Math.max(0, parseInt(body.requiredPoints) || 0);
     }
     if (body.draft !== undefined) updates.draft = body.draft ? 1 : 0;
+    if ((updates.permissionType ?? existing.permissionType) === "password" && !(updates.password ?? existing.password)) {
+      return c.json({ success: false, error: "请先设置相册访问密码" }, 400);
+    }
 
     // Replace metadata and photos in one transaction: a failed insert must
     // never erase the previous gallery or leave a partially saved album.
@@ -751,6 +761,7 @@ albumsRouter.put("/:id", requireAdmin, async (c) => {
             alt: typeof p === "object" ? String(p.alt || "") : "",
             title: typeof p === "object" ? String(p.title || "") : "",
             description: typeof p === "object" ? String(p.description || "") : "",
+            tags: JSON.stringify(Array.isArray(p?.tags) ? p.tags : []),
             sortOrder: i,
           }));
         }
@@ -777,7 +788,7 @@ albumsRouter.put("/:id", requireAdmin, async (c) => {
       album: updated,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to update album" }, 500);
+    return c.json({ success: false, error: "Failed to update album" }, 500);
   }
 });
 
@@ -800,7 +811,7 @@ albumsRouter.delete("/:id", requireAdmin, async (c) => {
     await db.delete(schema.albums).where(eq(schema.albums.id, id));
     return c.json({ success: true, message: "Album deleted successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete album" }, 500);
+    return c.json({ success: false, error: "Failed to delete album" }, 500);
   }
 });
 
@@ -836,13 +847,14 @@ albumsRouter.post("/:id/photos", requireAdmin, async (c) => {
         alt: alt?.trim() || title?.trim() || "",
         title: title?.trim() || "",
         description: description?.trim() || "",
+        tags: JSON.stringify(Array.isArray(body.tags) ? body.tags : []),
         sortOrder: parseInt(sortOrder) || 0,
       })
       .returning();
 
     return c.json({ success: true, data: inserted[0], photo: inserted[0] });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to add photo" }, 500);
+    return c.json({ success: false, error: "Failed to add photo" }, 500);
   }
 });
 
@@ -865,6 +877,6 @@ albumsRouter.delete("/photos/:photoId", requireAdmin, async (c) => {
     await db.delete(schema.albumPhotos).where(eq(schema.albumPhotos.id, photoId));
     return c.json({ success: true, message: "Photo deleted successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete photo" }, 500);
+    return c.json({ success: false, error: "Failed to delete photo" }, 500);
   }
 });

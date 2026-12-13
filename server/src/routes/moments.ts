@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, count } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAdmin } from "../core/middleware";
+import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import type { MomentDto, MomentImageDto } from "../types/dto";
 
 export const momentsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -37,11 +38,15 @@ momentsRouter.get("/", async (c) => {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);
+    if (c.req.query("view") === "count") {
+      const [row] = await db.select({ total: count() }).from(schema.moments).where(eq(schema.moments.draft, 0));
+      return c.json({ success: true, total: row.total });
+    }
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
     const allMoments = await db.query.moments.findMany({
       where: !isAdmin ? eq(schema.moments.draft, 0) : undefined,
-      orderBy: [desc(schema.moments.pinned), desc(schema.moments.createdAt)],
+      orderBy: [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)],
     });
 
     const formatted: MomentDto[] = allMoments.map((m) => {
@@ -68,7 +73,7 @@ momentsRouter.get("/", async (c) => {
 
     return c.json({ success: true, data: formatted });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch moments" }, 500);
+    return c.json({ success: false, error: "Failed to fetch moments" }, 500);
   }
 });
 
@@ -87,7 +92,11 @@ momentsRouter.post("/", requireAdmin, async (c) => {
     const rawImages = images || photos || [];
     const normalizedImages = normalizeMomentImages(rawImages);
 
-    const inserted = await db
+    const { commentPolicy } = body;
+    if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
+      return c.json({ success: false, error: "评论权限无效" }, 400);
+    }
+    const insert = db
       .insert(schema.moments)
       .values({
         content: content.trim(),
@@ -98,16 +107,26 @@ momentsRouter.post("/", requireAdmin, async (c) => {
         pinned: pinned ? 1 : 0,
         draft: draft ? 1 : 0,
         uid: user.id,
-      })
-      .returning();
+      });
+    let moment;
+    if (commentPolicy === undefined) {
+      [moment] = await insert.returning();
+    } else {
+      const query = insert.toSQL();
+      const [created] = await c.env.DB.batch([
+        c.env.DB.prepare(query.sql).bind(...query.params),
+        initialDiscussion(c.env.DB, "moment", commentPolicy),
+      ]);
+      moment = await db.query.moments.findFirst({ where: eq(schema.moments.id, created.meta.last_row_id) });
+    }
 
     return c.json({
       success: true,
-      data: inserted[0],
-      moment: inserted[0],
+      data: moment,
+      moment,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to create moment" }, 500);
+    return c.json({ success: false, error: "Failed to create moment" }, 500);
   }
 });
 
@@ -157,7 +176,7 @@ momentsRouter.put("/:id", requireAdmin, async (c) => {
       moment: updated[0],
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to update moment" }, 500);
+    return c.json({ success: false, error: "Failed to update moment" }, 500);
   }
 });
 
@@ -180,6 +199,6 @@ momentsRouter.delete("/:id", requireAdmin, async (c) => {
     await db.delete(schema.moments).where(eq(schema.moments.id, id));
     return c.json({ success: true, message: "Moment deleted successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete moment" }, 500);
+    return c.json({ success: false, error: "Failed to delete moment" }, 500);
   }
 });

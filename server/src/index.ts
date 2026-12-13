@@ -18,17 +18,23 @@ import { friendsRouter } from "./routes/friends";
 import { trimTrailingSlash } from "hono/trailing-slash";
 import { configRouter } from "./routes/config";
 import { adminRouter } from "./routes/admin";
-import { uploadRouter, getPublicR2Url } from "./routes/upload";
+import { uploadRouter } from "./routes/upload";
+import { mediaOrigins } from "./core/r2-config";
 import { protectMediaUrls, canonicalizeMediaInput, verifyMediaSignature, signedMediaUrl } from "./core/media-access";
 import { musicRouter } from "./routes/music";
+import { discussionsRouter } from "./routes/discussions";
+import { storageRouter } from "./routes/storage";
+import { filterPostPayload } from "../../shared/member-content";
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+const isMediaStream = (path: string) => /^\/api\/(?:upload\/)?blob\//.test(path);
 
 // Global Middlewares
 app.use(trimTrailingSlash());
 app.use("*", async (c, next) => {
-  // Authorization callbacks contain one-time codes; never include them in logs.
-  if (c.req.path.startsWith("/api/auth/oauth/")) return next();
+  // Keep OAuth codes, signed media URLs and their renewal requests out of logs.
+  const path = c.req.path;
+  if (path.startsWith("/api/auth/oauth/") || isMediaStream(path) || path === "/api/media/refresh") return next();
   return logger()(c, next);
 });
 app.use(
@@ -38,7 +44,9 @@ app.use(
       if (!origin) return "*";
       try {
         const originUrl = new URL(origin);
-        if (originUrl.hostname === "localhost" || originUrl.hostname === "127.0.0.1" || originUrl.hostname === "::1") {
+        if (c.env.ENVIRONMENT !== "production" &&
+            ["localhost", "127.0.0.1", "[::1]"].includes(new URL(c.req.url).hostname) &&
+            ["localhost", "127.0.0.1", "[::1]"].includes(originUrl.hostname)) {
           return origin;
         }
         const allowed = c.env.ALLOWED_ORIGINS
@@ -51,7 +59,7 @@ app.use(
       return "";
     },
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Post-Grant"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Post-Grant", "X-Shirine-Session"],
     credentials: true,
   })
 );
@@ -80,7 +88,7 @@ app.use("/api/*", authMiddleware);
 app.use("/api/*", async (c, next) => {
   const upload = c.req.method === "POST" && c.req.path === "/api/upload";
   const limit = bodyLimit({
-    maxSize: upload ? 51 * 1024 * 1024 : 10 * 1024 * 1024,
+    maxSize: upload ? 51 * 1024 * 1024 : c.req.path.startsWith("/api/discussions") ? 16 * 1024 : 10 * 1024 * 1024,
     onError: c => c.json({ success: false, error: "Payload Too Large" }, 413),
   });
   if (upload) return requireAdmin(c, async () => {
@@ -97,14 +105,26 @@ app.use("/api/*", async (c, next) => {
     c.req.json = async () => canonicalizeMediaInput(await readJson());
   }
   await next();
-  if (!c.res.headers.get("content-type")?.includes("application/json")) return;
+  // An uploaded JSON file is an opaque stream. Rewriting it could both corrupt
+  // its bytes and buffer a large response that should never be parsed here.
+  if (isMediaStream(c.req.path) || !c.res.headers.get("content-type")?.includes("application/json")) return;
   c.header("Cache-Control", "private, no-store");
+  if (c.req.path === "/api/media/refresh") return;
   const body = await c.res.clone().text();
-  if (!body.includes("http") && !body.includes("/api/blob/") && !body.includes("/api/upload/blob/") && !body.includes("avatar_")) return;
-  const base = await getPublicR2Url(c.env);
   const user = c.get("user");
-  const data = await protectMediaUrls(JSON.parse(body), [base, c.env.PUBLIC_R2_URL || "", "https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev"], c.env, user?.role === "admin" || user?.role === "superadmin");
-  c.res = new Response(JSON.stringify(data), { status: c.res.status, headers: c.res.headers });
+  const admin = user?.role === "admin" || user?.role === "superadmin";
+  const filterMembers = !admin && /^\/api\/posts(?:\/|$)/.test(c.req.path) && body.includes(":::");
+  const signMedia = body.includes("http") || body.includes("/api/blob/") || body.includes("/api/upload/blob/") || body.includes("avatar_") || body.includes("publicR2Url");
+  if (!filterMembers && !signMedia) return;
+
+  let data: unknown = JSON.parse(body);
+  if (filterMembers) data = filterPostPayload(data, Boolean(user));
+  if (signMedia) {
+    data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, admin);
+  }
+  const headers = new Headers(c.res.headers);
+  headers.delete("Content-Length");
+  c.res = new Response(JSON.stringify(data), { status: c.res.status, headers });
 });
 
 // Health Check
@@ -132,13 +152,21 @@ app.route("/api/config", configRouter);
 app.route("/api/admin", adminRouter);
 app.route("/api/upload", uploadRouter);
 app.route("/api/music", musicRouter);
+app.route("/api/discussions", discussionsRouter);
+app.route("/api/storage", storageRouter);
 // Renew images on long-open pages. The signature is only a hotlink guard;
 // handleBlobStream rechecks the user's permissions before reading any object.
 app.post("/api/media/refresh", async c => {
   if (c.req.header("Sec-Fetch-Site") !== "same-origin") return c.json({ success: false }, 403);
-  const url = new URL(c.req.query("url") || "/", "https://media.invalid");
-  if (!url.pathname.startsWith("/api/blob/")) return c.json({ success: false }, 400);
-  const key = decodeURIComponent(url.pathname.slice("/api/blob/".length));
+  let url: URL;
+  let key: string;
+  try {
+    url = new URL(c.req.query("url") || "/", "https://media.invalid");
+    if (!url.pathname.startsWith("/api/blob/")) return c.json({ success: false }, 400);
+    key = decodeURIComponent(url.pathname.slice("/api/blob/".length));
+  } catch {
+    return c.json({ success: false }, 400);
+  }
   if (!await verifyMediaSignature(key, url, c.env, true)) return c.json({ success: false }, 403);
   return c.json({ success: true, url: await signedMediaUrl(key, c.env) });
 });
@@ -151,11 +179,11 @@ app.notFound((c) => {
 
 // Error Handler
 app.onError((err, c) => {
-  console.error("Server uncaught exception:", err);
+  console.error("Server uncaught exception:", err.name);
   return c.json(
     {
       success: false,
-      error: err.message || "Internal Server Error",
+      error: "Internal Server Error",
     },
     500
   );

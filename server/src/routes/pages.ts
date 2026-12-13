@@ -8,6 +8,8 @@ import { ensureD1Schema } from "../db/migrate";
 
 export const pagesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+const MANAGED_SLUGS = new Set(["skills", "projects", "devices"]);
+
 const RESERVED_SLUGS = new Set([
   "admin",
   "api",
@@ -26,9 +28,7 @@ const RESERVED_SLUGS = new Set([
   "timeline",
   "anime",
   "compass",
-  "skills",
-  "projects",
-  "devices",
+  ...MANAGED_SLUGS,
 ]);
 
 // List all pages
@@ -38,14 +38,24 @@ pagesRouter.get("/", async (c) => {
     const db = getDb(c.env.DB);
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
+    // Navigation is public, including when rendered on behalf of an administrator.
+    if (c.req.query("view") === "navigation") {
+      const items = await db.query.pages.findMany({
+        columns: { slug: true, title: true, icon: true },
+        where: eq(schema.pages.draft, 0),
+        orderBy: [desc(schema.pages.createdAt), desc(schema.pages.id)],
+      });
+      return c.json({ success: true, data: items.filter((p) => !MANAGED_SLUGS.has(p.slug)) });
+    }
+
     const allPages = await db.query.pages.findMany({
       where: !isAdmin ? eq(schema.pages.draft, 0) : undefined,
-      orderBy: [desc(schema.pages.createdAt)],
+      orderBy: [desc(schema.pages.createdAt), desc(schema.pages.id)],
     });
 
     // Dedicated feature managers own these routes. Keep legacy rows intact,
     // but do not advertise a second editor or duplicate navigation entry.
-    const formatted: (PageDto & { status?: string })[] = allPages.filter((p) => !["skills", "projects", "devices"].includes(p.slug)).map((p) => ({
+    const formatted: (PageDto & { status?: string })[] = allPages.filter((p) => !MANAGED_SLUGS.has(p.slug)).map((p) => ({
       id: p.id,
       slug: p.slug,
       title: p.title,
@@ -59,7 +69,7 @@ pagesRouter.get("/", async (c) => {
 
     return c.json({ success: true, data: formatted });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch pages" }, 500);
+    return c.json({ success: false, error: "Failed to fetch pages" }, 500);
   }
 });
 
@@ -100,7 +110,7 @@ pagesRouter.get("/:slug", async (c) => {
       page: pageDto,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch page" }, 500);
+    return c.json({ success: false, error: "Failed to fetch page" }, 500);
   }
 });
 
@@ -164,7 +174,7 @@ pagesRouter.post("/", requireAdmin, async (c) => {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "Page slug already exists" }, 409);
     }
-    return c.json({ success: false, error: err.message || "Failed to create page" }, 500);
+    return c.json({ success: false, error: "Failed to create page" }, 500);
   }
 });
 
@@ -230,7 +240,7 @@ pagesRouter.put("/:idOrSlug", requireAdmin, async (c) => {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "Page slug already exists" }, 409);
     }
-    return c.json({ success: false, error: err.message || "Failed to update page" }, 500);
+    return c.json({ success: false, error: "Failed to update page" }, 500);
   }
 });
 
@@ -263,6 +273,6 @@ pagesRouter.delete("/:idOrSlug", requireAdmin, async (c) => {
     await db.delete(schema.pages).where(eq(schema.pages.id, existing.id));
     return c.json({ success: true, message: "Page deleted successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete page" }, 500);
+    return c.json({ success: false, error: "Failed to delete page" }, 500);
   }
 });

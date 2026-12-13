@@ -18,7 +18,7 @@ function walk(dir) {
     return entry.isDirectory() ? walk(target) : extensions.has(path.extname(target)) ? [target] : [];
   });
 }
-const paths = ["client/src", "client/public", "server/src", "docs/theme", "docs/docs", "scripts", "test", ".github"].flatMap(p => walk(path.join(root, p)));
+const paths = ["client/src", "client/public", "server/src", "shared", "docs/theme", "docs/docs", "scripts", "test", ".github"].flatMap(p => walk(path.join(root, p)));
 for (const dir of ["", "client", "server", "docs"]) {
   paths.push(...fs.readdirSync(path.join(root, dir), { withFileTypes: true }).filter(e => e.isFile() && extensions.has(path.extname(e.name))).map(e => path.join(root, dir, e.name)));
 }

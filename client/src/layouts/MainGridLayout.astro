@@ -8,6 +8,8 @@ import RouteProgress from "@components/organisms/RouteProgress.svelte";
 import SideBar from "@components/organisms/SideBar.astro";
 import SiteNavigationDrawer from "@components/organisms/SiteNavigationDrawer.svelte";
 import TopAppBar from "@components/organisms/TopAppBar.astro";
+import { getNavigationPages } from "@utils/content-utils";
+import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import {
 	generateGridClasses,
 	generateMainContentClasses,
@@ -54,6 +56,11 @@ const {
 	hasComments,
 } = Astro.props;
 
+const [{ site }, navigationPages] = await Promise.all([
+	getDynamicSiteConfig(Astro.request),
+	getNavigationPages(Astro.request),
+]);
+
 // 响应式侧栏配置（数据驱动布局）
 const sidebarResponsive = getResponsiveSidebarConfig();
 const gridClasses = generateGridClasses(sidebarResponsive);
@@ -69,7 +76,7 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 <slot slot="head" name="head"></slot>
 <header id="top-row" class="z-50 pointer-events-none relative transition-all duration-700 max-w-[var(--page-width)] px-0 md:px-4 mx-auto" class:list={[""]}>
     <div id="navbar-wrapper" class="pointer-events-auto sticky top-0 transition-all">
-        <TopAppBar></TopAppBar>
+        <TopAppBar pages={navigationPages} />
     </div>
 </header>
 
@@ -121,7 +128,7 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
     </div>
 </div>
 
-<SiteNavigationDrawer client:load />
+<SiteNavigationDrawer client:load pages={navigationPages} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />
 {contextMenuConfig.enable && (
 	<ContextMenu
 		actions={contextMenuConfig.actions}

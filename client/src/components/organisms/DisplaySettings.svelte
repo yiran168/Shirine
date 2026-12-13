@@ -117,11 +117,27 @@ const textureOptions: {
 	},
 ];
 
-// 明暗切换时重算色卡（LightDarkSwitch 改 <html> 的 class）
+// Keep the active scheme immediate. Generate the nine previews only while visible.
+let panelVisible = $state(false);
+let previewHue = $state(0);
+$effect(() => {
+	if (!panelVisible) return;
+	const next = hue;
+	const frame = requestAnimationFrame(() => { previewHue = next; });
+	return () => cancelAnimationFrame(frame);
+});
+
 onMount(() => {
-	const observer = new MutationObserver(() => {
+	const panel = document.getElementById("display-setting");
+	function syncVisibility() {
+		const visible = Boolean(panel && !panel.classList.contains("float-panel-closed"));
+		if (visible && !panelVisible) previewHue = hue;
+		panelVisible = visible;
 		dark = document.documentElement.classList.contains("dark");
-	});
+	}
+	syncVisibility();
+	const observer = new MutationObserver(syncVisibility);
+	if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["class"] });
 	observer.observe(document.documentElement, {
 		attributes: true,
 		attributeFilter: ["class"],
@@ -230,11 +246,11 @@ const currentColor = $derived(styleColors(style, hue, dark, spec).primary);
 
 /** 9 个风格的色卡预览（3×3 网格） */
 const stylePreviews = $derived(
-	MC_STYLES.map((s) => ({
+	panelVisible ? MC_STYLES.map((s) => ({
 		style: s,
 		label: i18n(styleKey(s)),
-		colors: styleColors(s, hue, dark, spec),
-	})),
+		colors: styleColors(s, previewHue, dark, spec),
+	})) : [],
 );
 </script>
 

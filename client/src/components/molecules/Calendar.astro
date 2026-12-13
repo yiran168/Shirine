@@ -27,7 +27,7 @@ const startOfWeek = Astro.props.widget?.startOfWeek ?? "mon";
 // siteConfig.lang 形如 zh_CN / en：替换为 BCP47 供 Intl 使用
 const locale = siteConfig.lang.replace("_", "-");
 
-const { postsByDate, activeMonths } = await getCalendarData();
+const { postsByDate, activeMonths } = await getCalendarData(Astro.request);
 ---
 
 <WidgetLayout name={i18n(I18nKey.calendar)} id="calendar" class={className} style={style}>

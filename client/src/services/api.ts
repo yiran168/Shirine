@@ -40,46 +40,30 @@ export function getApiBase(): string {
 
 export const API_BASE = getApiBase();
 
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try { return localStorage.getItem("shirine_token"); } catch { return null; }
+// The same-origin API sets an HttpOnly cookie. Cross-tab listeners only need a
+// change notification, never a copy of the session credential.
+export const SESSION_EVENT_KEY = "shirine-session-change";
+function sessionChanged() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem("shirine_token");
+    localStorage.setItem(SESSION_EVENT_KEY, crypto.randomUUID());
+  } catch { /* Preferences may be disabled independently of cookies. */ }
 }
 
-export function setToken(token: string) {
-  if (typeof window !== "undefined") {
-    // Storage can be blocked independently of cookies. Keep the server session usable.
-    try { localStorage.setItem("shirine_token", token); } catch {}
-    try {
-      document.cookie = `shirine_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax`;
-    } catch {}
-  }
-}
-
-export function removeToken() {
-  if (typeof window !== "undefined") {
-    try { localStorage.removeItem("shirine_token"); } catch {}
-    try {
-      document.cookie = "shirine_token=; path=/; max-age=0; SameSite=Lax";
-    } catch {}
-  }
-}
-
-async function request<T = any>(
+export async function request<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<{ success: boolean; data?: T; error?: string; [key: string]: any }> {
   const base = getApiBase().replace(/\/$/, "");
   const url = `${base}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
-  const token = getToken();
 
   const headers: Record<string, string> = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
+    "X-Shirine-Session": "cookie",
     ...(options.headers as Record<string, string>),
   };
 
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
 
   try {
     const res = await fetch(url, {
@@ -126,6 +110,7 @@ async function request<T = any>(
 
     return data;
   } catch (err: any) {
+    if (options.signal?.aborted) return { success: false, error: "请求已取消" };
     console.error(`API Error [${endpoint}]:`, err);
     return { success: false, error: err.message || "网络请求失败，请检查网络连接" };
   }
@@ -138,34 +123,28 @@ export const authApi = {
   getSetupStatus: () => request<{ needsSetup: boolean }>("/auth/setup/status", { method: "GET" }),
   setupAdmin: async (body: { username: string; password: string; nickname?: string; setupToken?: string }) => {
     const res = await request("/auth/setup/admin", { method: "POST", body: JSON.stringify(body) });
-    if (res.success && res.token) {
-      setToken(res.token);
-    }
+    if (res.success) sessionChanged();
     return res;
   },
   register: async (body: { username: string; password: string; email?: string; nickname?: string; turnstileToken?: string; registrationMethod?: "email"|"phone"; phone?: string; smsCode?: string; smsChallengeId?: string; emailCode?:string;emailChallengeId?:string }) => {
     const res = await request("/auth/register", { method: "POST", body: JSON.stringify(body) });
-    if (res.success && res.token) {
-      setToken(res.token);
-    }
+    if (res.success) sessionChanged();
     return res;
   },
   login: async (body: { username: string; password: string; turnstileToken?: string }) => {
     const res = await request("/auth/login", { method: "POST", body: JSON.stringify(body) });
-    if (res.success && res.token) {
-      setToken(res.token);
-    }
+    if (res.success) sessionChanged();
     return res;
   },
   me: () => request("/auth/me", { method: "GET" }),
   logout: async () => {
     const res = await request("/auth/logout", { method: "POST" });
-    if (res.success) removeToken();
+    if (res.success) sessionChanged();
     return res;
   },
   logoutAll: async () => {
     const res = await request("/auth/logout-all", { method: "POST" });
-    if (res.success) removeToken();
+    if (res.success) sessionChanged();
     return res;
   },
 };
@@ -178,9 +157,7 @@ export const userApi = {
   getHistory: () => request("/user/history", { method: "GET" }),
   updateProfile: async (body: { nickname?: string; avatar?: string; newPassword?: string; oldPassword?: string }) => {
     const res = await request("/user/profile", { method: "PUT", body: JSON.stringify(body) });
-    if (res.success && res.token) {
-      setToken(res.token);
-    }
+    if (res.success && body.newPassword) sessionChanged();
     return res;
   },
 };
@@ -189,14 +166,15 @@ export const userApi = {
 // Posts API
 // -------------------------------------------------------------
 export const postsApi = {
-  list: (params?: { page?: number; pageSize?: number; category?: string; tag?: string; search?: string }) => {
+  list: (params?: { page?: number; pageSize?: number; category?: string; tag?: string; search?: string; view?: "metadata" }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
+    if (params?.view) query.set("view", params.view);
     if (params?.page) query.set("page", String(params.page));
     if (params?.pageSize) query.set("pageSize", String(params.pageSize));
     if (params?.category) query.set("category", params.category);
     if (params?.tag) query.set("tag", params.tag);
     if (params?.search) query.set("search", params.search);
-    return request(`/posts?${query.toString()}`);
+    return request(`/posts?${query.toString()}`, { signal });
   },
   get: (slugOrId: string | number) => request(`/posts/${slugOrId}`),
   verifyPassword: (id: number, password: string) =>
@@ -293,10 +271,10 @@ export const adminApi = {
 };
 
 // -------------------------------------------------------------
-// Media Library API (R2)
+// Media Library API (R2 and S3)
 // -------------------------------------------------------------
 export const mediaApi = {
-  list: (cursor?: string, signal?: AbortSignal) => request(`/upload${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { signal }),
+  list: (cursor?: string, signal?: AbortSignal, storage?: string) => request(`/upload?${new URLSearchParams({...(cursor?{cursor}:{}),...(storage?{storage}:{})})}`, { signal }),
   delete: (key: string) => request(`/upload/${encodeURIComponent(key)}`, { method: "DELETE" }),
 };
 
@@ -311,22 +289,19 @@ export const aiApi = {
 };
 
 // -------------------------------------------------------------
-// Upload API (R2)
+// Upload API (R2 and S3)
 // -------------------------------------------------------------
-export async function uploadFile(file: File): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; uploaded?: string; originalName?: string; error?: string }> {
-  const token = getToken();
+export async function uploadFile(file: File, storage?: string): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; uploaded?: string; originalName?: string; error?: string }> {
   const formData = new FormData();
   formData.append("file", file);
+  if (storage) formData.append("storage", storage);
 
   const base = getApiBase().replace(/\/$/, "");
   const url = `${base}/upload`;
-  const headers: Record<string, string> = {};
-  if (token) headers["Authorization"] = `Bearer ${token}`;
 
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers,
       body: formData,
       credentials: "include",
     });

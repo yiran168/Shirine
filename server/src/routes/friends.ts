@@ -47,7 +47,7 @@ friendsRouter.get("/", async (c) => {
 
     return c.json({ success: true, data: formatted });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch friends" }, 500);
+    return c.json({ success: false, error: "Failed to fetch friends" }, 500);
   }
 });
 
@@ -95,7 +95,7 @@ friendsRouter.post("/apply", async (c) => {
       friend: inserted[0],
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to apply for friend link" }, 500);
+    return c.json({ success: false, error: "Failed to apply for friend link" }, 500);
   }
 });
 
@@ -144,7 +144,7 @@ friendsRouter.post("/", requireAdmin, async (c) => {
       friend: inserted[0],
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to add friend" }, 500);
+    return c.json({ success: false, error: "Failed to add friend" }, 500);
   }
 });
 
@@ -201,7 +201,7 @@ friendsRouter.put("/:id", requireAdmin, async (c) => {
       friend: updated[0],
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to update friend" }, 500);
+    return c.json({ success: false, error: "Failed to update friend" }, 500);
   }
 });
 
@@ -224,6 +224,6 @@ friendsRouter.delete("/:id", requireAdmin, async (c) => {
     await db.delete(schema.friends).where(eq(schema.friends.id, id));
     return c.json({ success: true, message: "Friend link deleted successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete friend link" }, 500);
+    return c.json({ success: false, error: "Failed to delete friend link" }, 500);
   }
 });

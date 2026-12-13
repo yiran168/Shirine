@@ -10,6 +10,8 @@ export const th: Translation = {
 	[Key.archiveGroupCategory]: "ตามหมวดหมู่",
 	[Key.archiveGroupTag]: "ตามแท็ก",
 	[Key.search]: "ค้นหา",
+	[Key.searchNoResults]: "ไม่พบบทความที่ตรงกัน",
+	[Key.searchFailed]: "ค้นหาไม่ได้ในขณะนี้ โปรดลองอีกครั้ง",
 	[Key.clear]: "ล้าง",
 
 	[Key.friends]: "เพื่อน",

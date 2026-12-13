@@ -9,6 +9,7 @@ import UmamiStats from "@components/organisms/UmamiStats.astro";
 import { resolveImageAsset } from "@utils/asset-utils";
 import { Icon } from "astro-icon/components";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
+import { resolveSiteIcon } from "@utils/nav-utils";
 import type { ProfileWidget } from "@/types/sidebarConfig";
 import { url } from "../../utils/url-utils";
 
@@ -24,7 +25,9 @@ const style = Astro.props.style;
 const priority = Astro.props.priority ?? false;
 
 const { profile: config } = await getDynamicSiteConfig(Astro.request);
-const socialLinks = config.links.filter(item => item.url?.trim() && item.url.trim() !== "#" && !/^(javascript|vbscript|data):/i.test(item.url.trim()));
+const socialLinks = config.links
+	.filter(item => item.url?.trim() && item.url.trim() !== "#" && !/^(javascript|vbscript|data):/i.test(item.url.trim()))
+	.map(item => ({ ...item, icon: resolveSiteIcon(item.icon, "material-symbols:link-rounded") }));
 const avatarAsset = await resolveImageAsset(config.avatar ?? "");
 let avatarUrl = typeof avatarAsset === "string" ? avatarAsset : avatarAsset.src;
 let avatarSrcset: string | undefined;
@@ -89,13 +92,13 @@ if (typeof avatarAsset !== "string") {
             {socialLinks.length > 1 && socialLinks.map(item =>
                 <Tooltip label={item.name} placement="top" client:load>
                     <IconButton href={url(item.url)} target="_blank" rel="me" label={item.name}>
-                        <Icon name={item.icon} class="text-[1.5rem]"></Icon>
+                        <Icon is:inline name={item.icon} class="text-[1.5rem]"></Icon>
                     </IconButton>
                 </Tooltip>
             )}
             {socialLinks.length == 1 && <Button href={url(socialLinks[0].url)} target="_blank" ariaLabel={socialLinks[0].name}
                                                  variant="text" size="small" class="!px-3 !font-bold !text-[var(--on-surface)]">
-                <Icon name={socialLinks[0].icon} class="text-[1.5rem]"></Icon>
+                <Icon is:inline name={socialLinks[0].icon} class="text-[1.5rem]"></Icon>
                 {socialLinks[0].name}
             </Button>}
         </div>

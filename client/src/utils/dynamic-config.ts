@@ -10,6 +10,7 @@ function deepMerge<T extends Record<string, any>>(target: T, source: any): T {
   if (!source || typeof source !== "object") return target;
   const result = { ...target };
   for (const key of Object.keys(source)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     const sVal = source[key];
     const tVal = (target as any)[key];
     if (
@@ -66,9 +67,10 @@ export async function getDynamicSiteConfig(request?: Request): Promise<DynamicSi
             liquidGlassMode: data.liquidGlassMode || rawSite.liquidGlassMode || siteConfig.liquidGlassMode || "none",
           });
           if (mergedSite.title && (!mergedSite.banner?.homeText?.title || mergedSite.banner.homeText.title === siteConfig.title)) {
-            if (!mergedSite.banner) mergedSite.banner = {} as any;
-            if (!mergedSite.banner.homeText) mergedSite.banner.homeText = {} as any;
-            mergedSite.banner.homeText.title = mergedSite.title;
+            mergedSite.banner = {
+              ...mergedSite.banner,
+              homeText: { ...mergedSite.banner?.homeText, title: mergedSite.title },
+            };
           }
           return {
             site: mergedSite,

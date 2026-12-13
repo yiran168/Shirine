@@ -1,5 +1,5 @@
 import { describe, it, expect } from "bun:test";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const rootDir = path.resolve(import.meta.dir, "../..");
@@ -41,6 +41,7 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     expect(yml).toContain("needs: deploy-server");
     expect(yml).toContain("bun run deploy:client");
     expect(yml).toContain("PUBLIC_API_URL: ${{ secrets.PUBLIC_API_URL || vars.PUBLIC_API_URL }}");
+    expect(yml.match(/WORKER_NAME: \$\{\{ vars\.WORKER_NAME/g)?.length).toBe(2);
     expect(yml).toContain("PAGES_NAME: ${{ vars.PAGES_NAME || 'shirine' }}");
 
     // Verify fragile /usr/local/bin/npx wrangler-action was replaced with deterministic bun runner
@@ -82,17 +83,23 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     expect(deployTs).toContain("create");
   });
 
-  it("simulates prepareBackendConfig behavior with mock UUID injection", () => {
-    const testUuid = "a1b2c3d4-e5f6-7890-abcd-ef1234567890";
-    const originalJsonc = readFileSync(wranglerJsoncPath, "utf-8");
-
-    // Test that regex replacement replaces database_id correctly
-    const replaced = originalJsonc.replace(/"database_id":\s*"[^"]*"/, `"database_id": "${testUuid}"`);
-    expect(replaced).toContain(`"database_id": "${testUuid}"`);
-    expect(replaced).not.toContain(`"database_id": "shirine-db-id"`);
-
-    // Verify comments are intact
-    expect(replaced).toContain("// Note: For production deployments");
+  it("resolves only the bound R2 host without enabling public access", async () => {
+    const { managedR2Origin } = await import("../../scripts/deploy");
+    let calls = 0;
+    const lookup = async (url: string, init: RequestInit) => {
+      calls++;
+      expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/test-account/r2/buckets/my-bucket/domains/managed");
+      expect(init.method || "GET").toBe("GET");
+      expect(init.redirect).toBe("error");
+      expect(new Headers(init.headers).get("Authorization")).toBe("Bearer qa-token");
+      return Response.json({ success: true, result: { enabled: false, domain: "pub-demo.r2.dev" } });
+    };
+    expect(await managedR2Origin("", "", "", lookup as any)).toBe("");
+    expect(await managedR2Origin("test-account", "my-bucket", "qa-token", lookup as any)).toBe("https://pub-demo.r2.dev");
+    expect(calls).toBe(1);
+    const bad = async () => Response.json({ success: true, result: { domain: "pub-demo.r2.dev.example.org" } });
+    await expect(managedR2Origin("a", "b", "t", bad as any)).rejects.toThrow("Invalid R2 domain");
+    expect(readFileSync(wranglerJsoncPath, "utf-8")).not.toContain(".r2.dev");
   });
 
   it("verifies server/src/db/schema.sql is completely idempotent", () => {
@@ -114,28 +121,36 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     }
   });
 
-  it("executes scripts/deploy.ts --prepare in dry/offline mode without crash", () => {
-    const proc = Bun.spawnSync([process.execPath, "run", "scripts/deploy.ts", "--prepare"], {
-      cwd: rootDir,
-      env: {
-        ...process.env,
-        D1_DATABASE_ID: "unit-test-d1-uuid-12345",
-      },
-    });
-
-    expect(proc.exitCode).toBe(0);
-    const jsonc = readFileSync(wranglerJsoncPath, "utf-8");
-    expect(jsonc).toContain("unit-test-d1-uuid-12345");
-
-    // Restore original placeholder for git cleanliness
-    const restored = jsonc.replace(/"database_id":\s*"[^"]*"/, `"database_id": "shirine-db-id"`);
-    require("node:fs").writeFileSync(wranglerJsoncPath, restored, "utf-8");
-
-    const jsonPath = path.join(rootDir, "server/wrangler.json");
-    if (existsSync(jsonPath)) {
-      const jsonContent = readFileSync(jsonPath, "utf-8");
-      const restoredJson = jsonContent.replace(/"database_id":\s*"[^"]*"/, `"database_id": "shirine-db-id"`);
-      require("node:fs").writeFileSync(jsonPath, restoredJson, "utf-8");
+  it("prepares Wrangler offline without touching the tracked template or real local config", () => {
+    const dir = mkdtempSync(path.join(rootDir, ".test-deploy-"));
+    try {
+      const template = readFileSync(wranglerJsoncPath, "utf-8");
+      mkdirSync(path.join(dir, "server"));
+      const templatePath = path.join(dir, "server/wrangler.jsonc");
+      writeFileSync(templatePath, template);
+      const proc = Bun.spawnSync([process.execPath, deployScriptPath, "--prepare"], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          D1_DATABASE_ID: "unit-test-d1-uuid-12345",
+          JWT_SECRET: "not-for-config",
+          PUBLIC_R2_URL: "https://history.example.org",
+          R2_BUCKET_NAME: "my-bucket",
+          CLOUDFLARE_API_TOKEN: "offline-test",
+        },
+      });
+      expect(proc.exitCode).toBe(0);
+      expect(readFileSync(templatePath, "utf-8")).toBe(template);
+      const json = readFileSync(path.join(dir, "server/wrangler.json"), "utf-8");
+      const config = JSON.parse(json);
+      expect(config.d1_databases[0].database_id).toBe("unit-test-d1-uuid-12345");
+      expect(config.r2_buckets[0].bucket_name).toBe("my-bucket");
+      expect(config.vars.PUBLIC_R2_URL).toBe("https://history.example.org");
+      expect(json).not.toContain("not-for-config");
+      expect(json).not.toContain("offline-test");
+      expect(proc.stdout.toString()).not.toContain("history.example.org");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -172,6 +187,7 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
         ...process.env,
         CI: "true",
         CLOUDFLARE_API_TOKEN: "",
+        CF_API_TOKEN: "",
         D1_DATABASE_ID: "",
       },
     });
@@ -180,6 +196,32 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     expect(proc.exitCode).toBe(1);
     const combinedOutput = (proc.stdout?.toString() || "") + (proc.stderr?.toString() || "");
     expect(combinedOutput).toContain("CLOUDFLARE_API_TOKEN");
+  });
+
+  it("discovers missing legacy columns in one read and tolerates incompatible Wrangler output", async () => {
+    const { columnMigrationPlan } = await import("../../scripts/deploy");
+    const commands = [
+      "ALTER TABLE posts ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+      "ALTER TABLE posts ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;",
+      "ALTER TABLE moments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+    ];
+    let calls = 0;
+    const plan = columnMigrationPlan(commands, sql => {
+      calls++;
+      expect(sql).toBe('PRAGMA table_info("posts");\nPRAGMA table_info("moments");');
+      return JSON.stringify([
+        { success: true, results: [{ name: "pinned" }] },
+        { success: true, results: [{ name: "draft" }] },
+      ]);
+    });
+    expect(calls).toBe(1);
+    expect(plan).toEqual(commands.slice(1));
+    for (const output of ["", "[]", '[{"success":true,"results":[{"name":"pinned"}]}]', "[{},{}]"]) {
+      expect(columnMigrationPlan(commands, () => output)).toEqual(commands);
+    }
+    expect(columnMigrationPlan(commands, () => JSON.stringify([0,1].map(() => ({
+      success: true, results: [{ name: "draft" }, { name: "pinned" }],
+    }))))).toEqual([]);
   });
 
   it("extracts JSON array resiliently from CLI output containing warnings and banners", async () => {

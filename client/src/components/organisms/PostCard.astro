@@ -51,21 +51,13 @@ const imageBasePath = entry.filePath
 	? path.relative(path.resolve("src"), path.dirname(entry.filePath))
 	: path.join("content/posts", postDir);
 
-let remarkPluginFrontmatter: any = { words: 0, minutes: 0, excerpt: "" };
-try {
+const metadata = entry.data as { dbId?: number; words?: number };
+const fallbackWords = metadata.words ?? (entry.body || "").length;
+let remarkPluginFrontmatter: any = { words: fallbackWords, minutes: Math.ceil(fallbackWords / 300) || 1, excerpt: description || "" };
+// Dynamic entries only have metadata. Their compiled counterpart may be out of date or private.
+if (!metadata.dbId && entry.rendered) {
 	const rendered = await render(entry);
-	remarkPluginFrontmatter = rendered.remarkPluginFrontmatter;
-} catch {
-	const words = (entry.data as any)?.words ?? (entry.body || "").length;
-	remarkPluginFrontmatter = {
-		words,
-		minutes: Math.ceil(words / 300) || 1,
-		excerpt: description || "",
-	};
-}
-if ((!remarkPluginFrontmatter.words || remarkPluginFrontmatter.words === 0) && (entry.data as any)?.words) {
-	remarkPluginFrontmatter.words = (entry.data as any).words;
-	remarkPluginFrontmatter.minutes = Math.ceil(remarkPluginFrontmatter.words / 300) || 1;
+	remarkPluginFrontmatter = rendered.remarkPluginFrontmatter || remarkPluginFrontmatter;
 }
 
 // 解析封面：本地相对路径 → 构建产物 URL（与 ImageWrapper 同法）

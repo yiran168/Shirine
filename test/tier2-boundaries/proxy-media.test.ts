@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { ALL as proxy } from "../../client/src/pages/api/[...path]";
+import { canonicalizeMediaInput, protectMediaUrls, signedMediaUrl, verifyMediaSignature } from "../../server/src/core/media-access";
+import { getPublicR2Url } from "../../server/src/core/r2-config";
+import { TestEnvironment } from "../helpers/test-env";
+
+let env: TestEnvironment;
+beforeEach(() => { env = new TestEnvironment(); });
+afterEach(() => env.close());
+
+test("Pages keeps escaped media paths, range requests, cancellations and binary responses intact", async () => {
+  const path = "/api/blob/_storage/photos/%23%3F%25%2F%E6%B5%B7.png?signature=123&expires=456";
+  for (const method of ["GET", "DELETE"]) {
+    const request = new Request("https://example.org" + path, {
+      method, headers: { Range: "bytes=1-3", Host: "example.org" },
+    });
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const binding = {
+      fetch(url: string, init: RequestInit) {
+        calls.push({ url, init });
+        return new Response(new Uint8Array([0, 255, 12]), {
+          status: 206, headers: { "Content-Range": "bytes 1-3/10" },
+        });
+      },
+    };
+    const response = await proxy({
+      request, params: { path: "already-decoded" },
+      locals: { runtime: { env: { PUBLIC_API_URL: "https://api.example.org", SHIRINE_SERVER: binding } } },
+    } as any);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(request.url);
+    expect(calls[0].init.method).toBe(method);
+    expect(calls[0].init.signal).toBe(request.signal);
+    const headers = new Headers(calls[0].init.headers);
+    expect(headers.get("Range")).toBe("bytes=1-3");
+    expect(headers.has("host")).toBe(false);
+    expect(response.status).toBe(206);
+    expect(response.headers.get("Content-Range")).toBe("bytes 1-3/10");
+    expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual([0, 255, 12]);
+  }
+});
+
+test("repeated markdown media and prefix-sharing keys sign and save without leaking an origin", async () => {
+  const base = "https://media.example.org/assets";
+  const content = "![a](/api/blob/a.jpg) ![b](/api/blob/a.jpg.webp) ![a](" + base + "/a.jpg)";
+  const raw = { publicR2Url: base, content, password: "/api/blob/a.jpg" };
+  const result = await protectMediaUrls(raw, [base], env.env) as typeof raw;
+  expect(result.publicR2Url).toBe("");
+  expect(result.password).toBe(raw.password);
+  expect(result.content).not.toContain(base);
+  const urls = [...result.content.matchAll(/\]\(([^)]+)\)/g)].map(match => match[1]);
+  expect(urls).toHaveLength(3);
+  expect(urls[0]).toBe(urls[2]);
+  for (const [i, url] of urls.entries()) {
+    expect(url.match(/signature=/g)).toHaveLength(1);
+    expect(await verifyMediaSignature(i === 1 ? "a.jpg.webp" : "a.jpg", new URL(url, base), env.env)).toBe(true);
+  }
+  expect(canonicalizeMediaInput(result).content).toBe(content.replace(base, "/api/blob"));
+});
+
+test("only a signed same-origin media refresh succeeds and malformed requests fail safely", async () => {
+  const link = await signedMediaUrl("图片/one #1?.webp", env.env);
+  const refresh = (url: string, site = "same-origin") => env.requestJson("/api/media/refresh?url=" + encodeURIComponent(url), {
+    method: "POST", headers: { "Sec-Fetch-Site": site },
+  });
+  expect((await refresh(link, "cross-site")).status).toBe(403);
+  expect((await refresh("/api/blob/a")).status).toBe(403);
+  expect((await refresh("/api/blob/%ZZ")).status).toBe(400);
+  expect((await refresh("https://[")).status).toBe(400);
+  const response = await refresh(link);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toContain("no-store");
+  expect(await verifyMediaSignature("图片/one #1?.webp", new URL(response.data.url, "https://example.org"), env.env)).toBe(true);
+});
+
+test("R2 configuration resolves standalone, nested, system and explicitly cleared overrides", async () => {
+  const resolve = () => getPublicR2Url(env.env);
+  expect(await resolve()).toBe(env.env.PUBLIC_R2_URL!);
+  await env.d1.prepare("INSERT INTO system_configs VALUES ('publicR2Url',?,0)").bind("https://old.example.org/").run();
+  expect(await resolve()).toBe("https://old.example.org");
+  await env.d1.prepare("INSERT INTO site_configs VALUES ('site',?,0)").bind(JSON.stringify({ publicR2Url: "site.example.org" })).run();
+  expect(await resolve()).toBe("https://site.example.org");
+  await env.d1.prepare("INSERT INTO site_configs VALUES ('publicR2Url',?,0)").bind(JSON.stringify({ url: "override.example.org" })).run();
+  expect(await resolve()).toBe("https://override.example.org");
+  await env.d1.prepare("UPDATE site_configs SET value='' WHERE key='publicR2Url'").run();
+  expect(await resolve()).toBe(env.env.PUBLIC_R2_URL!);
+});
+
+test("private managed and custom legacy R2 URLs both get same-origin links and ACL checks", async () => {
+  env.env.PUBLIC_R2_URL = "https://cdn.example.org";
+  env.env.MANAGED_R2_ORIGIN = "https://pub-demo.r2.dev";
+  await env.d1.prepare("INSERT INTO site_configs VALUES ('publicR2Url',?,0)").bind("https://older.example.org").run();
+  const origins = [env.env.PUBLIC_R2_URL, env.env.MANAGED_R2_ORIGIN, "https://older.example.org"];
+  for (const [i, base] of origins.entries()) {
+    const key = `uploads/image${i}.png`;
+    await env.storage.put(key, new Uint8Array([1, 2, 3]));
+    const post = await env.createPost({ slug: "photo-" + i, image: base + "/" + key });
+    const result = await env.requestJson("/api/posts/" + post.slug);
+    expect(result.status).toBe(200);
+    expect(JSON.stringify(result.data)).not.toContain(base);
+    const url = result.data.data.image;
+    expect(url).toStartWith("/api/blob/" + key + "?expires=");
+    expect((await env.request(url)).status).toBe(200);
+    expect((await env.request(url, { headers: { "Sec-Fetch-Site": "cross-site" } })).status).toBe(403);
+  }
+  const guestConfig = JSON.stringify((await env.requestJson("/api/config/site")).data);
+  for (const base of origins) expect(guestConfig).not.toContain(base);
+});
+
+test("server faults return a safe message without database values", async () => {
+  await env.d1.prepare("DROP TABLE albums").run();
+  const result = await env.requestJson("/api/albums");
+  expect(result.status).toBe(500);
+  expect(result.data.error).toBe("Failed to fetch albums");
+});

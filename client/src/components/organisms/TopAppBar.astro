@@ -6,7 +6,7 @@
  * 菜单按钮点击派发 site-drawer:toggle 事件，由 SiteNavigationDrawer 监听开合。
  */
 import IconButton from "@components/atoms/action/IconButton.svelte";
-import { resolveNavBarLinks, resolvePageKey } from "@utils/nav-utils";
+import { navigationWithPages, resolvePageKey, type NavigationPage } from "@utils/nav-utils";
 import { url } from "@utils/url-utils";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import { getDynamicNavBarConfig } from "@/config/navBarConfig";
@@ -19,41 +19,16 @@ import LightDarkSwitch from "./LightDarkSwitch.svelte";
 import Search from "./Search.svelte";
 import LanguageSwitch from "./LanguageSwitch.svelte";
 import UserNavMenu from "./UserNavMenu.svelte";
-import { getDynamicPages } from "@utils/content-utils";
+
+interface Props {
+	class?: string;
+	pages: NavigationPage[];
+}
 
 const className = Astro.props.class;
 const currentLang = Astro.locals.lang || siteConfig.lang || getCurrentLang();
 const activeNavBarConfig = getDynamicNavBarConfig(currentLang, siteConfig.githubUrl);
-const links = resolveNavBarLinks(activeNavBarConfig.links);
-
-const dynamicPages = await getDynamicPages(Astro.request);
-if (dynamicPages && dynamicPages.length > 0) {
-	const moreLink = links.find((l) => l.pageKey === "more" || (l.children && l.children.length > 0));
-	if (moreLink && moreLink.children) {
-		const nonPresetPages: typeof dynamicPages = [];
-		for (const p of dynamicPages) {
-			const existingChild = moreLink.children.find((c) => c.pageKey === p.slug);
-			if (existingChild) {
-				if (p.title) existingChild.name = p.title;
-				if (p.icon) existingChild.icon = p.icon;
-			} else {
-				nonPresetPages.push(p);
-			}
-		}
-		const customPageLinks = nonPresetPages.map((p) => ({
-			name: p.title,
-			url: `/pages/${p.slug}/`,
-			icon: p.icon || "material-symbols:article-outline-rounded",
-			pageKey: `page-${p.slug}`,
-		}));
-		const aboutIndex = moreLink.children.findIndex((c) => c.pageKey === "about" || c.pageKey === "github");
-		if (aboutIndex !== -1) {
-			moreLink.children.splice(aboutIndex, 0, ...customPageLinks);
-		} else {
-			moreLink.children.push(...customPageLinks);
-		}
-	}
-}
+const links = navigationWithPages(activeNavBarConfig.links, Astro.props.pages);
 
 const currentPageKey = resolvePageKey(Astro.url);
 
@@ -262,53 +237,6 @@ function isActive(link: (typeof links)[number]): boolean {
 
 	loadTopAppBar();
 </script>
-
-{import.meta.env.PROD && <script is:inline define:vars={{scriptUrl: url('/pagefind/pagefind.js')}}>
-window.__loadPagefind = function() {
-	if (window.__pagefindLoadingPromise) return window.__pagefindLoadingPromise;
-	window.__pagefindLoadingPromise = (async () => {
-		try {
-			const pagefind = await import(scriptUrl);
-			await pagefind.options({
-				excerptLength: 20
-			});
-			window.pagefind = pagefind;
-			document.dispatchEvent(new CustomEvent('pagefindready'));
-			return pagefind;
-		} catch (error) {
-			console.error('Failed to load Pagefind:', error);
-			window.pagefind = {
-				search: () => Promise.resolve({ results: [] }),
-				options: () => Promise.resolve(),
-			};
-			document.dispatchEvent(new CustomEvent('pagefindloaderror'));
-			return window.pagefind;
-		}
-	})();
-	return window.__pagefindLoadingPromise;
-};
-
-function bindSearchTriggers() {
-	const triggers = [
-		document.getElementById('search-input-desktop'),
-		document.getElementById('search-switch')
-	];
-	for (const el of triggers) {
-		if (!el) continue;
-		if (el.dataset.pagefindBound === 'true') continue;
-		el.dataset.pagefindBound = 'true';
-		el.addEventListener('focus', window.__loadPagefind, { once: true, passive: true });
-		el.addEventListener('click', window.__loadPagefind, { once: true, passive: true });
-	}
-}
-
-if (document.readyState === 'loading') {
-	document.addEventListener('DOMContentLoaded', bindSearchTriggers, { once: true });
-} else {
-	bindSearchTriggers();
-}
-document.addEventListener('swup:content:replace', bindSearchTriggers);
-</script>}
 
 <style>
 	.top-app-bar {

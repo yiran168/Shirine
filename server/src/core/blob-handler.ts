@@ -1,15 +1,22 @@
 import type { Context } from "hono";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
-import { and, eq, like, or } from "drizzle-orm";
+import { and, eq, or, sql, type SQLWrapper } from "drizzle-orm";
 import { verifyPostGrant, verifyAlbumGrant } from "./auth";
-import { verifyMediaSignature } from "./media-access";
-import { getPublicR2Url, LEGACY_R2_ORIGIN } from "./r2-config";
+import { verifyMediaSignature, encodeMediaKey } from "./media-access";
+import { mediaOrigins } from "./r2-config";
+import { memberContent } from "../../../shared/member-content";
+import { storageAdapter, parseStorageObjectKey, StorageError, StorageRangeError, mediaMimeType } from "./storage";
 
 // A substring (or a SQL LIKE wildcard) is not evidence that an object was
 // published. Match complete media paths after extracting URLs from Markdown/JSON.
-function objectCandidates(column: Parameters<typeof like>[0], key: string) {
-  return or(like(column, `%${key}%`), like(column, `%${key.split("/").map(encodeURIComponent).join("/")}%`));
+function objectCandidates(column: SQLWrapper, key: string) {
+  const variants = new Set([key, key.split("/").map(encodeURIComponent).join("/"), encodeMediaKey(key)]);
+  // D1 limits LIKE patterns to 50 bytes. Typical generated keys are already longer.
+  // Include mixed-case percent escapes; matchesObject verifies the exact decoded key.
+  return or(...Array.from(variants, value => value.includes("%")
+    ? sql`instr(lower(${column}), lower(${value})) > 0`
+    : sql`instr(${column}, ${value}) > 0`));
 }
 
 function matchesObject(value: string | null | undefined, key: string, storageBases: string[], proxyOrigins: string[]): boolean {
@@ -42,11 +49,9 @@ export async function handleBlobStream(
       return c.text("Key is required", 400);
     }
 
-    if (!c.env.STORAGE) {
-      return c.text("Storage bucket not bound", 404);
-    }
-
-    const decodedKey = decodeURIComponent(key);
+    let decodedKey: string;
+    try { decodedKey = decodeURIComponent(key); } catch { return c.text("Invalid media key",400); }
+    if (!c.env.STORAGE && !decodedKey.startsWith("_storage/")) return c.text("Storage bucket not bound",404);
 
     // Reject browser hotlinks before any database or R2 access. A short-lived
     // signature limits replay of copied public links; protected media still
@@ -56,39 +61,35 @@ export async function handleBlobStream(
     const adminPreview = currentUser?.role === "admin" || currentUser?.role === "superadmin";
     if (!adminPreview && !await verifyMediaSignature(decodedKey, new URL(c.req.url), c.env)) return c.text("Media link expired or invalid", 403);
     if (!c.env.DB) return c.text("Media authorization unavailable", 503);
+    if (c.get("authBackendError")) return c.text("Media authorization backend unavailable",503);
 
-    const storageBases = [await getPublicR2Url(c.env), c.env.PUBLIC_R2_URL || "", LEGACY_R2_ORIGIN].filter(Boolean).map(base => base.replace(/\/+$/, ""));
-    const proxyOrigins = [new URL(c.req.url).origin, ...(c.env.ALLOWED_ORIGINS || "").split(",").map(origin => origin.trim()).filter(Boolean)];
-    const referencesObject = (value: string | null | undefined, objectKey: string) => matchesObject(value, objectKey, storageBases, proxyOrigins);
-
-    // 1. Pre-R2 ACL Authorization Check (Fail-closed)
-    let isProtected = false;
-    let hasPublicReference = false;
-
-    if (c.env.DB) {
+    // Admin sessions have already been checked against D1 by authMiddleware.
+    // Media-library previews do not need to scan every post for every thumbnail.
+    if (!adminPreview) {
       try {
+        const storageBases = await mediaOrigins(c.env);
+        const proxyOrigins = [new URL(c.req.url).origin, ...(c.env.ALLOWED_ORIGINS || "").split(",").map(origin => origin.trim()).filter(Boolean)];
+        const referencesObject = (value: string | null | undefined, objectKey: string) => matchesObject(value, objectKey, storageBases, proxyOrigins);
+        let isProtected = false;
+        let hasPublicReference = false;
         const db = getDb(c.env.DB);
         const user = c.get("user");
-        const isAdmin = Boolean(user && (user.role === "superadmin" || user.role === "admin"));
 
         // A. Check ALL Album photos matching this asset key (V10-P0-13: no findFirst single-match race)
-        const photoMatches = await db.query.albumPhotos.findMany({
-          where: objectCandidates(schema.albumPhotos.url, decodedKey),
-        });
+        const photoMatches = await db.select({url:schema.albumPhotos.url,album:schema.albums})
+          .from(schema.albumPhotos)
+          .innerJoin(schema.albums,eq(schema.albums.id,schema.albumPhotos.albumId))
+          .where(objectCandidates(schema.albumPhotos.url, decodedKey));
 
-        for (const photo of photoMatches) {
-          if (!referencesObject(photo.url, decodedKey)) continue;
-          const album = await db.query.albums.findFirst({
-            where: eq(schema.albums.id, photo.albumId),
-          });
-
+        for (const {url,album} of photoMatches) {
+          if (!referencesObject(url, decodedKey)) continue;
           if (album) {
             const hasPassword = album.permissionType === "password" || album.encrypted === 1 || Boolean(album.password);
             if (album.draft === 1 || album.permissionType !== "public" || hasPassword) {
               isProtected = true;
               const isAuthor = Boolean(user && album.uid && user.id === album.uid);
 
-              if (!isAdmin && !isAuthor) {
+              if (!isAuthor || album.draft === 1) {
                 if (!user && (!hasPassword || album.permissionType === "login_required" || album.permissionType === "points_required")) {
                   return c.text("Unauthorized: Authentication required to access protected media", 401);
                 }
@@ -131,7 +132,11 @@ export async function handleBlobStream(
         });
 
         for (const post of postMatches) {
-          if (!referencesObject(post.image, decodedKey) && !referencesObject(post.content, decodedKey)) continue;
+          const isCover = referencesObject(post.image, decodedKey);
+          if (!isCover && !referencesObject(post.content, decodedKey)) continue;
+          if (!user && !isCover && !referencesObject(memberContent(post.content,false,false), decodedKey)) {
+            return c.text("Authentication required for member-only media",401);
+          }
           const hasPassword = post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password && post.password.length > 0);
           const isPostProtected = post.draft === 1 || post.permissionType !== "public" || hasPassword;
 
@@ -139,7 +144,7 @@ export async function handleBlobStream(
             isProtected = true;
             const isAuthor = Boolean(user && post.uid && user.id === post.uid);
 
-            if (!isAdmin && !isAuthor) {
+            if (!isAuthor || post.draft === 1) {
               if (post.draft === 1) {
                 return c.text("Forbidden: Draft post media is unpublished", 403);
               }
@@ -209,11 +214,7 @@ export async function handleBlobStream(
         for (const page of pageMatches) {
           if (!referencesObject(page.content, decodedKey)) continue;
           if (page.draft === 1) {
-            isProtected = true;
-            const isAuthor = Boolean(user && page.uid && user.id === page.uid);
-            if (!isAdmin && !isAuthor) {
-              return c.text("Forbidden: Draft page media is unpublished", 403);
-            }
+            return c.text("Forbidden: Draft page media is unpublished", 403);
           } else {
             hasPublicReference = true;
           }
@@ -230,11 +231,7 @@ export async function handleBlobStream(
         for (const moment of momentMatches) {
           if (!referencesObject(moment.content, decodedKey) && !referencesObject(moment.images, decodedKey)) continue;
           if (moment.draft === 1) {
-            isProtected = true;
-            const isAuthor = Boolean(user && moment.uid && user.id === moment.uid);
-            if (!isAdmin && !isAuthor) {
-              return c.text("Forbidden: Draft moment media is unpublished", 403);
-            }
+            return c.text("Forbidden: Draft moment media is unpublished", 403);
           } else {
             hasPublicReference = true;
           }
@@ -242,23 +239,26 @@ export async function handleBlobStream(
 
         // E. Check Site Configs, Friends, and User avatars for public references
         if (!hasPublicReference && !isProtected) {
-          const covers = await db.query.albums.findMany({ where: and(objectCandidates(schema.albums.cover, decodedKey), eq(schema.albums.draft, 0)) });
+          const covers = await db.query.albums.findMany({ columns: {cover:true}, where: and(objectCandidates(schema.albums.cover, decodedKey), eq(schema.albums.draft, 0)) });
           hasPublicReference = covers.some(album => referencesObject(album.cover, decodedKey));
         }
         if (!hasPublicReference && !isProtected) {
           const friendMatches = await db.query.friends.findMany({
+            columns: {avatar:true},
             where: and(objectCandidates(schema.friends.avatar, decodedKey), eq(schema.friends.accepted, 1)),
           });
           hasPublicReference = friendMatches.some(friend => referencesObject(friend.avatar, decodedKey));
         }
         if (!hasPublicReference && !isProtected) {
           const userMatches = await db.query.users.findMany({
+            columns: {avatar:true},
             where: objectCandidates(schema.users.avatar, decodedKey),
           });
           hasPublicReference = userMatches.some(user => referencesObject(user.avatar, decodedKey));
         }
         if (!hasPublicReference && !isProtected) {
           const siteMatches = await db.query.siteConfigs.findMany({
+            columns: {value:true},
             where: objectCandidates(schema.siteConfigs.value, decodedKey),
           });
           hasPublicReference = siteMatches.some(config => referencesObject(config.value, decodedKey));
@@ -268,33 +268,57 @@ export async function handleBlobStream(
         // If an asset is not associated with ANY published public content, it remains private_unattached.
         // Anonymous/regular visitors cannot access it until it is officially published.
         if (!isProtected && !hasPublicReference) {
-          if (!isAdmin) {
-            return c.text("Forbidden: Unattached or unpublished asset", 403);
-          }
-          // Admin may preview their newly uploaded asset, but with private no-cache headers
-          isProtected = true;
+          return c.text("Forbidden: Unattached or unpublished asset", 403);
         }
-      } catch (err: any) {
+      } catch {
         // V10-P0-14 fail-closed: DB error during authorization MUST NOT leak file
-        console.error("Blob authorization check failed with database error:", err);
+        console.error("Blob authorization check failed with database error");
         return c.text("Media authorization backend unavailable", 503);
       }
     }
 
-    // 2. Fetch from R2 ONLY AFTER authorization passes (V10-P0-14)
-    const object = await c.env.STORAGE.get(decodedKey);
+    // Fetch only after checking access. Forward one byte range, never client credentials.
+    const destination = parseStorageObjectKey(decodedKey);
+    const { bucket } = await storageAdapter(c.env, destination.id);
+    const requested = c.req.header("Range");
+    const ranged = requested && !c.req.header("If-Range") && /^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/i.test(requested);
+    const options = ranged ? {range:new Headers({Range: requested!})} : undefined;
+    const object = await bucket.get(destination.key, options).catch(async (error: unknown) => {
+      // R2's native API reports unsatisfiable byte ranges with code 10039.
+      if (options && error instanceof Error && error.message.endsWith("(10039)") && destination.id === "r2") {
+        const metadata = await c.env.STORAGE?.head(destination.key);
+        throw new StorageRangeError(metadata ? `bytes */${metadata.size}` : null);
+      }
+      throw error;
+    });
     if (!object) {
       return c.text("Object not found", 404);
     }
 
     const headers = new Headers();
     object.writeHttpMetadata(headers);
-    headers.set("etag", object.httpEtag);
+    if (object.httpEtag) headers.set("etag", object.httpEtag);
+    headers.set("Accept-Ranges","bytes");
+    const {range, size} = object;
+    if (range && options) {
+      const start = "suffix" in range ? Math.max(0,size-range.suffix) : range.offset ?? 0;
+      const length = "suffix" in range ? size-start : Math.min(range.length ?? size, size-start);
+      headers.set("Content-Range",`bytes ${start}-${start+length-1}/${size}`);
+      headers.set("Content-Length",String(length));
+    } else if (Number.isSafeInteger(size) && size >= 0) {
+      headers.set("Content-Length",String(size));
+    }
     headers.set("X-Content-Type-Options", "nosniff");
 
-    const contentType = headers.get("content-type") || "";
-    if (contentType.includes("svg") || contentType.includes("html") || contentType.includes("xml")) {
-      headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'");
+    let contentType = (headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!contentType || contentType === "application/octet-stream") {
+      contentType = mediaMimeType(destination.key);
+      headers.set("Content-Type",contentType);
+    }
+    // Existing buckets can hold arbitrary objects; never serve active documents or scripts inline.
+    if (!/^(?:image\/(?:jpe?g|png|gif|webp|avif|bmp|x-icon)|audio\/[a-z0-9.+-]+|video\/[a-z0-9.+-]+)$/.test(contentType)) {
+      headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+      headers.set("Content-Type", "application/octet-stream");
       headers.set("Content-Disposition", "attachment");
     }
 
@@ -302,8 +326,14 @@ export async function handleBlobStream(
     headers.set("Cache-Control", "private, no-cache, no-store, must-revalidate");
     headers.set("Cross-Origin-Resource-Policy", "same-origin");
 
-    return new Response(object.body, { headers });
-  } catch (err: any) {
+    return new Response(object.body, { status:range && options ? 206 : 200, headers });
+  } catch (err: unknown) {
+    if (err instanceof StorageRangeError) {
+      const headers = new Headers({"Accept-Ranges":"bytes","Cache-Control":"private, no-store"});
+      if (err.contentRange) headers.set("Content-Range",err.contentRange);
+      return new Response(null,{status:416,headers});
+    }
+    if (err instanceof StorageError) return c.text("Media storage unavailable",err.status);
     return c.text("Error fetching file", 500);
   }
 }

@@ -6,27 +6,30 @@
  * 链接由 Swup 自动接管，点击后收起抽屉；高亮与当前路由/分类筛选同步。
  */
 import Icon from "@iconify/svelte";
-import { resolveNavBarLinks, resolvePageKey } from "@utils/nav-utils";
+import { navigationWithPages, resolvePageKey, type NavigationPage } from "@utils/nav-utils";
 import { url } from "@utils/url-utils";
 import { onMount, tick } from "svelte";
-import { siteConfig } from "@/config";
-import { getDynamicNavBarConfig, getLinkPresets } from "@/config/navBarConfig";
+import { getDynamicNavBarConfig } from "@/config/navBarConfig";
 import { getCurrentLang } from "../../i18n/translation";
-import { pagesApi, configApi } from "@/services/api";
+
+let { title, subtitle, githubUrl, pages }: {
+	title: string;
+	subtitle: string;
+	githubUrl?: string;
+	pages: NavigationPage[];
+} = $props();
 
 let open = $state(false);
 let activePrimary = $state("");
 const openGroups = $state<Record<string, boolean>>({});
 let currentLang = $state(getCurrentLang());
-let githubUrl = $state("https://github.com/yiran168/Shirine");
-let customPages = $state<{ title: string; slug: string; icon?: string }[]>([]);
 
 const primaryItems = $derived.by(() => {
 	const activeConfig = getDynamicNavBarConfig(currentLang, githubUrl);
-	const links = resolveNavBarLinks(activeConfig.links, getLinkPresets(currentLang));
+	const links = navigationWithPages(activeConfig.links, pages);
 	return links.map((link) => {
 		const key = (link.pageKey || link.name).toLowerCase();
-		let children = link.children?.map((child) => ({
+		const children = link.children?.map((child) => ({
 			value: (child.pageKey || child.name).toLowerCase(),
 			label: child.name,
 			icon: child.icon,
@@ -38,35 +41,6 @@ const primaryItems = $derived.by(() => {
 			external: !!child.external,
 			pageKey: child.pageKey ?? "",
 		}));
-
-		if (key === "more" && customPages.length > 0) {
-			const baseChildren = children ? [...children] : [];
-			const nonPresetPages: typeof customPages = [];
-			for (const p of customPages) {
-				const existingChild = baseChildren.find((c) => c.pageKey === p.slug);
-				if (existingChild) {
-					if (p.title) existingChild.label = p.title;
-					if (p.icon) existingChild.icon = p.icon;
-				} else {
-					nonPresetPages.push(p);
-				}
-			}
-			const pageChildren = nonPresetPages.map((p) => ({
-				value: `page-${p.slug}`,
-				label: p.title,
-				icon: p.icon || "material-symbols:article-outline-rounded",
-				href: url(`/pages/${p.slug}/`),
-				external: false,
-				pageKey: `page-${p.slug}`,
-			}));
-			const aboutIdx = baseChildren.findIndex((c) => c.pageKey === "about" || c.pageKey === "github");
-			if (aboutIdx !== -1) {
-				baseChildren.splice(aboutIdx, 0, ...pageChildren);
-			} else {
-				baseChildren.push(...pageChildren);
-			}
-			children = baseChildren;
-		}
 
 		return {
 			value: key,
@@ -110,18 +84,6 @@ function toggleGroup(group: string) {
 
 onMount(() => {
 	syncFromRoute();
-	configApi.getSite().then((res) => { githubUrl = res.data?.site?.githubUrl || githubUrl; });
-	pagesApi
-		.list()
-		.then((res: any) => {
-			if (res?.success && Array.isArray(res.data)) {
-				customPages = res.data.filter(
-					(p: any) => !p.draft && p.status !== "draft",
-				);
-				tick().then(syncFromRoute);
-			}
-		})
-		.catch(() => {});
 	const onToggle = () => {
 		open = !open;
 		if (open) {
@@ -162,11 +124,11 @@ let drawerEl: HTMLElement | undefined = $state();
 		class="site-drawer__panel"
 		role="dialog"
 		aria-modal="true"
-		aria-label={siteConfig.title}
+		aria-label={title}
 	>
 		<div class="site-drawer__brand">
-			<div class="site-drawer__title">{siteConfig.title}</div>
-			<div class="site-drawer__subtitle">{siteConfig.subtitle}</div>
+			<div class="site-drawer__title">{title}</div>
+			<div class="site-drawer__subtitle">{subtitle}</div>
 		</div>
 
 		<nav class="site-drawer__nav" aria-label="Navigation drawer">

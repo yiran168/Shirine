@@ -1,9 +1,10 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAdmin } from "../core/middleware";
 import { sanitizeR2Url } from "../utils/url";
+import { defaultR2Origin } from "../core/r2-config";
 
 export const configRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -659,6 +660,7 @@ export function deepMerge<T extends Record<string, any>>(target: T, source: any)
   if (typeof source !== "object" || typeof target !== "object") return source;
   const result = { ...target };
   for (const key of Object.keys(source)) {
+    if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
     const sVal = source[key];
     const tVal = (target as any)[key];
     if (
@@ -685,6 +687,7 @@ configRouter.get("/site", async (c) => {
 
     const merged = { ...defaultSiteConfig };
     for (const row of rows) {
+      if (row.key === "__proto__" || row.key === "constructor" || row.key === "prototype") continue;
       try {
         const val = JSON.parse(row.value);
         if (row.key in merged) {
@@ -696,9 +699,7 @@ configRouter.get("/site", async (c) => {
     }
 
     const flatSite = (merged as any).site || {};
-    const r2Row = await db.query.siteConfigs.findFirst({
-      where: eq(schema.siteConfigs.key, "publicR2Url"),
-    });
+    const r2Row = rows.find(row => row.key === "publicR2Url");
     let customPublicR2Url = "";
     if (r2Row && r2Row.value !== undefined && r2Row.value !== null) {
       try {
@@ -715,7 +716,7 @@ configRouter.get("/site", async (c) => {
       customPublicR2Url = sanitizeR2Url(candidate);
     }
 
-    const fallbackR2Url = (c.env.PUBLIC_R2_URL || "https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev").trim().replace(/\/+$/, "");
+    const fallbackR2Url = defaultR2Origin(c.env);
     const effectivePublicR2Url = customPublicR2Url || fallbackR2Url;
 
     const responseData = {
@@ -1245,7 +1246,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
 
     return c.json({ success: true, message: "Site configuration saved successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to save site config" }, 500);
+    return c.json({ success: false, error: "Failed to save site config" }, 500);
   }
 });
 
@@ -1253,7 +1254,9 @@ configRouter.put("/site", requireAdmin, async (c) => {
 configRouter.get("/system", async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const rows = await db.query.systemConfigs.findMany();
+    const rows = await db.query.systemConfigs.findMany({
+      where: inArray(schema.systemConfigs.key, ["turnstile", "i18n", "live2d"]),
+    });
 
     const sys = { ...defaultSystemConfig };
     for (const row of rows) {
@@ -1296,7 +1299,9 @@ configRouter.get("/system", async (c) => {
 configRouter.get("/system/admin", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const rows = await db.query.systemConfigs.findMany();
+    const rows = await db.query.systemConfigs.findMany({
+      where: inArray(schema.systemConfigs.key, ["turnstile", "i18n", "live2d", "checkin_rule", "ai_config", "publicR2Url"]),
+    });
 
     const sys = { ...defaultSystemConfig };
     for (const row of rows) {
@@ -1326,7 +1331,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
       customPublicR2Url = sanitizeR2Url(candidate);
     }
 
-    const fallbackR2Url = (c.env.PUBLIC_R2_URL || "https://pub-a6d6803bf2bf426ca31d2f66fdba3ace.r2.dev").trim().replace(/\/+$/, "");
+    const fallbackR2Url = defaultR2Origin(c.env);
     const effectivePublicR2Url = customPublicR2Url || fallbackR2Url;
 
     const adminSys = {
@@ -1663,6 +1668,6 @@ configRouter.put("/system", requireAdmin, async (c) => {
 
     return c.json({ success: true, message: "System configuration saved successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to save system config" }, 500);
+    return c.json({ success: false, error: "Failed to save system config" }, 500);
   }
 });

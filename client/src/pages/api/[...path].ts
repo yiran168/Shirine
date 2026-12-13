@@ -16,8 +16,13 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
     (import.meta.env.PROD ? "" : "http://localhost:11498/api")
   ).replace(/\/+$/, "");
 
-  const cleanPath = (params.path || "").replace(/^\/+|\/+$/g, "");
   const incomingUrl = new URL(request.url);
+  // Keep the encoded object key intact. Decoding %23 or %3F here would change
+  // the target path and break the signature on the way to the Worker.
+  const rawPath = incomingUrl.pathname.startsWith("/api/")
+    ? incomingUrl.pathname.slice(5)
+    : (params.path || "");
+  const cleanPath = rawPath.replace(/^\/+|\/+$/g, "");
   const isSameHost = configuredBase && (() => {
     try {
       return new URL(configuredBase).origin === incomingUrl.origin;
@@ -41,6 +46,7 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
       method: request.method,
       headers: forwardHeaders,
       redirect: "manual",
+      signal: request.signal,
     };
     if (hasBody) {
       init.body = request.body;
@@ -55,12 +61,11 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
         statusText: upstreamRes.statusText,
         headers: new Headers(upstreamRes.headers),
       });
-    } catch (bindErr: any) {
+    } catch {
       return new Response(
         JSON.stringify({
           success: false,
           error: "Cloudflare Pages 无法通过服务绑定连接到 Shirine 后端 Worker",
-          detail: bindErr.message,
         }),
         { status: 502, headers: { "Content-Type": "application/json" } }
       );
@@ -103,7 +108,10 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
   }
   const timeout = cleanPath === "admin/ai/generate" || cleanPath === "upload" ? 180000
     : /^auth\/oauth\/[a-z]+\/callback$/.test(cleanPath) ? 60000 : cleanPath === "auth/email/send" ? 25000 : 15000;
-  init.signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeout)]);
+  // Bound time to first response without terminating long-running media streams.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), timeout);
+  init.signal = AbortSignal.any([request.signal, deadline.signal]);
 
   try {
     const upstreamRes = await fetch(targetUrl, init);
@@ -112,17 +120,18 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
       statusText: upstreamRes.statusText,
       headers: new Headers(upstreamRes.headers),
     });
-  } catch (err: any) {
+  } catch {
     return new Response(
       JSON.stringify({
         success: false,
         error: "无法连接到 Shirine 后端 API 代理端点",
-        detail: err.message,
       }),
       {
         status: 502,
         headers: { "Content-Type": "application/json" },
       }
     );
+  } finally {
+    clearTimeout(timer);
   }
 };

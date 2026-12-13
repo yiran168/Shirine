@@ -1,7 +1,7 @@
 /**
  * Shirine Client State Management (Svelte 5 Runes)
  */
-import { authApi } from "../services/api";
+import { authApi, SESSION_EVENT_KEY } from "../services/api";
 
 export interface UserState {
   id: number;
@@ -39,12 +39,8 @@ class StoreManager {
   async init() {
     if (typeof window === "undefined") return;
     const revision = ++this.sessionRevision;
-    try {
-      const token = localStorage.getItem("shirine_token");
-      if (token && !document.cookie.includes("shirine_token=")) {
-        document.cookie = `shirine_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax`;
-      }
-    } catch {}
+    // Discard the legacy JavaScript-accessible copy, retaining the server cookie.
+    try { localStorage.removeItem("shirine_token"); } catch {}
     try {
       const res = await authApi.me();
       if (revision === this.sessionRevision && res.success && res.user) {
@@ -113,6 +109,13 @@ class StoreManager {
 }
 
 export const authStore = new StoreManager();
+export const initialSession = authStore.init();
 if (typeof window !== "undefined") {
-  authStore.init();
+  window.addEventListener("storage", event => {
+    if (event.key !== SESSION_EVENT_KEY && event.key !== "shirine_token" && event.key !== null) return;
+    // Another tab signed in/out or changed the password. Reauthorize the
+    // document itself, which can contain server-rendered private content.
+    document.querySelector("[data-member-post]")?.remove();
+    window.location.reload();
+  });
 }

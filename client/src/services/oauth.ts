@@ -8,10 +8,6 @@ export interface OAuthSetting extends OAuthProviderInfo {
 async function call(path: string, options: RequestInit = {}) {
   const headers = new Headers(options.headers);
   if (options.body) headers.set("Content-Type", "application/json");
-  // Retain compatibility with existing password sessions while OAuth uses HttpOnly cookies.
-  let token: string | null = null;
-  try { token = localStorage.getItem("shirine_token"); } catch {}
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(`${getApiBase()}/auth/oauth${path}`, { ...options, headers, credentials: "include", cache: "no-store", signal: AbortSignal.timeout(15000) });
   const result = await response.json();
   if (!response.ok || !result.success) throw new Error(result.error || "第三方登录服务暂时不可用");

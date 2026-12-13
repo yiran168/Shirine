@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { eq, desc, sql, like, or } from "drizzle-orm";
+import { eq, desc, sql, or } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAdmin } from "../core/middleware";
@@ -17,27 +17,20 @@ adminRouter.route("/config", configRouter);
 // Dashboard Overview Statistics
 adminRouter.get("/stats", async (c) => {
   try {
-    const db = getDb(c.env.DB);
-
-    const postCountRes = await db.select({ count: sql<number>`count(*)` }).from(schema.posts);
-    const userCountRes = await db.select({ count: sql<number>`count(*)` }).from(schema.users);
-    const albumCountRes = await db.select({ count: sql<number>`count(*)` }).from(schema.albums);
-    const momentCountRes = await db.select({ count: sql<number>`count(*)` }).from(schema.moments);
-    const pointsSumRes = await db.select({ total: sql<number>`sum(points)` }).from(schema.users).where(eq(schema.users.role, "user"));
-
-    // Use Asia/Shanghai or local date (#103)
+    // One D1 round trip keeps dashboard totals consistent during concurrent writes.
     const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" });
     const today = formatter.format(new Date());
 
-    const checkinTodayRes = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(schema.checkinRecords)
-      .where(eq(schema.checkinRecords.checkinDate, today));
-
-    const postsCount = postCountRes[0]?.count ?? 0;
-    const usersCount = userCountRes[0]?.count ?? 0;
-    const albumsCount = albumCountRes[0]?.count ?? 0;
-    const momentsCount = momentCountRes[0]?.count ?? 0;
+    const totals = await c.env.DB.prepare(`
+      SELECT (SELECT count(*) FROM posts) AS postsCount,
+             (SELECT count(*) FROM users) AS usersCount,
+             (SELECT count(*) FROM albums) AS albumsCount,
+             (SELECT count(*) FROM moments) AS momentsCount,
+             (SELECT coalesce(sum(points), 0) FROM users WHERE role='user') AS totalPoints,
+             (SELECT count(*) FROM checkin_records WHERE checkin_date=?) AS checkinToday
+    `).bind(today).first<Record<string, number>>();
+    if (!totals) throw new Error("Dashboard totals unavailable");
+    const { postsCount, usersCount, albumsCount, momentsCount } = totals;
 
     const stats: AdminStatsDto = {
       posts: postsCount,
@@ -48,8 +41,8 @@ adminRouter.get("/stats", async (c) => {
       totalUsers: usersCount,
       totalAlbums: albumsCount,
       totalMoments: momentsCount,
-      totalPoints: pointsSumRes[0]?.total ?? 0,
-      checkinToday: checkinTodayRes[0]?.count ?? 0,
+      totalPoints: totals.totalPoints,
+      checkinToday: totals.checkinToday,
     };
 
     return c.json({
@@ -58,7 +51,7 @@ adminRouter.get("/stats", async (c) => {
       stats, // Backward compatibility alias (#21)
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch stats" }, 500);
+    return c.json({ success: false, error: "Failed to fetch stats" }, 500);
   }
 });
 
@@ -74,14 +67,14 @@ adminRouter.get("/users", async (c) => {
 
     const whereClause = search
       ? or(
-          like(schema.users.username, `%${search}%`),
-          like(schema.users.nickname, `%${search}%`)
+          sql`instr(lower(${schema.users.username}), lower(${search})) > 0`,
+          sql`instr(lower(${schema.users.nickname}), lower(${search})) > 0`
         )
       : undefined;
 
     const usersList = await db.query.users.findMany({
       where: whereClause,
-      orderBy: [desc(schema.users.createdAt)],
+      orderBy: [desc(schema.users.createdAt), desc(schema.users.id)],
       limit,
       offset,
       columns: {
@@ -115,7 +108,7 @@ adminRouter.get("/users", async (c) => {
       },
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to list users" }, 500);
+    return c.json({ success: false, error: "Failed to list users" }, 500);
   }
 });
 
@@ -177,7 +170,7 @@ const handleAdjustUserPoints = async (c: any) => {
       currentPoints: updatedUser?.points ?? 0,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to update points" }, 500);
+    return c.json({ success: false, error: "Failed to update points" }, 500);
   }
 };
 
@@ -228,7 +221,7 @@ adminRouter.put("/users/:id/role", async (c) => {
 
     return c.json({ success: true, message: `User role changed to ${role}` });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to change role" }, 500);
+    return c.json({ success: false, error: "Failed to change role" }, 500);
   }
 });
 
@@ -279,7 +272,7 @@ adminRouter.put("/users/:id/status", async (c) => {
 
     return c.json({ success: true, message: `User account status changed to ${status}` });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to change status" }, 500);
+    return c.json({ success: false, error: "Failed to change status" }, 500);
   }
 });
 
@@ -302,7 +295,7 @@ adminRouter.post("/seed", async (c) => {
       data: summary,
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to seed preset data" }, 500);
+    return c.json({ success: false, error: "Failed to seed preset data" }, 500);
   }
 });
 
@@ -334,7 +327,7 @@ adminRouter.delete("/users/:id", async (c) => {
     await db.delete(schema.users).where(eq(schema.users.id, id));
     return c.json({ success: true, message: `用户 ${targetUser.username} 已成功删除` });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete user" }, 500);
+    return c.json({ success: false, error: "Failed to delete user" }, 500);
   }
 });
 
@@ -390,7 +383,7 @@ adminRouter.post("/ai/models", async (c) => {
 
     return c.json({ success: true, models });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "获取模型异常" }, 500);
+    return c.json({ success: false, error: "获取模型异常" }, 500);
   }
 });
 
@@ -487,6 +480,6 @@ adminRouter.post("/ai/generate", async (c) => {
     const reasoningOutput = choice?.message?.reasoning_content || choice?.message?.reasoning || choice?.message?.thought || "";
     return c.json({ success: true, text: output, content: output, thinking: reasoningOutput });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "AI 生成异常" }, 500);
+    return c.json({ success: false, error: "AI 生成异常" }, 500);
   }
 });

@@ -1,83 +1,41 @@
-# Shirine Upgrade & Migration Guide
+# Shirine upgrade and migration
 
-This guide helps existing users upgrade and migrate to the latest release of Shirine.
+Cloudflare Pages renders the site with Astro SSR and Svelte 5. A Worker stores posts, discussions, user accounts, points and settings in D1. Media is served through an R2 binding or private S3-compatible buckets.
 
----
+## 1. Back up the site and check deployment targets
 
-## Architecture Overview
+Back up D1 and record your current database ID, Worker name, Pages project and R2 bucket. Keep the existing `JWT_SECRET`. Changing this key without a migration would prevent the Worker from decrypting saved storage credentials.
 
-Shirine adopts a modern Cloudflare full-stack decoupled architecture:
+Check the following under **Settings → Secrets and variables → Actions** in your GitHub repository. Keep tokens, passwords and real bucket domains out of the repository.
 
-- **Frontend Client**: Built on Astro 5 SSR + Svelte 5, deployed to **Cloudflare Pages**.
-- **Backend Service**: Powered by Cloudflare Workers + Hono + Drizzle ORM for sub-millisecond cold starts.
-- **Data & Storage**:
-  - **Cloudflare D1**: Distributed SQLite persisting posts, moments, albums, users, ledgers, and site settings.
-  - **Cloudflare R2**: Object storage for media uploads and custom audio with custom domain support.
+| Setting | Purpose |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy resources and check public R2 access |
+| `JWT_SECRET` | Use at least 32 random characters for new sites. Keep the same value when upgrading. |
+| `DB_NAME`, `D1_DATABASE_ID` | Identify the original database to avoid deploying to an empty one |
+| `WORKER_NAME`, `PAGES_NAME`, `R2_BUCKET_NAME` | Use the current resource names in Actions variables |
+| `PUBLIC_API_URL` | Optional HTTPS API endpoint. The default uses the same-origin proxy and service binding. |
+| `PUBLIC_R2_URL` | Optional origin used for recognizing historical media URLs |
+| `CF_TURNSTILE_SECRET` | Optional Turnstile secret. Configure the site key and enable verification in the dashboard. |
 
----
+## 2. Check media storage
 
-## Migration Steps
+The Worker uses the `STORAGE` binding in the `server/wrangler.jsonc` template. Use a dedicated private bucket. Move any unrelated public assets out first. After a successful deployment, the workflow disables and verifies both [r2.dev and custom domain access](https://developers.cloudflare.com/r2/buckets/public-buckets/) on the selected bucket.
 
-### Step 1: Sync Latest Repository
+The deployment script reads the bucket's historical origin from the [Cloudflare API](https://developers.cloudflare.com/api/r2/buckets/domains/managed/methods/get/). If older images used a custom domain, enter it in the historical R2 domain field in system settings. Browsers receive short-lived signed links on your own site. Changing the default bucket leaves existing objects in place. See [discussions, member-only sections and storage](./comments-storage) for S3 setup and upload destinations.
 
-```bash
-git fetch origin
-git checkout main
-git merge origin/main
-```
+## 3. Deploy and migrate
 
-### Step 2: D1 Database Schema Migration
+Push the tested revision to `main` and follow **Deploy Shirine** in GitHub Actions. The deployment resolves the D1 database, applies `server/src/db/schema.sql`, adds missing columns and runs one-time migrations. Running the schema file alone skips updates to older tables.
 
-Shirine's database schema is defined in `server/src/db/schema.sql`, featuring full idempotence (`CREATE TABLE IF NOT EXISTS` and safe index definitions).
-
-Execute schema synchronization against your remote D1 database:
+For a manual deployment, set the environment variables above and run these commands from the repository root.
 
 ```bash
-cd server
-# Login to Cloudflare Wrangler
-npx wrangler login
-
-# Execute schema script on remote D1 database
-npx wrangler d1 execute DB --remote --file=./src/db/schema.sql
+bun install --frozen-lockfile
+bun run check
+bun test
+bun run deploy
+bun scripts/secure-r2.mjs
 ```
 
-> **Note**: For existing installations, idempotent execution creates missing tables (such as `users`, `points_ledger`, `site_configs`, `system_configs`) without altering existing articles.
-
-### Step 3: Configure Cloudflare R2 Storage
-
-To enable custom music uploads and asset hosting:
-
-1. Create an R2 bucket in your Cloudflare Dashboard (e.g., `shirine-media`).
-2. Bind the bucket in `server/wrangler.toml`:
-   ```toml
-   [[r2_buckets]]
-   binding = "MEDIA_BUCKET"
-   bucket_name = "shirine-media"
-   ```
-3. Set your public R2 domain in the Admin Panel under **System Settings** (e.g. `https://pub-xxxx.r2.dev` or a custom sub-domain).
-
-### Step 4: Environment Variables Checklist
-
-Ensure the following variables are configured in GitHub Secrets or Cloudflare dashboard:
-
-| Variable | Required | Description |
-| :--- | :--- | :--- |
-| `JWT_SECRET` | Yes | Cryptographic secret for signing auth tokens (32+ chars) |
-| `PUBLIC_API_URL` | Yes | Public API address (e.g. `https://api.yourdomain.com`) |
-| `PUBLIC_R2_URL` | No | Public domain URL for R2 bucket assets |
-| `TURNSTILE_SITE_KEY` | No | Cloudflare Turnstile public site key |
-| `TURNSTILE_SECRET_KEY` | No | Cloudflare Turnstile secret key |
-
-### Step 5: Deploy Frontend and Backend
-
-Run the deployment commands or let GitHub Actions build automatically:
-
-```bash
-# Deploy Backend Worker
-cd server && bun run deploy
-
-# Build & Deploy Frontend Pages
-cd ../client && bun run build
-```
-
-After deployment finishes, visit `/admin` to verify site settings, music tracks, and Live2D configuration.
+The final command disables public access on the named bucket. Check the name before running it. After upgrading, check the homepage, dashboard, existing images, music, restricted albums, comment permissions and upload destinations. A one-time migration replaces the legacy default hue of 315 or 320 with 240 and preserves other custom values.

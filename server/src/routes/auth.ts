@@ -55,17 +55,6 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
       try { trimmedEmail = normalizeEmail(email); }
       catch { return c.json({success:false,error:"Invalid email address format: 请输入有效邮箱地址"},400); }
     }
-    if (trimmedEmail) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-        return c.json({ success: false, error: "Invalid email address format" }, 400);
-      }
-      const existingEmail = await db.query.users.findFirst({
-        where: sql`lower(${schema.users.email}) = lower(${trimmedEmail})`,
-      });
-      if (existingEmail) {
-        return c.json({ success: false, error: "Email is already registered" }, 400);
-      }
-    }
 
     const reservedUsernames = [
       "admin",
@@ -100,9 +89,17 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
       return c.json({ success: false, error: turnstileCheck.message || "Human verification failed" }, 400);
     }
 
-    // Check if username already exists
+    // Only query account availability after human verification succeeds.
+    if (trimmedEmail) {
+      const existingEmail = await db.query.users.findFirst({
+        where: sql`lower(${schema.users.email}) = lower(${trimmedEmail})`,
+        columns: { id: true },
+      });
+      if (existingEmail) return c.json({ success: false, error: "Email is already registered" }, 400);
+    }
     const existing = await db.query.users.findFirst({
       where: sql`lower(${schema.users.username}) = lower(${username.trim()})`,
+      columns: { id: true },
     });
     if (existing) {
       return c.json({ success: false, error: "Username is already taken" }, 400);
@@ -115,7 +112,10 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
       if (registrationMethod === "phone") smsProof = await verifyRegistrationSms(c, body);
       else emailProof = await verifyRegistrationEmail(c, body);
     }
-    catch (err) { return c.json({ success: false, error: err instanceof Error ? err.message : "注册验证暂不可用" }, err instanceof SmsError ? err.status : 400); }
+    catch (err) {
+      if (err instanceof SmsError) return c.json({ success: false, error: err.message }, err.status);
+      return c.json({ success: false, error: "注册验证暂不可用" }, 503);
+    }
 
     const salt = generateSalt();
     const passwordHash = await hashPassword(password, salt);
@@ -133,7 +133,7 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
     );
 
     const isLoopback = isLoopbackRequest(c);
-    const secureFlag = isLoopback ? "" : "; Secure";
+    const secureFlag = isLoopback && c.env.ENVIRONMENT !== "production" ? "" : "; Secure";
 
     // Set cookie
     c.header(
@@ -143,7 +143,7 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
 
     return c.json({
       success: true,
-      token,
+      token: c.req.header("X-Shirine-Session") === "cookie" ? undefined : token,
       user: {
         id: newUser.id,
         username: newUser.username,
@@ -156,15 +156,15 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
       },
     }, 201);
   } catch (err: any) {
-    console.error("Registration error:", err);
-    return c.json({ success: false, error: err.message || "Registration failed" }, 500);
+    console.error("Registration error:", err instanceof Error ? err.name : "Unexpected error");
+    return c.json({ success: false, error: "Registration failed" }, 500);
   }
 });
 
 function isLoopbackRequest(c: Context<{ Bindings: Env; Variables: Variables }>): boolean {
   try {
     const url = new URL(c.req.url);
-    return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1";
+    return ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   } catch {
     return false;
   }
@@ -205,7 +205,7 @@ authRouter.get("/setup/status", async (c) => {
       isBroken: state === "broken",
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to check setup status" }, 500);
+    return c.json({ success: false, error: "Failed to check setup status" }, 500);
   }
 });
 
@@ -328,7 +328,7 @@ authRouter.post("/setup/admin", async (c) => {
     return c.json({
       success: true,
       message: "SuperAdmin initialized successfully",
-      token,
+      token: c.req.header("X-Shirine-Session") === "cookie" ? undefined : token,
       user: {
         id: newUser.id,
         username: newUser.username,
@@ -339,8 +339,8 @@ authRouter.post("/setup/admin", async (c) => {
       },
     });
   } catch (err: any) {
-    console.error("Setup admin error:", err);
-    return c.json({ success: false, error: err.message || "Setup failed" }, 500);
+    console.error("Setup admin error:", err instanceof Error ? err.name : "Unexpected error");
+    return c.json({ success: false, error: "Setup failed" }, 500);
   }
 });
 
@@ -485,7 +485,7 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
 
     return c.json({
       success: true,
-      token,
+      token: c.req.header("X-Shirine-Session") === "cookie" ? undefined : token,
       user: {
         id: user.id,
         username: user.username,
@@ -499,8 +499,8 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
       },
     });
   } catch (err: any) {
-    console.error("Login error:", err);
-    return c.json({ success: false, error: err.message || "Login failed" }, 500);
+    console.error("Login error:", err instanceof Error ? err.name : "Unexpected error");
+    return c.json({ success: false, error: "Login failed" }, 500);
   }
 });
 
@@ -566,7 +566,7 @@ authRouter.post("/logout", async (c) => {
           .where(eq(schema.users.id, user.id));
       }
     } catch (err) {
-      console.error("Logout session revocation failed:", err);
+      console.error("Logout session revocation failed:", err instanceof Error ? err.name : "Unexpected error");
       return c.json({ success: false, error: "Session revocation failed; please retry logout" }, 503);
     }
   }
@@ -596,7 +596,7 @@ authRouter.post("/logout-all", requireAuth, async (c) => {
         })
         .where(eq(schema.users.id, user.id));
     } catch (err) {
-      console.error("Logout-all session revocation failed:", err);
+      console.error("Logout-all session revocation failed:", err instanceof Error ? err.name : "Unexpected error");
       return c.json({ success: false, error: "Session revocation failed; please retry logout" }, 503);
     }
   }

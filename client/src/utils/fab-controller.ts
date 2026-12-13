@@ -206,7 +206,9 @@ class FabController {
 			document.querySelector("#twikoo") ||
 			document.querySelector(".comment-section");
 		if (target) {
-			target.scrollIntoView({ behavior: "smooth" });
+			const native = target.matches("details.discussion") ? target : target.querySelector("details.discussion");
+			if (native instanceof HTMLDetailsElement) native.open = true;
+			(native || target).scrollIntoView({ behavior: "smooth" });
 		}
 	}
 

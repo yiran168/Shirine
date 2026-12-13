@@ -19,6 +19,7 @@ import { i18n } from "@i18n/translation";
 import type { MomentItem } from "@utils/content-utils";
 import { initFancybox } from "@utils/fancybox-handler";
 import { onMount } from "svelte";
+import Discussion from "@components/organisms/comment/Discussion.svelte";
 
 let {
 	moments = [] as MomentItem[],
@@ -181,6 +182,7 @@ onMount(() => {
 			<div class="moment-section__list">
 				{#each visibleMoments as moment, i (moment.id)}
 					<MomentCard {moment} {author} delay={Math.min(i, 7) * 45} />
+					{#if moment.dbId}<Discussion target={`moment:${moment.dbId}`} />{/if}
 				{/each}
 			</div>
 		{/key}

@@ -1,4 +1,6 @@
+import { memberContent, parseMemberContent } from "../../../shared/member-content";
 import { createRequestCache } from "./request-cache";
+import type { NavigationPage } from "./nav-utils";
 const contentCache = createRequestCache();
 import { type CollectionEntry, getCollection } from "astro:content";
 import I18nKey from "@i18n/i18nKey";
@@ -9,7 +11,8 @@ import {
 } from "@utils/content-date";
 import { siteMarkdownProcessor } from "@utils/markdown-processor";
 import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
-import { initPostIdMap } from "@utils/permalink-utils";
+import { generatePermalinkSlug, initPostIdMap, removeFileExtension } from "@utils/permalink-utils";
+import { permalinkConfig } from "@/config/permalinkConfig";
 import { getCategoryUrl, getPostUrl, url } from "@utils/url-utils";
 import type { FriendItem } from "../data/friends";
 import { normalizeApiUrl, getAuthKey } from "@/services/api";
@@ -115,123 +118,161 @@ export async function fetchApi(
 
 export function clearContentCache() { contentCache.clear(); }
 
-// Retrieve posts dynamically from backend API and sort them by publication date
-function getRawSortedPosts(request?: Request): Promise<CollectionEntry<"posts">[]> {
-	return contentCache.get(request, "getRawSortedPosts", () => getRawSortedPostsUncached(request));
+type PostEntry = CollectionEntry<"posts">;
+
+function localPostEntries(request?: Request): Promise<PostEntry[]> {
+	return contentCache.get(request, "local-post-entries", () =>
+		getCollection("posts", ({ data }) => !import.meta.env.PROD || data.draft !== true),
+	);
 }
 
-async function getRawSortedPostsUncached(request?: Request): Promise<CollectionEntry<"posts">[]> {
+function needsLivePosts(): boolean {
+	return Boolean(import.meta.env.PROD && (
+		import.meta.env.PUBLIC_API_URL ||
+		(globalThis as any).__SHIRINE_RUNTIME_API_URL__ ||
+		(globalThis as any).__SHIRINE_SERVICE_BINDING__
+	));
+}
 
+/** Resolve both URL families against the same publication and permission rules. */
+export async function getPostForPage(request: Request, slug: string, route: "slug" | "permalink") {
+	const [response, local] = await Promise.all([
+		fetchApi(`/posts/${encodeURIComponent(slug)}`, request),
+		localPostEntries(request),
+	]);
+	const payload = response?.ok ? await response.json().catch(() => null) : null;
+	const dynamicDetail = payload?.success ? payload.data || payload.post : null;
+	// Deleted, unpublished or unavailable dynamic posts must not fall back to
+	// a static copy at the same URL in a deployed database-backed site.
+	if (!dynamicDetail && (needsLivePosts() || response?.status === 404 && import.meta.env.PROD)) return null;
 
-	const fetchPromise = (async () => {
-		let apiPosts: CollectionEntry<"posts">[] = [];
-		let apiConnected = false;
-		try {
-			const res = await fetchApi("/posts?pageSize=500", request);
-			if (res && res.ok) {
-				const json = await res.json();
-				if (json.success && Array.isArray(json.data)) {
-						apiConnected = true;
-						apiPosts = json.data.map((p: any) => ({
-							id: p.slug || String(p.id),
-							body: p.content || "",
-							collection: "posts" as const,
-							data: {
-								dbId: p.id,
-								words: p.words ?? (p.content ? p.content.replace(/\s+/g, "").length : 0),
-								title: p.title,
-								published: new Date(p.createdAt),
-								updated: p.updatedAt ? new Date(p.updatedAt) : undefined,
-								description: p.description || "",
-								image: p.image || "",
-								category: p.category || "",
-								tags: Array.isArray(p.tags) ? p.tags : [],
-								pinned: Boolean(p.pinned),
-								draft: Boolean(p.draft),
-								comment: Boolean(p.commentEnabled ?? true),
-								encrypted: Boolean(p.password || p.permissionType === "password" || p.encrypted || p.requiresPassword),
-								password: p.password || undefined,
-								passwordHint: p.passwordHint || undefined,
-								permissionType: p.permissionType || "public",
-								requiredPoints: p.requiredPoints || 0,
-								isUnlocked: Boolean(p.isUnlocked),
-								requiresPassword: Boolean(p.requiresPassword),
-								hideHomeContent: Boolean(p.hideHomeContent),
-								isPurchased: Boolean(p.isPurchased),
-								isAuthenticated: Boolean(p.isAuthenticated),
-								lockReason: p.lockReason || "",
-								alias: p.alias,
-								permalink: p.permalink,
-								prevTitle: "",
-								prevSlug: "",
-								nextTitle: "",
-								nextSlug: "",
-							},
-						}));
-					}
-				}
-			} catch {}
-
-		let localPosts: CollectionEntry<"posts">[] = [];
-		try {
-			localPosts = await getCollection("posts", ({ data }) => {
-				return import.meta.env.PROD ? data.draft !== true : true;
-			});
-		} catch {}
-		const localPostsMap = new Map(localPosts.map((lp) => [lp.id, lp]));
-
-		let postsToUse: CollectionEntry<"posts">[] = [];
-		if (apiConnected) {
-			postsToUse = apiPosts.map((ap) => {
-				const local =
-					localPostsMap.get(ap.id) ||
-					Array.from(localPostsMap.values()).find(
-						(lp) =>
-							lp.id === ap.id ||
-							(lp.data as any)?.slug === ap.id ||
-							lp.id.replace(/\.[^/.]+$/, "") === ap.id ||
-							lp.id.split("/").pop() === ap.id,
-					);
-				if (local) {
-					if (!ap.body || ap.body.trim().length === 0) {
-						ap.body = local.body;
-					}
-					if (!ap.filePath && local.filePath) {
-						(ap as any).filePath = local.filePath;
-					}
-					if (!ap.data.image && local.data.image) {
-						ap.data.image = local.data.image;
-					}
-					const apBodyNorm = (ap.body || "").replace(/\r\n/g, "\n").trim();
-					const localBodyNorm = (local.body || "").replace(/\r\n/g, "\n").trim();
-					if (apBodyNorm === localBodyNorm) {
-						if ((local as any).deferredRender) {
-							(ap as any).deferredRender = (local as any).deferredRender;
-						}
-						if ((local as any).rendered) {
-							(ap as any).rendered = (local as any).rendered;
-						}
-						ap.body = local.body;
-					}
-				}
-				return ap;
-			});
-		} else {
-			postsToUse = localPosts;
+	initPostIdMap(local);
+	const localEntry = local.find(cand => {
+		if (cand.id === slug || removeFileExtension(cand.id) === slug) return true;
+		let alias = cand.data.alias?.replace(/^\/+|\/+$/g, "");
+		if (route === "slug") alias = alias?.replace(/^posts\//, "");
+		if (alias === slug) return true;
+		if (route === "permalink") {
+			const custom = cand.data.permalink?.replace(/^\/+|\/+$/g, "");
+			return custom === slug || (permalinkConfig.enable && generatePermalinkSlug(cand) === slug);
 		}
+		return false;
+	});
+	if (!dynamicDetail && !localEntry) return null;
+	return { slug, dynamicDetail, localEntry };
+}
 
-		for (const post of postsToUse) validatePublicationMetadata(post);
-		const sorted = postsToUse.sort(comparePublicationEntries);
-		initPostIdMap(sorted);
+// Page, archive, sidebar and recommendations share one metadata fetch per
+// request. Public feeds and text exports request full anonymous bodies.
+function getRawSortedPosts(request?: Request, includeBody = false): Promise<PostEntry[]> {
+	const key = includeBody ? "post-bodies" : "post-metadata";
+	return contentCache.get(request, key, () => getRawSortedPostsUncached(request, includeBody));
+}
 
-		return sorted;
-	})();
+async function fetchPostPages(request: Request | undefined, includeBody: boolean) {
+	const results = new Map<number, any>();
+	let lastPage = 1;
+	for (let page = 1; page <= lastPage; page++) {
+		const view = includeBody ? "" : "&view=metadata";
+		const response = await fetchApi(`/posts?pageSize=500&page=${page}${view}`, request);
+		const data = response?.ok ? await response.json().catch(() => null) : null;
+		if (!data?.success || !Array.isArray(data.data)) {
+			// Never replace a partial index with an unrelated bundled collection.
+			return page === 1 ? null : [...results.values()];
+		}
+		if (page === 1 && Number.isSafeInteger(data.pagination?.totalPages)) {
+			lastPage = data.pagination.totalPages;
+		}
+		const previousSize = results.size;
+		for (const post of data.data) results.set(post.id, post);
+		if (results.size === previousSize) break;
+	}
+	return [...results.values()];
+}
 
-	return await fetchPromise;
+async function getRawSortedPostsUncached(request: Request | undefined, includeBody: boolean): Promise<PostEntry[]> {
+	const [rows, localPosts] = await Promise.all([
+		fetchPostPages(request, includeBody),
+		localPostEntries(request),
+	]);
+	let posts: PostEntry[];
+	if (rows) {
+		const byId = new Map(localPosts.map(entry => [entry.id, entry]));
+		for (const local of localPosts) {
+			for (const key of [removeFileExtension(local.id), local.id.split("/").pop()]) {
+				if (key && !byId.has(key)) byId.set(key, local);
+			}
+		}
+		posts = rows.map(p => {
+			const local = byId.get(p.slug);
+			// A missing or locked body is deliberate. Do not substitute compiled
+			// local HTML or an excerpt from a different revision of this post.
+			return {
+				filePath: local?.filePath,
+				id: p.slug || String(p.id),
+				body: includeBody && p.isUnlocked ? memberContent(p.content || "", false) : "",
+				collection: "posts" as const,
+				data: {
+					dbId: p.id,
+					words: p.words ?? (p.content ? p.content.replace(/\s+/g, "").length : 0),
+					title: p.title,
+					lang: p.lang || local?.data.lang || "",
+					published: new Date(p.createdAt),
+					updated: p.updatedAt ? new Date(p.updatedAt) : undefined,
+					description: memberContent(p.description || p.excerpt || "", false),
+					image: p.image || local?.data.image || "",
+					category: p.category || "",
+					tags: Array.isArray(p.tags) ? p.tags : [],
+					pinned: Boolean(p.pinned),
+					draft: Boolean(p.draft),
+					comment: Boolean(p.commentEnabled ?? true),
+					hasMemberContent: Boolean(p.hasMemberContent),
+					encrypted: Boolean(p.password || p.permissionType === "password" || p.encrypted || p.requiresPassword),
+					password: p.password || undefined,
+					passwordHint: p.passwordHint || undefined,
+					permissionType: p.permissionType || "public",
+					requiredPoints: p.requiredPoints || 0,
+					isUnlocked: Boolean(p.isUnlocked),
+					requiresPassword: Boolean(p.requiresPassword),
+					hideHomeContent: Boolean(p.hideHomeContent),
+					isPurchased: Boolean(p.isPurchased),
+					isAuthenticated: Boolean(p.isAuthenticated),
+					lockReason: p.lockReason || "",
+					alias: p.alias,
+					permalink: p.permalink,
+					prevTitle: "",
+					prevSlug: "",
+					nextTitle: "",
+					nextSlug: "",
+				},
+			};
+		});
+	} else {
+		if (needsLivePosts()) return [];
+		// Collection entries can be shared across SSR requests. Do not mutate
+		// them or keep precompiled excerpts containing private fragments.
+		posts = localPosts.map(post => {
+			const parsed = parseMemberContent(post.body || "", false);
+			const entry = {
+				...post,
+				data: { ...post.data, description: memberContent(post.data.description || "", false) },
+				body: parsed.content,
+			};
+			if (parsed.hasMemberContent) {
+				delete entry.rendered;
+				if ("deferredRender" in entry) delete entry.deferredRender;
+			}
+			return entry;
+		});
+	}
+	for (const post of posts) validatePublicationMetadata(post);
+	const sorted = posts.sort(comparePublicationEntries);
+	initPostIdMap(sorted);
+	return sorted;
 }
 
 export async function getSortedPosts(request?: Request): Promise<CollectionEntry<"posts">[]> {
-	const sorted = await getRawSortedPosts(request);
+	const sorted = await getRawSortedPosts(request, !request);
 
 	for (let i = 1; i < sorted.length; i++) {
 		sorted[i].data.nextSlug = sorted[i - 1].id;
@@ -274,7 +315,7 @@ export type Tag = {
 export async function getTagList(request?: Request): Promise<Tag[]> {
 	const allBlogPosts = await getRawSortedPosts(request);
 
-	const countMap: { [key: string]: number } = {};
+	const countMap: Record<string, number> = Object.create(null);
 	allBlogPosts.forEach((post: { data: { tags: string[] } }) => {
 		(post.data.tags || []).forEach((tag: string) => {
 			if (!countMap[tag]) countMap[tag] = 0;
@@ -298,7 +339,7 @@ export type Category = {
 
 export async function getCategoryList(request?: Request): Promise<Category[]> {
 	const allBlogPosts = await getRawSortedPosts(request);
-	const count: { [key: string]: number } = {};
+	const count: Record<string, number> = Object.create(null);
 	allBlogPosts.forEach((post: { data: { category: string | null } }) => {
 		if (!post.data.category) {
 			const ucKey = i18n(I18nKey.uncategorized);
@@ -340,6 +381,7 @@ export type MomentImage = {
 
 export type MomentItem = {
 	id: string;
+	dbId?: number;
 	/** ISO 字符串（Date 无法跨岛序列化） */
 	published: string;
 	/** 正文 HTML（站点统一 markdown 插件链渲染） */
@@ -383,6 +425,18 @@ function withMomentThumbnails(image: any): MomentImage {
 }
 
 
+export function getPublishedMomentCount(request: Request): Promise<number> {
+	return contentCache.get(request, "published-moment-count", async () => {
+		const response = await fetchApi("/moments?view=count", request);
+		const payload = response?.ok ? await response.json().catch(() => null) : null;
+		if (payload?.success && Number.isSafeInteger(payload.total)) return payload.total;
+		// Compatibility while the API and the Pages deployment roll out separately.
+		if (Array.isArray(payload?.data)) return payload.data.filter((m: any) => !m.draft).length;
+		if (needsLivePosts()) return 0;
+		return (await getCollection("moments", ({ data }) => !data.draft)).length;
+	});
+}
+
 export function getSortedMoments(request?: Request): Promise<MomentItem[]> {
 	return contentCache.get(request, "getSortedMoments", () => getSortedMomentsUncached(request));
 }
@@ -399,6 +453,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 				if (json.success && Array.isArray(json.data)) {
 					apiConnected = true;
 					apiMoments = json.data.map((m: any) => ({
+						dbId: Number(m.id),
 						id: String(m.id),
 						published: new Date(m.createdAt).toISOString(),
 						html: renderDynamicMarkdown(m.content || ""),
@@ -550,37 +605,6 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 }
 
 
-export function getDiscoveryCandidates(request?: Request): Promise<any[]> {
-	return contentCache.get(request, "getDiscoveryCandidates", () => getDiscoveryCandidatesUncached(request));
-}
-
-async function getDiscoveryCandidatesUncached(request?: Request): Promise<any[]> {
-
-	const promise = (async () => {
-		let candidates: any[] = [];
-		try {
-			const discRes = await fetchApi("/posts?pageSize=10", request);
-			if (discRes && discRes.ok) {
-				const discJson = await discRes.json();
-				if (discJson.success && Array.isArray(discJson.data)) {
-					candidates = discJson.data.map((p: any) => ({
-						slug: p.slug || String(p.id),
-						data: {
-							title: p.title,
-							published: new Date(p.createdAt),
-							category: p.category || "",
-							tags: Array.isArray(p.tags) ? p.tags : [],
-						},
-					}));
-				}
-			}
-		} catch {}
-
-		return candidates;
-	})();
-
-	return await promise;
-}
 
 function getRawSiteConfigData(request?: Request): Promise<any> {
 	return contentCache.get(request, "getRawSiteConfigData", () => getRawSiteConfigDataUncached(request));
@@ -679,27 +703,17 @@ export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
 	return defaultInfo;
 }
 
-export function getDynamicPages(request?: Request): Promise<any[]> {
-	return contentCache.get(request, "getDynamicPages", () => getDynamicPagesUncached(request));
-}
-
-async function getDynamicPagesUncached(request?: Request): Promise<any[]> {
-
-	const promise = (async () => {
-		try {
-			const res = await fetchApi("/pages", request);
-			if (res && res.ok) {
-				const json = await res.json();
-				if (json.success && Array.isArray(json.data)) {
-					const publishedPages = json.data.filter((p: any) => !p.draft && p.status !== "draft");
-
-					return publishedPages;
-				}
-			}
-		} catch {}
-
+export async function getNavigationPages(request: Request): Promise<NavigationPage[]> {
+	try {
+		const response = await fetchApi("/pages?view=navigation", request);
+		if (!response?.ok) return [];
+		const json = await response.json();
+		if (!json.success || !Array.isArray(json.data)) return [];
+		// Older APIs can return full pages during a rolling deploy. Never hydrate bodies or drafts.
+		return json.data
+			.filter((p: any) => typeof p?.slug === "string" && p.slug && typeof p.title === "string" && !p.draft && p.status !== "draft")
+			.map(({ slug, title, icon }: NavigationPage) => ({ slug, title, icon }));
+	} catch {
 		return [];
-	})();
-
-	return await promise;
+	}
 }

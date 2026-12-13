@@ -91,7 +91,10 @@ export async function authMiddleware(
         const allowedOrigins = c.env.ALLOWED_ORIGINS
           ? c.env.ALLOWED_ORIGINS.split(",").map((s) => s.trim())
           : [];
-        let isAllowed = isSameOrigin || allowedOrigins.includes(originUrl.origin);
+        const localDev = c.env.ENVIRONMENT !== "production" && reqUrl.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(reqUrl.hostname) &&
+          ["http://localhost:4321", "http://127.0.0.1:4321", "http://[::1]:4321"].includes(originUrl.origin);
+        let isAllowed = isSameOrigin || localDev || allowedOrigins.includes(originUrl.origin);
         // The Pages HTTP proxy keeps Origin but targets the Worker URL. OAuth
         // sessions use HttpOnly cookies, so trust only the admin-configured
         // frontend origin as an additional exact match, never forwarded headers.

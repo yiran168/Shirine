@@ -1,12 +1,24 @@
 import { Hono } from "hono";
-import { eq, desc, and, sql, or, like, lt, gt, asc } from "drizzle-orm";
+import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAuth, requireAdmin } from "../core/middleware";
+import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signPostGrant, verifyPostGrant } from "../core/auth";
 import type { PostListDto, PostDetailDto } from "../types/dto";
 
 export const postsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+// The SQL preview can end midway through Markdown, HTML or a signed URL.
+// Never use a partially captured media URL as the automatic card summary.
+function publicExcerpt(source: string): string {
+  return source
+    .replace(/!\[[^\]]*(?:\]\([^)]*(?:\)|$)|$)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, "$1")
+    .replace(/<[^>]*(?:>|$)|(?:https?:\/\/|\/api\/(?:upload\/)?blob\/)\S+/gi, " ")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/\s+/g, " ").trim();
+}
 
 // List posts (with permission state)
 postsRouter.get("/", async (c) => {
@@ -31,26 +43,46 @@ postsRouter.get("/", async (c) => {
     }
     if (tag) {
       // Tags stored as JSON array string, e.g. ["Astro", "Cloudflare"]
-      conditions.push(like(schema.posts.tags, `%"${tag}"%`));
+      conditions.push(sql`instr(${schema.posts.tags}, ${JSON.stringify(tag)}) > 0`);
     }
     if (search && search.trim()) {
       const q = search.trim();
+      // A hidden summary must not be discoverable through a search result count.
+      const visibleSummary = isAdmin ? undefined : and(
+        sql`(${schema.posts.hideHomeContent} = 0 OR
+          (${schema.posts.permissionType} <> 'password' AND ${schema.posts.encrypted} = 0
+          AND coalesce(${schema.posts.password}, '') = ''))`,
+        user ? undefined : sql`lower(${schema.posts.description}) NOT LIKE '%:::%login%'`,
+      );
       conditions.push(
         or(
-          like(schema.posts.title, `%${q}%`),
-          like(schema.posts.description, `%${q}%`)
+          sql`instr(lower(${schema.posts.title}), lower(${q})) > 0`,
+          and(visibleSummary, sql`instr(lower(${schema.posts.description}), lower(${q})) > 0`)
         )
       );
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const allPosts = await db.query.posts.findMany({
-      where: whereClause,
-      orderBy: [desc(schema.posts.pinned), desc(schema.posts.createdAt)],
-      limit,
-      offset,
-    });
+    const metadata = c.req.query("view") === "metadata";
+    const options = {
+      where: whereClause, limit, offset,
+      orderBy: [desc(schema.posts.pinned), desc(schema.posts.createdAt), desc(schema.posts.id)],
+    };
+    // Listing and tag administration do not need hundreds of full Markdown bodies.
+    const allPosts = metadata
+      ? await db.query.posts.findMany({
+          ...options,
+          columns: { content: false },
+          extras: {
+            memberBlock: sql<number>`instr(${schema.posts.content}, ':::') > 0
+              AND instr(${schema.posts.content}, 'login') > 0`.as("member_block"),
+            preview: sql<string>`substr(${schema.posts.content}, 1, 220)`.as("preview"),
+            wordCount: sql<number>`length(replace(replace(replace(replace(${schema.posts.content},
+              ' ', ''), char(9), ''), char(10), ''), char(13), ''))`.as("word_count"),
+          },
+        })
+      : await db.query.posts.findMany(options);
 
     const countRes = await db
       .select({ count: sql<number>`count(*)` })
@@ -100,7 +132,8 @@ postsRouter.get("/", async (c) => {
         parsedTags = [];
       }
 
-      const words = post.content ? post.content.replace(/\s+/g, "").length : 0;
+      const content = "content" in post ? post.content : "";
+      const words = "wordCount" in post ? post.wordCount : content.replace(/\s+/g, "").length;
 
       return {
         id: post.id,
@@ -108,6 +141,7 @@ postsRouter.get("/", async (c) => {
         alias: post.alias,
         permalink: post.permalink,
         title: post.title,
+        lang: post.lang || "",
         description: post.hideHomeContent === 1 && hasPassword ? "" : post.description,
         image: post.image,
         category: post.category,
@@ -123,7 +157,11 @@ postsRouter.get("/", async (c) => {
         isAuthenticated: Boolean(user),
         lockReason,
         words,
-        content: isUnlocked ? post.content : "",
+        ...("memberBlock" in post && post.memberBlock ? { hasMemberContent: true } : {}),
+        ...("preview" in post && !post.memberBlock && !post.description?.trim()
+          && post.permissionType === "public" && !hasPassword && !post.draft
+          ? { excerpt: publicExcerpt(post.preview) } : {}),
+        content: isUnlocked ? content : "",
         commentEnabled: post.commentEnabled === 1,
         createdAt: post.createdAt,
         updatedAt: post.updatedAt,
@@ -141,8 +179,8 @@ postsRouter.get("/", async (c) => {
       },
     });
   } catch (err: any) {
-    console.error("List posts error:", err);
-    return c.json({ success: false, error: err.message || "Failed to fetch posts" }, 500);
+    console.error("List posts error:", err instanceof Error ? err.name : "Unexpected error");
+    return c.json({ success: false, error: "Failed to fetch posts" }, 500);
   }
 });
 
@@ -155,7 +193,7 @@ interface ResolvedPostAccess {
   lockReason: "" | "password_required" | "login_required" | "points_required";
 }
 
-async function resolvePostAccess(
+export async function resolvePostAccess(
   post: typeof schema.posts.$inferSelect,
   user: { id: number; role: string } | undefined,
   grant: string | undefined,
@@ -229,7 +267,7 @@ async function resolvePostAccess(
   };
 }
 
-function extractPostGrant(c: any, postId: number): string | undefined {
+export function extractPostGrant(c: any, postId: number): string | undefined {
   const headerGrant = c.req.header("X-Post-Grant");
   if (headerGrant) return headerGrant;
 
@@ -308,58 +346,38 @@ async function getPostDetailResponse(c: any, slugOrId: string) {
     const lockReason = access.lockReason;
     const isAdmin = Boolean(user && (user.role === "superadmin" || user.role === "admin"));
 
-    // Previous and Next navigation (O(1) detail navigation)
-    const prevPost = await db.query.posts.findFirst({
-      where: and(
-        isAdmin ? undefined : eq(schema.posts.draft, 0),
-        lt(schema.posts.createdAt, post.createdAt)
-      ),
-      orderBy: [desc(schema.posts.createdAt)],
-      columns: { id: true, slug: true, title: true },
-    });
-
-    const nextPost = await db.query.posts.findFirst({
-      where: and(
-        isAdmin ? undefined : eq(schema.posts.draft, 0),
-        gt(schema.posts.createdAt, post.createdAt)
-      ),
-      orderBy: [asc(schema.posts.createdAt)],
-      columns: { id: true, slug: true, title: true },
-    });
-
-    // Check if purchased
-    let isPurchased = Boolean(
-      user &&
-        (isAdmin ||
-          user.id === post.uid)
-    );
-    if (!isPurchased && user && post.permissionType === "points_required") {
-      const unlock = await db.query.postUnlocks.findFirst({
-        where: and(
-          eq(schema.postUnlocks.userId, user.id),
-          eq(schema.postUnlocks.postId, post.id)
-        ),
-      });
-      isPurchased = Boolean(unlock);
-    }
-
-    // Get author info
-    const author = post.uid
-      ? await db.query.users.findFirst({
-          where: eq(schema.users.id, post.uid),
-          columns: { id: true, username: true, nickname: true, avatar: true },
-        })
-      : null;
-
-    // Get current user points if logged in
-    let userPoints = 0;
-    if (user) {
-      const u = await db.query.users.findFirst({
+    // Use the id as a stable tie-breaker for posts published in the same second.
+    const visible = isAdmin ? undefined : eq(schema.posts.draft, 0);
+    const sameTime = eq(schema.posts.createdAt, post.createdAt);
+    const [prevPost, nextPost, author, viewer] = await Promise.all([
+      db.query.posts.findFirst({
+        where: and(visible, or(
+          lt(schema.posts.createdAt, post.createdAt),
+          and(sameTime, lt(schema.posts.id, post.id)),
+        )),
+        orderBy: [desc(schema.posts.createdAt), desc(schema.posts.id)],
+        columns: { id: true, slug: true, title: true },
+      }),
+      db.query.posts.findFirst({
+        where: and(visible, or(
+          gt(schema.posts.createdAt, post.createdAt),
+          and(sameTime, gt(schema.posts.id, post.id)),
+        )),
+        orderBy: [asc(schema.posts.createdAt), asc(schema.posts.id)],
+        columns: { id: true, slug: true, title: true },
+      }),
+      post.uid ? db.query.users.findFirst({
+        where: eq(schema.users.id, post.uid),
+        columns: { id: true, username: true, nickname: true, avatar: true },
+      }) : null,
+      user ? db.query.users.findFirst({
         where: eq(schema.users.id, user.id),
         columns: { points: true },
-      });
-      userPoints = u?.points ?? 0;
-    }
+      }) : null,
+    ]);
+    const userPoints = viewer?.points ?? 0;
+    const isPurchased = Boolean(user && (isAdmin || user.id === post.uid ||
+      (post.permissionType === "points_required" && access.purchasePassed)));
 
     let parsedTags: string[] = [];
     try {
@@ -418,7 +436,7 @@ async function getPostDetailResponse(c: any, slugOrId: string) {
       post: postDetail, // Backward compatibility alias
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to fetch post" }, 500);
+    return c.json({ success: false, error: "Failed to fetch post" }, 500);
   }
 }
 
@@ -537,7 +555,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
       message: "密码验证成功",
     });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Password verification failed" }, 500);
+    return c.json({ success: false, error: "Password verification failed" }, 500);
   }
 });
 
@@ -707,8 +725,8 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
       content: access.allGatesSatisfied ? post.content : null,
     });
   } catch (err: any) {
-    console.error("Unlock error:", err);
-    return c.json({ success: false, error: err.message || "Failed to unlock post" }, 500);
+    console.error("Unlock error:", err instanceof Error ? err.name : "Unexpected error");
+    return c.json({ success: false, error: "Failed to unlock post" }, 500);
   }
 });
 
@@ -732,6 +750,7 @@ postsRouter.post("/", requireAdmin, async (c) => {
       pinned = false,
       draft = false,
       commentEnabled = true,
+      commentPolicy,
       permissionType = "public",
       requiredPoints = 0,
       encrypted = false,
@@ -745,6 +764,10 @@ postsRouter.post("/", requireAdmin, async (c) => {
     }
     if (!content || typeof content !== "string") {
       return c.json({ success: false, error: "Content is required" }, 400);
+    }
+
+    if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
+      return c.json({ success: false, error: "评论权限无效" }, 400);
     }
 
     // Sanitize and derive slug
@@ -795,7 +818,7 @@ postsRouter.post("/", requireAdmin, async (c) => {
       tags: JSON.stringify(Array.isArray(tags) ? tags : []),
       pinned: pinned ? 1 : 0,
       draft: draft ? 1 : 0,
-      commentEnabled: commentEnabled ? 1 : 0,
+      commentEnabled: (commentPolicy === undefined ? commentEnabled : commentPolicy !== "off") ? 1 : 0,
       permissionType: resolvedPermission,
       requiredPoints: Math.max(0, parseInt(requiredPoints) || 0),
       encrypted: (encrypted || hasPassword) ? 1 : 0,
@@ -806,14 +829,24 @@ postsRouter.post("/", requireAdmin, async (c) => {
       uid: user.id,
     };
 
+    const createPost = async () => {
+      const insert = db.insert(schema.posts).values(valuesToInsert);
+      if (commentPolicy === undefined) return insert.returning();
+      const query = insert.toSQL();
+      const [created] = await c.env.DB.batch([
+        c.env.DB.prepare(query.sql).bind(...query.params),
+        initialDiscussion(c.env.DB, "post", commentPolicy),
+      ]);
+      return [await db.query.posts.findFirst({ where: eq(schema.posts.id, created.meta.last_row_id) })];
+    };
     let inserted;
     try {
-      inserted = await db.insert(schema.posts).values(valuesToInsert).returning();
+      inserted = await createPost();
     } catch (insertErr: any) {
       if (insertErr.message?.includes("CHECK constraint failed") && valuesToInsert.permissionType === "password") {
         valuesToInsert.permissionType = "public";
         valuesToInsert.encrypted = 1;
-        inserted = await db.insert(schema.posts).values(valuesToInsert).returning();
+        inserted = await createPost();
       } else {
         throw insertErr;
       }
@@ -828,7 +861,7 @@ postsRouter.post("/", requireAdmin, async (c) => {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "A post with this slug already exists" }, 409);
     }
-    return c.json({ success: false, error: err.message || "Failed to create post" }, 500);
+    return c.json({ success: false, error: "Failed to create post" }, 500);
   }
 });
 
@@ -909,22 +942,28 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
       updates.passwordVersion = (existing.passwordVersion || 1) + 1;
     }
 
+    const savePost = async () => {
+      const update = db.update(schema.posts).set(updates).where(eq(schema.posts.id, id));
+      if (body.commentEnabled === undefined) return update.returning();
+
+      // Clients with just the old boolean must preserve a login-only discussion.
+      const statement = update.toSQL();
+      await c.env.DB.batch([
+        c.env.DB.prepare(statement.sql).bind(...statement.params),
+        c.env.DB.prepare(`UPDATE discussion_threads SET policy =
+          CASE WHEN ? = 0 THEN 'off' WHEN policy = 'off' THEN 'public' ELSE policy END
+          WHERE post_id = ?`).bind(updates.commentEnabled, id),
+      ]);
+      return [await db.query.posts.findFirst({ where: eq(schema.posts.id, id) })];
+    };
     let updated;
     try {
-      updated = await db
-        .update(schema.posts)
-        .set(updates)
-        .where(eq(schema.posts.id, id))
-        .returning();
+      updated = await savePost();
     } catch (updateErr: any) {
       if (updateErr.message?.includes("CHECK constraint failed") && updates.permissionType === "password") {
         updates.permissionType = "public";
         updates.encrypted = 1;
-        updated = await db
-          .update(schema.posts)
-          .set(updates)
-          .where(eq(schema.posts.id, id))
-          .returning();
+        updated = await savePost();
       } else {
         throw updateErr;
       }
@@ -939,7 +978,7 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "A post with this slug already exists" }, 409);
     }
-    return c.json({ success: false, error: err.message || "Failed to update post" }, 500);
+    return c.json({ success: false, error: "Failed to update post" }, 500);
   }
 });
 
@@ -962,6 +1001,6 @@ postsRouter.delete("/:id", requireAdmin, async (c) => {
     await db.delete(schema.posts).where(eq(schema.posts.id, id));
     return c.json({ success: true, message: "Post deleted successfully" });
   } catch (err: any) {
-    return c.json({ success: false, error: err.message || "Failed to delete post" }, 500);
+    return c.json({ success: false, error: "Failed to delete post" }, 500);
   }
 });
