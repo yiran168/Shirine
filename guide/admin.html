@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.6c2485db3f.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.09a7f2309d.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.7d77056cf4.js"></script>
+<script defer src="/Shirine/static/js/index.defc04648c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -59,7 +59,9 @@
 <ul>
 <li>适合摄影、插画、同人图及日常照片展示。</li>
 <li>支持设置相册标题、描述、封面、布局样式（瀑布流 Masonry / 网格 Grid）与展示列数。</li>
-<li>支持每张相片独立设置说明文字，并可独立设定相册的查看权限。</li>
+<li>在「相册标签」中用中文或英文逗号分隔多个标签。读者可以在前台按标签筛选相册。</li>
+<li>勾选「保存为草稿」后，仅管理员能查看。取消勾选并保存即可发布，再从相册列表点「复制链接」分享。</li>
+<li>勾选「从相册列表隐藏」会移除前台列表和站点地图中的条目。拿到链接的人仍可按该相册的权限查看。需要限制访问时，请另外选择登录、密码或积分解锁。</li>
 </ul>
 <h3 class="rp-toc-include" id="4--动态日记-moments"><a href="#4--动态日记-moments" class="rp-header-anchor rp-link" aria-hidden="true">#</a>4. 💭 动态日记 (Moments)</h3>
 <ul>

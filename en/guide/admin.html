@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-af75fe179234.a1516de253.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-af75fe179234.6568a6f766.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.7d77056cf4.js"></script>
+<script defer src="/Shirine/static/js/index.defc04648c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -29,6 +29,7 @@
 <ul>
 <li><strong>Posts.</strong> Save a draft or publish Markdown, a slug, cover, categories, tags and access rules. Select a paragraph and use the login-only editor action for a <a href="/Shirine/en/guide/comments-storage.html" class="rp-link">member section</a>.</li>
 <li><strong>Moments and albums.</strong> Add text, photos and access settings. For albums, check the saved photo count and preview. Use the storage selector at the upload control to choose a destination.</li>
+<li><strong>Album visibility.</strong> Enter comma-separated tags for readers to filter by. Only administrators can see a draft. Publish the album and use <strong>Copy link</strong> to share it. Hiding a published album removes it from the public list and sitemap. Anyone with the link can still open it under the selected access rules. Require a login, password or points to restrict access.</li>
 <li><strong>Pages.</strong> Use the page editor for independent content. Skills, projects and devices have dedicated managers. Drag the handle on a group or entry to change the order where supported.</li>
 </ul>
 <p>When you publish, the Worker writes the update to D1. Refresh the public page to see the result. Uploaded media stays in the bucket selected at upload time.</p>
