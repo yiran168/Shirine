@@ -1,11 +1,79 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
 import { musicRouter } from "../../server/src/routes/music";
+import { resolveMusicOptions } from "../../client/src/config/musicConfig";
+import { fetchMetingTracks } from "../../client/src/utils/music/meting";
+import { createTestEnv } from "../helpers/test-env";
 import { createMusicRuntime, createMusicController } from "../../client/src/utils/music/music-runtime";
 
 let fetchSpy: ReturnType<typeof spyOn> | undefined;
 afterEach(() => { fetchSpy?.mockRestore(); fetchSpy = undefined; });
 
 describe("Music provider responses", () => {
+  it("keeps query credentials and signed object paths out of request logs", async () => {
+    const env = createTestEnv();
+    const logs = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await env.request("/api/music/url?server=unknown&id=42&auth=MUSIC_AUTH_EXAMPLE");
+      await env.request("/api/blob/PRIVATE_IMAGE.webp?signature=PRIVATE_SIGNATURE");
+      await env.request("/api/health?token=PRIVATE_TOKEN");
+      const entries = JSON.stringify(logs.mock.calls);
+      expect(entries).toContain("/api/health");
+      expect(entries).not.toContain("MUSIC_AUTH_EXAMPLE");
+      expect(entries).not.toContain("PRIVATE_IMAGE");
+      expect(entries).not.toContain("PRIVATE_SIGNATURE");
+      expect(entries).not.toContain("PRIVATE_TOKEN");
+    } finally { logs.mockRestore(); }
+  });
+  it("continues rendering after an old library with missing IDs or broken entries", () => {
+    const config = {
+      provider: "mixed", enable: true, defaultMode: "sequence", defaultVolume: .7, meting: { id: 42 },
+      tracks: [
+        { title: "Old", source: "/assets/old.mp3" }, null, { source: true, title: "Broken" },
+        { title: 12, source: "/assets/weird.mp3" }, { id: 17, title: "Number", source: "/assets/number.mp3" },
+        { id: "17", title: "Duplicate", source: "/assets/repeat.mp3" }, { title: "No audio" },
+        { title: "Bad scheme", source: "data:audio/mpeg,..." },
+      ],
+    } as any;
+    const resolved = resolveMusicOptions(config);
+    expect(resolved?.playlist.map(t => t.id)).toEqual(["legacy-track-1", "17"]);
+    expect(resolved?.meting?.id).toBe("42");
+    expect(resolveMusicOptions({ ...config, tracks: {}, meting: null })).toBeNull();
+    expect(resolveMusicOptions({ ...config, tracks: [], meting: { id: {} } })).toBeNull();
+  });
+  it("normalizes legacy IDs and rejects broken updates before writing unrelated site settings", async () => {
+    const env = createTestEnv();
+    const admin = await env.createSuperadmin();
+    const save = (config: unknown) => env.requestJson("/api/config/site", {
+      method: "PUT", headers: { Cookie: admin.cookie, "Content-Type": "application/json" }, body: JSON.stringify(config),
+    });
+    const tracks = [{ title: "Old", source: "/assets/old.mp3" }];
+    expect((await save({title:"Shirine", musicTracks: tracks})).status).toBe(200);
+    const read = async () => (await env.requestJson("/api/config/site")).data.data;
+    expect((await read()).music.tracks[0].id).toBe("legacy-track-1");
+    for (const body of [
+      { musicTracks: [null] }, { musicTracks: [{title:"Missing"}] },
+      { music: { tracks: [{title:"Bad", source:"javascript:void(0)"}] } },
+      { music: { autoplay: "false" } },
+      { domain: "music", config: { tracks: [ { ...tracks[0], id: "x" }, { ...tracks[0], id: "x" } ] } },
+    ]) {
+      expect((await save({title: "Unexpected change", ...body})).status).toBe(400);
+    }
+    const after = await read();
+    expect(after.title).toBe("Shirine");
+    expect(after.music.tracks[0].title).toBe("Old");
+    expect((await save({ musicTracks: [] })).status).toBe(200);
+    expect((await read()).music.tracks).toEqual([]);
+  });
+  it("keeps valid online songs if one item is malformed or uses artist arrays", async () => {
+    const list = await fetchMetingTracks({ id:"42" }, (async () => Response.json([
+      { name: 4, url: "https://audio.example.test/bad.mp3" },
+      { name: "Missing", url: {} }, { name:"Invalid", url:"javascript:alert(1)" },
+      { name: "OK", artist:["A", "B"], pic: {}, url: "/api/music/url?server=netease&id=42" },
+    ])) as typeof fetch);
+    expect(list).toHaveLength(1);
+    expect(list[0].artist).toBe("A / B");
+    expect(list[0].cover).toBeUndefined();
+  });
   for (const provider of ["netease", "tencent", "kugou"]) {
     it(`preserves ${provider} track authorization and resolves an actual audio URL`, async () => {
       fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input: any) => {
@@ -41,6 +109,7 @@ describe("Music provider responses", () => {
 });
 
 class FakeAudio extends EventTarget {
+  readyState = 0;
   src = ""; paused = true; currentTime = 0; duration = NaN; volume = 1; muted = false; preload = "";
   getAttribute(name: string) { return name === "src" ? this.src : null; }
   removeAttribute(name: string) { if (name === "src") this.src = ""; }
@@ -54,6 +123,164 @@ function runtime(audio: FakeAudio, fetcher: typeof fetch) {
   return createMusicRuntime({provider:"custom",playlist:tracks,defaultVolume:0.7,defaultMode:"sequence"}, {createAudio:()=>audio as any,getStorage:()=>null,fetch:fetcher});
 }
 describe("Music playback recovery", () => {
+  it("plays local tracks immediately while one slow remote list hydrates both controls", async () => {
+    const audio = new FakeAudio();
+    let finish!: (r: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    let requests = 0;
+    const shared = createMusicController({
+      createAudio: () => audio as any, getStorage: () => null,
+      fetch: (async () => { requests++; return pending; }) as typeof fetch,
+    });
+    const options = {
+      provider: "mixed" as const, defaultVolume: 0.4, defaultMode: "sequence" as const,
+      playlist: [tracks[1], { id: "three", title: "Three", source: "/assets/music/three.mp3" }],
+      meting: { server: "netease" as const, id: "42" },
+    };
+    const sidebar = shared.get(options);
+    const floating = shared.get(options);
+    try {
+      expect(requests).toBe(0);
+      const loading = sidebar.initialize();
+      const start = floating.play();
+      await Bun.sleep(0);
+      expect(audio.src).toBe(tracks[1].source);
+      expect(sidebar.getSnapshot().status).toBe("playing");
+      expect(requests).toBe(1);
+      await sidebar.next();
+      audio.currentTime = 7;
+      audio.duration = 182;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      audio.dispatchEvent(new Event("timeupdate"));
+      floating.pause();
+      finish(Response.json([{ id: "4", name: "Remote", url: "https://audio.example.test/four.mp3" }]));
+      await Promise.all([loading, start]);
+      expect(requests).toBe(1);
+      expect(sidebar.getSnapshot().status).toBe("paused");
+      expect(sidebar.getSnapshot().currentTime).toBe(7);
+      expect(sidebar.getSnapshot().duration).toBe(182);
+      expect(sidebar.getSnapshot().playlist).toHaveLength(3);
+      expect(floating.getSnapshot().currentTrack?.id).toBe("three");
+      await sidebar.next();
+      expect(floating.getSnapshot().currentTrack?.title).toBe("Remote");
+      expect(audio.src).toBe("https://audio.example.test/four.mp3");
+    } finally { shared.destroy(); }
+  });
+
+  it("does not download audio or fetch the mixed list when the browser blocks autoplay", async () => {
+    const audio = new FakeAudio();
+    const load = spyOn(audio, "load");
+    const play = audio.play.bind(audio);
+    audio.play = async () => { throw new DOMException("Gesture required", "NotAllowedError"); };
+    let requests = 0;
+    const player = createMusicRuntime({
+      provider: "mixed", playlist: [tracks[1]], meting: { id: "1" }, defaultMode: "sequence", defaultVolume: .7,
+    }, {
+      createAudio: () => audio as any, getStorage: () => ({ getItem: () => "0.25" }) as any,
+      fetch: (async () => { requests++; return Response.json([{ name: "Other", url: "/assets/music/x.mp3" }]); }) as typeof fetch,
+    });
+    try {
+      expect(player.getSnapshot().volume).toBe(.25);
+      await player.play();
+      expect(audio.volume).toBe(.25);
+      expect(audio.preload).toBe("none");
+      expect(load).not.toHaveBeenCalled();
+      expect(requests).toBe(0);
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      expect(player.getSnapshot().error).toBe("autoplay-blocked");
+      await player.initialize();
+      expect(player.getSnapshot().error).toBe("autoplay-blocked");
+      expect(player.getSnapshot().playlist).toHaveLength(2);
+      audio.play = play;
+      await player.toggle();
+      expect(player.getSnapshot().status).toBe("playing");
+      expect(requests).toBe(1);
+    } finally { player.destroy(); load.mockRestore(); }
+  });
+
+  it("does not restart a manually paused track when a delayed audio URL resolves", async () => {
+    const audio = new FakeAudio();
+    let finish!: (r: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const player = runtime(audio, (async () => (await pending).clone()) as typeof fetch);
+    try {
+      const start = player.play();
+      await Bun.sleep(0);
+      expect(player.getSnapshot().pendingPlay).toBe(true);
+      await player.toggle();
+      expect(player.getSnapshot().pendingPlay).toBe(false);
+      finish(Response.json({ success: true, url: "https://audio.example.test/one.mp3" }));
+      await start;
+      expect(audio.src).toBe("");
+      expect(audio.paused).toBe(true);
+      expect(player.getSnapshot().status).toBe("ready");
+      await player.play();
+      expect(player.getSnapshot().status).toBe("playing");
+    } finally { player.destroy(); }
+  });
+
+  it("cancels waiting for an online-only playlist without starting an audio transfer", async () => {
+    const audio = new FakeAudio();
+    let finish!: (r: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const player = createMusicRuntime({
+      provider: "meting", playlist: [], meting: { id: "424" }, defaultMode: "sequence", defaultVolume: .7,
+    }, { createAudio: () => audio as any, getStorage: () => null, fetch: (() => pending) as typeof fetch });
+    try {
+      const play = player.play();
+      await Bun.sleep(0);
+      expect(player.getSnapshot().pendingPlay).toBe(true);
+      await player.next();
+      await player.previous();
+      expect(player.getSnapshot().error).toBeNull();
+      await player.toggle();
+      expect(player.getSnapshot().pendingPlay).toBe(false);
+      finish(Response.json([{ id: "42", name: "Song", url: "https://audio.example.test/42.mp3" }]));
+      await play;
+      expect(audio.paused).toBe(true);
+      expect(audio.src).toBe("");
+      expect(player.getSnapshot().status).toBe("ready");
+      expect(player.getSnapshot().currentTrack?.title).toBe("Song");
+      await player.play();
+      expect(player.getSnapshot().status).toBe("playing");
+    } finally { player.destroy(); }
+  });
+
+  it("applies the last seek during loading once, without duplicate requests or losing playback", async () => {
+    const audio = new FakeAudio();
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    let requests = 0;
+    const player = runtime(audio, (async () => { requests++; return pending; }) as typeof fetch);
+    try {
+      player.seek(8);
+      expect(requests).toBe(0);
+      expect(player.getSnapshot().currentTime).toBe(8);
+      const play = player.play();
+      player.seek(29);
+      player.seek(34);
+      expect(requests).toBe(1);
+      finish(Response.json({ success: true, url: "https://audio.example.test/one.mp3" }));
+      await play;
+      expect(player.getSnapshot().currentTime).toBe(34);
+      audio.readyState = 1;
+      audio.duration = 30;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      expect(audio.currentTime).toBe(30);
+      expect(player.getSnapshot().currentTime).toBe(30);
+      expect(player.getSnapshot().status).toBe("playing");
+      player.seek(12);
+      audio.dispatchEvent(new Event("pause"));
+      expect(player.getSnapshot().status).toBe("playing");
+      expect(audio.currentTime).toBe(12);
+      player.pause();
+      player.seek(21);
+      expect(player.getSnapshot().status).toBe("paused");
+      expect(audio.currentTime).toBe(21);
+      expect(requests).toBe(1);
+    } finally { player.destroy(); }
+  });
+
   it("renews expired R2 audio before playing and does not retry an authorization failure", async () => {
     const audio = new FakeAudio();
     const expired = `/api/blob/music/one.mp3?expires=1&signature=${"a".repeat(64)}`;

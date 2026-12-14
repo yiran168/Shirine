@@ -67,6 +67,8 @@ export interface MusicSnapshot {
 	readonly currentIndex: number;
 	readonly currentTrack: TrackDescriptor | null;
 	readonly status: MusicStatus;
+	/** A user can cancel playback even while its playlist or URL is resolving. */
+	readonly pendingPlay: boolean;
 	readonly currentTime: number;
 	readonly duration: number;
 	readonly volume: number;

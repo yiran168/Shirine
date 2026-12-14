@@ -2,6 +2,7 @@
  * Shirine Client State Management (Svelte 5 Runes)
  */
 import { authApi, SESSION_EVENT_KEY } from "../services/api";
+import { createProtectedHistory } from "../utils/protected-history";
 
 export interface UserState {
   id: number;
@@ -84,12 +85,7 @@ class StoreManager {
     this.user = null;
     this.userDrawerOpen = false;
     this.notify();
-    if (typeof window !== "undefined") {
-      try {
-        (window as any).swup?.cache?.clear?.();
-      } catch {}
-      window.location.reload();
-    }
+    protectedHistory?.reauthorize();
   }
 
   async logoutAll() {
@@ -99,23 +95,31 @@ class StoreManager {
     this.user = null;
     this.userDrawerOpen = false;
     this.notify();
-    if (typeof window !== "undefined") {
-      try {
-        (window as any).swup?.cache?.clear?.();
-      } catch {}
-      window.location.reload();
-    }
+    protectedHistory?.reauthorize();
   }
 }
 
 export const authStore = new StoreManager();
 export const initialSession = authStore.init();
-if (typeof window !== "undefined") {
+const protectedHistory = typeof window === "undefined" ? null : createProtectedHistory(
+  document, () => authStore.user,
+  async () => {
+    const res = await authApi.me({ signal: AbortSignal.timeout(10_000) });
+    return res.success ? res.user : null;
+  },
+  () => {
+    try { (window as any).swup?.cache?.clear?.(); } catch {}
+    window.location.reload();
+  },
+);
+
+if (protectedHistory) {
+  window.addEventListener("pagehide", protectedHistory.hide);
+  window.addEventListener("pageshow", protectedHistory.restore);
   window.addEventListener("storage", event => {
     if (event.key !== SESSION_EVENT_KEY && event.key !== "shirine_token" && event.key !== null) return;
     // Another tab signed in/out or changed the password. Reauthorize the
     // document itself, which can contain server-rendered private content.
-    document.querySelector("[data-member-post]")?.remove();
-    window.location.reload();
+    protectedHistory.reauthorize();
   });
 }

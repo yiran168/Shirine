@@ -1,6 +1,5 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { logger } from "hono/logger";
 import { bodyLimit } from "hono/body-limit";
 import type { Env, Variables } from "./types";
 import { authMiddleware, requireAdmin } from "./core/middleware";
@@ -32,10 +31,13 @@ const isMediaStream = (path: string) => /^\/api\/(?:upload\/)?blob\//.test(path)
 // Global Middlewares
 app.use(trimTrailingSlash());
 app.use("*", async (c, next) => {
-  // Keep OAuth codes, signed media URLs and their renewal requests out of logs.
+  // Never log query strings. They can contain music authorization, signatures,
+  // search terms or tokens. Omit OAuth and media object paths entirely.
   const path = c.req.path;
   if (path.startsWith("/api/auth/oauth/") || isMediaStream(path) || path === "/api/media/refresh") return next();
-  return logger()(c, next);
+  const start = Date.now();
+  await next();
+  console.log(c.req.method, path, c.res.status, `${Date.now() - start}ms`);
 });
 app.use(
   "*",

@@ -124,6 +124,7 @@ const isLocked = apiConnected
 	  (permissionType === "points_required" && !isUnlocked) ||
 	  (permissionType === "password" && !isUnlocked);
 
+const protectedContent = isLocked || resolvedAlbum.protected || permissionType !== "public";
 // Never leak photo arrays in HTML or client props when locked
 if (isLocked) {
 	resolvedAlbum.photos = [];
@@ -136,7 +137,8 @@ if (isLocked) {
 	bannerDate={resolvedAlbum.date}
 	page="albums"
 >
-	<section class="album-detail">
+	<section class="album-detail" data-protected-content={protectedContent ? "true" : undefined}
+		data-no-swup-cache={protectedContent ? "true" : undefined}>
 		<div class="album-detail__hero">
 			<img
 				src={resolvedAlbum.cover ? url(resolvedAlbum.cover) : ""}
@@ -195,6 +197,8 @@ if (isLocked) {
 					lockReason={resolvedAlbum.lockReason}
 					userPoints={resolvedAlbum.userPoints ?? 0}
 					passwordHint={resolvedAlbum.passwordHint}
+					layout={resolvedAlbum.layout}
+					columns={resolvedAlbum.columns}
 					itemType="album"
 				/>
 			) : (

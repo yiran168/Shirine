@@ -12,7 +12,7 @@ export interface RawMetingSong {
 	id?: number | string;
 	name?: string;
 	title?: string;
-	artist?: string;
+	artist?: string | string[];
 	author?: string;
 	duration?: number | string;
 	dt?: number | string;
@@ -60,9 +60,11 @@ export function parseMetingSong(
 ): TrackDescriptor | null {
 	if (!song || typeof song !== "object") return null;
 
-	const title = (song.name ?? song.title ?? "").trim();
-	let source = (song.url ?? "").trim();
-	if (!title || !source) return null;
+	const name = song.name ?? song.title;
+	if (typeof name !== "string" || !name.trim() || typeof song.url !== "string") return null;
+	const title = name.trim();
+	let source = song.url.trim();
+	if (!/^(?:https?:\/\/|\/(?!\/))/i.test(source)) return null;
 	if (source.startsWith("http://")) {
 		source = "https://" + source.slice(7);
 	}
@@ -73,16 +75,14 @@ export function parseMetingSong(
 		if (match) rawId = match[1];
 	}
 
-	if (server === "netease" && rawId && !source) {
-		source = `https://api.i-meto.com/meting/api?server=netease&type=url&id=${rawId}`;
-	}
-
 	const id = rawId
 		? `meting-${server}-${rawId}`
 		: `meting-${server}-${index}`;
 
-	const artist = (song.artist ?? song.author ?? "").trim() || undefined;
-	let cover = (
+	const artists = song.artist ?? song.author;
+	const artist = typeof artists === "string" ? artists.trim() || undefined :
+		Array.isArray(artists) ? artists.filter(item => typeof item === "string").join(" / ") || undefined : undefined;
+	const picture = (
 		song.pic ??
 		song.cover ??
 		song.picture ??
@@ -91,7 +91,8 @@ export function parseMetingSong(
 		song.al?.picUrl ??
 		song.album?.picUrl ??
 		""
-	).trim() || undefined;
+	);
+	let cover = typeof picture === "string" && /^(?:https?:\/\/|\/(?!\/))/i.test(picture.trim()) ? picture.trim() : undefined;
 	if (cover && cover.startsWith("http://")) {
 		cover = "https://" + cover.slice(7);
 	}

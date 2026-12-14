@@ -24,14 +24,13 @@ let viewing = $state(false);
 let index = $state(0);
 let viewerEl: HTMLElement | undefined = $state();
 let gridEl: HTMLElement | undefined = $state();
-let thumbEls: HTMLElement[] = [];
+let thumbEls = $state<HTMLElement[]>([]);
 /** 收起后焦点返回被点击的瓦片（记索引：开查看器时网格已卸载） */
 let lastIndex = 0;
 
-/** 瓦片图片加载进度：lazy 触发 loadstart 后才挂载指示器（离屏瓦片不空转 rAF） */
-let startedTiles = $state(new Set<string>());
-let loadedTiles = $state(new Set<string>());
-let loadedViewerImages = $state(new Set<string>());
+let loadedImage = $state("");
+let failedImage = $state("");
+let retry = $state(0);
 
 const current = $derived(images[index] ?? images[0]);
 const visibleImages = $derived(
@@ -111,8 +110,19 @@ function thumbnailSrc(image: MomentImage) {
 	return image.thumbnailSrc ?? image.src;
 }
 
-function markViewerImageLoaded(src: string) {
-	loadedViewerImages = new Set(loadedViewerImages).add(src);
+function fallbackThumbnail(el: HTMLImageElement, image: MomentImage) {
+	// .src is absolute, while local and signed paths in the feed are relative.
+	// Only an actual preview may fall back, never a failed or renewed original.
+	if (!image.src || el.getAttribute("src") !== thumbnailSrc(image)) return;
+	if (!el.hasAttribute("srcset") && thumbnailSrc(image) === image.src) return;
+	el.removeAttribute("srcset");
+	el.src = image.src;
+}
+
+function activateStage() {
+	if (failedImage !== current.src) return openLightbox(index);
+	failedImage = "";
+	retry++;
 }
 
 function tileSizes(i: number) {
@@ -183,16 +193,18 @@ $effect(() => {
 				disabled={index === 0}
 				onclick={() => go(-1)}
 			/>
-			{#key index}
-				<button
-					type="button"
-					class="moment-viewer__stage-btn"
-					aria-label={current.alt
-						? `${i18n(I18nKey.viewOriginal)}: ${current.alt}`
-						: i18n(I18nKey.viewOriginal)}
-					onclick={() => openLightbox(index)}
-				>
-					{#if !loadedViewerImages.has(current.src)}
+			<button
+				type="button"
+				class="moment-viewer__stage-btn"
+				aria-label={failedImage === current.src ? i18n(I18nKey.retry) : current.alt
+					? `${i18n(I18nKey.viewOriginal)}: ${current.alt}`
+					: i18n(I18nKey.viewOriginal)}
+				onclick={activateStage}
+			>
+				{#key index + ":" + retry}
+					{#if failedImage === current.src}
+						<span class="moment-viewer__stage-loading">{i18n(I18nKey.retry)}</span>
+					{:else if loadedImage !== current.src}
 						<span class="moment-viewer__stage-loading" aria-hidden="true">
 							<LoadingIndicator contained size={32} />
 						</span>
@@ -202,13 +214,20 @@ $effect(() => {
 						alt=""
 						loading="eager"
 						decoding="async"
-						class:moment-viewer__stage-img--loaded={loadedViewerImages.has(
-							current.src,
-						)}
-						onload={() => markViewerImageLoaded(current.src)}
+						class:moment-viewer__stage-img--failed={failedImage === current.src}
+						onload={(e) => {
+							if (!e.currentTarget.isConnected) return;
+							loadedImage = current.src;
+							failedImage = "";
+						}}
+						onerror={(e) => {
+							if (!e.currentTarget.isConnected) return;
+							loadedImage = "";
+							failedImage = current.src;
+						}}
 					/>
-				</button>
-			{/key}
+				{/key}
+			</button>
 			<IconButton
 				icon="material-symbols:chevron-right-rounded"
 				variant="tonal"
@@ -241,13 +260,8 @@ $effect(() => {
 						alt=""
 						loading="lazy"
 						decoding="async"
-						onerror={(e) => {
-							const el = e.currentTarget as HTMLImageElement;
-							if (el && image.src && el.src !== image.src) {
-								el.removeAttribute("srcset");
-								el.src = image.src;
-							}
-						}}
+						fetchpriority="low"
+						onerror={(e) => fallbackThumbnail(e.currentTarget, image)}
 					/>
 				</button>
 			{/each}
@@ -272,14 +286,8 @@ $effect(() => {
 					loading="lazy"
 					decoding="async"
 					class="w-full h-full object-cover"
-					onload={() => (loadedTiles = new Set(loadedTiles).add(image.src))}
-					onerror={(e) => {
-						const el = e.currentTarget as HTMLImageElement;
-						if (el && image.src && el.src !== image.src) {
-							el.removeAttribute("srcset");
-							el.src = image.src;
-						}
-					}}
+					fetchpriority="low"
+					onerror={(e) => fallbackThumbnail(e.currentTarget, image)}
 				/>
 				{#if remainder > 0 && i === MAX_TILES - 1}
 					<span class="moment-card__more">+{remainder}</span>
@@ -348,16 +356,6 @@ $effect(() => {
 	&--hero
 		grid-row: span 2
 		aspect-ratio: auto
-
-/* 瓦片加载指示器：lazy 图开始加载后出现，加载完成即卸载（避免离屏空转） */
-.moment-card__tile-loading
-	position: absolute
-	inset: 0
-	display: flex
-	align-items: center
-	justify-content: center
-	background: var(--surface-container-high)
-	pointer-events: none
 
 .moment-card__more
 	position: absolute
@@ -431,6 +429,8 @@ $effect(() => {
 			object-fit: contain
 			opacity: 1
 			transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard)
+			&.moment-viewer__stage-img--failed
+				opacity: 0
 
 	&__stage-loading
 		position: absolute

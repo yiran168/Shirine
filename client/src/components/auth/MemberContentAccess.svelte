@@ -7,28 +7,16 @@
   onMount(() => {
     let previousUser = authStore.user?.id;
     let refreshing = false;
-    function refresh() {
-      if (refreshing) return;
-      refreshing = true;
-      // Don't keep member-only text on screen while rechecking the session.
-      if (authenticated) document.querySelector("[data-member-post]")?.remove();
-      window.location.reload();
-    }
-
     // Refresh only on a real login transition, never on initial /auth/me.
     const unsubscribe = authStore.subscribe(() => {
       const currentUser = authStore.user?.id;
-      if (!authenticated && !previousUser && currentUser && authStore.authModalOpen) refresh();
+      if (!refreshing && !authenticated && !previousUser && currentUser && authStore.authModalOpen) {
+        refreshing = true;
+        window.location.reload();
+      }
       previousUser = currentUser;
     });
-    function onRestore(event: PageTransitionEvent) {
-      if (event.persisted) refresh();
-    }
-    window.addEventListener("pageshow", onRestore);
-    return () => {
-      unsubscribe();
-      window.removeEventListener("pageshow", onRestore);
-    };
+    return () => { unsubscribe(); };
   });
 </script>
 

@@ -28,6 +28,34 @@ test("policy and parent-content permissions apply to reads, comments, replies an
  const draft=await env.createPost({slug:"draft",draft:1});expect((await env.requestJson(`/api/discussions/post:${draft.id}`,{headers:{Cookie:user.cookie}})).status).toBe(403);
  const a=await env.createAlbum({permissionType:"points_required",requiredPoints:10});expect((await env.requestJson(`/api/discussions/album:${a.id}`,{headers:{Cookie:user.cookie}})).status).toBe(403);
 });
+test("protected post and album threads require both the password grant and a single points purchase", async () => {
+  const viewer = await env.createUser("reader", undefined, 40);
+  const combo = { permissionType: "points_required", requiredPoints: 10, password: "only", encrypted: 1 } as const;
+  const post = await env.createPost(combo);
+  const album = await env.createAlbum({ ...combo, photos: [{ url: "/images/test.webp" }] });
+  let balance = 40;
+  for (const [kind, id] of [["post", post.id], ["album", album.id]] as const) {
+    const base = `/api/${kind}s/${id}`;
+    const thread = `/api/discussions/${kind}:${id}`;
+    const read = (cookie: string) => env.requestJson(thread, { headers: { Cookie: cookie } });
+    const verified = await env.requestJson(base + "/password/verify", write({ password: "only" }, viewer.cookie));
+    expect(verified.data.isUnlocked).toBe(false);
+    const approved = viewer.cookie + "; " + verified.headers.get("set-cookie")!.split(";")[0];
+    expect((await read(approved)).status).toBe(403);
+    expect((await env.requestJson(thread, write(message, approved))).status).toBe(403);
+    balance -= combo.requiredPoints;
+    for (let i = 0; i < 2; i++) {
+      expect((await env.requestJson(base + "/unlock", write({}, approved))).status).toBe(200);
+      const row = await env.d1.prepare("SELECT points FROM users WHERE id=?").bind(viewer.id).first();
+      expect(row?.points).toBe(balance);
+    }
+    expect((await read(approved)).status).toBe(200);
+    expect((await env.requestJson(thread, write(message, approved))).status).toBe(201);
+    expect((await read(viewer.cookie)).status).toBe(403);
+    expect((await env.requestJson(thread, write(message, viewer.cookie))).status).toBe(403);
+  }
+});
+
 test("comment input is bounded, image URLs safe and Turnstile is enforced",async()=>{
  const p=await env.createPost();const path=`/api/discussions/post:${p.id}`;
  for(const images of [["javascript:alert(1)"],["data:image/svg+xml,x"],["http://example.com/a.png"],["https://user:pass@example.com/a.png"]])expect((await env.requestJson(path,write({...message,images}))).status).toBe(400);

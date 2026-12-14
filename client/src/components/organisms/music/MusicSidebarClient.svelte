@@ -47,10 +47,11 @@ const hasMeting = $derived(
 	Boolean(options.meting?.id),
 );
 
-let snapshot = $state<MusicSnapshot>({
+let snapshot = $state.raw<MusicSnapshot>({
 	playlist: options.playlist,
 	currentIndex: options.playlist.length > 0 ? 0 : -1,
 	currentTrack: options.playlist[0] ?? null,
+	pendingPlay: false,
 	status: options.playlist.length === 0 && ((options.provider === "meting" || options.provider === "mixed") && Boolean(options.meting?.id)) ? "loading" : "idle",
 	currentTime: 0,
 	duration: options.playlist[0]?.duration ?? 0,
@@ -60,6 +61,7 @@ let snapshot = $state<MusicSnapshot>({
 	error: options.playlist.length > 0 || ((options.provider === "meting" || options.provider === "mixed") && Boolean(options.meting?.id)) ? null : "empty-playlist",
 });
 let playlistOpen = $state(false);
+let playlistVisited = $state(false);
 const playlistId = "sidebar-music-playlist";
 
 const modeLabels: Record<PlaybackMode, string> = {
@@ -74,6 +76,7 @@ const modeIcons: Record<PlaybackMode, string> = {
 };
 
 const playing = $derived(snapshot.status === "playing");
+const canPause = $derived(playing || snapshot.pendingPlay);
 const loading = $derived(snapshot.status === "loading");
 const hasTracks = $derived(snapshot.playlist.length > 0);
 const currentTitle = $derived(
@@ -126,17 +129,15 @@ onMount(() => {
 	let unsubscribe = () => {};
 	let active = true;
 
-	void (async () => {
-
-		if (!active) return;
-		const { getMusicRuntime } = await import("@utils/music");
+	void import("@utils/music").then(({ getMusicRuntime }) => {
 		if (!active) return;
 		runtime = getMusicRuntime(options);
 		unsubscribe = runtime.subscribe((next) => {
 			snapshot = next;
 		});
-		void runtime.initialize();
-	})();
+		// Mixed playlists can render local tracks without any network request.
+		if (options.provider !== "mixed" || !hasInitialTracks || playlistOpen) void runtime.initialize();
+	});
 
 	return () => {
 		active = false;
@@ -158,7 +159,10 @@ function cycleMode(): void {
 
 function togglePlaylist(): void {
 	playlistOpen = !playlistOpen;
-	if (playlistOpen) void runtime?.initialize();
+	if (playlistOpen) {
+		playlistVisited = true;
+		void runtime?.initialize();
+	}
 }
 
 function onProgressPointerDown(): void {
@@ -301,15 +305,15 @@ function setVolume(event: Event): void {
 					onclick={() => void runtime?.previous()}
 				/>
 			</Tooltip>
-			<Tooltip label={playing ? labels.pause : labels.play} placement="top">
+			<Tooltip label={canPause ? labels.pause : labels.play} placement="top">
 				<IconButton
 					icon="material-symbols:play-arrow-rounded"
 					checkedIcon="material-symbols:pause-rounded"
-					label={playing ? labels.pause : labels.play}
+					label={canPause ? labels.pause : labels.play}
 					variant="filled"
 					size="medium"
 					toggle
-					checked={playing}
+					checked={canPause}
 					disabled={!hasTracks && !hasMeting}
 					onclick={() => void runtime?.toggle()}
 				/>
@@ -344,7 +348,7 @@ function setVolume(event: Event): void {
 			aria-hidden={!playlistOpen}
 			use:collapse={{ open: playlistOpen }}
 		>
-		{#if hasTracks}
+		{#if playlistVisited && hasTracks}
 			<ol class="music-player__playlist">
 				{#each snapshot.playlist as track, index (track.id)}
 					<li>
@@ -372,8 +376,8 @@ function setVolume(event: Event): void {
 					</li>
 				{/each}
 			</ol>
-		{:else}
-			<p class="music-player__empty">{labels.empty}</p>
+		{:else if playlistVisited}
+			<p class="music-player__empty">{loading ? labels.loading : labels.empty}</p>
 		{/if}
 	</div>
 

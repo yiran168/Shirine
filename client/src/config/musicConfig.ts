@@ -1,4 +1,5 @@
 import { musicTracks } from "../data/music.ts";
+import { musicSource, trackId } from "../../../shared/music.ts";
 import type {
 	MetingMusicConfig,
 	MusicConfig,
@@ -78,33 +79,20 @@ export interface ResolvedMusicOptions {
 	readonly autoplay?: boolean;
 }
 
-const ABSOLUTE_MEDIA_SOURCE = /^(?:https?:)?\/\//i;
-const UNSAFE_SCHEME = /^[a-z][a-z\d+.-]*:/i;
-
-function normalizeMediaSource(value: string): string | null {
-	const source = value.trim();
-	if (!source) return null;
-	if (ABSOLUTE_MEDIA_SOURCE.test(source) || source.startsWith("/")) {
-		return source;
-	}
-	if (UNSAFE_SCHEME.test(source)) return null;
-	return `/${source.replace(/^\.\//, "")}`;
-}
-
 function normalizeTrack(
 	track: TrackDescriptor,
+	index: number,
 	usedIds: Set<string>,
 ): TrackDescriptor | null {
-	const id = track.id.trim();
+	if (!track || typeof track.title !== "string") return null;
+	const id = trackId(track.id, index);
 	const title = track.title.trim();
-	const source = normalizeMediaSource(track.source);
+	const source = musicSource(track.source);
 	if (!id || !title || !source || usedIds.has(id)) return null;
 
 	usedIds.add(id);
-	const artist = track.artist?.trim() || undefined;
-	const cover = track.cover
-		? (normalizeMediaSource(track.cover) ?? undefined)
-		: undefined;
+	const artist = typeof track.artist === "string" ? track.artist.trim() || undefined : undefined;
+	const cover = musicSource(track.cover) ?? undefined;
 	const duration =
 		typeof track.duration === "number" &&
 		Number.isFinite(track.duration) &&
@@ -123,17 +111,20 @@ export function clampMusicVolume(value: number, fallback = 0.7): number {
 export function resolveMusicOptions(
 	config: MusicConfig,
 ): ResolvedMusicOptions | null {
-	if (!config.enable) return null;
+	if (!config?.enable) return null;
 
 	const provider: MusicProvider = config.provider ?? "local";
+	const metingId = String(config.meting?.id ?? "").trim();
+	const meting = metingId && /^[\w-]{1,100}$/.test(metingId)
+		? { ...config.meting, id: metingId }
+		: undefined;
 
 	if (provider === "meting") {
-		const id = config.meting?.id?.trim();
-		if (!id) return null;
+		if (!meting) return null;
 		return Object.freeze({
 			provider: "meting",
 			playlist: Object.freeze([]),
-			meting: config.meting,
+			meting,
 			defaultVolume: clampMusicVolume(config.defaultVolume),
 			defaultMode: config.defaultMode,
 			autoplay: config.autoplay ?? true,
@@ -148,17 +139,16 @@ export function resolveMusicOptions(
 	}
 
 	const usedIds = new Set<string>();
-	const playlist = rawTracks
-		.map((track) => normalizeTrack(track, usedIds))
+	const playlist = (Array.isArray(rawTracks) ? rawTracks : [])
+		.map((track, index) => normalizeTrack(track, index, usedIds))
 		.filter((track): track is TrackDescriptor => track !== null);
 
 	if (provider === "mixed") {
-		const metingId = config.meting?.id?.trim();
-		if (playlist.length === 0 && !metingId) return null;
+		if (playlist.length === 0 && !meting) return null;
 		return Object.freeze({
 			provider: "mixed",
 			playlist: Object.freeze(playlist),
-			meting: config.meting,
+			meting,
 			defaultVolume: clampMusicVolume(config.defaultVolume),
 			defaultMode: config.defaultMode,
 			autoplay: config.autoplay ?? true,

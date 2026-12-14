@@ -66,8 +66,8 @@ export async function verifyTurnstile(
       success: false,
       message: `Turnstile verification failed: ${outcome["error-codes"]?.join(", ") || "invalid token"}`,
     };
-  } catch (err: any) {
-    console.error("Turnstile verification error:", err);
+  } catch (err) {
+    console.error("Turnstile verification error:", err instanceof Error ? err.name : "Unexpected error");
     return { success: false, message: "Turnstile verification server error" };
   }
 }

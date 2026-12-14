@@ -9,9 +9,12 @@ import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { resolveImageAsset } from "@utils/asset-utils";
 import { getSortedMoments } from "@utils/content-utils";
 import { url } from "@utils/url-utils";
-import { profileConfig } from "@/config";
+import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
-const moments = await getSortedMoments(Astro.request);
+const [moments, { profile: profileConfig }] = await Promise.all([
+	getSortedMoments(Astro.request),
+	getDynamicSiteConfig(Astro.request),
+]);
 const avatarAsset = await resolveImageAsset(profileConfig.avatar ?? "");
 let avatar = typeof avatarAsset === "string" ? avatarAsset : avatarAsset.src;
 let avatarSrcset: string | undefined;

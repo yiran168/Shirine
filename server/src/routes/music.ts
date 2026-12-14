@@ -20,6 +20,7 @@ musicRouter.get("/playlist", async c => {
       const songs: any = await response.json();
       if (!Array.isArray(songs) || !songs.length) continue;
       const data = songs.slice(0, 500).flatMap(song => {
+        if (!song || typeof song !== "object" || typeof (song.name ?? song.title) !== "string") return [];
         const raw = String(song.url || "");
         let id = String(song.id || ""), source = raw;
         try {

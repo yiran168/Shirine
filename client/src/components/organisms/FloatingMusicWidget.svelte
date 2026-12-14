@@ -11,11 +11,12 @@ interface Props {
 let { options }: Props = $props();
 
 let runtime = $state<MusicRuntime | null>(null);
-let snapshot = $state<MusicSnapshot>({
+let snapshot = $state.raw<MusicSnapshot>({
 	playlist: options.playlist,
 	currentIndex: options.playlist.length > 0 ? 0 : -1,
 	currentTrack: options.playlist[0] ?? null,
 	status: "idle",
+	pendingPlay: false,
 	currentTime: 0,
 	duration: options.playlist[0]?.duration ?? 0,
 	volume: options.defaultVolume,
@@ -29,16 +30,12 @@ let playButton: HTMLButtonElement;
 const controlsId = $props.id();
 
 const playing = $derived(snapshot.status === "playing");
+const canPause = $derived(playing || snapshot.pendingPlay);
 const currentTitle = $derived(snapshot.currentTrack?.title || "Shirine 音乐");
 const currentArtist = $derived(snapshot.currentTrack?.artist || "");
 
 function togglePlay() {
-	if (!runtime) return;
-	if (playing) {
-		runtime.pause();
-	} else {
-		void runtime.play();
-	}
+	void runtime?.toggle();
 }
 
 function nextTrack(e?: MouseEvent) {
@@ -59,7 +56,6 @@ onMount(() => {
 	};
 	document.addEventListener("pointerdown", dismiss);
 
-
 	void import("@utils/music").then(({ getMusicRuntime }) => {
 		if (!active) return;
 		const rt = getMusicRuntime(options);
@@ -69,8 +65,8 @@ onMount(() => {
 		});
 
 		// Only the initial idle player attempts autoplay. Navigating must preserve a deliberate pause.
-		if (options.autoplay !== false && ["idle", "loading"].includes(rt.getSnapshot().status)) void rt.play();
-
+		const initial = rt.getSnapshot();
+		if (options.autoplay !== false && !initial.pendingPlay && ["idle", "loading"].includes(initial.status)) void rt.play();
 	});
 
 	return () => {
@@ -95,12 +91,14 @@ onMount(() => {
 		bind:this={playButton}
 		onclick={togglePlay}
 		class="floating-music-btn w-11 h-11 sm:w-12 sm:h-12 rounded-full shadow-lg border border-[var(--outline-variant)]/30 flex items-center justify-center transition-all duration-300 relative overflow-hidden group active:scale-95 {playing ? 'bg-primary text-on-primary shadow-primary/30' : 'bg-[var(--surface-container-high)] text-[var(--on-surface)] hover:bg-[var(--surface-container-highest)]'}"
-		title={playing ? `正在播放: ${currentTitle} (点击暂停)` : `音乐播放器 (点击播放)`}
-		aria-label={playing ? "暂停音乐" : "播放音乐"}
+		title={snapshot.pendingPlay ? "正在加载，点击暂停" : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
+		aria-label={canPause ? "暂停音乐" : "播放音乐"}
 		aria-expanded={showControls}
 		aria-controls={controlsId}
 	>
-		{#if playing}
+		{#if snapshot.pendingPlay}
+			<Icon icon="material-symbols:pause-rounded" class="text-2xl" />
+		{:else if playing}
 			<!-- 音乐播放中的跳动动效：4 条声波跳跃波柱 -->
 			<div class="music-wave-bars flex items-center justify-center gap-[2.5px] h-5 w-5">
 				<span class="wave-bar wave-1"></span>
@@ -114,14 +112,14 @@ onMount(() => {
 	</button>
 	<div id={controlsId} class="music-expanded" class:music-expanded--open={showControls} inert={!showControls}>
 		<div class="music-info-pill" role="group" aria-label="歌曲信息和切歌控制">
-			<button type="button" class="music-skip m3-state-layer" onclick={prevTrack} aria-label="上一首" title="上一首">
+			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onclick={prevTrack} aria-label="上一首" title="上一首">
 				<Icon icon="material-symbols:skip-previous-rounded" class="text-xl" />
 			</button>
 			<div class="music-track-info" title={currentArtist ? `${currentTitle} · ${currentArtist}` : currentTitle}>
 				<span class="block truncate text-primary font-bold">{currentTitle}</span>
 				{#if currentArtist}<span class="block truncate text-[var(--on-surface-variant)]">{currentArtist}</span>{/if}
 			</div>
-			<button type="button" class="music-skip m3-state-layer" onclick={nextTrack} aria-label="下一首" title="下一首">
+			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onclick={nextTrack} aria-label="下一首" title="下一首">
 				<Icon icon="material-symbols:skip-next-rounded" class="text-xl" />
 			</button>
 		</div>

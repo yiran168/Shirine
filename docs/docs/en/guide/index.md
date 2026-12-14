@@ -14,7 +14,7 @@ Shirine is a modern anime dynamic blog system built on Astro 5 and the Cloudflar
 4. **Daily Check-in & Rewards Engine**: Offers fixed points and random range modes, tracking consecutive streaks and transaction ledgers.
 5. **50 Preset Anime WebP Avatars**: Includes 50 curated high-res anime avatars with optimized thumbnails and responsive modal picker.
 6. **Sandboxed Pio Live2D Widget**: Embedded inside an isolated iframe to prevent style leakage, with independent toggles for visitors and admin, customizable multilingual quotes, and non-obscured top z-index.
-7. **Multi-Source Music Player**: Seamlessly supports local presets, custom R2 audio URLs, and Meting remote playlists (NetEase Cloud Music, QQ Music, Kugou), with metadata preloading to eliminate duration delay.
+7. **Music playback** supports local tracks, private R2 and S3 media, NetEase Cloud Music, QQ Music and Kugou. The sidebar and floating controls share playback progress. Set autoplay in the dashboard. In mixed mode, local tracks can start immediately and the online playlist loads when playback starts or a visitor opens the playlist.
 8. **Rich Markdown Extension Ecosystem**: Admonitions, Steps containers, Collapsible panels, Code tabs, Mermaid diagrams, KaTeX math expressions, and media embeds.
 9. **Integrated AI Writing Assistant**: Streaming content generation with foldable reasoning/thought process display and request timeout handling.
 10. **Cloudflare Turnstile Anti-Bot Security**: Frictionless bot verification to protect sensitive actions against automated attacks.

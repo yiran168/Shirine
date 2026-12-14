@@ -59,6 +59,7 @@ const initial = fallback || (alt.trim() ? alt.trim()[0] : "?");
 			onerror={(e) => {
 				const img = e.currentTarget as HTMLImageElement;
 				if (img && !img.src.includes('demo-avatar.webp')) {
+					img.removeAttribute("srcset");
 					img.src = '/assets/images/demo-avatar.webp';
 				} else {
 					failed = true;

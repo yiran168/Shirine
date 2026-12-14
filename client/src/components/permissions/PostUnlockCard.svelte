@@ -1,8 +1,12 @@
 <script lang="ts">
   import { authStore } from "../../stores/auth";
   import { postsApi, albumsApi } from "../../services/api";
-  import { renderDynamicMarkdown } from "../../utils/dynamic-markdown";
+  import { onDestroy } from "svelte";
+  import MarkdownContent from "../molecules/MarkdownContent.svelte";
   import AlbumGallery from "../organisms/AlbumGallery.svelte";
+  import Discussion from "../organisms/comment/Discussion.svelte";
+  import MemberContentAccess from "../auth/MemberContentAccess.svelte";
+  import type { AlbumPhoto, AlbumLayout } from "../../types/album";
 
   interface Props {
     postId: number | string;
@@ -12,218 +16,112 @@
     itemType?: "post" | "album";
     lockReason?: string;
     passwordHint?: string;
-    onUnlocked?: (newContent: string) => void;
+    layout?: AlbumLayout;
+    columns?: 2 | 3 | 4;
   }
 
   let {
-    postId,
-    permissionType,
-    requiredPoints = 0,
-    userPoints = 0,
-    itemType = "post",
-    lockReason,
-    passwordHint,
-    onUnlocked
+    postId, permissionType, requiredPoints = 0, userPoints = 0,
+    itemType = "post", lockReason, passwordHint, layout = "masonry", columns = 3,
   }: Props = $props();
 
   let loading = $state(false);
   let errorMsg = $state("");
   let inputPassword = $state("");
-  let unlockedHtml = $state("");
-  let unlockedPhotos = $state<any[] | null>(null);
+  let unlockedContent = $state<string | null>(null);
+  let unlockedPhotos = $state<AlbumPhoto[] | null>(null);
+  let hasMemberBlock = $state(false);
+  let authenticated = $state(false);
+  let checkedUser = $state<number | null>(null);
+  let active = true;
+  onDestroy(() => { active = false; });
 
-  const effectiveReason = $derived(
-    lockReason ||
-    (permissionType === "password"
-      ? "password_required"
-      : permissionType === "login_required"
-      ? "login_required"
-      : permissionType === "points_required"
-      ? "points_required"
-      : "password_required")
-  );
-
+  const effectiveReason = $derived(lockReason ||
+    (permissionType === "public" || permissionType === "password" ? "password_required" : permissionType));
   const isAdmin = $derived(
     authStore.user?.role === "admin" || authStore.user?.role === "superadmin"
   );
+  const unlocked = $derived(unlockedContent !== null || unlockedPhotos !== null);
+  const hasThread = $derived(Number.isSafeInteger(Number(postId)) && Number(postId) > 0);
 
-  let initialCheckDone = $state(false);
-
-  // Auto-check on mount if logged-in user or admin already has unlocked status
+  // Re-read access on login. A points purchase and a password grant can both
+  // be required, so success alone never establishes access to the discussion.
   $effect(() => {
-    if (authStore.user && !initialCheckDone && !loading && !unlockedHtml && !unlockedPhotos) {
-      initialCheckDone = true;
-      checkAlreadyUnlocked();
+    const uid = authStore.user?.id;
+    if (uid && checkedUser !== uid && !loading && !unlocked) {
+      checkedUser = uid;
+      void loadProtected("check");
     }
   });
 
-  function notifyUnlocked(content?: string, photos?: any[]) {
-    if (typeof window !== "undefined") {
-      (window as any).swup?.cache?.clear?.();
-      window.dispatchEvent(
-        new CustomEvent("shirine-content-unlocked", {
-          detail: { postId, itemType, content, photos },
-        })
-      );
-    }
-  }
-
-  async function checkAlreadyUnlocked() {
-    if (!authStore.user) return;
-    loading = true;
-    try {
-      if (itemType === "album") {
-        const res = await albumsApi.get(Number(postId) || (postId as any));
-        if (res.success && !res.data?.isUnlocked) lockReason = res.data?.lockReason;
-        if (res.success && res.data?.isUnlocked) {
-          unlockedPhotos = res.data?.photos || [];
-          notifyUnlocked(undefined, unlockedPhotos);
-        }
-      } else {
-        const res = await postsApi.get(postId);
-        if (res.success) {
-          const content = res.data?.content || res.post?.content;
-          if (content) {
-            unlockedHtml = renderDynamicMarkdown(content);
-            onUnlocked?.(content);
-            notifyUnlocked(content);
-          }
-        }
-      }
-    } catch (err: any) {
-      console.warn("Check unlock status error:", err);
-    } finally {
-      loading = false;
-    }
-  }
-
-  async function handleAdminDirectUnlock() {
-    loading = true;
+  async function loadProtected(action: "check" | "password" | "points") {
+    if (loading) return;
+    const viewer = authStore.user?.id;
+    const api = itemType === "album" ? albumsApi : postsApi;
     errorMsg = "";
+    loading = true;
     try {
-      if (itemType === "album") {
-        const res = await albumsApi.get(Number(postId) || (postId as any));
-        if (res.success) {
-          unlockedPhotos = res.data?.photos || [];
-          notifyUnlocked(undefined, unlockedPhotos);
-        }
-      } else {
-        const res = await postsApi.get(postId);
-        if (res.success) {
-          const content = res.data?.content || res.post?.content;
-          if (content) {
-            unlockedHtml = renderDynamicMarkdown(content);
-            onUnlocked?.(content);
-            notifyUnlocked(content);
-          }
-        }
+      const res = action === "check" ? await api.get(postId)
+        : action === "password" ? await api.verifyPassword(postId, inputPassword.trim())
+        : await api.unlock(postId);
+      if (!active || viewer !== authStore.user?.id) return;
+      const data = res.data ?? res.post ?? res.album ?? res;
+      if (data.lockReason) lockReason = data.lockReason;
+      if (!res.success) {
+        errorMsg = res.error || "暂时无法访问，请重试";
+        return;
       }
-    } catch (err: any) {
-      console.error("Admin auto unlock exception:", err);
+      if (action === "password") inputPassword = "";
+      if (authStore.user && typeof res.remainingPoints === "number") {
+        authStore.user.points = res.remainingPoints;
+        authStore.notify();
+      }
+      if (data.isUnlocked === false || data.lockReason) return;
+      if (itemType === "album" && Array.isArray(data.photos)) {
+        unlockedPhotos = data.photos;
+      } else if (itemType === "post" && typeof data.content === "string") {
+        unlockedContent = data.content;
+        hasMemberBlock = Boolean(data.hasMemberContent);
+        authenticated = Boolean(viewer);
+      } else {
+        errorMsg = "暂时无法加载内容，请刷新重试";
+        return;
+      }
+
+      // Clear the cover without publishing private content through a global event.
+      (window as any).swup?.cache?.clear?.();
+      window.dispatchEvent(new CustomEvent("shirine-content-unlocked", { detail: { postId, itemType } }));
+      if (action !== "check" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        void import("canvas-confetti").then(({ default: confetti }) => {
+          if (active) confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
+        }).catch(() => {});
+      }
+    } catch {
+      errorMsg = "暂时无法加载内容，请重试";
     } finally {
       loading = false;
     }
   }
 
-  async function handleVerifyPassword(e?: Event) {
-    if (e) e.preventDefault();
+  function handleVerifyPassword(event: SubmitEvent) {
+    event.preventDefault();
     if (!inputPassword.trim()) {
       errorMsg = "请输入访问密码";
       return;
     }
-
-    loading = true;
-    errorMsg = "";
-
-    try {
-      const res =
-        itemType === "album"
-          ? await albumsApi.verifyPassword(postId, inputPassword.trim())
-          : await postsApi.verifyPassword(postId, inputPassword.trim());
-      if (res.success) {
-        if (res.isUnlocked === false) {
-          lockReason = res.lockReason;
-          return;
-        }
-        if (typeof window !== "undefined") {
-          try {
-            const confetti = (await import("canvas-confetti")).default;
-            confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-          } catch {}
-        }
-        if (itemType === "album") {
-          unlockedPhotos = res.photos || res.data?.photos || [];
-          notifyUnlocked(undefined, unlockedPhotos);
-        } else {
-          const content = res.content || res.data?.content;
-          if (content) {
-            unlockedHtml = renderDynamicMarkdown(content);
-            onUnlocked?.(content);
-            notifyUnlocked(content);
-          } else {
-            window.location.reload();
-          }
-        }
-      } else {
-        errorMsg = res.error || "访问密码错误，请重试";
-      }
-    } catch (err: any) {
-      errorMsg = err.message || "网络请求异常";
-    } finally {
-      loading = false;
-    }
+    void loadProtected("password");
   }
 
-  async function handleUnlockPoints() {
-    if (!authStore.user) {
-      authStore.openAuthModal("login");
-      return;
-    }
-
-    loading = true;
-    errorMsg = "";
-
-    try {
-      const res = itemType === "album" ? await albumsApi.unlock(postId) : await postsApi.unlock(postId);
-      if (res.success) {
-        if (typeof window !== "undefined") {
-          try {
-            const confetti = (await import("canvas-confetti")).default;
-            confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
-          } catch {}
-        }
-        if (authStore.user && res.remainingPoints !== undefined) {
-          authStore.user.points = res.remainingPoints;
-          authStore.notify();
-        }
-        if (itemType === "album") {
-          unlockedPhotos = res.photos || res.data?.photos || [];
-          notifyUnlocked(undefined, unlockedPhotos);
-        } else {
-          const content = res.content || res.data?.content;
-          if (content) {
-            unlockedHtml = renderDynamicMarkdown(content);
-            onUnlocked?.(content);
-            notifyUnlocked(content);
-          } else {
-            window.location.reload();
-          }
-        }
-      } else {
-        errorMsg = res.error || "解锁失败，请稍后重试";
-      }
-    } catch (err: any) {
-      errorMsg = err.message || "网络请求异常";
-    } finally {
-      loading = false;
-    }
+  function handleUnlockPoints() {
+    if (!authStore.user) return authStore.openAuthModal("login");
+    void loadProtected("points");
   }
 </script>
 
 {#if unlockedPhotos !== null}
   {#if unlockedPhotos.length > 0}
     <div class="my-6 w-full onload-animation">
-      <AlbumGallery photos={unlockedPhotos} layout="masonry" columns={3} />
+      <AlbumGallery photos={unlockedPhotos} {layout} {columns} />
     </div>
   {:else}
     <div class="my-8 p-8 rounded-3xl border border-primary/20 bg-primary/5 text-center text-on-surface">
@@ -236,10 +134,11 @@
       <p class="text-sm text-on-surface-variant mt-1">该相册暂无公开照片。</p>
     </div>
   {/if}
-{:else if unlockedHtml}
+{:else if unlockedContent !== null}
   <div class="my-6 w-full onload-animation prose prose-neutral dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed">
-    {@html unlockedHtml}
+    <MarkdownContent content={unlockedContent} />
   </div>
+  {#if hasMemberBlock}<MemberContentAccess {authenticated} />{/if}
 {:else}
   <div class="my-8 p-8 rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-surface/40 to-surface/80 backdrop-blur-xl shadow-xl flex flex-col items-center text-center max-w-xl mx-auto transition-all">
     {#if isAdmin}
@@ -255,7 +154,7 @@
     <button
       type="button"
       disabled={loading}
-      onclick={handleAdminDirectUnlock}
+      onclick={() => void loadProtected("check")}
       class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
     >
       {loading ? "正在加载内容..." : "立即直接查看（免密免积分）"}
@@ -268,7 +167,7 @@
     </div>
     <h3 class="text-xl font-bold text-on-surface mb-2">受密码保护的内容</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
-      本篇内容设有独立访问密码保护。请输入密码完成验证后继续阅读。
+      请输入{itemType === "album" ? "相册" : "文章"}的访问密码。
     </p>
 
     {#if passwordHint}
@@ -294,11 +193,6 @@
         </button>
       </div>
 
-      {#if errorMsg}
-        <div class="text-xs text-error bg-error/10 border border-error/20 rounded-xl px-4 py-2 w-full">
-          {errorMsg}
-        </div>
-      {/if}
     </form>
 
   {:else if effectiveReason === "login_required"}
@@ -309,7 +203,7 @@
     </div>
     <h3 class="text-xl font-bold text-on-surface mb-2">专属会员内容</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
-      本篇内容为注册会员专属阅读。只需登录账号，即可畅享完整文章！还没有账号？首位注册立享超级管理员特权。
+      登录后可继续{itemType === "album" ? "查看相册" : "阅读文章"}。还没有账号？可以免费注册。
     </p>
     <div class="flex items-center gap-3">
       <button
@@ -333,7 +227,7 @@
     </div>
     <h3 class="text-xl font-bold text-on-surface mb-2">积分专享内容</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
-      本篇内容需要消耗积分永久解锁。解锁后随时随地无限次畅读！
+      解锁记录保存在当前账号下，再次访问无需重复扣除积分。
     </p>
 
     <!-- Point balance bar -->
@@ -349,18 +243,12 @@
       </div>
     </div>
 
-    {#if errorMsg}
-      <div class="mb-4 text-xs text-error bg-error/10 border border-error/20 rounded-xl px-4 py-2 w-full">
-        {errorMsg}
-      </div>
-    {/if}
-
     {#if !authStore.user}
       <button
         onclick={() => authStore.openAuthModal("login")}
         class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
       >
-        登录后解锁阅读
+        登录后解锁
       </button>
     {:else if (authStore.user.points ?? 0) >= requiredPoints}
       <button
@@ -381,5 +269,16 @@
       </div>
     {/if}
   {/if}
+  {#if errorMsg}
+    <div role="alert" class="mt-4 text-xs text-error bg-error/10 border border-error/20 rounded-xl px-4 py-2 w-full">
+      {errorMsg}
+    </div>
+  {/if}
 </div>
+{/if}
+
+{#if unlocked && hasThread}
+  <div id="comments" data-comment-section>
+    <Discussion target={`${itemType}:${postId}`} />
+  </div>
 {/if}

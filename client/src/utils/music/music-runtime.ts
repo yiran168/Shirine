@@ -90,6 +90,7 @@ export function createMusicRuntime(
 		mode: options.defaultMode,
 		error: hasInitialTracks || hasMeting ? null : "empty-playlist",
 	};
+	state.volume = readStoredVolume();
 	let audio: HTMLAudioElement | null = null;
 	let mediaListeners: MediaListeners | null = null;
 	let initializePromise: Promise<void> | null = null;
@@ -98,6 +99,7 @@ export function createMusicRuntime(
 	let playbackAttemptGeneration = 0;
 	let playbackRequested = false;
 	let loadedIndex = -1;
+	let queuedSeek: number | null = null;
 	const knownDurations = new Map<string, number>();
 	let metingFetched = false;
 	let loadTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -109,6 +111,7 @@ export function createMusicRuntime(
 			currentIndex: state.currentIndex,
 			currentTrack: currentPlaylist[state.currentIndex] ?? null,
 			status: state.status,
+			pendingPlay: playbackRequested && state.status === "loading",
 			currentTime: state.currentTime,
 			duration: state.duration,
 			volume: state.volume,
@@ -158,7 +161,7 @@ export function createMusicRuntime(
 		mediaListeners = null;
 	}
 
-	function bindMediaListeners(generation: number, resumeTime = 0): void {
+	function bindMediaListeners(generation: number): void {
 		if (!audio) return;
 		const isCurrent = () => generation === sourceGeneration && audio !== null;
 		mediaListeners = {
@@ -166,17 +169,18 @@ export function createMusicRuntime(
 			loadedmetadata: () => {
 				if (!isCurrent() || !audio) return;
 				const duration = finiteMediaValue(audio.duration);
-				if (resumeTime > 0) { audio.currentTime = duration > 0 ? Math.min(resumeTime, duration) : resumeTime; resumeTime = 0; }
+				if (queuedSeek !== null) {
+					audio.currentTime = duration > 0 ? Math.min(queuedSeek, duration) : queuedSeek;
+					queuedSeek = null;
+				}
 				const track = currentPlaylist[state.currentIndex];
 				if (track && duration > 0) knownDurations.set(track.id, duration);
+				const blocked = state.error === "autoplay-blocked";
 				patch({
-					status: audio.paused ? "ready" : "playing",
-					duration:
-						duration ||
-						track?.duration ||
-						knownDurations.get(track?.id ?? "") ||
-						0,
-					error: null,
+					status: blocked ? "error" : !audio.paused ? "playing" : playbackRequested ? "loading" : audio.currentTime > 0 ? "paused" : "ready",
+					currentTime: finiteMediaValue(audio.currentTime),
+					duration: duration || track?.duration || knownDurations.get(track?.id ?? "") || 0,
+					error: blocked ? state.error : null,
 				});
 			},
 			durationchange: () => {
@@ -193,8 +197,8 @@ export function createMusicRuntime(
 				});
 			},
 			timeupdate: () => {
-				if (!isCurrent() || !audio) return;
-				patch({ currentTime: Math.max(0, audio.currentTime) });
+				if (!isCurrent() || !audio || queuedSeek !== null) return;
+				patch({ currentTime: finiteMediaValue(audio.currentTime) });
 			},
 			play: () => {
 				if (!isCurrent() || !audio) return;
@@ -205,7 +209,7 @@ export function createMusicRuntime(
 				patch({ status: "playing", error: null });
 			},
 			pause: () => {
-				if (!isCurrent() || state.status === "error") return;
+				if (!isCurrent() || !audio?.paused || state.status === "error") return;
 				patch({ status: state.currentTime > 0 ? "paused" : "ready" });
 			},
 			ended: () => {
@@ -227,15 +231,19 @@ export function createMusicRuntime(
 		}
 	}
 
+	function prepareAudio(): void {
+		if (audio) return;
+		audio = createAudio();
+		// Only play() starts a transfer. A rejected autoplay must not preload the song.
+		audio.preload = "none";
+		audio.setAttribute?.("referrerpolicy", "no-referrer");
+		audio.volume = state.volume;
+		audio.muted = state.muted;
+	}
+
 	async function initialize(): Promise<void> {
-		if (
-			audio &&
-			(options.provider === "local" ||
-				options.provider === "custom" ||
-				(currentPlaylist.length > 0 && (options.provider !== "mixed" || metingFetched)))
-		) {
-			return;
-		}
+		prepareAudio();
+		if (!hasMeting || (metingFetched && currentPlaylist.length > 0)) return;
 		if (initializePromise) return initializePromise;
 		const generation = lifecycleGeneration;
 		const pending = Promise.resolve().then(async () => {
@@ -254,9 +262,9 @@ export function createMusicRuntime(
 				}
 				try {
 					const fetched = await fetchMetingTracks(options.meting, customFetch);
-					metingFetched = true;
 					if (generation !== lifecycleGeneration) return;
 					if (fetched.length > 0) {
+						metingFetched = true;
 						if (options.provider === "mixed") {
 							const hadTracks = currentPlaylist.length > 0;
 							const existingIds = new Set(currentPlaylist.map((t) => t.id));
@@ -272,16 +280,13 @@ export function createMusicRuntime(
 								patch({
 									currentIndex: 0,
 									duration: currentPlaylist[0]?.duration ?? 0,
-									status: "idle",
+									status: playbackRequested ? "loading" : state.status === "ready" ? "ready" : "idle",
 									error: null,
 								});
 							} else {
-								patch({
-									duration:
-										currentPlaylist[state.currentIndex]?.duration ??
-										state.duration,
-									error: null,
-								});
+								// The current song can already be playing, paused or blocked by
+								// autoplay policy. A playlist update must not reset that state.
+								emit();
 							}
 						} else {
 							currentPlaylist = Object.freeze(
@@ -289,7 +294,7 @@ export function createMusicRuntime(
 							);
 							patch({
 								currentIndex: 0,
-								status: "idle",
+								status: playbackRequested ? "loading" : state.status === "ready" ? "ready" : "idle",
 								duration: currentPlaylist[0]?.duration ?? 0,
 								error: null,
 							});
@@ -310,18 +315,6 @@ export function createMusicRuntime(
 					}
 				}
 			}
-
-			if (generation !== lifecycleGeneration || audio) return;
-			audio = createAudio();
-			audio.preload = "metadata";
-			(audio as any).referrerPolicy = "no-referrer";
-			if (typeof audio.setAttribute === "function") {
-				audio.setAttribute("referrerpolicy", "no-referrer");
-			}
-			const volume = readStoredVolume();
-			audio.volume = volume;
-			audio.muted = state.muted;
-			patch({ volume });
 		});
 		initializePromise = pending;
 		try {
@@ -331,8 +324,12 @@ export function createMusicRuntime(
 		}
 	}
 
-	async function ensureSource(): Promise<number | null> {
-		await initialize();
+	async function ensureSource(attempt = playbackAttemptGeneration): Promise<number | null> {
+		// Local tracks work immediately even when a remote playlist is very slow.
+		const lifecycle = lifecycleGeneration;
+		if (currentPlaylist.length) prepareAudio();
+		else await initialize();
+		if (lifecycle !== lifecycleGeneration || attempt !== playbackAttemptGeneration) return null;
 		if (state.currentIndex < 0 || !currentPlaylist[state.currentIndex]) {
 			patch({ status: "error", error: "empty-playlist" });
 			return null;
@@ -342,7 +339,9 @@ export function createMusicRuntime(
 		if (loadedIndex === state.currentIndex && loadedSource && !needsMediaRenewal(loadedSource)) {
 			return sourceGeneration;
 		}
-		const resumeTime = loadedIndex === state.currentIndex ? audio.currentTime : 0;
+		if (loadedIndex === state.currentIndex && loadedSource && queuedSeek === null) {
+			queuedSeek = finiteMediaValue(audio.currentTime) || null;
+		}
 
 		sourceGeneration += 1;
 		const generation = sourceGeneration;
@@ -381,12 +380,10 @@ export function createMusicRuntime(
       if (generation !== sourceGeneration || !audio) return null;
     }
     audio.src = source;
-		bindMediaListeners(generation, resumeTime);
-		audio.load();
-		loadTimeout = setTimeout(() => { if (generation === sourceGeneration) void recoverFromSourceError(); }, 15000);
+		bindMediaListeners(generation);
 		patch({
 			status: "loading",
-			currentTime: resumeTime,
+			currentTime: queuedSeek ?? 0,
 			duration:
 				(track.duration && track.duration > 0
 					? track.duration
@@ -400,14 +397,23 @@ export function createMusicRuntime(
 		cancelAutoplayResume();
 		playbackRequested = true;
 		const attempt = ++playbackAttemptGeneration;
-		const generation = await ensureSource();
+		if (currentPlaylist.length === 0) patch({ status: "loading", error: null });
+		const generation = await ensureSource(attempt);
+		if (generation === null && attempt === playbackAttemptGeneration) playbackRequested = false;
 		if (
 			attempt !== playbackAttemptGeneration ||
 			generation === null ||
+			generation !== sourceGeneration ||
 			!audio
 		) {
 			return;
 		}
+		clearTimeout(loadTimeout);
+		loadTimeout = setTimeout(() => {
+			if (attempt === playbackAttemptGeneration && generation === sourceGeneration && playbackRequested) {
+				void recoverFromSourceError();
+			}
+		}, 15000);
 		try {
 			await audio.play();
 			if (
@@ -416,7 +422,10 @@ export function createMusicRuntime(
 			) {
 				return;
 			}
+			clearTimeout(loadTimeout);
 			patch({ status: "playing", error: null });
+			// Load the rest only when it can be used, without delaying local playback.
+			if (options.provider === "mixed") void initialize();
 		} catch (error) {
 			if (
 				attempt !== playbackAttemptGeneration ||
@@ -424,6 +433,7 @@ export function createMusicRuntime(
 			) {
 				return;
 			}
+			clearTimeout(loadTimeout);
 			playbackRequested = false;
 			if (isAutoplayError(error)) {
 				patch({ status: "error", error: "autoplay-blocked" });
@@ -433,7 +443,14 @@ export function createMusicRuntime(
 						["pointerdown", "keydown", "touchstart", "click"].forEach(evt => target.removeEventListener(evt, resumeOnFirstInteraction, { capture: true }));
 						cancelAutoplayResume = () => {};
 					};
-					const resumeOnFirstInteraction = () => {
+					const resumeOnFirstInteraction = (event: Event) => {
+						// The control's own click/keyboard handler already requests playback.
+						// Starting in capture would make the very first click pause it again.
+						if (typeof Element !== "undefined" && event.target instanceof Element &&
+							event.target.closest("[data-music-player], .floating-music-wrapper")) {
+							cancelAutoplayResume();
+							return;
+						}
 						cancelAutoplayResume();
 						if (state.status === "error" && state.error === "autoplay-blocked") {
 							playLoadedSource().catch(() => {});
@@ -449,10 +466,7 @@ export function createMusicRuntime(
 		}
 	}
 
-	async function selectInternal(
-		index: number,
-		autoplay: boolean,
-	): Promise<void> {
+	async function selectInternal(index: number): Promise<void> {
 		playbackRequested = false;
 		playbackAttemptGeneration += 1;
 		if (
@@ -464,6 +478,7 @@ export function createMusicRuntime(
 			return;
 		}
 		const track = currentPlaylist[index];
+		queuedSeek = null;
 		const isSameLoadedSource =
 			loadedIndex === index && Boolean(audio?.getAttribute("src"));
 		if (audio) audio.pause();
@@ -487,8 +502,7 @@ export function createMusicRuntime(
 					: fallbackDuration,
 			error: null,
 		});
-		if (autoplay) await playLoadedSource();
-		else await ensureSource();
+		await playLoadedSource();
 	}
 
 	async function recoverFromSourceError(): Promise<void> {
@@ -509,7 +523,7 @@ export function createMusicRuntime(
 			state.mode,
 			random,
 		);
-		await selectInternal(index, true);
+		await selectInternal(index);
 	}
 
 	return {
@@ -530,20 +544,24 @@ export function createMusicRuntime(
 		},
 		pause() {
 			cancelAutoplayResume();
+			clearTimeout(loadTimeout);
 			playbackRequested = false;
 			playbackAttemptGeneration += 1;
+			// Invalidate a pending resolver without interrupting a loaded track.
+			if (!audio?.getAttribute("src")) sourceGeneration += 1;
 			if (!audio) return;
 			audio.pause();
-			patch({ status: state.currentTime > 0 ? "paused" : "ready" });
+			patch({ status: state.currentTime > 0 ? "paused" : "ready", error: null });
 		},
 		async toggle() {
-			if (state.status === "playing") this.pause();
+			if (state.status === "playing" || (playbackRequested && state.status === "loading")) this.pause();
 			else await this.play();
 		},
 		async select(index) {
-			await selectInternal(index, true);
+			await selectInternal(index);
 		},
 		async next() {
+			if (!currentPlaylist.length) return;
 			const mode = state.mode === "repeat-one" ? "sequence" : state.mode;
 			const index = nextTrackIndex(
 				state.currentIndex,
@@ -551,10 +569,12 @@ export function createMusicRuntime(
 				mode,
 				random,
 			);
-			await selectInternal(index, true);
+			await selectInternal(index);
 		},
 		async previous() {
-			if (audio && audio.currentTime > 3) {
+			if (!currentPlaylist.length) return;
+			if (audio && loadedIndex === state.currentIndex && audio.getAttribute("src") && audio.currentTime > 3) {
+				queuedSeek = null;
 				audio.currentTime = 0;
 				patch({ currentTime: 0 });
 				return;
@@ -566,25 +586,21 @@ export function createMusicRuntime(
 				mode,
 				random,
 			);
-			await selectInternal(index, true);
+			await selectInternal(index);
 		},
 		seek(seconds) {
-			if (!Number.isFinite(seconds) || seconds < 0) return;
-			const requestedIndex = state.currentIndex;
-			void ensureSource().then((generation) => {
-				if (
-					generation === null ||
-					generation !== sourceGeneration ||
-					requestedIndex !== state.currentIndex ||
-					!audio
-				) {
-					return;
-				}
-				const duration = finiteMediaValue(audio.duration) || state.duration;
-				const target = duration > 0 ? Math.min(seconds, duration) : seconds;
+			if (!Number.isFinite(seconds) || seconds < 0 || state.currentIndex < 0) return;
+			// Dragging the slider must not start another URL resolver or a media transfer.
+			const loaded = loadedIndex === state.currentIndex && audio?.getAttribute("src");
+			const duration = (loaded && audio && finiteMediaValue(audio.duration)) || state.duration;
+			const target = duration > 0 ? Math.min(seconds, duration) : seconds;
+			if (audio && loaded && audio.readyState >= 1) {
+				queuedSeek = null;
 				audio.currentTime = target;
-				patch({ currentTime: target });
-			});
+			} else {
+				queuedSeek = target;
+			}
+			patch({ currentTime: target });
 		},
 		setVolume(value) {
 			const volume = clampMusicVolume(value, state.volume);
@@ -613,7 +629,9 @@ export function createMusicRuntime(
 			}
 			audio = null;
 			initializePromise = null;
+			metingFetched = false;
 			loadedIndex = -1;
+			queuedSeek = null;
 			knownDurations.clear();
 			currentPlaylist = Object.freeze(
 				options.playlist.map((track) => Object.freeze({ ...track })),

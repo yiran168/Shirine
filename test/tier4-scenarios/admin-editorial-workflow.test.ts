@@ -172,6 +172,7 @@ describe("Tier 4 - Scenario: Admin Editorial & Site Management Workflow", () => 
         bannerMobile: ["/assets/images/banner/custom-mobile.webp"],
         bannerSubtitles: ["Shirine dynamic subtitle line 1", "Shirine dynamic subtitle line 2"],
         musicEnable: true,
+        musicAutoplay: false,
         musicProvider: "mixed",
         musicVolume: 0.85,
         musicTracks: [
@@ -196,7 +197,18 @@ describe("Tier 4 - Scenario: Admin Editorial & Site Management Workflow", () => 
     expect(siteData.banner?.src?.desktop).toContain("/assets/images/banner/custom-desktop.webp");
     expect(siteData.banner?.src?.mobile).toContain("/assets/images/banner/custom-mobile.webp");
     expect(siteData.music?.enable).toBe(true);
+    expect(siteData.music?.autoplay).toBe(false);
     expect(siteData.music?.tracks?.[0]?.title).toBe("Shirine Theme Song");
+    const musicUpdate = (musicAutoplay: unknown) => env.requestJson("/api/config/site", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: admin.cookie },
+      body: JSON.stringify({ musicAutoplay }),
+    });
+    expect((await musicUpdate("false")).status).toBe(400);
+    expect((await musicUpdate(true)).status).toBe(200);
+    const restoredMusic = (await env.requestJson("/api/config/site")).data.data.music;
+    expect(restoredMusic.autoplay).toBe(true);
+    expect(restoredMusic.tracks[0].id).toBe("track-test-1");
 
     // 12. Admin Live2D Widget & Model Configuration Persistence & Public Propagation
     const live2dUpdateRes = await env.requestJson("/api/config/system", {

@@ -5,6 +5,7 @@ import { getDb, schema } from "../db";
 import { requireAdmin } from "../core/middleware";
 import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
+import { musicTrackError, trackId } from "../../../shared/music";
 
 export const configRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -115,6 +116,7 @@ export const defaultSiteConfig = {
   },
   music: {
     enable: true,
+    autoplay: true,
     provider: "mixed",
     defaultVolume: 0.7,
     defaultMode: "sequence",
@@ -795,6 +797,26 @@ configRouter.put("/site", requireAdmin, async (c) => {
     const db = getDb(c.env.DB);
     const body = await c.req.json();
 
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ success: false, error: "站点配置格式不正确" }, 400);
+    }
+    // Validate every supported request shape before writing any site settings.
+    const music = { tracks: body.musicTracks, autoplay: body.musicAutoplay };
+    for (const update of [music, body.music, body.domain === "music" ? body.config : undefined]) {
+      if (update === undefined) continue;
+      if (!update || typeof update !== "object" || Array.isArray(update)) {
+        return c.json({ success: false, error: "音乐配置格式不正确" }, 400);
+      }
+      if (update.autoplay !== undefined && typeof update.autoplay !== "boolean") {
+        return c.json({ success: false, error: "音乐自动播放开关必须为布尔值" }, 400);
+      }
+      if (update.tracks !== undefined) {
+        const error = musicTrackError(update.tracks);
+        if (error) return c.json({ success: false, error }, 400);
+        update.tracks = update.tracks.map((track: any, index: number) => ({ ...track, id: trackId(track.id, index) }));
+      }
+    }
+
     // 1. Check if flat site fields from admin settings are submitted
     if (
       "title" in body ||
@@ -977,6 +999,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
     // 3. Music updates
     if (
       "musicEnable" in body ||
+      "musicAutoplay" in body ||
       "musicProvider" in body ||
       "musicVolume" in body ||
       "musicTracks" in body ||
@@ -985,10 +1008,11 @@ configRouter.put("/site", requireAdmin, async (c) => {
     ) {
       const musicUpdates: Record<string, any> = {};
       if (body.musicEnable !== undefined) musicUpdates.enable = Boolean(body.musicEnable);
+      if (body.musicAutoplay !== undefined) musicUpdates.autoplay = body.musicAutoplay;
       if (body.musicProvider !== undefined) musicUpdates.provider = body.musicProvider;
       if (body.musicVolume !== undefined) musicUpdates.defaultVolume = Number(body.musicVolume);
-      if (body.musicTracks !== undefined && Array.isArray(body.musicTracks)) {
-        musicUpdates.tracks = body.musicTracks;
+      if (music.tracks !== undefined) {
+        musicUpdates.tracks = music.tracks;
       }
       if (body.musicMetingId !== undefined || body.musicMetingServer !== undefined) {
         const rawServer = String(body.musicMetingServer || "netease").toLowerCase().trim();

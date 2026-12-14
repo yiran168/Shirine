@@ -72,7 +72,7 @@ export async function authMiddleware(
           break;
         }
       } catch (err) {
-        console.error("Auth middleware DB verification failed:", err);
+        console.error("Auth middleware DB verification failed:", err instanceof Error ? err.name : "Unexpected error");
         c.set("authBackendError", true);
       }
     }

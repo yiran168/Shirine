@@ -4,6 +4,7 @@ import { browserStorage } from "@utils/browser-storage";
   import { collectMediaPages, mergeMediaFiles, type MediaFile } from "@utils/media-library";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { memberContent } from "../../../../shared/member-content";
+  import { musicTrackError, trackId } from "../../../../shared/music";
   import { requireUploadStorage } from "../../services/storage";
   import StorageSettings from "./StorageSettings.svelte";
   import StoragePicker from "./StoragePicker.svelte";
@@ -29,7 +30,7 @@ import { browserStorage } from "@utils/browser-storage";
     uploadFile as uploadMediaFile,
   } from "../../services/api";
   import { SUPPORTED_LANGUAGES, getAdminText, type AdminLang, type LanguageOption } from "../../i18n/adminI18n";
-  import { renderDynamicMarkdown } from "../../utils/dynamic-markdown";
+  import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { compassData } from "../../data/compass";
   import { animeData } from "../../data/anime";
   import { projectsData } from "../../data/projects";
@@ -245,13 +246,10 @@ import { browserStorage } from "@utils/browser-storage";
 
   // Markdown live preview states
   let postEditorTab = $state<"edit" | "preview">("edit");
-  let postPreviewHtml = $derived(postEditorTab === "preview" ? renderDynamicMarkdown(memberContent(postForm.content,true)) : "");
 
   let momentEditorTab = $state<"edit" | "preview">("edit");
-  let momentPreviewHtml = $derived(momentEditorTab === "preview" ? renderDynamicMarkdown(momentContent) : "");
 
   let editMomentEditorTab = $state<"edit" | "preview">("edit");
-  let editMomentPreviewHtml = $derived(editMomentEditorTab === "preview" ? renderDynamicMarkdown(editMomentForm.content) : "");
 
   // Tag Manager State
   let tagManagerModalOpen = $state(false);
@@ -368,6 +366,7 @@ import { browserStorage } from "@utils/browser-storage";
       { text: "Facebook", url: "https://www.facebook.com" },
     ] as Array<{ text: string; url: string }>,
     musicEnable: true,
+    musicAutoplay: true,
     musicProvider: "mixed",
     musicVolume: 0.7,
     musicMetingServer: "netease",
@@ -725,11 +724,17 @@ import { browserStorage } from "@utils/browser-storage";
               ? a.links
               : (a.link && a.link.url ? [{ text: a.link.text || "GitHub", url: a.link.url }] : siteConfigState.announcementLinks),
             musicEnable: m.enable ?? siteConfigState.musicEnable,
+            musicAutoplay: m.autoplay ?? true,
             musicProvider: m.provider ?? siteConfigState.musicProvider,
             musicVolume: m.defaultVolume ?? siteConfigState.musicVolume,
             musicMetingServer: m.meting?.server ?? siteConfigState.musicMetingServer,
             musicMetingId: m.meting?.id ?? siteConfigState.musicMetingId,
-            musicTracks: Array.isArray(m.tracks) ? m.tracks : siteConfigState.musicTracks,
+            musicTracks: Array.isArray(m.tracks)
+              ? m.tracks.map((track: any, index: number) => ({
+                  ...(track && typeof track === "object" ? track : {}),
+                  id: trackId(track?.id, index),
+                }))
+              : siteConfigState.musicTracks,
             timeline: Array.isArray(siteRes.data.timeline) ? siteRes.data.timeline : (siteConfigState.timeline?.length ? siteConfigState.timeline : JSON.parse(JSON.stringify(timelineData))),
             compass: Array.isArray(siteRes.data.compass) ? siteRes.data.compass : structuredClone(compassData),
             anime: Array.isArray(siteRes.data.anime) ? siteRes.data.anime : structuredClone(animeData),
@@ -2387,6 +2392,8 @@ import { browserStorage } from "@utils/browser-storage";
   // --- Settings Save ---
   async function saveAllSettings() {
     if (!settingsReady) return showMessage("请先成功加载设置，再保存修改", true);
+    const musicError = musicTrackError(siteConfigState.musicTracks);
+    if (musicError) return showMessage(musicError, true);
     isSavingAllSettings = true;
     try {
       const desktopBanners = siteConfigState.bannerDesktop
@@ -2540,7 +2547,8 @@ import { browserStorage } from "@utils/browser-storage";
   {/if}
 {/snippet}
 
-<div class="h-screen overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
+<div data-protected-content={isAdmin ? "admin" : undefined}
+  class="h-screen overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
   <!-- Toast Messages -->
   {#if errorMsg}
     <div role="alert" class="admin-toast fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-rose-600 text-white shadow-2xl flex items-center gap-3 animate-fade-in border border-white/20">
@@ -3186,8 +3194,8 @@ import { browserStorage } from "@utils/browser-storage";
               ></textarea>
             {:else}
               <div class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] min-h-[280px] text-sm prose dark:prose-invert max-w-none">
-                {#if momentPreviewHtml}
-                  {@html momentPreviewHtml}
+                {#if momentContent}
+                  <MarkdownContent content={momentContent} />
                 {:else}
                   <span class="text-xs text-[var(--on-surface-variant)] italic">暂无内容，请在编辑栏输入文字</span>
                 {/if}
@@ -5542,10 +5550,17 @@ import { browserStorage } from "@utils/browser-storage";
                   <div class="w-11 h-6 bg-surface-container peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                 </label>
               </div>
-              <p class="text-xs text-[var(--on-surface-variant)] mb-4">支持 Meting API 在线网易云/QQ音乐歌单，以及自建音频曲目播放列表</p>
+              <p class="text-xs text-[var(--on-surface-variant)] mb-4">支持网易云、QQ 音乐、酷狗在线歌单，以及本地、R2 或 S3 音频。</p>
 
               {#if siteConfigState.musicEnable}
                 <div class="space-y-4">
+                  <label class="flex gap-3 items-start cursor-pointer rounded-2xl bg-[var(--surface-container-low)] p-4">
+                    <input type="checkbox" class="w-4 h-4 mt-0.5 accent-primary shrink-0" bind:checked={siteConfigState.musicAutoplay} />
+                    <span class="grid gap-1 text-xs">
+                      <strong>进入网站时自动播放</strong>
+                      <span class="text-[var(--on-surface-variant)]">浏览器限制自动播放时，首次互动后尝试播放。关闭后由访客点击播放器开始播放。</span>
+                    </span>
+                  </label>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label class="text-xs font-semibold block mb-1.5">播放源模式</label>
@@ -7678,8 +7693,8 @@ sequenceDiagram
               ></textarea>
             {:else}
               <div class="w-full p-5 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] min-h-[580px] max-h-[750px] overflow-y-auto prose dark:prose-invert max-w-none text-sm leading-relaxed">
-                {#if postPreviewHtml}
-                  {@html postPreviewHtml}
+                {#if postForm.content}
+                  <MarkdownContent content={memberContent(postForm.content, true)} />
                 {:else}
                   <p class="text-xs text-[var(--on-surface-variant)] italic">暂无内容，请在左侧“编辑源码”中输入 Markdown 文本</p>
                 {/if}
@@ -7882,8 +7897,8 @@ sequenceDiagram
               ></textarea>
             {:else}
               <div class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] min-h-[280px] max-h-[450px] overflow-y-auto prose dark:prose-invert max-w-none text-sm leading-relaxed">
-                {#if editMomentPreviewHtml}
-                  {@html editMomentPreviewHtml}
+                {#if editMomentForm.content}
+                  <MarkdownContent content={editMomentForm.content} />
                 {:else}
                   <p class="text-xs text-[var(--on-surface-variant)] italic">暂无内容，请在左侧“编辑源码”中输入 Markdown 文本</p>
                 {/if}
@@ -8116,7 +8131,7 @@ sequenceDiagram
             {:else}
               <div class="min-h-[300px] max-h-[480px] overflow-y-auto p-5 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-lowest)]">
                 <div class="prose dark:prose-invert max-w-none text-sm leading-relaxed">
-                  {@html renderDynamicMarkdown(pageForm.content || "*（暂无内容，请在「编辑正文」中输入 Markdown 文本）*")}
+                  <MarkdownContent content={pageForm.content || "*（暂无内容，请在「编辑正文」中输入 Markdown 文本）*"} />
                 </div>
               </div>
             {/if}

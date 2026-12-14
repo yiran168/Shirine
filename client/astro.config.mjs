@@ -11,6 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
+import { momentPreviews } from "./moment-previews.mjs";
 import { expressiveCodeConfig } from "./src/config/expressiveCodeConfig.ts";
 import { resolvedFontOptions } from "./src/config/fontConfig.ts";
 import { musicConfig, resolveMusicOptions } from "./src/config/musicConfig.ts";
@@ -78,6 +79,7 @@ const optionalMusicSidebarPlugin = {
 
 const isBuildCommand = process.argv.includes("build");
 const isDevCommand = process.argv.includes("dev");
+const previews = momentPreviews(isBuildCommand);
 
 const prismVirtualPlugin = {
 	name: "vite-plugin-astro-cloudflare-prism-virtual",
@@ -235,6 +237,7 @@ export default defineConfig({
 			syntaxHighlight: false,
 			optimize: true,
 		}),
+		previews.integration,
 		cloudflareWorkerManifestIntegration,
 	],
 	markdown: {
@@ -242,6 +245,9 @@ export default defineConfig({
 		processor: siteMarkdownProcessor,
 	},
 	vite: {
+		define: {
+			__SHIRINE_MOMENT_PREVIEWS__: JSON.stringify(previews.manifest),
+		},
 		resolve: {
 			alias: [
 				{

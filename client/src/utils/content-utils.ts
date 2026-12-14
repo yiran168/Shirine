@@ -399,28 +399,22 @@ let momentsRendererPromise: ReturnType<
 	typeof siteMarkdownProcessor.createRenderer
 > | null = null;
 
-function withMomentThumbnails(image: any): MomentImage {
-	if (typeof image === "string") {
-		const resolved = image.startsWith("/") ? url(image) : image;
-		return {
-			src: resolved,
-			thumbnailSrc: resolved,
-			alt: "",
-		};
-	}
-	const src = image?.src || "";
+declare const __SHIRINE_MOMENT_PREVIEWS__: Record<string, { width: number; src: string }[]>;
+const momentPreviews = typeof __SHIRINE_MOMENT_PREVIEWS__ === "undefined" ? {} : __SHIRINE_MOMENT_PREVIEWS__;
+
+function withMomentThumbnails(image: string | MomentImage): MomentImage {
+	const item = typeof image === "string" ? { src: image, alt: "" } : image;
+	const src = item?.src || "";
 	const resolvedSrc = src.startsWith("/") ? url(src) : src;
-	const resolvedThumb = image?.thumbnailSrc
-		? image.thumbnailSrc.startsWith("/")
-			? url(image.thumbnailSrc)
-			: image.thumbnailSrc
-		: resolvedSrc;
+	const previews = Object.hasOwn(momentPreviews, src) ? momentPreviews[src] : undefined;
+	const thumb = item?.thumbnailSrc || previews?.[0]?.src || src;
 
 	return {
-		...image,
+		alt: item?.alt ?? "",
 		src: resolvedSrc,
-		thumbnailSrc: resolvedThumb,
-		thumbnailSrcset: undefined,
+		thumbnailSrc: thumb.startsWith("/") ? url(thumb) : thumb,
+		thumbnailSrcset: item?.thumbnailSrc ? undefined :
+			previews?.map(({ src, width }) => `${url(src)} ${width}w`).join(", "),
 	};
 }
 

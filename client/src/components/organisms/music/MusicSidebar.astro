@@ -5,7 +5,6 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { resolveImageAsset } from "@utils/asset-utils";
 import { musicConfig as staticMusicConfig, resolveMusicOptions } from "@/config/musicConfig";
-import { musicTracks } from "@/data/music";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import type { MusicWidget } from "@/types/sidebarConfig";
 import MusicSidebarClient from "./MusicSidebarClient.svelte";
@@ -21,22 +20,13 @@ const style = Astro.props.style;
 const { music: dynamicMusic } = await getDynamicSiteConfig(Astro.request);
 const musicConfig = dynamicMusic ?? staticMusicConfig;
 const options = resolveMusicOptions(musicConfig);
-const configuredTracks =
-	musicConfig.tracks ??
-	(musicConfig.provider === "local" || musicConfig.provider === "mixed"
-		? musicTracks
-		: []);
-const configuredCovers = new Map(
-	configuredTracks.map((track) => [track.id.trim(), track.cover] as const),
-);
 const optimizedOptions = options
 	? {
 			...options,
 			playlist: await Promise.all(
 				options.playlist.map(async (track) => {
-					const configuredCover = configuredCovers.get(track.id) ?? track.cover;
-					if (!configuredCover) return track;
-					const asset = await resolveImageAsset(configuredCover);
+					if (!track.cover) return track;
+					const asset = await resolveImageAsset(track.cover);
 					if (typeof asset === "string") return track;
 					const widths = [64, 128].filter((width) => width <= asset.width);
 					if (!widths.length) widths.push(asset.width);

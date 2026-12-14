@@ -111,7 +111,7 @@ export async function request<T = any>(
     return data;
   } catch (err: any) {
     if (options.signal?.aborted) return { success: false, error: "请求已取消" };
-    console.error(`API Error [${endpoint}]:`, err);
+    console.error("API request failed", err instanceof Error ? err.name : "Unexpected error");
     return { success: false, error: err.message || "网络请求失败，请检查网络连接" };
   }
 }
@@ -136,7 +136,8 @@ export const authApi = {
     if (res.success) sessionChanged();
     return res;
   },
-  me: () => request("/auth/me", { method: "GET" }),
+  me: (options: { signal?: AbortSignal } = {}) =>
+    request("/auth/me", { method: "GET", cache: "no-store", signal: options.signal }),
   logout: async () => {
     const res = await request("/auth/logout", { method: "POST" });
     if (res.success) sessionChanged();
@@ -177,9 +178,9 @@ export const postsApi = {
     return request(`/posts?${query.toString()}`, { signal });
   },
   get: (slugOrId: string | number) => request(`/posts/${slugOrId}`),
-  verifyPassword: (id: number, password: string) =>
+  verifyPassword: (id: number | string, password: string) =>
     request(`/posts/${id}/password/verify`, { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number) => request(`/posts/${id}/unlock`, { method: "POST" }),
+  unlock: (id: number | string) => request(`/posts/${id}/unlock`, { method: "POST" }),
   create: (body: any) => request("/posts", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/posts/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number) => request(`/posts/${id}`, { method: "DELETE" }),
