@@ -245,6 +245,9 @@ export default defineConfig({
 		processor: siteMarkdownProcessor,
 	},
 	vite: {
+		// Astro check and the dev server use different Vite options. Keep
+		// their optimized dependencies apart while a preview tab stays open.
+		...(isDevCommand ? { cacheDir: fileURLToPath(new URL("./node_modules/.vite-dev", import.meta.url)) } : {}),
 		define: {
 			__SHIRINE_MOMENT_PREVIEWS__: JSON.stringify(previews.manifest),
 		},
@@ -273,6 +276,8 @@ export default defineConfig({
 		],
 		optimizeDeps: {
 			include: [
+				"markdown-it",
+				"sanitize-html",
 				"mermaid",
 				"@panzoom/panzoom",
 				"overlayscrollbars",

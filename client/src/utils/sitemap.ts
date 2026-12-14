@@ -1,15 +1,17 @@
 import type { NavBarLink } from "../types/navBarConfig";
 import { isEncryptedPost, type PostEncryptionData } from "./post-encryption";
 import { escapeXml } from "./xml-utils";
+import { albumPath } from "./album-path";
 
 type Publication = PostEncryptionData & {
 	draft?: boolean;
+	hidden?: boolean;
 	protected?: boolean;
 	isUnlocked?: boolean;
 };
 
 function publicEntry(data: Publication) {
-	return !data.draft && !data.protected && data.isUnlocked !== false &&
+	return !data.draft && !data.hidden && !data.protected && data.isUnlocked !== false &&
 		(!data.permissionType || data.permissionType === "public") && !isEncryptedPost(data);
 }
 
@@ -17,7 +19,7 @@ export function sitemapUrls(
 	site: URL,
 	links: NavBarLink[],
 	posts: { url?: string; data: Publication }[],
-	albums: (Publication & { id: string | number })[],
+	albums: (Publication & { id: string | number; dbId?: number; slug?: string | null })[],
 ) {
 	const urls = new Set<string>();
 	const add = (path?: string) => {
@@ -37,7 +39,7 @@ export function sitemapUrls(
 	for (const path of ["/categories/", "/tags/", "/rss/", "/atom/"]) add(path);
 	for (const post of posts) if (publicEntry(post.data)) add(post.url);
 	for (const album of albums) {
-		if (publicEntry(album) && album.id) add(`/albums/${encodeURIComponent(album.id)}/`);
+		if (publicEntry(album) && album.id) add(albumPath(album));
 	}
 	return [...urls];
 }

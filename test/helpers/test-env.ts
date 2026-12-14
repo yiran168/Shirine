@@ -181,6 +181,7 @@ export class TestEnvironment {
         password: overrides.password || "",
         passwordHint: overrides.passwordHint || "",
         draft: overrides.draft ?? 0,
+        hidden: overrides.hidden ?? 0,
         uid: overrides.uid ?? null,
         cover: overrides.cover || "",
       })

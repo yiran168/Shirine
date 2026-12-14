@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { eq } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { positiveId } from "../core/positive-id";
 import { requireAdmin } from "../core/middleware";
 import { resolvePostAccess, extractPostGrant } from "./posts";
 import { albumAccess } from "./albums";
@@ -24,9 +25,7 @@ const isAdmin = (c: Ctx) => ["admin", "superadmin"].includes(c.get("user")?.role
 const getPage = (c: Ctx) => Math.max(1, Math.min(100000, Math.floor(Number(c.req.query("page"))) || 1));
 
 function commentId(c: Ctx) {
-  const raw = c.req.param("id") ?? "";
-  const id = Number(raw);
-  return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(id) ? id : null;
+  return positiveId(c.req.param("id"));
 }
 
 async function parseBody(c: Ctx): Promise<Record<string, unknown> | null> {

@@ -3,7 +3,7 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
 import { url } from "@utils/url-utils";
-import type { AlbumIndexItem } from "@/types/album";
+import { albumPath } from "@utils/album-path";
 import PermissionBadge from "@components/permissions/PermissionBadge.svelte";
 import CoverLockOverlay from "@components/permissions/CoverLockOverlay.svelte";
 
@@ -11,15 +11,17 @@ let { album }: { album: any } = $props();
 </script>
 
 <article class="album-card">
-	<a class="album-card__link m3-state-layer" href={url(`/albums/${album.id}/`)} aria-label={album.title}>
+	<a class="album-card__link m3-state-layer" href={url(albumPath(album))} aria-label={album.title}>
 		<div class="album-card__cover">
-			<img
-				src={album.cover ? url(album.cover) : ""}
-				alt={album.title}
-				loading="lazy"
-				decoding="async"
-				referrerpolicy="no-referrer"
-			/>
+			{#if album.cover}
+				<img
+					src={url(album.cover)}
+					alt={album.title}
+					loading="lazy"
+					decoding="async"
+					referrerpolicy="no-referrer"
+				/>
+			{/if}
 			<div class="album-card__cover-fallback" aria-hidden="true">
 				<Icon icon="material-symbols:image-outline-rounded" />
 			</div>

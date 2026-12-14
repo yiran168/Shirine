@@ -37,7 +37,7 @@ export interface UserDto {
 }
 
 // Post DTOs
-export type PermissionType = "public" | "login_required" | "points_required";
+export type PermissionType = "public" | "login_required" | "points_required" | "password";
 
 export interface PostListDto {
   id: number;
@@ -97,7 +97,10 @@ export interface AlbumIndexDto {
   requiredPoints: number;
   isUnlocked: boolean;
   protected?: boolean;
+  requiresPassword?: boolean;
+  passwordHint?: string;
   draft: boolean;
+  hidden: boolean;
   layout?: "grid" | "masonry";
   columns?: number;
   tags?: string[];

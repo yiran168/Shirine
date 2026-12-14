@@ -117,6 +117,7 @@ export interface AlbumIndexDto {
   requiresPassword?: boolean;
   passwordHint?: string;
   draft: boolean;
+  hidden: boolean;
   layout?: "grid" | "masonry";
   columns?: number;
   tags?: string[];

@@ -1,5 +1,6 @@
 <script lang="ts">
-import { browserStorage } from "@utils/browser-storage";
+  import { browserStorage } from "@utils/browser-storage";
+  import { listenForUnlock } from "@utils/content-unlock";
   import { onMount } from "svelte";
   import { getPermissionText } from "../../i18n/permission";
   import { siteConfig } from "../../config/siteConfig";
@@ -10,6 +11,7 @@ import { browserStorage } from "@utils/browser-storage";
     requiredPoints?: number;
     points?: number;
     isUnlocked?: boolean;
+    target?: string;
     class?: string;
     lang?: string;
   }
@@ -20,6 +22,7 @@ import { browserStorage } from "@utils/browser-storage";
     requiredPoints: rPoints,
     points,
     isUnlocked = false,
+    target,
     class: className = "",
     lang: propLang
   }: Props = $props();
@@ -28,6 +31,9 @@ import { browserStorage } from "@utils/browser-storage";
   const requiredPoints = $derived(rPoints ?? points ?? 0);
 
   let currentLang = $state(propLang || siteConfig.lang || "zh_CN");
+  let unlockedLocally = $state(false);
+
+  onMount(() => listenForUnlock(target, () => { unlockedLocally = true; }));
 
   onMount(() => {
     if (propLang) return;
@@ -65,7 +71,7 @@ import { browserStorage } from "@utils/browser-storage";
     {t.badgeLoginRequired}
   </span>
 {:else if permissionType === "points_required"}
-  {#if isUnlocked}
+  {#if isUnlocked || unlockedLocally}
     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 {className}">
       <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />

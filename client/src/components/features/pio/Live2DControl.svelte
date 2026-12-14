@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { configApi } from "../../../services/api";
   import { clampMascotPosition } from "../../../utils/mascot-position";
+  import { mascotRootMargin, observeMascotOverlap } from "@utils/mascot-avoidance";
   import { isMascotEnabled, readMascotVisibility, saveMascotVisibility } from "../../../utils/mascot-visibility";
   import type { PublicSystemConfig } from "../../../utils/system-config";
 
@@ -26,6 +27,8 @@
   let speechHeight = $state(52);
   let speechTimer: ReturnType<typeof setTimeout>;
   let stopDrag = () => {};
+  let dragging = $state(false);
+  let overlapping = $state(false);
   const width = 280;
   const positionKey = $derived(mode === "admin" ? "shirine_live2d_admin_pos" : "shirine_live2d_pos");
   let manuallyPositioned = false;
@@ -34,6 +37,11 @@
   const characterTop = $derived(viewport.height - y - height + bounds.y);
   const actionsLeft = $derived(x + bounds.x + bounds.width + 50 <= viewport.width
     ? bounds.x + bounds.width : bounds.x - 50);
+  $effect(() => {
+    if (!enabled || !visible || !loaded || dragging) return;
+    const margin = mascotRootMargin({ ...bounds, x: x + bounds.x, y: characterTop }, x + actionsLeft, viewport);
+    return observeMascotOverlap(margin, value => { overlapping = value; });
+  });
   const speechWidth = $derived(Math.min(220, viewport.width - 16));
   const speechLeft = $derived(Math.max(8, Math.min(viewport.width - speechWidth - 8, x + bounds.x + bounds.width / 2 - speechWidth / 2)));
   const speechTop = $derived(characterTop >= speechHeight + 8
@@ -101,6 +109,7 @@
     const target = event.currentTarget as HTMLElement;
     target.focus({ preventScroll: true });
     target.setPointerCapture(event.pointerId);
+    dragging = true;
     const startX = event.clientX, startY = event.clientY;
     const originX = x, originY = y;
     let moved = false;
@@ -120,6 +129,7 @@
       }
     };
     stopDrag = () => {
+      dragging = false;
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", finish, true);
       window.removeEventListener("pointercancel", finish, true);
@@ -220,7 +230,8 @@
     <span aria-hidden="true">✦</span>
   </button>
   {#if started}
-    <div id="shirine-mascot" class="mascot" class:mascot-hidden={!visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
+    <div id="shirine-mascot" class="mascot" class:mascot-hidden={!visible} class:yielding={overlapping}
+      inert={overlapping || !visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
       <iframe bind:this={frame} src="/pio/live2d-host.html" loading="eager" onload={() => init()} title="Shirine Live2D" tabindex="-1"
         style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>
       {#if !loaded}<p role="status">{failed ? labels.retry : labels.loading}</p>{/if}
@@ -236,7 +247,7 @@
         </div>
       {/if}
     </div>
-    {#if speech && visible && loaded}
+    {#if speech && visible && loaded && !overlapping}
       <div class="mascot-speech" class:speech-visible={speechVisible} role="status"
         style:z-index={layer + 1}
         bind:clientHeight={speechHeight} style:left={speechLeft + "px"} style:top={speechTop + "px"} style:width={speechWidth + "px"}>{speech}</div>
@@ -251,6 +262,9 @@
   .mascot-toggle:active { transform: scale(.92); }
   .mascot { position: fixed; z-index: 89; pointer-events: none; opacity: 1; visibility: visible; transition: opacity 350ms ease, visibility 0s; }
   .mascot-hidden { opacity: 0; visibility: hidden; transition: opacity 350ms ease, visibility 0s 350ms; }
+  .mascot.yielding:not(.mascot-hidden) { opacity: .09; }
+  .mascot.yielding :is(.mascot-body, .mascot-actions) { pointer-events: none; }
+  .mascot.yielding .mascot-actions { visibility: hidden; opacity: 0; }
   iframe { border: 0; display: block; pointer-events: none; }
   p { position: absolute; bottom: 10px; padding: 8px; border-radius: 12px; background: var(--surface-container-high); color: var(--on-surface); font-size: 12px; }
   .mascot-body { position: absolute; pointer-events: auto; touch-action: none; cursor: grab; border: 0; outline: none !important; box-shadow: none !important; }

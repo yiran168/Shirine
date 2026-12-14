@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { eq, desc, sql, or } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { positiveId } from "../core/positive-id";
 import { requireAdmin } from "../core/middleware";
 import { configRouter } from "./config";
 import type { AdminStatsDto, UserDto } from "../types/dto";
@@ -116,8 +117,8 @@ adminRouter.get("/users", async (c) => {
 const handleAdjustUserPoints = async (c: any) => {
   try {
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id"));
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid user ID" }, 400);
     }
 
@@ -182,8 +183,8 @@ adminRouter.put("/users/:id/role", async (c) => {
   try {
     const currentUser = c.get("user")!;
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id"));
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid user ID" }, 400);
     }
 
@@ -230,8 +231,8 @@ adminRouter.put("/users/:id/status", async (c) => {
   try {
     const currentUser = c.get("user")!;
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id"));
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid user ID" }, 400);
     }
 
@@ -304,8 +305,8 @@ adminRouter.delete("/users/:id", async (c) => {
   try {
     const currentUser = c.get("user")!;
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id"));
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid user ID" }, 400);
     }
     if (id === currentUser.id) {

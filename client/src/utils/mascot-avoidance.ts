@@ -1,0 +1,54 @@
+import type { MascotBounds } from "./mascot-position";
+
+/** Limit intersection tracking to the visible character and the adjacent toolbar. */
+export function mascotRootMargin(
+	body: MascotBounds, toolbarLeft: number, viewport: { width: number; height: number },
+) {
+	const left = Math.max(0, Math.min(body.x, toolbarLeft) - 6);
+	const right = Math.max(0, viewport.width - Math.max(body.x + body.width, toolbarLeft + 50) - 6);
+	const top = Math.max(0, body.y - 6);
+	const bottom = Math.max(0, viewport.height - body.y - Math.max(132, body.height) - 6);
+	return [-top, -right, -bottom, -left].map(n => Math.round(n) + "px").join(" ");
+}
+
+// One observer for all visible controls, including pages with many moments.
+// These sets are populated by Svelte actions in the browser only.
+const targets = new Set<HTMLElement>();
+let active: { observer: IntersectionObserver; remove: (node: HTMLElement) => void } | undefined;
+
+export function keepTappable(node: HTMLElement) {
+	targets.add(node);
+	active?.observer.observe(node);
+	return {
+		destroy() {
+			targets.delete(node);
+			active?.remove(node);
+		},
+	};
+}
+
+export function observeMascotOverlap(rootMargin: string, update: (overlap: boolean) => void) {
+	if (typeof IntersectionObserver === "undefined") return;
+	const overlaps = new Set<Element>();
+	const observer = new IntersectionObserver(entries => {
+		if (active?.observer !== observer) return;
+		for (const entry of entries) {
+			if (entry.isIntersecting && targets.has(entry.target as HTMLElement)) overlaps.add(entry.target);
+			else overlaps.delete(entry.target);
+		}
+		update(overlaps.size > 0);
+	}, { rootMargin });
+	active = {
+		observer,
+		remove(node) {
+			observer.unobserve(node);
+			if (overlaps.delete(node)) update(overlaps.size > 0);
+		},
+	};
+	for (const target of targets) observer.observe(target);
+	return () => {
+		observer.disconnect();
+		if (active?.observer === observer) active = undefined;
+		update(false);
+	};
+}

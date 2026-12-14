@@ -2,7 +2,9 @@
   import { authStore } from "../../stores/auth";
   import { postsApi, albumsApi } from "../../services/api";
   import { onDestroy } from "svelte";
-  import MarkdownContent from "../molecules/MarkdownContent.svelte";
+  import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
+  import { initPostDecryption } from "@utils/post-decryption";
+  import { keepTappable } from "@utils/mascot-avoidance";
   import AlbumGallery from "../organisms/AlbumGallery.svelte";
   import Discussion from "../organisms/comment/Discussion.svelte";
   import MemberContentAccess from "../auth/MemberContentAccess.svelte";
@@ -135,12 +137,12 @@
     </div>
   {/if}
 {:else if unlockedContent !== null}
-  <div class="my-6 w-full onload-animation prose prose-neutral dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed">
-    <MarkdownContent content={unlockedContent} />
+  <div class="my-6 w-full onload-animation prose prose-neutral dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed custom-md markdown-content">
+    <MarkdownContent content={unlockedContent} canReload onRendered={initPostDecryption} />
   </div>
   {#if hasMemberBlock}<MemberContentAccess {authenticated} />{/if}
 {:else}
-  <div class="my-8 p-8 rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-surface/40 to-surface/80 backdrop-blur-xl shadow-xl flex flex-col items-center text-center max-w-xl mx-auto transition-all">
+  <div use:keepTappable class="unlock-card my-8 p-8 rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-surface/40 to-surface/80 backdrop-blur-xl shadow-xl flex flex-col items-center text-center max-w-xl mx-auto transition-all">
     {#if isAdmin}
       <div class="w-16 h-16 rounded-2xl bg-primary/15 text-primary flex items-center justify-center mb-4 ring-1 ring-primary/30 shadow-inner animate-pulse">
         <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -177,9 +179,10 @@
     {/if}
 
     <form onsubmit={handleVerifyPassword} class="w-full max-w-md flex flex-col gap-3">
-      <div class="flex gap-2">
+      <div class="flex flex-col sm:flex-row gap-2">
         <input
           type="password"
+          aria-label="访问密码"
           bind:value={inputPassword}
           placeholder="请输入访问密码..."
           class="flex-1 px-4 py-2.5 rounded-full border border-outline/30 bg-surface-container-low text-on-surface text-sm focus:border-primary focus:outline-none"
@@ -205,7 +208,7 @@
     <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
       登录后可继续{itemType === "album" ? "查看相册" : "阅读文章"}。还没有账号？可以免费注册。
     </p>
-    <div class="flex items-center gap-3">
+    <div class="flex flex-wrap justify-center items-center gap-3">
       <button
         onclick={() => authStore.openAuthModal("login")}
         class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
@@ -282,3 +285,8 @@
     <Discussion target={`${itemType}:${postId}`} />
   </div>
 {/if}
+
+<style>
+  .unlock-card :is(input, button) { min-height: 44px; min-width: 0; }
+  .unlock-card input { font-size: 16px; }
+</style>

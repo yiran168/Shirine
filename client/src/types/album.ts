@@ -34,6 +34,8 @@ export type AlbumGroup = {
 };
 
 export type AlbumIndexItem = Omit<AlbumGroup, "photos" | "password"> & {
+	dbId?: number;
+	slug?: string | null;
 	photoCount: number;
 	protected: boolean;
 };

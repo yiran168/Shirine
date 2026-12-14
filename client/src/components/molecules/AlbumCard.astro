@@ -2,6 +2,7 @@
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
+import { albumPath } from "@utils/album-path";
 import { Icon } from "astro-icon/components";
 import type { AlbumIndexItem } from "@/types/album";
 
@@ -11,19 +12,19 @@ interface Props {
 
 const { album } = Astro.props;
 const imageSource = album.cover ? url(album.cover) : "";
-const albumUrl = url(`/albums/${album.id}/`);
+const albumUrl = url(albumPath(album));
 ---
 
 <article class="album-card">
 	<a class="album-card__link" href={albumUrl} aria-label={album.title}>
 		<div class="album-card__cover">
-			<img
+			{imageSource && <img
 				src={imageSource}
 				alt={album.title}
 				loading="lazy"
 				decoding="async"
 				referrerpolicy="no-referrer"
-			/>
+			/>}
 				<div class="album-card__cover-fallback" aria-hidden="true">
 					<Icon name="material-symbols:image-outline-rounded" />
 				</div>

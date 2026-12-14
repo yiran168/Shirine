@@ -38,11 +38,14 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | :--- | :--- | :--- | :--- |
 | `/api/posts` | `GET` | 公开 | 支持分页、分类、标签和搜索，`view=metadata` 仅取列表信息 |
 | `/api/posts/:slugOrId` | `GET` | 智能权限 | 获取单篇博文详情（未满足权限时脱敏） |
+| `/api/posts/slug/:slug` | `GET` | 智能权限 | 优先匹配别名，包括纯数字别名。没有匹配时再尝试编号 |
 | `/api/posts/:id/unlock` | `POST` | 登录用户 | 使用账户积分永久解锁指定文章 |
 | `/api/posts/:id/password/verify` | `POST` | 公开 | 验证博文密码，其他访问要求仍生效 |
 | `/api/posts` | `POST` | 管理员 | 发布新博文 |
 | `/api/posts/:id` | `PUT` | 管理员 | 更新博文内容与权限设定 |
 | `/api/posts/:id` | `DELETE` | 管理员 | 删除指定博文 |
+
+详情、解锁和密码验证均可用 `?by=id` 限定为数据库编号。读者按别名打开博文时使用 `/api/posts/slug/:slug`，拿到编号后可用 `POST /api/posts/1/unlock?by=id` 解锁。若原文已被删除，此请求会失败，积分不会花到同名文章上。
 
 ---
 
@@ -57,6 +60,10 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/albums` | `POST` | 管理员 | 新建相册 |
 | `/api/albums/:id` | `PUT` | 管理员 | 更新相册信息 |
 | `/api/albums/:id` | `DELETE` | 管理员 | 删除指定相册 |
+
+相册详情、积分解锁和密码验证默认优先匹配分享别名。已知数据库编号时，使用 `GET /api/albums/1?by=id`、`POST /api/albums/1/unlock?by=id` 或 `POST /api/albums/1/password/verify?by=id`，避免选中别名恰好为 `1` 的其他相册。更新和删除必须使用编号。
+
+新建或更新可提交布尔值 `draft` 和 `hidden`，以及字符串数组 `tags`。草稿仅管理员可读。隐藏相册不出现在公开列表或站点地图中，直接访问仍需满足相册权限。
 
 ---
 

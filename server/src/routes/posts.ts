@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { positiveId } from "../core/positive-id";
 import { requireAuth, requireAdmin } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signPostGrant, verifyPostGrant } from "../core/auth";
@@ -290,43 +291,40 @@ export function extractPostGrant(c: any, postId: number): string | undefined {
   return undefined;
 }
 
-// O(1) single-post query architecture helper (by slug, alias, permalink, or numeric id)
-async function getPostDetailResponse(c: any, slugOrId: string) {
+// Legacy URLs accept an ID or an alias. A resolved ID from an editor or
+// unlock form must stop at a missing row, even when a numeric alias exists.
+async function resolvePost(db: ReturnType<typeof getDb>, key = "", by?: string) {
+  if (!key) return undefined;
+  const exactId = positiveId(key);
+  const findId = (id: number) => db.query.posts.findFirst({ where: eq(schema.posts.id, id) });
+  if (by === "id") return exactId ? findId(exactId) : undefined;
+
+  // Hono has already decoded the path parameter.
+  const clean = key.trim().replace(/^\/+|\/+$/g, "").replace(/\.(md|mdx|html)$/i, "");
+  if (!clean) return undefined;
+  const id = positiveId(clean);
+  if (by !== "slug" && id) {
+    const match = await findId(id);
+    if (match) return match;
+  }
+  const match = await db.query.posts.findFirst({
+    where: or(
+      eq(schema.posts.slug, clean), eq(schema.posts.slug, key),
+      eq(schema.posts.alias, clean), eq(schema.posts.alias, key),
+      eq(schema.posts.permalink, clean), eq(schema.posts.permalink, `/${clean}`),
+      eq(schema.posts.permalink, key),
+    ),
+    orderBy: [sql`CASE WHEN ${schema.posts.slug} = ${clean} THEN 0 ELSE 1 END`, schema.posts.id],
+  });
+  return !match && by === "slug" && id ? findId(id) : match;
+}
+
+async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = false) {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);
-
-    const clean = decodeURIComponent(slugOrId).trim().replace(/^\/+|\/+$/g, "").replace(/\.(md|mdx|html)$/i, "");
-    const cleanWithSlash = `/${clean}`;
-
-    let post = null;
-
-    // Check if numeric ID
-    const isNumeric = /^\d+$/.test(clean);
-    if (isNumeric) {
-      const numericId = parseInt(clean, 10);
-      post = await db.query.posts.findFirst({
-        where: eq(schema.posts.id, numericId),
-      });
-    }
-
-    if (!post) {
-      post = await db.query.posts.findFirst({
-        where: or(
-          eq(schema.posts.slug, clean),
-          eq(schema.posts.slug, slugOrId),
-          eq(schema.posts.alias, clean),
-          eq(schema.posts.alias, slugOrId),
-          eq(schema.posts.permalink, clean),
-          eq(schema.posts.permalink, cleanWithSlash),
-          eq(schema.posts.permalink, slugOrId)
-        ),
-      });
-    }
-
-    if (!post) {
-      return c.json({ success: false, error: "Post not found" }, 404);
-    }
+    const post = await resolvePost(db, slugOrId, preferSlug ? "slug" : c.req.query("by"));
+    if (!post) return c.json({ success: false, error: "Post not found" }, 404);
 
     const grant = extractPostGrant(c, post.id);
 
@@ -442,7 +440,7 @@ async function getPostDetailResponse(c: any, slugOrId: string) {
 
 // O(1) single-post query architecture via RESTful API by slug
 postsRouter.get("/slug/:slug", async (c) => {
-  return getPostDetailResponse(c, c.req.param("slug"));
+  return getPostDetailResponse(c, c.req.param("slug"), true);
 });
 
 // Post detail (by slug, alias, permalink, or numeric id)
@@ -455,23 +453,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);
-    const idParam = c.req.param("id") || "";
-    let post = null;
-    const numericId = parseInt(idParam, 10);
-    if (!isNaN(numericId) && numericId.toString() === idParam) {
-      post = await db.query.posts.findFirst({
-        where: eq(schema.posts.id, numericId),
-      });
-    }
-    if (!post) {
-      post = await db.query.posts.findFirst({
-        where: or(
-          eq(schema.posts.slug, idParam),
-          eq(schema.posts.alias, idParam),
-          eq(schema.posts.permalink, idParam)
-        ),
-      });
-    }
+    const post = await resolvePost(db, c.req.param("id"), c.req.query("by"));
     if (!post) return c.json({ success: false, error: "Post not found" }, 404);
 
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
@@ -564,23 +546,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
-    const idParam = c.req.param("id") || "";
-    let post = null;
-    const numericId = parseInt(idParam, 10);
-    if (!isNaN(numericId) && numericId.toString() === idParam) {
-      post = await db.query.posts.findFirst({
-        where: eq(schema.posts.id, numericId),
-      });
-    }
-    if (!post) {
-      post = await db.query.posts.findFirst({
-        where: or(
-          eq(schema.posts.slug, idParam),
-          eq(schema.posts.alias, idParam),
-          eq(schema.posts.permalink, idParam)
-        ),
-      });
-    }
+    const post = await resolvePost(db, c.req.param("id"), c.req.query("by"));
     if (!post) {
       return c.json({ success: false, error: "Post not found" }, 404);
     }
@@ -869,8 +835,8 @@ postsRouter.post("/", requireAdmin, async (c) => {
 postsRouter.put("/:id", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id") || "0", 10);
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid post ID" }, 400);
     }
 
@@ -986,8 +952,8 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
 postsRouter.delete("/:id", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id") || "0", 10);
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid post ID" }, 400);
     }
 

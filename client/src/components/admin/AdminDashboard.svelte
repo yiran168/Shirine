@@ -7,6 +7,8 @@ import { browserStorage } from "@utils/browser-storage";
   import { musicTrackError, trackId } from "../../../../shared/music";
   import { defaultProfileLinks } from "../../../../shared/profile-links";
   import { requireUploadStorage } from "../../services/storage";
+  import { albumPath } from "@utils/album-path";
+  import { keepTappable } from "@utils/mascot-avoidance";
   import StorageSettings from "./StorageSettings.svelte";
   import StoragePicker from "./StoragePicker.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
@@ -199,6 +201,9 @@ import { browserStorage } from "@utils/browser-storage";
   let editingAlbum = $state<any>(null);
   let albumForm = $state({
     id: 0,
+    draft: false,
+    hidden: false,
+    tagsText: "",
     title: "",
     slug: "",
     description: "",
@@ -939,6 +944,9 @@ import { browserStorage } from "@utils/browser-storage";
     editingAlbum = null;
     albumForm = {
       id: 0,
+      draft: false,
+      hidden: false,
+      tagsText: "",
       title: "",
       slug: "",
       description: "",
@@ -968,6 +976,9 @@ import { browserStorage } from "@utils/browser-storage";
       editingAlbum = a;
       albumForm = {
         id: a.id,
+        draft: Boolean(a.draft),
+        hidden: Boolean(a.hidden),
+        tagsText: Array.isArray(a.tags) ? a.tags.join(", ") : "",
         title: a.title || "",
         slug: a.slug || "",
         description: a.description || "",
@@ -990,16 +1001,24 @@ import { browserStorage } from "@utils/browser-storage";
 
   async function saveAlbum() {
     if (!albumForm.title.trim()) return showMessage("请输入相册标题", true);
+    const { photosText, tagsText, ...details } = albumForm;
     const previousPhotos = new Map<string, any>((editingAlbum?.photos || []).map((photo: any) => [photo.src || photo.url, photo]));
-    const photos = albumForm.photosText
+    const photos = photosText
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean)
       .map((url) => ({ ...previousPhotos.get(url), url }));
+    if (new Set(photos.map(photo => photo.url)).size !== photos.length) {
+      return showMessage("同一相册中有重复的照片地址，请检查后再保存", true);
+    }
+    // Renaming, publishing or tagging an album must not overwrite newer photo changes.
+    const photosChanged = !editingAlbum || editingAlbum.photos.length !== photos.length ||
+      photos.some((photo, index) => photo.url !== (editingAlbum.photos[index].src || editingAlbum.photos[index].url));
 
     const payload = {
-      ...albumForm,
-      photos,
+      ...details,
+      tags: editingAlbum?.tags?.join(", ") === tagsText ? undefined : tagsText.split(/[,，]/).map(tag => tag.trim()).filter(Boolean),
+      photos: photosChanged ? photos : undefined,
       requiredPoints: Number(albumForm.requiredPoints) || 0,
       password: albumForm.permissionType === "password" ? albumForm.password.trim() || undefined
         : editingAlbum?.permissionType === "password" || (editingAlbum?.permissionType === "public" && editingAlbum.requiresPassword) ? "" : undefined,
@@ -2661,7 +2680,7 @@ import { browserStorage } from "@utils/browser-storage";
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
             欢迎部署 Shirine！检测到系统尚未初始化管理员账号，请在此创建首位超级管理员。
           </p>
-          <form onsubmit={(e) => { e.preventDefault(); handleSetupAdmin(); }} class="space-y-4 text-left">
+          <form use:keepTappable onsubmit={(e) => { e.preventDefault(); handleSetupAdmin(); }} class="space-y-4 text-left">
             <div>
               <label class="text-xs font-medium block mb-1.5">超级管理员账号</label>
               <input
@@ -2734,7 +2753,7 @@ import { browserStorage } from "@utils/browser-storage";
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
             当前后台仅对超级管理员或管理员开放。
           </p>
-          <form onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
+          <form use:keepTappable onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
             <div>
               <label class="text-xs font-medium block mb-1.5">用户名或邮箱</label>
               <input
@@ -3130,6 +3149,11 @@ import { browserStorage } from "@utils/browser-storage";
                   {:else}
                     <div class="w-full h-full flex items-center justify-center text-[var(--on-surface-variant)] text-xs">无封面</div>
                   {/if}
+                  {#if album.draft || album.hidden}
+                    <span class="absolute top-2 left-2 px-2 py-1 rounded-full text-xs font-medium bg-[var(--surface)] text-[var(--on-surface)]">
+                      {album.draft ? "草稿" : "列表隐藏"}
+                    </span>
+                  {/if}
                   {#if album.requiresPassword || album.permissionType !== 'public'}
                     <span class="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md {album.permissionType === 'login_required' ? 'bg-amber-500/80 text-white' : 'bg-purple-600/80 text-white'}">
                       {album.requiresPassword || album.permissionType === "password" ? "密码保护" : album.permissionType === "login_required" ? "需登录" : `${album.requiredPoints} 积分`}
@@ -3143,7 +3167,10 @@ import { browserStorage } from "@utils/browser-storage";
                   </div>
                   <div class="mt-4 pt-3 border-t border-[var(--outline-variant)]/10 flex items-center justify-between text-xs">
                     <span class="text-[var(--on-surface-variant)]">照片数: {album.photoCount ?? (Array.isArray(album.photos) ? album.photos.length : 0)}</span>
-                    <div class="space-x-2">
+                    <div class="flex flex-wrap gap-2 justify-end">
+                      {#if !album.draft}
+                        <button type="button" class="text-primary font-medium hover:underline" onclick={() => copyToClipboard(new URL(albumPath(album), window.location.origin).href)}>复制链接</button>
+                      {/if}
                       <button onclick={() => openEditAlbumModal(album)} class="text-primary font-medium hover:underline">编辑</button>
                       <button onclick={() => deleteAlbum(album.id)} class="text-error font-medium hover:underline">删除</button>
                     </div>
@@ -7721,6 +7748,10 @@ sequenceDiagram
             <label class="text-xs font-semibold block mb-1">相册描述</label>
             <input type="text" bind:value={albumForm.description} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
           </div>
+          <div>
+            <label for="album-tags" class="text-xs font-semibold block mb-1">相册标签</label>
+            <input id="album-tags" type="text" bind:value={albumForm.tagsText} placeholder="用逗号分隔，例如 旅行，日常" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+          </div>
 
           <div>
             <label class="text-xs font-semibold block mb-1">封面图片 URL</label>
@@ -7741,10 +7772,28 @@ sequenceDiagram
             {/if}
           </div>
 
-          <div class="grid grid-cols-2 gap-4">
+          <fieldset class="space-y-2 rounded-2xl bg-[var(--surface-container-low)] p-3">
+            <legend class="text-xs font-semibold">发布与展示</legend>
+            <div class="flex flex-wrap gap-x-5 text-sm">
+              <label class="inline-flex items-center gap-2 min-h-10 cursor-pointer">
+                <input type="checkbox" bind:checked={albumForm.draft} class="accent-primary w-4 h-4" />
+                保存为草稿
+              </label>
+              <label class="inline-flex items-center gap-2 min-h-10 cursor-pointer">
+                <input type="checkbox" bind:checked={albumForm.hidden} class="accent-primary w-4 h-4" />
+                从相册列表隐藏
+              </label>
+            </div>
+            <p class="text-xs leading-relaxed text-[var(--on-surface-variant)]" aria-live="polite">
+              {albumForm.draft ? "草稿仅管理员可查看。取消勾选并保存即可发布。"
+                : albumForm.hidden ? "从列表和站点地图隐藏。持有链接的人仍可按下方权限访问。"
+                : "发布后显示在相册列表，照片和评论按下方权限开放。"}
+            </p>
+          </fieldset>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label class="text-xs font-semibold block mb-1">相册权限类型</label>
-              <select bind:value={albumForm.permissionType} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none">
+              <label for="album-access" class="text-xs font-semibold block mb-1">相册权限类型</label>
+              <select id="album-access" bind:value={albumForm.permissionType} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none">
                 <option value="public">完全公开</option>
                 <option value="login_required">登录可见</option>
                 <option value="points_required">积分解锁</option>

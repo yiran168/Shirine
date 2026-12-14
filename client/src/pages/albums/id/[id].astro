@@ -1,0 +1,13 @@
+---
+export const prerender = false;
+import AlbumDetail from "@components/organisms/AlbumDetail.astro";
+import { getAlbumForPage } from "@utils/album-detail";
+
+const id = Number(Astro.params.id);
+if (!Number.isSafeInteger(id) || id < 1 || String(id) !== Astro.params.id) return Astro.rewrite("/404/");
+const album = await getAlbumForPage(Astro.request, id);
+if (!album) return Astro.rewrite("/404/");
+if (album.hidden || album.draft) Astro.response.headers.set("X-Robots-Tag", "noindex");
+---
+
+<AlbumDetail {album} />

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { innerHeight, innerWidth } from "svelte/reactivity/window";
+  import { innerWidth } from "svelte/reactivity/window";
+  import { keepTappable } from "@utils/mascot-avoidance";
   import { request } from "@/services/api";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { authStore } from "@/stores/auth";
@@ -55,14 +56,10 @@
   let inView = $state(false);
   let revision = 0;
 
-  // On small screens keep the collapsed entry tappable in the mascot's usual
-  // area. An expanded editor needs the entire viewport, including the keyboard.
+  // An expanded editor needs the entire viewport, including the keyboard.
   $effect(() => {
-    if (!discussion || typeof IntersectionObserver === "undefined" || (innerWidth.current ?? 0) > 900) return;
-    const topInset = open ? 0 : Math.max(0, (innerHeight.current ?? 0) - 280);
-    const observer = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; }, {
-      rootMargin: `-${topInset}px 0px 0px`,
-    });
+    if (!open || !discussion || typeof IntersectionObserver === "undefined" || (innerWidth.current ?? 0) > 900) return;
+    const observer = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; });
     observer.observe(discussion);
     return () => { observer.disconnect(); inView = false; };
   });
@@ -174,7 +171,7 @@
 
 <details id={`discussion-${target}`} class="discussion" class:in-view={inView} bind:this={discussion} bind:open
   ontoggle={event => { if (event.currentTarget.open && !loaded && !busy) void load(1); }}>
-  <summary class="m3-state-layer">
+  <summary use:keepTappable class="m3-state-layer">
     <span aria-hidden="true">💬</span> 评论{loaded && policy !== "off" ? ` (${total})` : ""}
     <span class="hint">{open ? "收起" : "展开"}</span>
   </summary>
@@ -329,12 +326,6 @@
   .submit { background: var(--primary); color: var(--on-primary); justify-self: end; }
   [role="alert"] { color: var(--error); }
   @media (max-width: 900px) {
-    :global(body:has(details.discussion.in-view:not([open])) #shirine-mascot:not(.mascot-hidden)) {
-      opacity: .12;
-    }
-    :global(body:has(details.discussion.in-view:not([open])) #shirine-mascot *) {
-      pointer-events: none;
-    }
     :global(body:has(details.discussion[open].in-view) :is(#floating-controls, #shirine-mascot, .mascot-speech, .mascot-toggle)) {
       visibility: hidden;
       opacity: 0;

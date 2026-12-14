@@ -1,5 +1,6 @@
 <script lang="ts">
   import { authStore } from "@/stores/auth";
+  import { keepTappable } from "@utils/mascot-avoidance";
   import { onMount } from "svelte";
 
   let { authenticated }: { authenticated: boolean } = $props();
@@ -21,7 +22,7 @@
 </script>
 
 {#if !authenticated}
-  <aside>
+  <aside use:keepTappable>
     🔒 本文有部分内容仅登录后可见。
     <button type="button" onclick={() => authStore.user ? window.location.reload() : authStore.openAuthModal("login")}>
       {authStore.user ? "刷新查看" : "登录查看"}

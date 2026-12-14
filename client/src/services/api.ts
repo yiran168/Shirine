@@ -166,6 +166,9 @@ export const userApi = {
 // -------------------------------------------------------------
 // Posts API
 // -------------------------------------------------------------
+export function postEndpoint(key: number | string, action: "" | "/password/verify" | "/unlock" = "") {
+  return `/posts/${encodeURIComponent(String(key))}${action}?by=${typeof key === "number" ? "id" : "slug"}`;
+}
 export const postsApi = {
   list: (params?: { page?: number; pageSize?: number; category?: string; tag?: string; search?: string; view?: "metadata" }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
@@ -177,10 +180,10 @@ export const postsApi = {
     if (params?.search) query.set("search", params.search);
     return request(`/posts?${query.toString()}`, { signal });
   },
-  get: (slugOrId: string | number) => request(`/posts/${slugOrId}`),
+  get: (slugOrId: string | number) => request(postEndpoint(slugOrId)),
   verifyPassword: (id: number | string, password: string) =>
-    request(`/posts/${id}/password/verify`, { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number | string) => request(`/posts/${id}/unlock`, { method: "POST" }),
+    request(postEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
+  unlock: (id: number | string) => request(postEndpoint(id, "/unlock"), { method: "POST" }),
   create: (body: any) => request("/posts", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/posts/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number) => request(`/posts/${id}`, { method: "DELETE" }),
@@ -189,12 +192,17 @@ export const postsApi = {
 // -------------------------------------------------------------
 // Albums API
 // -------------------------------------------------------------
+// Numbers come from a resolved record. Strings remain public aliases, which
+// may themselves consist of digits. Never charge points against a namesake.
+export function albumEndpoint(id: number | string, action: "" | "/password/verify" | "/unlock" = "") {
+  return `/albums/${encodeURIComponent(String(id))}${action}${typeof id === "number" ? "?by=id" : ""}`;
+}
 export const albumsApi = {
   list: () => request("/albums"),
-  get: (id: number | string) => request(`/albums/${id}`),
+  get: (id: number | string) => request(albumEndpoint(id)),
   verifyPassword: (id: number | string, password: string) =>
-    request(`/albums/${id}/password/verify`, { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number | string) => request(`/albums/${id}/unlock`, { method: "POST" }),
+    request(albumEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
+  unlock: (id: number | string) => request(albumEndpoint(id, "/unlock"), { method: "POST" }),
   create: (body: any) => request("/albums", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number | string, body: any) => request(`/albums/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number | string) => request(`/albums/${id}`, { method: "DELETE" }),

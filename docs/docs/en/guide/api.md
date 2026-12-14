@@ -20,6 +20,9 @@ See [Turnstile](./turnstile), [OAuth](./oauth), [email](./email) and [phone sign
 ## Content and media
 
 - `GET /api/posts` accepts pagination and `view=metadata`. Read a post at `/api/posts/:slugOrId`. `/api/albums` and `/api/moments` list albums and moments. Restricted content requires the appropriate [access conditions](./permissions).
+- Use `GET /api/posts/slug/:slug` to resolve numeric post slugs before IDs. Album details and unlocks also prefer slugs. For a known album ID, use `GET /api/albums/1?by=id`, `POST /api/albums/1/unlock?by=id` and `POST /api/albums/1/password/verify?by=id`. Updates and deletions require an ID.
+- The same `?by=id` option applies to post details, unlocks and password checks. If the post was deleted after the reader opened it, `POST /api/posts/1/unlock?by=id` stops without charging for another post that uses the slug `1`.
+- Album writes accept boolean `draft` and `hidden` fields and a `tags` array of strings. Drafts are admin-only. Hidden albums stay out of public lists and the sitemap while direct links follow the album's access rules.
 - `GET /api/config/site` and `GET /api/config/system` return site and public system settings. Administrative configuration requires an admin session.
 - `GET /api/storage` and `PUT /api/storage` manage private storage destinations. Use `POST /api/storage/:id/test` to check listing access.
 - `POST /api/upload` accepts multipart fields `file` and optional `storage`. List files with `GET /api/upload` using `storage` and `cursor`. Use the returned signed `/api/blob/` URL when displaying a file. The Worker also checks the file's content permissions.

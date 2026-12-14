@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { eq, desc, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { positiveId } from "../core/positive-id";
 import { requireAdmin } from "../core/middleware";
 import type { FriendDto } from "../types/dto";
 
@@ -152,8 +153,8 @@ friendsRouter.post("/", requireAdmin, async (c) => {
 friendsRouter.put("/:id", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id") || "0", 10);
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid friend ID" }, 400);
     }
 
@@ -209,8 +210,8 @@ friendsRouter.put("/:id", requireAdmin, async (c) => {
 friendsRouter.delete("/:id", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const id = parseInt(c.req.param("id") || "0", 10);
-    if (isNaN(id)) {
+    const id = positiveId(c.req.param("id"));
+    if (id === null) {
       return c.json({ success: false, error: "Invalid friend ID" }, 400);
     }
 

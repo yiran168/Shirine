@@ -1,5 +1,6 @@
 <script lang="ts">
-import { browserStorage } from "@utils/browser-storage";
+  import { browserStorage } from "@utils/browser-storage";
+  import { listenForUnlock } from "@utils/content-unlock";
   import { onMount } from "svelte";
   import { authStore } from "../../stores/auth";
   import { getPermissionText } from "../../i18n/permission";
@@ -11,6 +12,7 @@ import { browserStorage } from "@utils/browser-storage";
     requiredPoints?: number;
     points?: number;
     isUnlocked?: boolean;
+    target?: string;
     lang?: string;
     class?: string;
   }
@@ -21,6 +23,7 @@ import { browserStorage } from "@utils/browser-storage";
     requiredPoints: rPoints,
     points,
     isUnlocked = false,
+    target,
     lang: propLang,
     class: className = "",
   }: Props = $props();
@@ -32,13 +35,10 @@ import { browserStorage } from "@utils/browser-storage";
   let currentLang = $state(propLang || siteConfig.lang || "zh_CN");
   let unlockedLocally = $state(false);
 
+  onMount(() => listenForUnlock(target, () => { unlockedLocally = true; }));
+
   onMount(() => {
     if (typeof window !== "undefined") {
-      const onUnlockEvent = () => {
-        unlockedLocally = true;
-      };
-      window.addEventListener("shirine-content-unlocked", onUnlockEvent);
-
       if (!propLang) {
         currentLang = browserStorage.getItem("shirine_lang") || document.documentElement.lang?.replace("-", "_") || siteConfig.lang || "zh_CN";
         const onStorage = (e: StorageEvent) => {
@@ -55,15 +55,11 @@ import { browserStorage } from "@utils/browser-storage";
         window.addEventListener("storage", onStorage);
         window.addEventListener("shirine-lang-change", onLangChange);
         return () => {
-          window.removeEventListener("shirine-content-unlocked", onUnlockEvent);
           window.removeEventListener("storage", onStorage);
           window.removeEventListener("shirine-lang-change", onLangChange);
         };
       }
 
-      return () => {
-        window.removeEventListener("shirine-content-unlocked", onUnlockEvent);
-      };
     }
   });
 

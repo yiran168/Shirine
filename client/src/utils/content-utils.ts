@@ -126,7 +126,7 @@ function localPostEntries(request?: Request): Promise<PostEntry[]> {
 	);
 }
 
-function needsLivePosts(): boolean {
+export function needsLiveContent(): boolean {
 	return Boolean(import.meta.env.PROD && (
 		import.meta.env.PUBLIC_API_URL ||
 		(globalThis as any).__SHIRINE_RUNTIME_API_URL__ ||
@@ -137,14 +137,14 @@ function needsLivePosts(): boolean {
 /** Resolve both URL families against the same publication and permission rules. */
 export async function getPostForPage(request: Request, slug: string, route: "slug" | "permalink") {
 	const [response, local] = await Promise.all([
-		fetchApi(`/posts/${encodeURIComponent(slug)}`, request),
+		fetchApi(`/posts/slug/${encodeURIComponent(slug)}`, request),
 		localPostEntries(request),
 	]);
 	const payload = response?.ok ? await response.json().catch(() => null) : null;
 	const dynamicDetail = payload?.success ? payload.data || payload.post : null;
 	// Deleted, unpublished or unavailable dynamic posts must not fall back to
 	// a static copy at the same URL in a deployed database-backed site.
-	if (!dynamicDetail && (needsLivePosts() || response?.status === 404 && import.meta.env.PROD)) return null;
+	if (!dynamicDetail && (needsLiveContent() || response?.status === 404 && import.meta.env.PROD)) return null;
 
 	initPostIdMap(local);
 	const localEntry = local.find(cand => {
@@ -248,7 +248,7 @@ async function getRawSortedPostsUncached(request: Request | undefined, includeBo
 			};
 		});
 	} else {
-		if (needsLivePosts()) return [];
+		if (needsLiveContent()) return [];
 		// Collection entries can be shared across SSR requests. Do not mutate
 		// them or keep precompiled excerpts containing private fragments.
 		posts = localPosts.map(post => {
@@ -426,7 +426,7 @@ export function getPublishedMomentCount(request: Request): Promise<number> {
 		if (payload?.success && Number.isSafeInteger(payload.total)) return payload.total;
 		// Compatibility while the API and the Pages deployment roll out separately.
 		if (Array.isArray(payload?.data)) return payload.data.filter((m: any) => !m.draft).length;
-		if (needsLivePosts()) return 0;
+		if (needsLiveContent()) return 0;
 		return (await getCollection("moments", ({ data }) => !data.draft)).length;
 	});
 }
@@ -465,6 +465,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 		if (apiConnected) {
 			momentsToUse = apiMoments;
 		} else {
+			if (needsLiveContent()) return [];
 			let entries: CollectionEntry<"moments">[] = [];
 			try {
 				entries = await getCollection("moments", ({ data }) => {
@@ -562,9 +563,12 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 			const json = await res.json();
 			if (json.success && Array.isArray(json.data)) {
 				apiConnected = true;
-				dynamicAlbums = json.data.map((a: any) => ({
+				// Admin API responses include drafts and unlisted albums for editing.
+				dynamicAlbums = json.data.filter((a: any) => !a.hidden && !a.draft).map((a: any) => ({
 					id: a.slug || String(a.id),
 					dbId: a.id,
+					slug: a.slug || null,
+					hidden: Boolean(a.hidden),
 					title: a.title,
 					description: a.description || "",
 					cover: a.cover || "",
@@ -588,6 +592,7 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 
 	let localAlbums: any[] = [];
 	if (!apiConnected) {
+		if (needsLiveContent()) return [];
 		try {
 			const { scanVisibleAlbums, toAlbumIndexItem } = await import("./album-scanner");
 			localAlbums = scanVisibleAlbums().map(toAlbumIndexItem);

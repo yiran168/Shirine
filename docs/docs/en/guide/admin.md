@@ -6,6 +6,7 @@ Open `/admin/` on the blog domain. A fresh site uses the [setup method chosen du
 
 - **Posts.** Save a draft or publish Markdown, a slug, cover, categories, tags and access rules. Select a paragraph and use the login-only editor action for a [member section](./comments-storage).
 - **Moments and albums.** Add text, photos and access settings. For albums, check the saved photo count and preview. Use the storage selector at the upload control to choose a destination.
+- **Album visibility.** Enter comma-separated tags for readers to filter by. Only administrators can see a draft. Publish the album and use **Copy link** to share it. Hiding a published album removes it from the public list and sitemap. Anyone with the link can still open it under the selected access rules. Require a login, password or points to restrict access.
 - **Pages.** Use the page editor for independent content. Skills, projects and devices have dedicated managers. Drag the handle on a group or entry to change the order where supported.
 
 When you publish, the Worker writes the update to D1. Refresh the public page to see the result. Uploaded media stays in the bucket selected at upload time.
