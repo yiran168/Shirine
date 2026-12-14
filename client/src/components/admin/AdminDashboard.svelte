@@ -5,6 +5,7 @@ import { browserStorage } from "@utils/browser-storage";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { memberContent } from "../../../../shared/member-content";
   import { musicTrackError, trackId } from "../../../../shared/music";
+  import { defaultProfileLinks } from "../../../../shared/profile-links";
   import { requireUploadStorage } from "../../services/storage";
   import StorageSettings from "./StorageSettings.svelte";
   import StoragePicker from "./StoragePicker.svelte";
@@ -348,13 +349,7 @@ import { browserStorage } from "@utils/browser-storage";
     authorName: "Shirine",
     bio: "The rain remembers what the sky forgot to say.",
     avatar: "/assets/images/demo-avatar.webp",
-    profileLinks: [
-      { name: "Twitter", icon: "fa6-brands:twitter", url: "https://twitter.com" },
-      { name: "Steam", icon: "fa6-brands:steam", url: "https://store.steampowered.com" },
-      { name: "GitHub", icon: "fa6-brands:github", url: "https://github.com/yiran168/Shirine" },
-      { name: "B 站", icon: "fa6-brands:bilibili", url: "https://www.bilibili.com/" },
-      { name: "QQ", icon: "fa6-brands:qq", url: "https://im.qq.com/" },
-    ] as Array<{ name: string; icon: string; url: string }>,
+    profileLinks: defaultProfileLinks(),
     announcementEnable: true,
     announcementTitle: "",
     announcementContent: "The only way to do great work is to love what you do",
@@ -1504,6 +1499,17 @@ import { browserStorage } from "@utils/browser-storage";
   }
 
   // --- Profile Links Operations ---
+  const profilePresets = [
+    ...defaultProfileLinks(),
+    { name: "Facebook", icon: "fa6-brands:facebook", url: "https://www.facebook.com" },
+    { name: "Telegram", icon: "fa6-brands:telegram", url: "https://t.me" },
+  ];
+  function profileLinkHint(icon: string) {
+    if (icon === "fa6-brands:bilibili") return "https://space.bilibili.com/你的 UID";
+    if (icon === "fa6-brands:qq") return "粘贴 QQ 个人或群聊分享链接";
+    if (icon === "feishu") return "粘贴飞书个人名片或群聊分享链接";
+    return "https://...";
+  }
   function addProfileLink(preset?: { name: string; icon: string; url: string }) {
     siteConfigState.profileLinks = [
       ...siteConfigState.profileLinks,
@@ -5309,15 +5315,15 @@ import { browserStorage } from "@utils/browser-storage";
 
               <!-- Social Links Editor -->
               <div class="mt-6 pt-5 border-t border-[var(--outline-variant)]/20">
-                <div class="flex items-center justify-between mb-2">
+                <div class="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between mb-2">
                   <div>
                     <h3 class="text-xs font-bold text-primary uppercase tracking-wider">社交平台与外链跳转 (Social Links)</h3>
-                    <p class="text-[11px] text-[var(--on-surface-variant)]">配置名片底部的社交图标与地址，支持 B 站、QQ、GitHub、Steam 等。保存后在前台显示，未填写地址的项目不显示。</p>
+                    <p class="text-[11px] text-[var(--on-surface-variant)]">配置名片底部的社交图标与地址，支持飞书、GitHub、Steam、B 站、QQ 等。可将官网地址改成你的分享链接，地址留空即可隐藏。</p>
                   </div>
                   <button
                     type="button"
                     onclick={() => addProfileLink()}
-                    class="px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-all flex items-center gap-1"
+                    class="shrink-0 whitespace-nowrap min-h-10 sm:min-h-0 px-3 py-1.5 rounded-lg bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition-all flex items-center gap-1"
                   >
                     + 添加新链接
                   </button>
@@ -5326,92 +5332,59 @@ import { browserStorage } from "@utils/browser-storage";
                 <!-- Quick Presets -->
                 <div class="flex flex-wrap items-center gap-1.5 mb-3">
                   <span class="text-[11px] text-[var(--on-surface-variant)]">快速添加：</span>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "GitHub", icon: "fa6-brands:github", url: "https://github.com/yiran168/Shirine" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    GitHub
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "Steam", icon: "fa6-brands:steam", url: "https://store.steampowered.com" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    Steam
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "Facebook", icon: "fa6-brands:facebook", url: "https://www.facebook.com" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    Facebook
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "Twitter", icon: "fa6-brands:twitter", url: "https://twitter.com" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    Twitter/X
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "B 站", icon: "fa6-brands:bilibili", url: "https://www.bilibili.com/" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    B 站
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "QQ", icon: "fa6-brands:qq", url: "https://im.qq.com/" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    QQ
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => addProfileLink({ name: "Telegram", icon: "fa6-brands:telegram", url: "https://t.me" })}
-                    class="px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
-                  >
-                    Telegram
-                  </button>
+                  {#each profilePresets as preset}
+                    <button
+                      type="button"
+                      onclick={() => addProfileLink(preset)}
+                      class="min-h-10 sm:min-h-0 px-2.5 py-1 rounded-md bg-[var(--surface-container-high)] text-xs hover:bg-[var(--surface-container-highest)] transition-colors"
+                    >
+                      {preset.name === "Twitter" ? "Twitter/X" : preset.name}
+                    </button>
+                  {/each}
                 </div>
 
                 {#if siteConfigState.profileLinks && siteConfigState.profileLinks.length > 0}
                   <div class="space-y-2">
                     {#each siteConfigState.profileLinks as link, idx}
-                      <div class="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 text-xs">
-                        <div class="w-1/4">
-                          <label class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">平台名称</label>
+                      <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:flex items-center gap-2 p-2.5 rounded-xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 text-xs">
+                        <div class="min-w-0 sm:w-1/4">
+                          <label for={`social-name-${idx}`} class="text-[11px] text-[var(--on-surface-variant)] block mb-0.5">平台名称</label>
                           <input
+                            id={`social-name-${idx}`}
                             type="text"
+                            aria-label={`平台名称 ${idx + 1}`}
                             bind:value={link.name}
                             placeholder="如 GitHub"
-                            class="w-full px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none"
+                            class="w-full min-h-10 sm:min-h-0 px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none"
                           />
                         </div>
-                        <div class="w-1/4">
-                          <label class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">图标名称 (Iconify)</label>
+                        <div class="min-w-0 sm:w-1/4">
+                          <label for={`social-icon-${idx}`} class="text-[11px] text-[var(--on-surface-variant)] block mb-0.5">图标名称</label>
                           <input
+                            id={`social-icon-${idx}`}
                             type="text"
+                            aria-label={`图标名称 ${idx + 1}`}
                             bind:value={link.icon}
                             placeholder="fa6-brands:github"
-                            class="w-full px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none font-mono"
+                            class="w-full min-h-10 sm:min-h-0 px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none font-mono"
                           />
                         </div>
-                        <div class="flex-1">
-                          <label class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">跳转 URL</label>
+                        <div class="col-span-3 min-w-0 sm:flex-1">
+                          <label for={`social-url-${idx}`} class="text-[11px] text-[var(--on-surface-variant)] block mb-0.5">跳转 URL</label>
                           <input
+                            id={`social-url-${idx}`}
                             type="text"
+                            aria-label={`${link.name} 跳转 URL`}
                             bind:value={link.url}
-                            placeholder={link.icon === "fa6-brands:bilibili" ? "https://space.bilibili.com/你的 UID" : link.icon === "fa6-brands:qq" ? "粘贴 QQ 个人或群聊分享链接" : "https://..."}
-                            class="w-full px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none font-mono"
+                            placeholder={profileLinkHint(link.icon)}
+                            class="w-full min-h-10 sm:min-h-0 px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none font-mono"
                           />
                         </div>
                         <button
                           type="button"
                           onclick={() => removeProfileLink(idx)}
-                          class="mt-3 p-1.5 text-error hover:bg-error/10 rounded-md transition-colors"
+                          class="col-start-3 row-start-1 mt-3 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 grid place-items-center p-1.5 text-error hover:bg-error/10 rounded-md transition-colors"
+                          aria-label={`删除 ${link.name} 链接`}
                           title="删除此社交链接"
                         >
                           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>

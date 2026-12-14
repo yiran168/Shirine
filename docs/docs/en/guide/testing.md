@@ -15,7 +15,7 @@ bun scripts/check-cloudflare-limits.mjs
 bun test
 ```
 
-The source audit inventories the tree and checks supported script syntax. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. Size checks read the fresh `client/dist` output.
+The source audit inventories the tree and checks supported script syntax. It also compares the atoms directory with its manifest and reports missing, duplicate or incomplete entries. Run `bun run check:manifest` for that check alone. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. Size checks read the fresh `client/dist` output.
 
 For a focused run, pass a test file.
 

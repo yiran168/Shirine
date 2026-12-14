@@ -3,6 +3,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
+import { checkProjectManifest } from "./check-manifest.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const require = createRequire(path.join(root, "client/package.json"));
@@ -60,5 +61,12 @@ for (const file of [...new Set(paths)].sort()) {
 fs.mkdirSync(path.join(root, ".cache"), { recursive: true });
 fs.writeFileSync(path.join(root, ".cache/source-audit.json"), JSON.stringify(results, null, 2));
 const errors = results.filter(f => f.errors.length);
-console.log(JSON.stringify({ files: results.length, lines: results.reduce((n, f) => n + f.lines, 0), syntaxChecked: results.filter(f => f.checks.some(c => c.endsWith("syntax"))).length, errors: errors.map(f => ({ path: f.path, errors: f.errors })), operationFiles: results.filter(f => f.operations.length).length }, null, 2));
+console.log(JSON.stringify({
+  files: results.length,
+  lines: results.reduce((n, f) => n + f.lines, 0),
+  syntaxChecked: results.filter(f => f.checks.some(c => c.endsWith("syntax"))).length,
+  components: checkProjectManifest(),
+  errors: errors.map(f => ({ path: f.path, errors: f.errors })),
+  operationFiles: results.filter(f => f.operations.length).length,
+}, null, 2));
 if (errors.length) process.exitCode = 1;

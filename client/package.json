@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check:manifest": "bun ../scripts/check-manifest.mjs",
     "predev": "bun run ../scripts/generate-icons.ts",
     "dev": "astro dev --host 127.0.0.1 --port 4321",
     "start": "bun run dev",

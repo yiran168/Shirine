@@ -1,4 +1,5 @@
 import type { ProfileConfig } from "@/types/config";
+import { defaultProfileLinks } from "../../../shared/profile-links.ts";
 import { withUserConfig } from "../utils/config-overlay.ts";
 
 /**
@@ -9,25 +10,5 @@ export const profileConfig: ProfileConfig = withUserConfig("profile", {
 	avatar: "/assets/images/demo-avatar.webp", // Relative to the /src directory. Relative to the /public directory if it starts with '/'
 	name: "Shirine",
 	bio: "The rain remembers what the sky forgot to say.",
-	links: [
-		{
-			name: "Twitter",
-			icon: "fa6-brands:twitter", // Visit https://icones.js.org/ for icon codes
-			// You will need to install the corresponding icon set if it's not already included
-			// `pnpm add @iconify-json/<icon-set-name>`
-			url: "https://twitter.com",
-		},
-		{
-			name: "Steam",
-			icon: "fa6-brands:steam",
-			url: "https://store.steampowered.com",
-		},
-		{
-			name: "GitHub",
-			icon: "fa6-brands:github",
-			url: "https://github.com/yiran168/Shirine",
-		},
-		{ name: "B 站", icon: "fa6-brands:bilibili", url: "https://www.bilibili.com/" },
-		{ name: "QQ", icon: "fa6-brands:qq", url: "https://im.qq.com/" },
-	],
+	links: defaultProfileLinks(),
 });

@@ -61,6 +61,7 @@ function walk(dir: string) {
 walk(path.join(projectRoot, "client/src"));
 walk(path.join(projectRoot, "client/public"));
 walk(path.join(projectRoot, "server/src"));
+walk(path.join(projectRoot, "shared"));
 
 // Ensure all icons used in file-tree-icons.mjs & audio-reader are present
 const fileTreeMaterial = [

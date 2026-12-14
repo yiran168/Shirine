@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import { url } from "@utils/url-utils";
 
   interface Props {

@@ -386,12 +386,11 @@ export async function migrateDatabase(): Promise<void> {
       throw new Error(`D1 column migration failed. Deployment stopped at ${cmd}`);
     }
   }
-  const profileMigration = runWrangler(["d1", "execute", DB_NAME, "--remote", "--file=./src/db/migrations/20261001-profile-socials.sql", "-y"], serverDir);
-  if (profileMigration.exitCode !== 0) throw new Error("Profile social link migration failed; deployment stopped.");
-  console.log("✅ Profile social links migration checked.");
-  const hueMigration = runWrangler(["d1", "execute", DB_NAME, "--remote", "--file=./src/db/migrations/20261005-default-hue.sql", "-y"], serverDir);
-  if (hueMigration.exitCode !== 0) throw new Error("Default hue migration failed; deployment stopped.");
-  console.log("✅ Default hue migration checked.");
+  for (const migration of ["20261001-profile-socials", "20261005-default-hue", "20261214-profile-feishu"]) {
+    const result = runWrangler(["d1", "execute", DB_NAME, "--remote", `--file=./src/db/migrations/${migration}.sql`, "-y"], serverDir);
+    if (result.exitCode !== 0) throw new Error(`Migration ${migration} failed. Deployment stopped.`);
+    console.log(`✅ Migration ${migration} checked.`);
+  }
 }
 
 // 3. Deploy Backend Worker

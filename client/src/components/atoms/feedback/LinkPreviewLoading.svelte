@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { url } from "@utils/url-utils";
+  const loadingImage = url("/assets/images/link-preview-loading.svg");
+
   interface Props {
     size?: number | string;
     text?: string;
@@ -31,7 +34,7 @@
       style="width: {formattedSize}; height: {formattedSize}; max-width: 90vw; max-height: 90vh;"
     >
       <img
-        src="/assets/images/link-preview-loading.svg"
+        src={loadingImage}
         alt={text}
         class="w-full h-full object-contain drop-shadow-md select-none pointer-events-none"
         loading="eager"
@@ -46,7 +49,7 @@
     aria-label={ariaLabel}
   >
     <img
-      src="/assets/images/link-preview-loading.svg"
+      src={loadingImage}
       alt={text}
       class="w-full h-full object-contain drop-shadow-sm select-none pointer-events-none"
       loading="eager"

@@ -27,7 +27,11 @@ const priority = Astro.props.priority ?? false;
 const { profile: config } = await getDynamicSiteConfig(Astro.request);
 const socialLinks = config.links
 	.filter(item => item.url?.trim() && item.url.trim() !== "#" && !/^(javascript|vbscript|data):/i.test(item.url.trim()))
-	.map(item => ({ ...item, icon: resolveSiteIcon(item.icon, "material-symbols:link-rounded") }));
+	.map(item => ({
+		...item,
+		// Local Astro SVG. Other icons are checked against the offline Iconify set.
+		icon: item.icon === "feishu" ? item.icon : resolveSiteIcon(item.icon, "material-symbols:link-rounded"),
+	}));
 const avatarAsset = await resolveImageAsset(config.avatar ?? "");
 let avatarUrl = typeof avatarAsset === "string" ? avatarAsset : avatarAsset.src;
 let avatarSrcset: string | undefined;
@@ -84,14 +88,14 @@ if (typeof avatarAsset !== "string") {
             class="mx-auto lg:!w-full"
         />
     </a>
-    <div class="px-2">
+    <div class="profile-details px-2">
         <div class="font-bold text-xl text-center mb-1 text-90 transition">{config.name}</div>
         <div class="h-1 w-5 bg-[var(--primary)] mx-auto rounded-full mb-2 transition"></div>
         <div class="text-center text-50 mb-2.5 transition">{config.bio}</div>
-        <div class="flex flex-wrap gap-2 justify-center mb-1">
+        <div class:list={["profile-links flex flex-wrap gap-2 justify-center mb-1", { "six-links": socialLinks.length === 6 }]}>
             {socialLinks.length > 1 && socialLinks.map(item =>
                 <Tooltip label={item.name} placement="top" client:load>
-                    <IconButton href={url(item.url)} target="_blank" rel="me" label={item.name}>
+                    <IconButton href={url(item.url)} target="_blank" rel="me noopener" label={item.name}>
                         <Icon is:inline name={item.icon} class="text-[1.5rem]"></Icon>
                     </IconButton>
                 </Tooltip>
@@ -106,3 +110,26 @@ if (typeof avatarAsset !== "string") {
     </div>
 	</Card>
 </div>
+
+<style>
+	.profile-details {
+		container: profile / inline-size;
+	}
+	/* Keep the tap target even when the mobile theme reduces the root font size. */
+	.profile-links :global(a[rel~="me"]) {
+		min-width: 40px;
+		min-height: 40px;
+	}
+	.six-links {
+		--target: max(2.5rem, 40px);
+		max-width: calc(3 * var(--target) + 1rem);
+		margin-inline: auto;
+	}
+	@container profile (min-width: max(14.625rem, 236px)) {
+		.six-links {
+			max-width: none;
+			margin-inline: -0.5rem;
+			column-gap: clamp(0.125rem, (100cqi + 1rem - 6 * var(--target)) / 5, 0.5rem);
+		}
+	}
+</style>

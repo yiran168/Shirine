@@ -19,6 +19,7 @@
     "build:docs": "bun run --cwd docs build",
     "build": "bun run build:server && bun run build:client && bun run build:docs",
     "generate:icons": "bun run scripts/generate-icons.ts",
+    "check:manifest": "bun scripts/check-manifest.mjs",
     "deploy:server": "bun run scripts/deploy.ts --server",
     "deploy:client": "bun run scripts/deploy.ts --client",
     "deploy": "bun run scripts/deploy.ts",

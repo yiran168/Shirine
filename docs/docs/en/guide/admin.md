@@ -20,3 +20,11 @@ Set a discussion policy for each post, moment or album. Use comment management t
 - Configure [Live2D](./live2d) independently for readers and administrators. The music settings control autoplay for the sidebar and floating player.
 - Configure [Turnstile](./turnstile), [OAuth](./oauth), [email verification](./email) and [optional phone signup](./sms). Use the save control in the corresponding settings section.
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
+
+## Profile links
+
+In **System settings**, open the site owner's profile and find **Social Links**. New sites show Twitter, Steam, GitHub, Bilibili, QQ and Feishu. The last three links initially point to the services' homepages.
+
+1. Paste a public profile or sharing URL into the corresponding row. For QQ, use a full URL. Keep private invitations off the public card.
+2. Clear a URL to hide its link or delete the row to remove it. Use the platform presets to add it back. The Feishu preset uses the bundled `feishu` icon.
+3. Save the appearance and system settings, then refresh the blog. The GitHub destination in the More menu and the OAuth settings have separate controls.

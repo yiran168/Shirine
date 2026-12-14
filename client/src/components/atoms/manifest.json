@@ -208,6 +208,15 @@
 			"note": "Iconify 本地最小数据离线渲染器，禁止运行时 API 回源"
 		},
 		{
+			"name": "PermissionBadge",
+			"file": "PermissionBadge.svelte",
+			"category": "display",
+			"tier": "watch",
+			"source": "原创",
+			"landed": false,
+			"note": "保留旧导入路径。现有页面直接使用 permissions/PermissionBadge.svelte。"
+		},
+		{
 			"name": "Badge",
 			"file": "display/Badge.svelte",
 			"category": "display",
@@ -295,6 +304,24 @@
 			"landed": true
 		},
 
+		{
+			"name": "FurinaLoading",
+			"file": "feedback/FurinaLoading.svelte",
+			"category": "feedback",
+			"tier": "B",
+			"source": "原创",
+			"landed": false,
+			"note": "可复用的加载提示。前后台首屏直接预加载同一份 SVG。"
+		},
+		{
+			"name": "LinkPreviewLoading",
+			"file": "feedback/LinkPreviewLoading.svelte",
+			"category": "feedback",
+			"tier": "B",
+			"source": "原创",
+			"landed": false,
+			"note": "用于链接预览等待状态，支持内嵌或全屏展示。"
+		},
 		{
 			"name": "LoadingIndicator",
 			"file": "feedback/LoadingIndicator.svelte",

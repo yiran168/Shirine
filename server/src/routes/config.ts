@@ -6,6 +6,7 @@ import { requireAdmin } from "../core/middleware";
 import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
 import { musicTrackError, trackId } from "../../../shared/music";
+import { defaultProfileLinks } from "../../../shared/profile-links";
 
 export const configRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -79,25 +80,7 @@ export const defaultSiteConfig = {
     avatar: "/assets/images/demo-avatar.webp",
     name: "Shirine",
     bio: "The rain remembers what the sky forgot to say.",
-    links: [
-      {
-        name: "Twitter",
-        icon: "fa6-brands:twitter",
-        url: "https://twitter.com",
-      },
-      {
-        name: "Steam",
-        icon: "fa6-brands:steam",
-        url: "https://store.steampowered.com",
-      },
-      {
-        name: "GitHub",
-        icon: "fa6-brands:github",
-        url: "https://github.com/yiran168/Shirine",
-      },
-      { name: "B 站", icon: "fa6-brands:bilibili", url: "https://www.bilibili.com/" },
-      { name: "QQ", icon: "fa6-brands:qq", url: "https://im.qq.com/" },
-    ],
+    links: defaultProfileLinks(),
   },
   announcement: {
     enable: true,

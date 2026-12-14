@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { defaultProfileLinks } from "../shared/profile-links.ts";
 
 const ROOT_DIR = process.cwd();
 const POSTS_DIR = path.resolve(ROOT_DIR, "client/src/content/posts");
@@ -481,11 +482,7 @@ const defaultConfigs = {
     avatar: "/assets/images/demo-avatar.webp",
     name: "Shirine",
     bio: "The rain remembers what the sky forgot to say.",
-    links: [
-      { name: "Twitter", icon: "fa6-brands:twitter", url: "https://twitter.com" },
-      { name: "Steam", icon: "fa6-brands:steam", url: "https://store.steampowered.com" },
-      { name: "GitHub", icon: "fa6-brands:github", url: "https://github.com/yiran168/Shirine" },
-    ],
+    links: defaultProfileLinks(),
   },
   announcement: {
     enable: true,

@@ -3,10 +3,22 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { execSync } from "node:child_process";
 import { createTestEnv } from "../helpers/test-env";
+import { checkManifest, checkProjectManifest } from "../../scripts/check-manifest.mjs";
 
 const PROJECT_ROOT = resolve(__dirname, "../..");
 
 describe("Tier 1 - AC 2: Build Safety & SSR Architecture", () => {
+  it("tracks Astro and Svelte atoms on Windows and Linux and rejects stale or duplicate entries", () => {
+    expect(checkProjectManifest()).toBeGreaterThan(0);
+    const atom = { name: "Badge", file: "display/Badge.svelte", category: "display", source: "原创", tier: "A", landed: true };
+    const files = ["display\\Badge.svelte", "manifest.json"];
+    expect(checkManifest([atom], files)).toEqual([]);
+    expect(checkManifest([atom], [...files, "display/Icon.astro"])).toEqual(["Unlisted component: display/Icon.astro"]);
+    expect(checkManifest([atom], [])).toEqual(["Missing component file: display/Badge.svelte"]);
+    expect(checkManifest([atom, atom], files)).toHaveLength(2);
+    expect(checkManifest([{ ...atom, landed: undefined }], files)).toContain("Incomplete component metadata: display/Badge.svelte");
+  });
+
   it("AC 2.1: Server TypeScript configuration is valid and strict", () => {
     const tsconfigPath = resolve(PROJECT_ROOT, "server/tsconfig.json");
     expect(existsSync(tsconfigPath)).toBe(true);
