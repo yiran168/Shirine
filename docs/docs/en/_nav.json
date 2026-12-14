@@ -5,8 +5,16 @@
       { "text": "Introduction", "link": "/guide/" },
       { "text": "Deploy", "link": "/guide/deploy" },
       { "text": "Development", "link": "/guide/development" },
-      { "text": "Webhook", "link": "/guide/webhook" },
-      { "text": "RSS", "link": "/guide/rss" },
+      { "text": "Comments and storage", "link": "/guide/comments-storage" },
+      { "text": "OAuth sign-in", "link": "/guide/oauth" },
+      { "text": "Email verification and SMTP", "link": "/guide/email" },
+      { "text": "Optional phone signup", "link": "/guide/sms" },
+      { "text": "Accounts and points", "link": "/guide/permissions" },
+      { "text": "Admin panel", "link": "/guide/admin" },
+      { "text": "Live2D controls", "link": "/guide/live2d" },
+      { "text": "Turnstile", "link": "/guide/turnstile" },
+      { "text": "API overview", "link": "/guide/api" },
+      { "text": "RSS, Atom and sitemaps", "link": "/guide/rss" },
       { "text": "Migration", "link": "/guide/migration" },
       { "text": "Changelog", "link": "/guide/changelog" },
       { "text": "Testing", "link": "/guide/testing" },
@@ -18,7 +26,7 @@
   {
     "text": "Blog",
     "items": [
-      { "text": "Shirine 0.3.0 Released", "link": "/blog/v0.3.0-release" }
+      { "text": "Shirine 1.0.0 Released", "link": "/blog/v0.3.0-release" }
     ]
   },
   {

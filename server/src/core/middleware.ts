@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
 import { eq } from "drizzle-orm";
 import type { Env, Variables } from "../types";
-import { verifyToken } from "./auth";
+import { isManagedAdmin, verifyToken } from "./auth";
 import { getDb, schema } from "../db";
 import { readOAuthConfig } from "./oauth-config";
 
@@ -31,7 +31,7 @@ export async function authMiddleware(
   if (c.env.DB && candidateTokens.length > 0) {
     const db = getDb(c.env.DB);
     for (const item of candidateTokens) {
-      const payload = await verifyToken(item.token, c.env.JWT_SECRET);
+      const payload = await verifyToken(item.token, c.env.JWT_SECRET, c.env);
       if (!payload) continue;
 
       try {
@@ -50,6 +50,8 @@ export async function authMiddleware(
         if (
           dbUser &&
           dbUser.status === "active" &&
+          dbUser.username === payload.username &&
+          isManagedAdmin(dbUser, c.env) === isManagedAdmin(payload, c.env) &&
           payload.sessionVersion !== undefined &&
           dbUser.sessionVersion === payload.sessionVersion
         ) {

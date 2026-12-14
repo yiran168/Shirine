@@ -7,8 +7,10 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { getDynamicFriends, getDynamicFriendApplyInfo } from "@utils/content-utils";
 
-const allFriends = await getDynamicFriends(Astro.request);
-const friendApplyInfo = await getDynamicFriendApplyInfo(Astro.request);
+const [allFriends, friendApplyInfo] = await Promise.all([
+	getDynamicFriends(Astro.request),
+	getDynamicFriendApplyInfo(Astro.request),
+]);
 ---
 
 <MainGridLayout title={i18n(I18nKey.friends)} description={i18n(I18nKey.friendsBanner)} page="friends">

@@ -1,42 +1,14 @@
-# RSS Support and Configuration
+# RSS, Atom and sitemaps
 
-Shirine supports RSS, Atom, and Json subscription formats
+Choose **RSS** or **Atom** in the footer to preview recent posts and copy a feed URL. Paste it into a compatible reader to subscribe.
 
-## Configuration
+| Path | Content |
+| --- | --- |
+| `/rss/` and `/atom/` | Instructions, preview and copy controls |
+| `/rss.xml` and `/atom.xml` | Machine-readable feeds |
+| `/robots.txt` | Sitemap discovery |
+| `/sitemap-index.xml` | Index linking to `/sitemap-0.xml` and subsequent pages |
 
-### Environment Variables
+Feeds use the current domain and take the site title and subtitle from the blog settings. Copy the new URL after moving to a custom domain. Feeds always use anonymous content. Drafts stay unpublished. Restricted posts can show a locked title, link and notice. Members-only sections stay out of feed bodies.
 
-RSS itself does not require much configuration and is ready to use by default. However, you can modify its default settings through the following environment variables:
-
-```ini
-RSS_TITLE=<RSS title, defaults to your username>
-RSS_DESCRIPTION=<RSS description, defaults to Feed from Shirine>
-```
-
-You can add these environment variables in GitHub under `Settings` > `Secrets and Variables` > `Actions` > `Variables` > `New repository variable`.
-
-## Usage
-
-RSS no longer requires any extra Workers route configuration. After deployment, you can access the feed endpoints directly.
-
-:::note
-Note: RSS subscription paths have been moved from `/sub/` to the root path. The old `/sub/` paths remain available for backward compatibility.
-:::
-
-The subscription address for RSS is:
-
-```
-<frontend domain>/rss.xml
-```
-
-The subscription address for Atom is:
-
-```
-<frontend domain>/atom.xml
-```
-
-The subscription address for Json is:
-
-```
-<frontend domain>/rss.json
-```
+The sitemap reads anonymous metadata for internal navigation, public posts, public albums and published custom pages. It excludes password-, login- and points-restricted posts and albums. A public article with a members-only section can still be indexed.

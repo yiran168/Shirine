@@ -11,7 +11,6 @@ import { getSortedPosts } from "@utils/content-utils";
 import { formatDateToYYYYMMDD } from "@utils/date-utils";
 import { getPostUrl, url } from "@utils/url-utils";
 import { Icon } from "astro-icon/components";
-import { siteConfig } from "@/config";
 
 interface Props {
 	type: "rss" | "atom";
@@ -23,8 +22,7 @@ const title = i18n(isRss ? I18nKey.rss : I18nKey.atom);
 const subtitle = i18n(isRss ? I18nKey.rssSubtitle : I18nKey.atomSubtitle);
 const feedPath = isRss ? "rss.xml" : "atom.xml";
 const feedUrl = url(feedPath);
-const siteBase = Astro.site ? Astro.site.href : siteConfig.site;
-const feedAbsoluteUrl = new URL(feedUrl, siteBase).href;
+const feedAbsoluteUrl = new URL(feedUrl, Astro.url).href;
 
 const allPosts = await getSortedPosts(Astro.request);
 const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);

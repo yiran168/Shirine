@@ -94,6 +94,9 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
 
   const forwardHeaders = new Headers(request.headers);
   forwardHeaders.delete("host");
+  // Node fetch decodes HTTP responses but keeps their original encodings.
+  // Request identity for this hop. The edge can still compress the response.
+  forwardHeaders.set("Accept-Encoding", "identity");
 
   const init: RequestInit = {
     method: request.method,
@@ -115,10 +118,18 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
 
   try {
     const upstreamRes = await fetch(targetUrl, init);
+    const headers = new Headers(upstreamRes.headers);
+    // Some HTTP origins compress even when asked for identity. Only the local
+    // fetch runtime needs correction. Workers can pass compressed streams on.
+    if (!import.meta.env.PROD && upstreamRes.body &&
+        /^(?:gzip|x-gzip|br|deflate)$/i.test(headers.get("Content-Encoding") || "")) {
+      headers.delete("Content-Encoding");
+      headers.delete("Content-Length");
+    }
     return new Response(upstreamRes.body, {
       status: upstreamRes.status,
       statusText: upstreamRes.statusText,
-      headers: new Headers(upstreamRes.headers),
+      headers,
     });
   } catch {
     return new Response(

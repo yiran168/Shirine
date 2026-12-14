@@ -10,7 +10,8 @@ import { withUserConfig } from "../utils/config-overlay.ts";
  * 类型见 src/types/config.ts。
  */
 export const siteConfig: SiteConfig = withUserConfig("site", {
-	site: "https://shirine.mysqil.com/",
+	// The deployed origin comes from each SSR request.
+	site: "",
 	base: "/",
 	title: "Shirine",
 	subtitle: "A Material 3 anime blog",

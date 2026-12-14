@@ -35,4 +35,4 @@ Codes expire after five minutes, allow five attempts and are bound to the recipi
 
 Secrets are encrypted and OTPs are stored as keyed hashes. Keep `JWT_SECRET` stable and migrate encrypted configuration/data before rotation. Provider acceptance does not guarantee inbox delivery: check spam folders, identity verification, template approval, quota and delivery logs. The integration does not create vendor accounts or purchase credits.
 
-Apply `server/src/db/schema.sql` before manual upgrades; the deployment workflow creates verification tables automatically. See [SMS setup](./sms.md), [OAuth setup](./oauth.md) and the [detailed Chinese guide](../../zh/guide/email.md).
+Apply `server/src/db/schema.sql` before manual upgrades; the deployment workflow creates verification tables automatically. See [SMS setup](./sms.md), [OAuth setup](./oauth.md) and the [detailed Chinese guide](https://yiran168.github.io/Shirine/guide/email.html).

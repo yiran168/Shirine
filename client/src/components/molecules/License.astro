@@ -1,6 +1,7 @@
 ---
 import { Icon } from "astro-icon/components";
-import { licenseConfig, profileConfig } from "@/config";
+import { licenseConfig } from "@/config";
+import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import I18nKey from "../../i18n/i18nKey";
 import { i18n } from "../../i18n/translation";
 import { formatDateToYYYYMMDD } from "../../utils/date-utils";
@@ -14,24 +15,18 @@ interface Props {
 
 const { title, pubDate } = Astro.props;
 const className = Astro.props.class;
-const profileConf = profileConfig;
+const { profile: profileConf } = await getDynamicSiteConfig(Astro.request);
 const licenseConf = licenseConfig;
-// `Astro.url` in a static build does not inherit an integration-set `site`
-// (see Layout.astro); derive the absolute URL from `Astro.site` instead so
-// the shown post link is the real deployed URL, not localhost.
-const postUrl = decodeURIComponent(
-	(Astro.site
-		? new URL(Astro.url.pathname + Astro.url.search, Astro.site)
-		: Astro.url
-	).toString(),
-);
+const postUrl = Astro.url.origin + Astro.url.pathname;
+let postLabel = postUrl;
+try { postLabel = decodeURI(postUrl); } catch { /* Display malformed escapes verbatim. */ }
 ---
 <div class={`relative transition overflow-hidden bg-[var(--license-block-bg)] py-5 px-6 ${className}`}>
     <div class="transition font-bold text-[var(--on-surface)]">
         {title}
     </div>
     <a href={postUrl} class="link text-[var(--primary)]">
-        {postUrl}
+        {postLabel}
     </a>
     <div class="flex gap-6 mt-2">
         <div>

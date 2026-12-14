@@ -14,8 +14,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
   }
 
-  // API/media requests must not wait for a site-config round trip.
-  if (context.url.pathname.startsWith("/api/")) return next();
+  // These endpoints neither render the layout nor use a visitor language.
+  if (context.url.pathname.startsWith("/api/") ||
+      /^\/(?:robots\.txt|sitemap-(?:index|\d+)\.xml)$/.test(context.url.pathname)) return next();
 
   const cookieLang = context.cookies.get("shirine_lang")?.value;
   const queryLang = context.url.searchParams.get("lang");

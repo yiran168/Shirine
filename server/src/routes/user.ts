@@ -3,7 +3,7 @@ import { eq, desc, and } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAuth } from "../core/middleware";
-import { hashPassword, generateSalt, verifyPassword, signToken } from "../core/auth";
+import { hashPassword, generateSalt, verifyPassword, signToken, isManagedAdmin } from "../core/auth";
 import { isPresetAvatar } from "../core/avatar-presets";
 import { getCheckinCalendar } from "../core/checkin-calendar";
 
@@ -211,6 +211,9 @@ userRouter.put("/profile", requireAuth, async (c) => {
 
     // Password change
     if (newPassword) {
+      if (isManagedAdmin(user, c.env)) {
+        return c.json({ success: false, error: "此账号的密码由部署配置管理，请在部署密钥中更新 ADMIN_PASSWORD。" }, 409);
+      }
       if (typeof oldPassword !== "string" || !oldPassword || oldPassword.length > 128) {
         return c.json({ success: false, error: "Current password is required to set a new password" }, 400);
       }
@@ -234,16 +237,17 @@ userRouter.put("/profile", requireAuth, async (c) => {
     const updated = await db
       .update(schema.users)
       .set(updates)
-      .where(eq(schema.users.id, user.id))
+      .where(and(eq(schema.users.id, user.id), eq(schema.users.sessionVersion, user.sessionVersion)))
       .returning();
 
     const u = updated[0];
+    if (!u) return c.json({ success: false, error: "账号状态已更新，请重新登录" }, 409);
 
     let token: string | undefined;
     if (newPassword) {
       token = await signToken(
         { id: u.id, username: u.username, role: u.role, sessionVersion: u.sessionVersion },
-        c.env.JWT_SECRET
+        c.env.JWT_SECRET, c.env
       );
       let isLoopback = false;
       try {

@@ -7,6 +7,8 @@ import { isEncryptedPost } from "@utils/post-encryption";
 import { getPostUrl } from "@utils/url-utils";
 import MarkdownIt from "markdown-it";
 import sanitizeHtml from "sanitize-html";
+import { escapeXml } from "./xml-utils";
+export { escapeXml } from "./xml-utils";
 
 const parser = new MarkdownIt();
 
@@ -21,15 +23,6 @@ export interface FeedPostItem {
 	category?: string;
 	tags: string[];
 	isEncrypted: boolean;
-}
-
-export function escapeXml(value: unknown): string {
-	return String(value ?? "")
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-		.replaceAll("'", "&apos;");
 }
 
 export function cdata(value: string): string {

@@ -1,22 +1,29 @@
-# Introduction
+# Shirine guide
 
-Shirine is a modern anime dynamic blog system built on Astro 5 and the Cloudflare full-stack ecosystem (Cloudflare Pages SSR + Workers + D1 distributed database + R2 object storage), deeply following the Material 3 Expressive (M3E) design standard.
+Shirine uses Astro 7 and Svelte 5 on Cloudflare Pages. A Worker handles sign-in, comments and media access. D1 stores the content. Files can live in private R2 or S3-compatible buckets.
 
-## Repository
+## Start here
 
-- GitHub: [https://github.com/yiran168/Shirine](https://github.com/yiran168/Shirine)
+| Goal | Guide |
+| --- | --- |
+| Launch a site | [Deploy](./deploy) · [Environment variables](../env) |
+| Update an existing site | [Migration](./migration) |
+| Try it on your computer | [Development](./development) · [Testing](./testing) |
+| Publish and manage content | [Admin panel](./admin) · [Accounts and points](./permissions) |
+| Set permissions and choose an upload destination | [Comments, member sections and storage](./comments-storage) |
+| Configure accounts | [OAuth](./oauth) · [Email and SMTP](./email) · [Optional phone registration](./sms) · [Turnstile](./turnstile) |
+| Offer subscriptions | [RSS, Atom and sitemaps](./rss) |
 
-## Key Features
+## Publish and manage content
 
-1. **Material 3 Expressive Design**: 100% compliant with Google M3E design tokens, fluid layouts, and expressive spring animations. Features HCT dynamic color extraction to automatically derive compliant tonal palettes across 0-360° hues.
-2. **Instant Dynamic Publishing**: Frontend powered by Astro 5 SSR on Cloudflare Pages; backend powered by Cloudflare Workers + Hono + Drizzle ORM. Content persists in Cloudflare D1 and assets in Cloudflare R2. Published articles, albums, and moments appear immediately on refresh.
-3. **3-Tier Content Permissions & Points Store**: Supports Public, Login Required (frosted glass lock card), and Points Required (configurable points to unlock permanently with celebratory confetti animation).
-4. **Daily Check-in & Rewards Engine**: Offers fixed points and random range modes, tracking consecutive streaks and transaction ledgers.
-5. **50 Preset Anime WebP Avatars**: Includes 50 curated high-res anime avatars with optimized thumbnails and responsive modal picker.
-6. **Sandboxed Pio Live2D Widget**: Embedded inside an isolated iframe to prevent style leakage, with independent toggles for visitors and admin, customizable multilingual quotes, and non-obscured top z-index.
-7. **Music playback** supports local tracks, private R2 and S3 media, NetEase Cloud Music, QQ Music and Kugou. The sidebar and floating controls share playback progress. Set autoplay in the dashboard. In mixed mode, local tracks can start immediately and the online playlist loads when playback starts or a visitor opens the playlist.
-8. **Rich Markdown Extension Ecosystem**: Admonitions, Steps containers, Collapsible panels, Code tabs, Mermaid diagrams, KaTeX math expressions, and media embeds.
-9. **Integrated AI Writing Assistant**: Streaming content generation with foldable reasoning/thought process display and request timeout handling.
-10. **Cloudflare Turnstile Anti-Bot Security**: Frictionless bot verification to protect sensitive actions against automated attacks.
-11. **Comprehensive Internationalization (i18n)**: Full 4-language support across frontend and admin dashboard (Simplified Chinese, Traditional Chinese, English, Japanese).
-12. **RSS 2.0 & Atom 1.0 Feeds**: Built-in permission filtration preventing protected content from leaking into public feeds.
+Publish from `/admin/` and refresh the blog to see the result. Each post, moment and album can allow comments from guests, limit them to signed-in readers or close the discussion. Readers load comments when they expand the section. Use `::: login` to mark members-only paragraphs in a public article.
+
+Set the default bucket in the admin panel. You can change the destination at individual upload controls, including editors, albums, the profile card and system settings. Existing files remain in their original bucket.
+
+## Customize the reading experience
+
+- The default hue is **240**. The color panel shows the current number and slider position. You can turn glass effects off or choose one of three styles.
+- Set [Live2D](./live2d) visibility independently on the blog and in the admin panel. Drag the character directly to move it.
+- Set autoplay in the global music player settings. The sidebar and floating controls share one track and playback position. Local audio, private media and online playlists are supported. Click play if the browser blocks autoplay. Third-party tracks depend on availability and licensing.
+
+[Browse the source](https://github.com/yiran168/Shirine)

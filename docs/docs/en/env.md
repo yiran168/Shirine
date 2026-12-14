@@ -1,155 +1,38 @@
-# Environment Variables Configuration Guide
+# Environment variables
 
-Shirine requires two types of environment variables: **Variables (plaintext)** and **Secrets (encrypted)**.
+These entries match `.github/workflows/deploy.yml`. Configure them under **Settings → Secrets and variables → Actions** in the GitHub repository. For a new site, start with the [deployment guide](./guide/deploy).
 
-## Quick Reference
+## Secrets
 
-| Type | Storage | Purpose | Examples |
-|------|---------|---------|----------|
-| **Variables** | Plaintext in `wrangler.toml` | Configuration parameters, feature flags | Bucket name, cache mode |
-| **Secrets** | Encrypted in Cloudflare | Sensitive credentials, keys | API keys, passwords, tokens |
+| Name | Purpose |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Target Cloudflare account ID |
+| `CLOUDFLARE_API_TOKEN` | Manages Workers, Pages, D1, R2 and the bucket's public access settings during deployment |
+| `JWT_SECRET` | Signs sessions and media URLs and protects storage credentials. Generate at least 32 random characters for new installations. Keep the existing key on upgrades. |
+| `SETUP_TOKEN` | Used at `/admin/` for the first superadmin on a site without deployment credentials. The production wizard requires this token. |
+| `ADMIN_PASSWORD` | Optional. Manage the designated superadmin with deployment credentials and skip the wizard. Rotating this password invalidates that account's previous sessions. |
+| `ADMIN_USERNAME` | Used with `ADMIN_PASSWORD`. Defaults to `admin`. Also accepted as a variable. |
+| `CF_TURNSTILE_SECRET` | Optional. Overrides the secret stored in the admin panel. Set the public site key and enable Turnstile in the panel. |
 
----
+The workflow syncs nonempty Worker secrets. When retiring a secret, check both the GitHub and Worker settings. Clearing a repository value alone leaves the existing Worker value in place. **Keep the existing `JWT_SECRET`** until you have a migration and recovery plan for encrypted credentials.
 
-## Variables (Plaintext)
+## Variables
 
-These variables are stored in plaintext in `wrangler.toml` and control feature flags and basic parameters.
+| Name | Default and purpose |
+| --- | --- |
+| `WORKER_NAME` | `shirine-server`, target of the `SHIRINE_SERVER` binding on Pages |
+| `PAGES_NAME` | `shirine`, the Pages project name. Check Cloudflare for the assigned domain. |
+| `DB_NAME` | `shirine-db`, D1 database name |
+| `D1_DATABASE_ID` | If omitted the deploy script looks up or creates a database. For an existing site verify that the ID matches `DB_NAME`. |
+| `R2_BUCKET_NAME` | `shirine-storage`, bound as `STORAGE`. Use a dedicated bucket because the workflow disables its public domains. |
+| `ALLOWED_ORIGINS` | Optional comma-separated origins with scheme, host and optional port. Omit paths and trailing slashes. |
+| `PUBLIC_API_URL` | Empty by default. For an independent HTTP backend use an HTTPS base or `/api` URL without credentials, query or fragment. This value may appear in the client build. |
+| `PUBLIC_R2_URL` | Empty by default. Only used to recognize and rewrite historical R2 links. Store any legacy origin in Secrets. Keep the bucket private. |
 
-### Site Configuration
+`D1_DATABASE_ID`, `PUBLIC_API_URL` and `PUBLIC_R2_URL` also accept same-name secrets. Keep credentials out of `PUBLIC_` values. Use the admin panel for additional S3 buckets, OAuth, email and SMS integrations.
 
-| Variable | Required | Description | Default | Config Key |
-|----------|----------|-------------|---------|------------|
-| `NAME` | No | Site name & title | Shirine | `site.name` |
-| `DESCRIPTION` | No | Site description | A lightweight personal blogging system | `site.description` |
-| `AVATAR` | No | Site avatar URL | - | `site.avatar` |
-| `PAGE_SIZE` | No | Default pagination size | 5 | `site.page_size` |
-| `RSS_ENABLE` | No | Enable RSS link | false | `rss` |
+## Local development
 
-:::tip
-Site configuration can be modified via the **Settings Page** after deployment. Environment variables serve as initial defaults only.
-:::
+Run the [development commands](./guide/development) from the repository root. Optional development secrets belong in `server/.dev.vars`. Keep production credentials separate and leave this file out of Git.
 
-### Storage Configuration
-
-| Variable | Required | Description | Default | Example |
-|----------|----------|-------------|---------|---------|
-| `S3_FOLDER` | Yes | Image storage path | images/ | `images/` |
-| `S3_CACHE_FOLDER` | No | Cache file path | cache/ | `cache/` |
-| `S3_BUCKET` | Yes | S3 bucket name | - | `my-bucket` |
-| `S3_REGION` | Yes | S3 region (use 'auto' for R2) | - | `auto` |
-| `S3_ENDPOINT` | Yes | S3 endpoint URL | - | `https://xxx.r2.cloudflarestorage.com` |
-| `S3_ACCESS_HOST` | No | Public access URL | Same as S3_ENDPOINT | `https://cdn.example.com` |
-| `S3_FORCE_PATH_STYLE` | No | Force path-style URLs | false | `false` |
-
-### Feature Flags
-
-| Variable | Required | Description | Default | Recommended |
-|----------|----------|-------------|---------|-------------|
-| `CACHE_STORAGE_MODE` | No | Cache mode: s3/database | s3 | **database** |
-| `WEBHOOK_URL` | No | Comment notification webhook | - | - |
-| `RSS_TITLE` | No | RSS feed title | - | - |
-| `RSS_DESCRIPTION` | No | RSS feed description | - | - |
-
-:::tip For New Users
-We recommend setting `CACHE_STORAGE_MODE` to `database` to reduce deployment complexity without additional S3 cache configuration.
-:::
-
----
-
-## Secrets (Encrypted)
-
-These sensitive values must be configured as **Cloudflare Workers Secrets**, entered via CLI during deployment or set in advance.
-
-### Authentication (Configure at least one)
-
-| Variable | Purpose | How to Obtain |
-|----------|---------|---------------|
-| `RIN_GITHUB_CLIENT_ID` | GitHub OAuth client ID | GitHub OAuth App settings |
-| `RIN_GITHUB_CLIENT_SECRET` | GitHub OAuth client secret | GitHub OAuth App settings |
-| `ADMIN_USERNAME` | Username for password login | Set yourself |
-| `ADMIN_PASSWORD` | Password for password login | Set yourself |
-| `JWT_SECRET` | JWT signing key (any random string) | Generate yourself |
-
-:::warning Authentication Required
-You must configure either **GitHub OAuth** or **Username/Password** authentication, otherwise you cannot access the admin panel.
-:::
-
-### S3 Storage Credentials
-
-| Variable | Purpose | How to Obtain |
-|----------|---------|---------------|
-| `S3_ACCESS_KEY_ID` | S3 access key ID | R2 API Token ID |
-| `S3_SECRET_ACCESS_KEY` | S3 secret access key | R2 API Token |
-
-### Cloudflare Deployment Credentials
-
-| Variable | Purpose | How to Obtain |
-|----------|---------|---------------|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API access token | Cloudflare Dashboard → My Profile → API Tokens |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID | Right sidebar in Cloudflare Dashboard |
-
----
-
-## GitHub Actions Variables
-
-When using GitHub Actions for automated deployment, configure these in your Repository settings:
-
-### Repository Variables (Settings → Secrets and variables → Variables)
-
-```
-NAME                    # Site name
-DESCRIPTION             # Site description
-AVATAR                  # Site avatar URL
-PAGE_SIZE               # Pagination size
-RSS_ENABLE              # Enable RSS
-CACHE_STORAGE_MODE      # Cache mode (recommended: database)
-R2_BUCKET_NAME          # Optional: if set, deploy derives S3_* from this bucket; if unset, no R2 bucket is auto-selected
-WORKER_NAME             # Worker name (optional)
-DB_NAME                 # D1 database name (optional)
-```
-
-### Repository Secrets (Settings → Secrets and variables → Secrets)
-
-```
-CLOUDFLARE_API_TOKEN          # Cloudflare API token
-CLOUDFLARE_ACCOUNT_ID         # Cloudflare account ID
-S3_ENDPOINT                   # S3/R2 endpoint URL
-S3_ACCESS_HOST                # S3/R2 access domain
-S3_BUCKET                     # S3 bucket name
-S3_ACCESS_KEY_ID              # S3 access key ID
-S3_SECRET_ACCESS_KEY          # S3 secret access key
-RIN_GITHUB_CLIENT_ID          # GitHub OAuth ID (optional)
-RIN_GITHUB_CLIENT_SECRET      # GitHub OAuth Secret (optional)
-ADMIN_USERNAME                # Admin username (optional)
-ADMIN_PASSWORD                # Admin password (optional)
-JWT_SECRET                    # JWT secret key
-```
-
----
-
-## Local Development Environment
-
-For local development, use `.env` file (see `.env.example`):
-
-```bash
-# Site Configuration
-NAME="My Blog"
-DESCRIPTION="A personal blog"
-
-# S3 Storage (R2 or MinIO)
-S3_ENDPOINT=https://xxx.r2.cloudflarestorage.com
-S3_BUCKET=my-bucket
-S3_ACCESS_KEY_ID=xxx
-S3_SECRET_ACCESS_KEY=xxx
-
-# Authentication (GitHub or Username/Password)
-RIN_GITHUB_CLIENT_ID=xxx
-RIN_GITHUB_CLIENT_SECRET=xxx
-# OR
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=secure_password
-
-# Others
-JWT_SECRET=random_secret_key
-CACHE_STORAGE_MODE=database
-```
+[Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [Migration](./guide/migration) · [Private media](./guide/comments-storage)

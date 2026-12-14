@@ -1,13 +1,13 @@
 import type { APIRoute } from "astro";
 
-const robotsTxt = `
+export const GET: APIRoute = ({ url }) => {
+	const robotsTxt = `
 User-agent: *
-Disallow: /_astro/
+Disallow: /admin/
 
-Sitemap: ${new URL("sitemap-index.xml", import.meta.env.SITE).href}
+Sitemap: ${new URL("/sitemap-index.xml", url).href}
 `.trim();
 
-export const GET: APIRoute = () => {
 	return new Response(robotsTxt, {
 		headers: {
 			"Content-Type": "text/plain; charset=utf-8",

@@ -151,7 +151,7 @@ const cloudflareWorkerManifestIntegration = {
 
 // https://astro.build/config
 export default defineConfig({
-	site: siteConfig.site,
+	site: siteConfig.site || undefined,
 	base: siteConfig.base ?? "/",
 	output: "server",
 	adapter: cloudflare({

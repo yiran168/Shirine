@@ -1,31 +1,16 @@
-# Cloudflare Turnstile 人机防护
+# Cloudflare Turnstile 人机验证
 
-Cloudflare Turnstile 是一种保护网站免受机器人恶意攻击的智能验证工具，相比传统验证码（CAPTCHA），它具有无需拼图、无需选图的极致无感体验。
+访客完成验证后，浏览器将一次性验证结果交给本站，Worker 使用配套的私钥向 Cloudflare 验证。
 
----
+## 开启验证
 
-## 一、获取 Turnstile 密钥
+1. 在 Cloudflare 控制台[创建 Turnstile 组件](https://developers.cloudflare.com/turnstile/get-started/)，添加实际使用的 Pages 域名或自定义域名。
+2. 将私钥设置到 `CF_TURNSTILE_SECRET` 后重新部署。Worker 中配置的私钥优先于管理后台保存的备用私钥。不要把私钥填在站点密钥栏。
+3. 在 `/admin/` 的系统设置中找到 Turnstile，填入公开的站点密钥，开启验证并保存。
+4. 保留当前管理员窗口，在另一个浏览器会话中测试前台登录、注册和后台登录，确认通过后再关闭原来的管理窗口。
 
-1. 登录 [Cloudflare 控制台](https://dash.cloudflare.com/)。
-2. 在左侧导航栏选择 **Turnstile**。
-3. 点击 **Add site** 添加新站点：
-   - **Site name**: `Shirine Blog`
-   - **Domain**: 填入你的博客域名（如 `yourblog.com`，开发测试可添加 `localhost`）
-   - **Widget Mode**: 推荐选择 **Managed**（智能管护）
-4. 创建完成后，你将获得两组密钥：
-   - **Site Key (站点密钥)**：公开在前端使用；
-   - **Secret Key (通信密钥)**：保密，仅用于服务端验证。
+## 验证范围
 
----
+普通账号登录、注册和[第三方授权](./oauth)都需要先完成验证。第三方授权成功返回时，使用本次验证对应的一次性状态。重新发起授权需要重新验证。发表评论和回复时也要完成验证。
 
-## 二、在 Shirine 后台一键配置
-
-1. 使用管理员账号登录 Shirine 博客，进入 `/admin` 管理后台。
-2. 点击 **系统与设置** -> **Cloudflare Turnstile 人机验证**。
-3. 开启 **启用开关**。
-4. 分别填入 **Site Key** 与 **Secret Key**，点击 **保存所有配置修改**。
-
-配置保存后，系统即刻生效：
-- 访客在点击 **注册** 或 **登录** 时，弹窗中将自动加载 Turnstile 验证挂件；
-- 服务端在处理用户提交请求时，会向 Cloudflare 官方接口校验令牌；验证失败时拒绝登录或注册。
-- [第三方账号登录与注册](./oauth) 同样受此设置控制：必须先完成 Turnstile 才能点击平台按钮，服务端核验成功后才发起 OAuth 授权。回调使用此次已验证的一次性状态，不会再次要求验证；重新发起授权时需重新验证。
+[Turnstile 令牌](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)有效期为五分钟，每个令牌只能使用一次。过期时请重新加载验证组件。若没有出现验证区域，检查绑定域名、站点密钥和同域 `/api/config/system` 的响应。私钥未配置或与站点密钥不配对会导致服务端验证失败。

@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "dev:server": "bun run --cwd server dev",
-    "dev:client": "bun run --cwd client dev",
+    "dev:client": "SHIRINE_LOCAL_API=1 bun run --cwd client dev",
     "dev:docs": "bun run --cwd docs dev",
     "build:server": "bun run --cwd server build",
     "build:client": "bun run --cwd client build",

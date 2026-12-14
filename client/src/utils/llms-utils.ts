@@ -1,4 +1,6 @@
 import type { CollectionEntry } from "astro:content";
+import type { PostForList } from "./content-utils";
+import { isEncryptedPost } from "./post-encryption";
 import { getPostUrl } from "./url-utils.ts";
 import type { LlmsConfig, LlmsCustomLink } from "@/types/llmsConfig";
 
@@ -114,11 +116,21 @@ export function toAbsoluteUrl(url: string, baseUrl: string): string {
 }
 
 export interface GenerateLlmsTxtOptions {
-	posts: CollectionEntry<"posts">[];
+	posts: (PostForList | CollectionEntry<"posts">)[];
 	baseUrl: string;
 	config: LlmsConfig;
 	siteTitle: string;
 	siteSummary: string;
+}
+
+// The short index needs only public metadata. Both exports use identical gates.
+export function includeInTextIndex(post: Pick<PostForList, "data">, config: LlmsConfig): boolean {
+	const data = post.data;
+	const access = data as typeof data & { permissionType?: string; isUnlocked?: boolean };
+	return !data.draft && !isEncryptedPost(data) && access.isUnlocked !== false &&
+		(!access.permissionType || access.permissionType === "public") &&
+		!data.tags?.some((tag) => config.excludeTags?.includes(tag)) &&
+		!(data.category && config.excludeCategories?.includes(data.category));
 }
 
 /**

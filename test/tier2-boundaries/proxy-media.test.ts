@@ -8,6 +8,45 @@ let env: TestEnvironment;
 beforeEach(() => { env = new TestEnvironment(); });
 afterEach(() => env.close());
 
+test("HTTP fallback avoids double decompression and preserves binary range metadata", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const compressed of [true, false]) {
+      let acceptEncoding = "";
+      globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+        acceptEncoding = new Headers(init?.headers).get("accept-encoding") || "";
+        return compressed
+          ? new Response('{"needsSetup":true}', { headers: {
+              "Content-Type": "application/json", "Content-Encoding": "gzip", "Content-Length": "38",
+              "Cache-Control": "private, no-store", "Set-Cookie": "session=mock; HttpOnly",
+            } })
+          : new Response(new Uint8Array([0, 255]), { status: 206,
+              headers: { "Content-Length": "2", "Content-Range": "bytes 1-2/10" } });
+      }) as typeof fetch;
+      const path = compressed ? "auth/setup/status" : "blob/demo.webp";
+      const response = await proxy({
+        request: new Request("http://127.0.0.1:4321/api/" + path, { headers: { "Accept-Encoding": "gzip, deflate, br" } }),
+        params: { path }, locals: { runtime: { env: { PUBLIC_API_URL: "http://127.0.0.1:11498/api" } } },
+      } as any);
+      expect(acceptEncoding).toBe("identity");
+      if (compressed) {
+        expect(response.headers.has("Content-Encoding")).toBe(false);
+        expect(response.headers.has("Content-Length")).toBe(false);
+        expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+        expect(response.headers.get("Set-Cookie")).toContain("HttpOnly");
+        expect(await response.json()).toEqual({ needsSetup: true });
+      } else {
+        expect(response.status).toBe(206);
+        expect(response.headers.get("Content-Length")).toBe("2");
+        expect(response.headers.get("Content-Range")).toBe("bytes 1-2/10");
+        expect(Array.from(new Uint8Array(await response.arrayBuffer()))).toEqual([0, 255]);
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("Pages keeps escaped media paths, range requests, cancellations and binary responses intact", async () => {
   const path = "/api/blob/_storage/photos/%23%3F%25%2F%E6%B5%B7.png?signature=123&expires=456";
   for (const method of ["GET", "DELETE"]) {

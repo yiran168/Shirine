@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { importPKCS8 } from "jose";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
-import { signToken } from "../core/auth";
+import { managedAdminName, signToken } from "../core/auth";
 import { verifyTurnstile } from "../core/turnstile";
 import { authorizeUrl, exchangeIdentity, type OAuthFlow } from "../core/oauth-providers";
 import { callbackUrl, configured, digest, isProvider, oauthProviders, randomValue, readOAuthConfig, safeReturnPath, seal, unseal, validOrigin, writeOAuthConfig, type OAuthConfig, type OAuthProvider, type ProviderConfig } from "../core/oauth-config";
@@ -83,9 +83,9 @@ oauthRouter.post("/:provider/start", async c => {
     if (!config.origin || !configured(id, provider)) return c.json({ success: false, error: "此平台尚未启用或配置不完整" }, 403);
     // Require the configured frontend origin even when reached through the Worker proxy.
     if (c.req.header("Origin") !== config.origin) return c.json({ success: false, error: "当前域名与 OAuth 网站地址不一致，请在后台检查网站地址" }, 403);
-    if (c.env.ENVIRONMENT === "production") {
+    if (c.env.ENVIRONMENT === "production" && !managedAdminName(c.env)) {
       const admin = await c.env.DB.prepare("SELECT id FROM users WHERE role = 'superadmin' LIMIT 1").first();
-      if (!admin && !c.env.ADMIN_PASSWORD) return c.json({ success: false, error: "请先完成站点初始化" }, 403);
+      if (!admin) return c.json({ success: false, error: "请先完成站点初始化" }, 403);
     }
     const now = Math.floor(Date.now() / 1000);
     const bucket = await digest(`${c.env.JWT_SECRET}\0${c.req.header("CF-Connecting-IP") || "local"}\0${Math.floor(now / 600)}`);
@@ -152,7 +152,7 @@ oauthRouter.on(["GET", "POST"], "/:provider/callback", async c => {
     const user = await c.env.DB.prepare("SELECT u.id, u.username, u.role, u.status, u.session_version FROM users u JOIN oauth_accounts a ON a.user_id = u.id WHERE a.provider = ? AND a.client_id = ? AND a.subject = ?")
       .bind(id, provider!.clientId, identity.subject).first<{ id: number; username: string; role: "superadmin" | "admin" | "user"; status: string; session_version: number }>();
     if (!user || user.status !== "active") return finish(c, target, false, "该账号已被禁用，无法登录。");
-    const token = await signToken({ id: user.id, username: user.username, role: user.role, sessionVersion: user.session_version }, c.env.JWT_SECRET);
+    const token = await signToken({ id: user.id, username: user.username, role: user.role, sessionVersion: user.session_version }, c.env.JWT_SECRET, c.env);
     c.header("Set-Cookie", `shirine_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${flow.origin.startsWith("https://") ? "; Secure" : ""}`, { append: true });
     return finish(c, target, true, "登录成功，正在返回原页面……");
   } catch {

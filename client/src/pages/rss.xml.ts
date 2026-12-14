@@ -1,11 +1,13 @@
 import rss from "@astrojs/rss";
-import { getFeedPosts } from "@utils/feed";
+import { escapeXml, getFeedPosts } from "@utils/feed";
 import type { APIContext } from "astro";
-import { siteConfig } from "@/config";
+import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
 export async function GET(context: APIContext): Promise<Response> {
-	const site = context.site ?? new URL(siteConfig.site);
-	const posts = await getFeedPosts(site);
+	const site = new URL("/", context.url);
+	const [posts, { site: siteConfig }] = await Promise.all([
+		getFeedPosts(site), getDynamicSiteConfig(context.request),
+	]);
 
 	return rss({
 		title: siteConfig.title,
@@ -18,6 +20,6 @@ export async function GET(context: APIContext): Promise<Response> {
 			link: post.link,
 			content: post.contentHtml,
 		})),
-		customData: `<language>${siteConfig.lang}</language>`,
+		customData: `<language>${escapeXml(siteConfig.lang.replaceAll("_", "-"))}</language>`,
 	});
 }

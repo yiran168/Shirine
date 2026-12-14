@@ -1,247 +1,52 @@
-# Shirine Deployment Guide
+# Deploy Shirine
 
-This document will guide you through deploying the Shirine blog system to Cloudflare from scratch.
+Cloudflare Pages serves the blog and its admin panel. A Worker handles accounts and content, D1 holds the data, and R2 stores files. GitHub Pages publishes this documentation separately.
 
-## Prerequisites
+For an existing blog, [back up D1 and check the migration notes](./migration) first. To try the site without connecting a Cloudflare account, follow [local development](./development).
 
-- A GitHub account
-- A Cloudflare account (free tier is sufficient)
-- Approximately 10-15 minutes of your time
+## 1. Prepare the account and repository
 
-## Deployment Steps
+1. Fork [Shirine](https://github.com/yiran168/Shirine) and enable workflows in the repository's **Actions** tab.
+2. Enable Workers, Pages, D1 and R2 in Cloudflare. Reserve a dedicated R2 bucket or let deployment create it.
+3. Create a token scoped to that account. Deployment needs to manage Workers scripts and secrets, Pages projects, D1 and R2, including reading and changing the bucket's public access settings. Store the token in GitHub Actions secrets.
 
-### Step 1: Fork the Repository
+**Use a dedicated bucket.** After the backend and frontend deploy, the workflow disables and verifies public access through `r2.dev` and any enabled custom domains on this bucket. The Worker reads the files through its binding. Keep any additional S3 buckets private separately.
 
-1. Visit the [Shirine GitHub Repository](https://github.com/yiran168/Shirine)
-2. Click the **"Fork"** button in the top right corner
-   ![1000000657](https://github.com/OXeu/Shirine/assets/36541432/df3607ca-a8a9-49b8-92ce-6b348afeb13f)
-3. Select your personal account, keep the default settings, and click **"Create fork"**
+## 2. Configure GitHub Actions
 
-### Obtaining Account ID and API Token
+Under **Settings → Secrets and variables → Actions → Secrets**, add the following entries.
 
-Refer to https://developers.cloudflare.com/workers/wrangler/ci-cd/ to configure the Cloudflare login environment variables required for GitHub Actions.
+| Name | Value |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | The target Cloudflare account ID |
+| `CLOUDFLARE_API_TOKEN` | The token from step 1 |
+| `JWT_SECRET` | For a new site generate at least 32 random characters with a password manager. Keep the existing key during upgrades to preserve sessions and encrypted storage credentials. |
 
-**Account ID**: Click on any domain you have bound. After entering, you can find the `Account ID` on the right side (you need to scroll down a bit).
+Choose one way to initialize a new administrator.
 
-**Creating an API Token**: Click your `Profile` icon in the top right > `My Profile` > `API Tokens` > `Create Token`, and select the `Edit Cloudflare Workers` template:
-![1000000663](/cloudflare-api-key-en.png)
+- **Setup wizard.** Generate a separate `SETUP_TOKEN`. Open `/admin/` after deployment, enter the token and choose the first superadmin's credentials. You can then remove the setup token from both GitHub and the Cloudflare Worker.
+- **Deployment credentials.** Supply `ADMIN_PASSWORD` and optionally `ADMIN_USERNAME` (default `admin`). Sign in directly at `/admin/`. Use an unclaimed username or the existing superadmin's username when upgrading. Sign in again after rotating this password.
 
-Save the token after creation.
+Public registration creates reader accounts. Keep setup and deployment credentials private.
 
-### Step 2: Configure GitHub Secrets
+Under **Variables** you can override `WORKER_NAME`, `PAGES_NAME`, `DB_NAME` and `R2_BUCKET_NAME`. For an existing database verify that `D1_DATABASE_ID` matches its name. Leave `PUBLIC_API_URL` and `PUBLIC_R2_URL` empty for the default setup. See the complete [environment reference](../env).
 
-1. On your forked repository page, click the **"Settings"** tab
-2. In the left menu, expand **"Secrets and variables"** and select **"Actions"**
-3. Click the **"New repository secret"** button to add the following secrets:
+## 3. Publish and verify
 
-#### Required Secrets
-
-| Secret Name | Value | Description |
-|-------------|-------|-------------|
-| `CLOUDFLARE_API_TOKEN` | `ThEApiKeyIsRaNdomStR1ngNearly40CharsLong` | Cloudflare API Token |
-| `CLOUDFLARE_ACCOUNT_ID` | `0123456789abcdef0123456789abcdef` | Cloudflare Account ID |
-| `JWT_SECRET` | Any random string | JWT signing key |
-
-> **Tip**: `JWT_SECRET` can be any random string of any length, for example: `MySecretKey123!@#`
-
-#### Login Configuration Secrets
-
-Shirine currently supports username/password login and GitHub OAuth login. You can choose one or configure both.
-
-**Username/Password Login (Recommended)**
-
-| Secret Name | Value | Description |
-|-------------|-------|-------------|
-| `ADMIN_USERNAME` | Your desired username | Login username |
-| `ADMIN_PASSWORD` | Your desired password | Login password |
-
-**GitHub OAuth Login (Optional)**
-
-If you want to use your GitHub account to log in, please refer to the [Advanced Configuration](#github-oauth-configuration) section to add OAuth configuration.
-
-> **Tip**: Username/password login and GitHub OAuth login can be enabled simultaneously. Users can freely choose their preferred login method on the login page.
-
-### Step 3: Trigger Deployment
-
-1. Go to the **"Actions"** tab in your repository
-2. Select the **"Build"** workflow on the left
-3. Click the **"Run workflow"** button
-4. Keep the default branch (main) and click **"Run workflow"**
-
-The deployment process takes approximately 3-5 minutes. You can view the deployment progress on the Actions page.
-
-> **Tip**: The deployment script will automatically configure frontend environment variables; no manual configuration is needed. You can customize the site name, description, etc., in GitHub Variables (optional).
-
-### Step 4: Access Your Blog
-
-After deployment is complete, you can access your blog through the following addresses:
-
-- **Frontend**: `https://shirine-client.pages.dev` (or the name you set in `PAGES_NAME`)
-- **Backend API**: `https://shirine-server.your-account-id.workers.dev`
-
-### Step 5: First Login
-
-1. Visit the frontend page
-2. Click the login icon in the top right corner
-3. Log in using the `ADMIN_USERNAME` and `ADMIN_PASSWORD` you set in Secrets
-4. After logging in, click your avatar to enter the **Profile** page, where you can modify your nickname and upload an avatar
-
-## Publishing Your First Post
-
-1. After logging in, click the **"Write"** button in the top right corner
-2. Fill in the article title and content
-3. Click the **"Publish"** button
-
-🎉 Congratulations! Your Shirine blog has been successfully deployed and your first post has been published!
-
----
-
-## Advanced Configuration
-
-### Custom Domain
-
-1. Log in to the Cloudflare Dashboard
-2. Go to **Pages** > Your Project > **Custom Domains**
-3. Follow the prompts to add your domain
-
-### Image Storage Configuration
-
-Shirine supports two storage methods: **Cloudflare R2** (recommended) or **S3-compatible storage**.
-
-#### Using Cloudflare R2 (Recommended)
-
-If no S3 environment variables are configured, the deployment script will automatically attempt to use Cloudflare R2. You only need to set the following in GitHub Variables:
-
-| Variable Name | Description | Example |
-|--------------|-------------|---------|
-| `R2_BUCKET_NAME` | R2 bucket name | `my-blog-images` |
-
-The deployment script will automatically construct the R2 endpoint and access host. If you want to use a custom domain for images, you can additionally set:
-
-| Variable Name | Description | Example |
-|--------------|-------------|---------|
-| `S3_ACCESS_HOST` | Image access domain (optional) | `https://images.myblog.com` |
-
-#### Using S3-Compatible Storage
-
-If you need to use other S3-compatible storage (such as AWS S3, MinIO, etc.), you need to fully configure the following Secrets:
-
-| Secret Name | Description |
-|-------------|-------------|
-| `S3_ENDPOINT` | S3 endpoint address |
-| `S3_ACCESS_KEY_ID` | Access Key ID |
-| `S3_SECRET_ACCESS_KEY` | Secret Access Key |
-| `S3_BUCKET` | Bucket name |
-
-And the following Variables (optional):
-
-| Variable Name | Description | Default |
-|--------------|-------------|---------|
-| `S3_ACCESS_HOST` | Image access domain | Same as `S3_ENDPOINT` |
-| `S3_REGION` | Storage region | `auto` |
-| `S3_FOLDER` | Image storage path | `images/` |
-| `S3_FORCE_PATH_STYLE` | Use path-style URLs | `false` |
-
-### GitHub OAuth Configuration
-
-If you want to log in with your GitHub account:
-
-1. Visit GitHub Settings > Developer settings > OAuth Apps
-2. Click **"New OAuth App"**
-3. Fill in the application information:
-    - **Application name**: Shirine Blog
-    - **Homepage URL**: Your frontend page address
-    - **Authorization callback URL**: `https://your-worker-name.your-account-id.workers.dev/api/user/github/callback`
-4. After creation, obtain the Client ID and Client Secret
-5. Add to GitHub Secrets:
-    - `RIN_GITHUB_CLIENT_ID`
-    - `RIN_GITHUB_CLIENT_SECRET`
-
-### Webhook Notifications
-
-If you want Shirine to send comment and friend-link notifications to a bot, chat service, or automation platform, see the [Webhook Guide](./webhook).
-
----
+1. Push to `main` or select `main` in **Actions → Deploy Shirine → Run workflow**. The workflow checks source, types, build sizes and tests, migrates D1, deploys the Worker, syncs secrets, publishes Pages and verifies R2 privacy.
+2. Open the assigned domain from the Cloudflare Pages project. Check the homepage and visit `/admin/`. The browser uses same-origin `/api` requests. Pages reaches the Worker through the `SHIRINE_SERVER` service binding.
+3. Publish a sample post with a members-only section. Check that guests see only the public text. Upload a picture and check its storage location in the media library. Time-limited media URLs protect the storage origin. Viewers can still save images they can see.
+4. To publish the documentation, select the root of the `gh-pages` branch in GitHub Pages settings. The **Deploy Docs to GitHub Pages** workflow builds the guide independently.
 
 ## Troubleshooting
 
-### Deployment Failed
+- **Missing JWT_SECRET.** Check the target Worker's secret names and the secret synchronization step. Keep the previous key during upgrades.
+- **Admin cannot read configuration.** Check that `/api/auth/setup/status` returns JSON on the blog domain and that `SHIRINE_SERVER` points to the intended Worker in the same account.
+- **Turnstile fails to render.** Check the allowed frontend hostname and matching site and secret keys. Keep an admin window open while testing a new sign-in in a separate browser session.
+- **Build exceeds a limit.** Run `bun scripts/check-cloudflare-limits.mjs` after the client build. Move oversized media to private storage and build again.
 
-1. Check if GitHub Secrets are configured correctly
-2. View the Actions logs for detailed error messages
-3. Ensure your Cloudflare account has permissions for Workers, Pages, and D1
+## Next steps
 
-### Cannot Log In
-
-1. Confirm that `ADMIN_USERNAME` and `ADMIN_PASSWORD` are set correctly
-2. Check Worker logs for authentication errors
-3. Clear browser cache and try again
-
-### Database Migration Failed
-
-The deployment script will automatically run database migrations. If it fails:
-
-1. Manually go to Cloudflare Dashboard > D1
-2. Find your database and click **"Console"**
-3. Manually execute the migration SQL (refer to files in the `server/migrations/` directory)
-
----
-
-## GitHub Actions Workflows
-
-The repository includes several GitHub Actions workflows that automate testing, building, and deployment:
-
-### CI Workflow (`ci.yml`)
-Runs on every push and pull request to check code quality:
-- TypeScript type checking
-- Code formatting verification
-- Build verification
-
-### Test Workflow (`test.yml`)
-Runs comprehensive tests on every push and PR:
-- **Server tests**: Unit and integration tests using Bun
-- **Client tests**: Component tests using Vitest
-- **Coverage report**: Uploads coverage to Codecov
-
-### Build Workflow (`build.yml`)
-Runs on pushes to main and develop branches:
-- Builds both frontend and backend
-- Validates build artifacts
-- Triggers deployment workflow on success
-
-### Deploy Workflow (`deploy.yml`)
-Triggered manually or by build completion:
-- Deploys frontend to Cloudflare Pages
-- Deploys backend to Cloudflare Workers
-- Runs database migrations
-
-### PR Preview
-When you create a Pull Request, a preview deployment will be automatically generated so you can test changes before merging.
-
----
-
-## Updating Your Blog
-
-When a new version is released:
-
-1. Click **"Sync fork"** on your forked repository page
-2. Click **"Update branch"**
-3. Deployment will be triggered automatically
-
-Or update manually:
-
-```bash
-git remote add upstream https://github.com/yiran168/Shirine.git
-git fetch upstream
-git checkout main
-git merge upstream/main
-git push origin main
-```
-
----
-
-## Need Help?
-
-- 📖 [Full Documentation](https://yiran168.github.io/Shirine)
-- 🐛 [GitHub Issues](https://github.com/yiran168/Shirine/issues)
-- 💬 [GitHub Discussions](https://github.com/yiran168/Shirine/discussions)
+- [OAuth](./oauth) · [Email verification and SMTP](./email) · [Optional phone signup](./sms)
+- [Comments, member sections and S3 storage](./comments-storage)
+- [Cloudflare service bindings](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings) · [R2 public access](https://developers.cloudflare.com/r2/buckets/public-buckets/) · [Pages limits](https://developers.cloudflare.com/pages/platform/limits/)

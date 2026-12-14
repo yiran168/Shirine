@@ -1,290 +1,33 @@
-# 本地开发指南
+# 本地开发
 
-本文档介绍如何在本地开发和调试 Shirine 项目。
+本地开发只需要 Git、Node.js 和 Bun，可先用本地 D1 和 R2 模拟环境。当前 GitHub Actions 使用 Node.js 24 与 Bun 1.4.5。以下命令从仓库根目录运行。
 
-## 快速开始
-
-### 1. 克隆项目
+## 启动后端
 
 ```bash
-git clone https://github.com/yiran168/Shirine.git
-cd Shirine
-```
-
-### 2. 安装依赖
-
-```bash
-bun install
-```
-
-### 3. 配置环境变量
-
-```bash
-# 复制示例配置文件
-cp .env.example .env.local
-
-# 编辑配置文件，填入你的实际配置
-vim .env.local  # 或使用其他编辑器
-```
-
-### 4. 启动开发服务器
-
-```bash
-bun run dev
-```
-
-这将自动完成以下操作：
-- ✅ 生成 `wrangler.toml` 配置文件
-- ✅ 生成 `.dev.vars` 敏感信息文件
-- ✅ 运行数据库迁移
-- ✅ 启动开发服务器（端口 11498 - 前后端同源）
-
-访问 http://localhost:11498 即可开始开发！
-
-## 环境变量配置
-
-所有配置都集中在 `.env.local` 文件中：
-
-### 站点配置
-
-:::tip
-站点配置（名称、头像、描述、分页大小等）现在通过服务端配置下发，可以在部署后通过设置页面修改。环境变量仅作为默认值使用。
-
-你可以选择性设置以下环境变量：
-
-| 变量名 | 必填 | 说明 | 示例 |
-|--------|------|------|------|
-| `NAME` | 否 | 网站名称（可后续修改） | `My Blog` |
-| `AVATAR` | 否 | 头像地址（可后续修改） | `https://...` |
-| `DESCRIPTION` | 否 | 网站描述（可后续修改） | `A blog` |
-| `PAGE_SIZE` | 否 | 分页大小（可后续修改） | `5` |
-| `RSS_ENABLE` | 否 | 启用 RSS（可后续修改） | `false` |
-
-### 后端配置
-
-| 变量名 | 必填 | 说明 | 示例 |
-|--------|------|------|------|
-| `S3_ENDPOINT` | 是 | S3/R2 端点 | `https://...r2.cloudflarestorage.com` |
-| `S3_BUCKET` | 是 | 存储桶名称 | `images` |
-| `S3_REGION` | 否 | 区域 | `auto` |
-| `S3_FOLDER` | 否 | 图片存储路径 | `images/` |
-| `WEBHOOK_URL` | 否 | 通知 Webhook | `https://...` |
-
-### 敏感配置（必须）
-
-| 变量名 | 说明 |
-|--------|------|
-| `RIN_GITHUB_CLIENT_ID` | GitHub OAuth Client ID |
-| `RIN_GITHUB_CLIENT_SECRET` | GitHub OAuth Client Secret |
-| `JWT_SECRET` | JWT 签名密钥 |
-| `S3_ACCESS_KEY_ID` | S3 Access Key |
-| `S3_SECRET_ACCESS_KEY` | S3 Secret Key |
-
-## 常用命令
-
-```bash
-# 启动完整开发环境（推荐）
-bun run dev
-
-# 仅启动前端
-bun run dev:client
-
-# 仅启动后端
+bun install --frozen-lockfile
+bun run db:migrate:local
 bun run dev:server
-
-# 运行数据库迁移
-bun run db:migrate
-
-# 生成数据库迁移文件
-bun run db:generate
-
-# 重新生成配置文件
-bun run dev:setup
-
-# 构建项目
-bun run build
-
-# 清理生成的文件
-bun run clean
-
-# 运行类型检查
-bun run check
-
-# 格式化代码
-bun run format:write
-bun run format:check
-
-# 运行测试
-bun run test              # 运行所有测试
-bun run test:client       # 仅运行客户端测试
-bun run test:server       # 仅运行服务端测试
-bun run test:coverage     # 运行测试并生成覆盖率报告
 ```
 
-## 开发工作流
+安装依赖后，第二条命令在本地数据库创建表。后端监听 `http://127.0.0.1:11498`。访问 [API 健康检查](http://127.0.0.1:11498/api/health) 可以确认是否已启动。
 
-### 首次设置
+## 启动前台和管理后台
 
-1. Fork 项目仓库
-2. 克隆到本地
-3. 安装依赖：`bun install`
-4. 配置 `.env.local`
-5. 运行 `bun run dev`
-
-### 日常开发
-
-1. 修改代码
-2. 前端自动热更新，后端修改后自动重启
-3. 测试功能
-4. 提交代码
-
-### 数据库变更
-
-1. 修改 `server/src/db/schema.ts`
-2. 运行 `bun run db:generate` 生成迁移文件
-3. 运行 `bun run db:migrate` 应用迁移
-
-## 测试
-
-项目为客户端和服务端使用了不同的测试框架：
-
-### 客户端测试 (Vitest)
-
-客户端测试使用 Bun 原生测试运行器。React 组件测试需在 Testing Library 之前导入统一的 jsdom 初始化文件。
+保持后端运行，在根目录打开第二个终端。
 
 ```bash
-# 运行客户端测试
-bun run test:client
-
-# 监视模式
-bun run test:client:watch
-
-# 生成覆盖率报告
-bun run test:client:coverage
+bun run dev:client
 ```
 
-测试文件位置：`client/src/**/__tests__/*.test.ts`
+打开 [博客首页](http://127.0.0.1:4321/) 和 [管理后台](http://127.0.0.1:4321/admin/)。空库会显示初始化向导。仅在回环地址且未设置 `SETUP_TOKEN` 时，安装验证密钥可留空。请使用独立的开发账号。
 
-### 服务端测试 (Bun)
+前端开发命令将 `SHIRINE_LOCAL_API` 设置为 `1`，同域 `/api` 连接本地 Worker。后端与建表命令都明确使用 `server/wrangler.jsonc` 和本地模式。开发密钥可以放在 `server/.dev.vars`，文件由 Git 忽略。请将测试数据、存储桶与正式环境分开。
 
-服务端测试使用 Bun 原生测试运行器和内存 SQLite 数据库。
+## 调试与构建
 
-```bash
-# 运行服务端测试
-cd server && bun run test
+- 在 `/api/auth/setup/status` 查看初始化状态。若登录页无法读取配置，先确认两个进程都在运行，再检查这个接口能否返回 JSON。
+- `bun run dev:docs` 启动文档预览，地址以终端输出为准。
+- 结束开发服务后运行[测试与构建](./testing)。`bun run build` 在本地打包 Worker、前端和文档，不会发布。
 
-# 生成覆盖率报告
-bun run test:server:coverage
-```
-
-测试文件位置：
-- 单元测试：`server/src/**/__tests__/*.test.ts`
-- 集成测试：`server/tests/integration/`
-- 安全测试：`server/tests/security/`
-
-### 添加新测试
-
-添加新功能时，请包含相应的测试：
-
-1. **客户端**：在 `client/src/**/__tests__/*.test.ts` 添加测试
-2. **服务端**：在 `server/src/**/__tests__/*.test.ts` 或 `server/tests/` 添加测试
-
-所有测试必须从 `bun:test` 导入测试 API。客户端 DOM 测试必须在 Testing Library 前导入 `client/src/test/setup.ts`；不要再引入第二套测试运行器或单独的测试配置。
-
-## API 架构
-
-### 自定义 API 客户端
-
-项目使用自定义 HTTP 客户端替代 Eden，实现类型安全的 API 通信：
-
-- **位置**：`client/src/api/client.ts`
-- **特性**：类型安全请求、错误处理、认证令牌管理
-- **使用方式**：所有 API 调用都通过类型化客户端进行
-
-### 共享类型与 DTO
-
-Shirine 为客户端和服务端提供清晰完备的 TypeScript 类型与 DTO 契约：
-
-- **服务端契约**：`server/src/types/dto.ts`
-- **客户端类型**：`client/src/types/` 与 `client/src/services/api.ts`
-- **用途**：API 契约与全站数据模型端到端类型安全
-
-添加新 API 端点时：
-1. 在 `server/src/types/dto.ts` 中定义请求与响应 DTO
-2. 在 `server/src/routes/` 中实现服务端处理器与校验
-3. 在 `client/src/services/api.ts` 中添加封装方法并使用对应类型
-
-## 故障排除
-
-### 端口被占用
-
-如果端口 5173 或 11498 被占用，可以修改 `.env.local` 中的配置：
-
-```bash
-# 修改前端端口（需要在 vite.config.ts 中配置）
-# 修改后端端口
-bun run dev:server -- --port 11499
-```
-
-### 数据库迁移失败
-
-```bash
-# 清理本地数据库并重新迁移
-rm -rf .wrangler/state
-bun run db:migrate
-```
-
-### 配置文件未生成
-
-```bash
-# 手动运行配置生成
-bun run dev:setup
-```
-
-### GitHub OAuth 配置
-
-本地开发时需要配置 GitHub OAuth：
-
-1. 访问 https://github.com/settings/developers
-2. 创建新的 OAuth App
-3. Authorization callback URL 填写：`http://localhost:11498/api/user/github/callback`
-4. 将 Client ID 和 Client Secret 填入 `.env.local`
-
-## 项目结构
-
-```
-.
-├── client/                 # 前端代码 (React + Vite)
-│   ├── src/
-│   │   ├── page/          # 页面组件
-│   │   ├── api/           # API 客户端
-│   │   ├── components/    # React 组件
-│   │   └── utils/         # 工具函数
-│   └── package.json
-├── server/                 # 后端代码 (Cloudflare Workers)
-│   ├── src/
-│   │   ├── services/      # 业务服务
-│   │   ├── db/            # 数据库表结构
-│   │   ├── core/          # 路由和核心类型
-│   │   └── utils/         # 工具函数
-├── test/                   # 测试套件 (Bun & Vitest)
-├── cli/                    # Shirine CLI 工具
-│   ├── bin/               # 薄入口
-│   ├── src/               # 命令、任务、共享工具
-│   └── templates/         # Git hook 与文件模板
-├── scripts/                # 对 CLI 的兼容包装层
-├── docs/                   # 文档
-├── .env.example            # 环境变量示例
-├── .env.local              # 本地配置（不提交到 Git）
-└── package.json
-```
-
-## 生产部署
-
-请参考 [部署指南](./deploy.mdx) 了解生产环境部署流程。
-
-## 获取帮助
-
-- 📖 完整文档：https://yiran168.github.io/Shirine
-- 💬 Discord：https://discord.gg/JWbSTHvAPN
-- 🐛 提交 Issue：https://github.com/yiran168/Shirine/issues
+[环境变量](../env) · [正式部署](./deploy) · [Cloudflare 本地密钥](https://developers.cloudflare.com/workers/development-testing/environment-variables/)

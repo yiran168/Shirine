@@ -1,15 +1,17 @@
 import { buildAtomXml, getFeedPosts } from "@utils/feed";
 import type { APIContext } from "astro";
-import { profileConfig, siteConfig } from "@/config";
+import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
 export async function GET(context: APIContext): Promise<Response> {
-	const site = context.site ?? new URL(siteConfig.site);
-	const posts = await getFeedPosts(site);
+	const site = new URL("/", context.url);
+	const [posts, { site: siteConfig, profile: profileConfig }] = await Promise.all([
+		getFeedPosts(site), getDynamicSiteConfig(context.request),
+	]);
 
 	const xml = buildAtomXml({
 		title: siteConfig.title,
 		subtitle: siteConfig.subtitle || "No description",
-		lang: siteConfig.lang,
+		lang: siteConfig.lang.replaceAll("_", "-"),
 		author: profileConfig.name,
 		siteUrl: site.href,
 		feedUrl: new URL("atom.xml", site).href,

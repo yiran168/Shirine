@@ -1,155 +1,38 @@
-# 环境变量配置指南
+# 环境变量
 
-Shirine 部署需要配置两类环境变量：**Variables（明文变量）**和**Secrets（加密变量）**。
+这份清单对应 `.github/workflows/deploy.yml`。在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中设置。若是首次安装，请先看[部署步骤](./guide/deploy)。
 
-## 快速区分
+## Secrets
 
-| 类型 | 存储方式 | 用途 | 示例 |
-|------|---------|------|------|
-| **Variables** | 明文存储在 `wrangler.toml` | 配置参数、开关选项 | 存储桶名称、缓存模式 |
-| **Secrets** | 加密存储在 Cloudflare | 敏感凭证、密钥 | API 密钥、密码、Token |
+| 名称 | 作用 |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账号 ID |
+| `CLOUDFLARE_API_TOKEN` | 部署时管理 Workers、Pages、D1、R2 和桶的公共访问设置 |
+| `JWT_SECRET` | 签发会话、签名媒体链接并保护存储凭据。新站建议使用至少 32 个随机字符，升级时保留原值 |
+| `SETUP_TOKEN` | 无预设管理员的新站在 `/admin/` 创建首个管理员时使用。生产环境必须配置安装密钥才能使用该向导 |
+| `ADMIN_PASSWORD` | 可选。配置后使用部署密钥管理指定超级管理员，跳过安装向导。密码变更后旧会话失效 |
+| `ADMIN_USERNAME` | 与 `ADMIN_PASSWORD` 一起使用，缺省为 `admin`，也可以放在 Variables |
+| `CF_TURNSTILE_SECRET` | 可选。设置后优先于后台存储的人机验证私钥。前台站点密钥和启用状态在后台配置 |
 
----
+工作流只写入提供了非空值的 Worker 密钥。要撤下某个密钥，请同步检查 GitHub 和 Cloudflare Worker 的配置。只清除仓库值会保留 Worker 上的旧值。**请勿直接删除或覆盖现有站点的 `JWT_SECRET`**。轮换前需要准备凭据迁移与恢复方案。
 
-## Variables（明文变量）
+## Variables
 
-这些变量在 `wrangler.toml` 中明文存储，用于配置功能开关和基本参数。
+| 名称 | 默认值和设置 |
+| --- | --- |
+| `WORKER_NAME` | `shirine-server`，供 Pages 的 `SHIRINE_SERVER` 绑定使用 |
+| `PAGES_NAME` | `shirine`，前台项目名称。实际访问域名以 Cloudflare 分配为准 |
+| `DB_NAME` | `shirine-db`，D1 数据库名 |
+| `D1_DATABASE_ID` | 留空时由部署脚本查找或创建。已有站点需与 `DB_NAME` 对应 |
+| `R2_BUCKET_NAME` | `shirine-storage`，绑定为 `STORAGE`。发布时会关闭该桶的公开域名，使用博客专用桶 |
+| `ALLOWED_ORIGINS` | 可选。允许的完整来源，以英文逗号分隔，填写协议、主机和可选端口，省略末尾斜杠与路径 |
+| `PUBLIC_API_URL` | 默认留空。需要独立 HTTP 后端时填写 HTTPS 根地址或以 `/api` 结尾的地址，不能带账号、密码、查询或片段。此值可能出现在前台构建产物中 |
+| `PUBLIC_R2_URL` | 默认留空。只用于识别并转换历史 R2 直链，已有旧域名建议放入 Secrets。无需为此打开公开访问 |
 
-### 站点配置
+`D1_DATABASE_ID`、`PUBLIC_API_URL`、`PUBLIC_R2_URL` 都可用同名 Secret 提供。不要在任何 `PUBLIC_` 值中存放访问密钥。新增 S3 桶、OAuth 应用、邮件和短信服务均在管理后台配置。
 
-| 变量名 | 必填 | 描述 | 默认值 | 配置键名 |
-|--------|------|------|--------|----------|
-| `NAME` | 否 | 网站名称 | Shirine | `site.name` |
-| `DESCRIPTION` | 否 | 网站描述 | A lightweight personal blogging system | `site.description` |
-| `AVATAR` | 否 | 网站头像 URL | - | `site.avatar` |
-| `PAGE_SIZE` | 否 | 默认分页大小 | 5 | `site.page_size` |
-| `RSS_ENABLE` | 否 | 启用 RSS 链接 | false | `rss` |
+## 本地环境
 
-:::tip
-站点配置可在部署后通过**设置页面**修改，环境变量仅作为初始值。
-:::
+从项目根目录运行[本地开发命令](./guide/development)。可将专用开发密钥写入 `server/.dev.vars`，请勿复制生产密钥或提交此文件。
 
-### 存储配置
-
-| 变量名 | 必填 | 描述 | 默认值 | 示例 |
-|--------|------|------|--------|------|
-| `S3_FOLDER` | 是 | 图片存储路径 | images/ | `images/` |
-| `S3_CACHE_FOLDER` | 否 | 缓存文件路径 | cache/ | `cache/` |
-| `S3_BUCKET` | 是 | S3 存储桶名称 | - | `my-bucket` |
-| `S3_REGION` | 是 | S3 区域（R2 填 auto） | - | `auto` |
-| `S3_ENDPOINT` | 是 | S3 接入点地址 | - | `https://xxx.r2.cloudflarestorage.com` |
-| `S3_ACCESS_HOST` | 否 | 对外访问地址 | 同 S3_ENDPOINT | `https://cdn.example.com` |
-| `S3_FORCE_PATH_STYLE` | 否 | 强制路径样式 | false | `false` |
-
-### 功能开关
-
-| 变量名 | 必填 | 描述 | 默认值 | 推荐值 |
-|--------|------|------|--------|--------|
-| `CACHE_STORAGE_MODE` | 否 | 缓存模式：s3/database | s3 | **database** |
-| `WEBHOOK_URL` | 否 | 评论通知 Webhook | - | - |
-| `RSS_TITLE` | 否 | RSS 标题 | - | - |
-| `RSS_DESCRIPTION` | 否 | RSS 描述 | - | - |
-
-:::tip 新用户推荐
-建议将 `CACHE_STORAGE_MODE` 设为 `database`，无需额外配置 S3 缓存即可使用，降低部署复杂度。
-:::
-
----
-
-## Secrets（加密变量）
-
-这些敏感信息必须作为 **Cloudflare Workers Secrets** 配置，部署时通过命令行输入或提前设置。
-
-### 认证相关（至少配置一种）
-
-| 变量名 | 用途 | 获取方式 |
-|--------|------|----------|
-| `RIN_GITHUB_CLIENT_ID` | GitHub OAuth 客户端 ID | GitHub OAuth App 设置 |
-| `RIN_GITHUB_CLIENT_SECRET` | GitHub OAuth 客户端密钥 | GitHub OAuth App 设置 |
-| `ADMIN_USERNAME` | 账号密码登录用户名 | 自行设定 |
-| `ADMIN_PASSWORD` | 账号密码登录密码 | 自行设定 |
-| `JWT_SECRET` | JWT 签名密钥（任意随机字符串） | 自行生成 |
-
-:::warning 认证要求
-必须配置 **GitHub OAuth** 或 **账号密码** 其中一种登录方式，否则无法登录后台。
-:::
-
-### S3 存储凭证
-
-| 变量名 | 用途 | 获取方式 |
-|--------|------|----------|
-| `S3_ACCESS_KEY_ID` | S3 访问密钥 ID | R2 API Token ID |
-| `S3_SECRET_ACCESS_KEY` | S3 访问密钥 | R2 API Token |
-
-### Cloudflare 部署凭证
-
-| 变量名 | 用途 | 获取方式 |
-|--------|------|----------|
-| `CLOUDFLARE_API_TOKEN` | Cloudflare API 访问令牌 | Cloudflare 面板 → 我的个人资料 → API 令牌 |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare 账户 ID | Cloudflare 面板右侧 sidebar |
-
----
-
-## GitHub Actions 变量配置
-
-使用 GitHub Actions 自动部署时，需在 Repository 设置中配置以下变量：
-
-### Repository Variables（Settings → Secrets and variables → Variables）
-
-```
-NAME              # 网站名称
-DESCRIPTION       # 网站描述
-AVATAR            # 网站头像
-PAGE_SIZE         # 分页大小
-RSS_ENABLE        # 是否启用 RSS
-CACHE_STORAGE_MODE # 缓存模式（推荐 database）
-R2_BUCKET_NAME    # 可选：设置后部署会从该 bucket 推导 S3_*；未设置时不会自动选择任何 R2 bucket
-WORKER_NAME       # Worker 名称（可选）
-DB_NAME           # D1 数据库名称（可选）
-```
-
-### Repository Secrets（Settings → Secrets and variables → Secrets）
-
-```
-CLOUDFLARE_API_TOKEN      # Cloudflare API 令牌
-CLOUDFLARE_ACCOUNT_ID     # Cloudflare 账户 ID
-S3_ENDPOINT               # S3/R2 接入点
-S3_ACCESS_HOST            # S3/R2 访问域名
-S3_BUCKET                 # S3 存储桶名称
-S3_ACCESS_KEY_ID          # S3 访问密钥 ID
-S3_SECRET_ACCESS_KEY      # S3 访问密钥
-RIN_GITHUB_CLIENT_ID      # GitHub OAuth ID（可选）
-RIN_GITHUB_CLIENT_SECRET  # GitHub OAuth Secret（可选）
-ADMIN_USERNAME            # 管理员用户名（可选）
-ADMIN_PASSWORD            # 管理员密码（可选）
-JWT_SECRET                # JWT 密钥
-```
-
----
-
-## 本地开发环境变量
-
-本地开发使用 `.env` 文件，参考 `.env.example`：
-
-```bash
-# 站点配置
-NAME="My Blog"
-DESCRIPTION="A personal blog"
-
-# S3 存储（使用 R2 或 MinIO）
-S3_ENDPOINT=https://xxx.r2.cloudflarestorage.com
-S3_BUCKET=my-bucket
-S3_ACCESS_KEY_ID=xxx
-S3_SECRET_ACCESS_KEY=xxx
-
-# 认证（GitHub 或账号密码）
-RIN_GITHUB_CLIENT_ID=xxx
-RIN_GITHUB_CLIENT_SECRET=xxx
-# 或
-ADMIN_USERNAME=admin
-ADMIN_PASSWORD=secure_password
-
-# 其他
-JWT_SECRET=random_secret_key
-CACHE_STORAGE_MODE=database
-```
+[管理 Worker 密钥](https://developers.cloudflare.com/workers/configuration/secrets/) · [迁移指南](./guide/migration) · [私有媒体存储](./guide/comments-storage)

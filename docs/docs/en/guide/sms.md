@@ -40,4 +40,4 @@ Defaults: 60-second resend cooldown, five requests per phone per day, ten per IP
 
 Secrets and phone numbers are encrypted in D1. OTPs and phone lookup identifiers use keyed hashes; public responses do not disclose these values. Secret fields remain blank after saving; blank edits preserve saved credentials. Keep `JWT_SECRET` stable: changing it requires a migration of encrypted configuration, phone data and lookup hashes.
 
-The deployment schema creates `sms_challenges`, `sms_rate_limits` and `user_phones` without replacing existing accounts. Manual deployments must also apply `server/src/db/schema.sql` before releasing the backend and frontend. See the [detailed Chinese guide](../../zh/guide/sms.md) for troubleshooting.
+The deployment schema creates `sms_challenges`, `sms_rate_limits` and `user_phones` without replacing existing accounts. Manual deployments must also apply `server/src/db/schema.sql` before releasing the backend and frontend. See the [detailed Chinese guide](https://yiran168.github.io/Shirine/guide/sms.html) for troubleshooting.

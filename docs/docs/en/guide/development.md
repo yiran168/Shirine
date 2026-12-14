@@ -1,290 +1,33 @@
-# Local Development Guide
+# Local development
 
-This document explains how to develop and debug the Shirine project locally.
+Use Git, Node.js and Bun. Local D1 and R2 simulation lets you try the blog before connecting Cloudflare. GitHub Actions currently uses Node.js 24 and Bun 1.4.5. Run these commands at the repository root.
 
-## Quick Start
-
-### 1. Clone the Project
+## Start the API
 
 ```bash
-git clone https://github.com/yiran168/Shirine.git
-cd Shirine
-```
-
-### 2. Install Dependencies
-
-```bash
-bun install
-```
-
-### 3. Configure Environment Variables
-
-```bash
-# Copy the example configuration file
-cp .env.example .env.local
-
-# Edit the configuration file with your actual settings
-vim .env.local  # or use your preferred editor
-```
-
-### 4. Start the Development Server
-
-```bash
-bun run dev
-```
-
-This will automatically:
-- ✅ Generate `wrangler.toml` configuration file
-- ✅ Generate `.dev.vars` sensitive information file
-- ✅ Run database migrations
-- ✅ Start development server (port 11498 - unified frontend and backend)
-
-Visit http://localhost:11498 to start developing!
-
-## Environment Variable Configuration
-
-All configurations are centralized in the `.env.local` file:
-
-### Site Configuration
-
-:::tip
-Site configuration (name, avatar, description, pagination size, etc.) is now served dynamically from the backend and can be modified via the settings page after deployment. Environment variables are only used as default values.
-
-The following environment variables are optional:
-
-| Variable | Required | Description | Example |
-|----------|----------|-------------|---------|
-| `NAME` | No | Website name (can be modified later) | `My Blog` |
-| `AVATAR` | No | Avatar URL (can be modified later) | `https://...` |
-| `DESCRIPTION` | No | Website description (can be modified later) | `A blog` |
-| `PAGE_SIZE` | No | Pagination size (can be modified later) | `5` |
-| `RSS_ENABLE` | No | Enable RSS (can be modified later) | `false` |
-
-### Backend Configuration
-
-| Variable | Required | Description | Example |
-|----------|----------|-------------|---------|
-| `S3_ENDPOINT` | Yes | S3/R2 endpoint | `https://...r2.cloudflarestorage.com` |
-| `S3_BUCKET` | Yes | Bucket name | `images` |
-| `S3_REGION` | No | Region | `auto` |
-| `S3_FOLDER` | No | Image storage path | `images/` |
-| `WEBHOOK_URL` | No | Notification Webhook | `https://...` |
-
-### Sensitive Configuration (Required)
-
-| Variable | Description |
-|----------|-------------|
-| `RIN_GITHUB_CLIENT_ID` | GitHub OAuth Client ID |
-| `RIN_GITHUB_CLIENT_SECRET` | GitHub OAuth Client Secret |
-| `JWT_SECRET` | JWT signing key |
-| `S3_ACCESS_KEY_ID` | S3 Access Key |
-| `S3_SECRET_ACCESS_KEY` | S3 Secret Key |
-
-## Common Commands
-
-```bash
-# Start full development environment (recommended)
-bun run dev
-
-# Start frontend only
-bun run dev:client
-
-# Start backend only
+bun install --frozen-lockfile
+bun run db:migrate:local
 bun run dev:server
-
-# Run database migrations
-bun run db:migrate
-
-# Generate database migration files
-bun run db:generate
-
-# Regenerate configuration files
-bun run dev:setup
-
-# Build the project
-bun run build
-
-# Clean generated files
-bun run clean
-
-# Run type checking
-bun run check
-
-# Format code
-bun run format:write
-bun run format:check
-
-# Run tests
-bun run test              # Run all tests
-bun run test:client       # Run client tests only
-bun run test:server       # Run server tests only
-bun run test:coverage     # Run tests with coverage
 ```
 
-## Development Workflow
+The second command creates tables in local D1. The API listens on `http://127.0.0.1:11498`. Check the [health endpoint](http://127.0.0.1:11498/api/health) to confirm the Worker is running.
 
-### First-time Setup
+## Start the blog and admin panel
 
-1. Fork the project repository
-2. Clone to local
-3. Install dependencies: `bun install`
-4. Configure `.env.local`
-5. Run `bun run dev`
-
-### Daily Development
-
-1. Modify code
-2. Frontend auto-hot reloads, backend restarts automatically on changes
-3. Test functionality
-4. Commit code
-
-### Database Changes
-
-1. Modify `server/src/db/schema.ts`
-2. Run `bun run db:generate` to generate migration files
-3. Run `bun run db:migrate` to apply migrations
-
-## Testing
-
-The project uses different testing frameworks for client and server:
-
-### Client Testing (Vitest)
-
-Client tests use Bun's native test runner. React component tests import the shared jsdom setup before Testing Library.
+Keep the API running and open a second terminal at the root.
 
 ```bash
-# Run client tests
-bun run test:client
-
-# Watch mode
-bun run test:client:watch
-
-# With coverage
-bun run test:client:coverage
+bun run dev:client
 ```
 
-Test files location: `client/src/**/__tests__/*.test.ts`
+Open the [homepage](http://127.0.0.1:4321/) and [admin panel](http://127.0.0.1:4321/admin/). An empty database starts the setup wizard. Only on a loopback address with no configured `SETUP_TOKEN` can you leave the installation token blank. Use a dedicated development account.
 
-### Server Testing (Bun)
+The frontend command sets `SHIRINE_LOCAL_API` to `1` and sends same-origin `/api` traffic to the local Worker. Both Worker development and local schema creation explicitly use `server/wrangler.jsonc` and local mode. Put optional development secrets in the Git-ignored `server/.dev.vars`. Keep production credentials, buckets and data separate.
 
-Server tests use Bun's native test runner with in-memory SQLite database.
+## Troubleshooting and builds
 
-```bash
-# Run server tests
-cd server && bun run test
+- `/api/auth/setup/status` reports the initialization state. If the login screen cannot read configuration, check both processes and confirm that this endpoint returns JSON.
+- `bun run dev:docs` previews the documentation at the address printed in the terminal.
+- Stop the development servers before running [tests and builds](./testing). `bun run build` packages the Worker, frontend and docs locally without deploying.
 
-# With coverage
-bun run test:server:coverage
-```
-
-Test files location:
-- Unit tests: `server/src/**/__tests__/*.test.ts`
-- Integration tests: `server/tests/integration/`
-- Security tests: `server/tests/security/`
-
-### Adding New Tests
-
-When adding new features, please include corresponding tests:
-
-1. **Client**: Add tests in `client/src/**/__tests__/*.test.ts`
-2. **Server**: Add tests in `server/src/**/__tests__/*.test.ts` or `server/tests/`
-
-All tests must import their APIs from `bun:test`. Client DOM tests must import `client/src/test/setup.ts` before Testing Library; do not add a second test runner or a separate test configuration.
-
-## API Architecture
-
-### Custom API Client
-
-The project uses a custom HTTP client instead of Eden for type-safe API communication:
-
-- **Location**: `client/src/api/client.ts`
-- **Features**: Type-safe requests, error handling, auth token management
-- **Usage**: All API calls go through the typed client
-
-### Shared Types & DTOs
-
-Shirine provides robust TypeScript types and DTO contracts across client and server:
-
-- **Server Contracts**: `server/src/types/dto.ts`
-- **Client Types**: `client/src/types/` and `client/src/services/api.ts`
-- **Purpose**: End-to-end type safety for API contracts and full-stack data models
-
-When adding new API endpoints:
-1. Define request and response types in `server/src/types/dto.ts`
-2. Implement server handlers and validation in `server/src/routes/`
-3. Add typed helper methods in `client/src/services/api.ts`
-
-## Troubleshooting
-
-### Port Already in Use
-
-If ports 5173 or 11498 are occupied, you can modify the configuration in `.env.local`:
-
-```bash
-# Modify frontend port (needs configuration in vite.config.ts)
-# Modify backend port
-bun run dev:server -- --port 11499
-```
-
-### Database Migration Failed
-
-```bash
-# Clean local database and re-migrate
-rm -rf .wrangler/state
-bun run db:migrate
-```
-
-### Configuration Files Not Generated
-
-```bash
-# Manually run configuration generation
-bun run dev:setup
-```
-
-### GitHub OAuth Configuration
-
-GitHub OAuth needs to be configured for local development:
-
-1. Visit https://github.com/settings/developers
-2. Create a new OAuth App
-3. Authorization callback URL: `http://localhost:11498/api/user/github/callback`
-4. Fill Client ID and Client Secret into `.env.local`
-
-## Project Structure
-
-```
-.
-├── client/                 # Frontend code (React + Vite)
-│   ├── src/
-│   │   ├── page/          # Page components
-│   │   ├── api/           # API client
-│   │   ├── components/    # React components
-│   │   └── utils/         # Utility functions
-│   └── package.json
-├── server/                 # Backend code (Cloudflare Workers)
-│   ├── src/
-│   │   ├── services/      # Business services
-│   │   ├── db/            # Database schema
-│   │   ├── core/          # Router and core types
-│   │   └── utils/         # Utility functions
-├── test/                   # Test suite (Bun & Vitest)
-├── cli/                    # Shirine CLI tool
-│   ├── bin/               # Thin executable entrypoints
-│   ├── src/               # Commands, tasks, shared helpers
-│   └── templates/         # Git hook and file templates
-├── scripts/                # Compatibility wrappers around CLI tasks
-├── docs/                   # Documentation
-├── .env.example            # Environment variable example
-├── .env.local              # Local configuration (not committed to Git)
-└── package.json
-```
-
-## Production Deployment
-
-Please refer to the [Deployment Guide](./deploy.mdx) for production deployment procedures.
-
-## Getting Help
-
-- 📖 Full documentation: https://yiran168.github.io/Shirine
-- 💬 Discord: https://discord.gg/JWbSTHvAPN
-- 🐛 Submit Issue: https://github.com/yiran168/Shirine/issues
+[Environment variables](../env) · [Deploy](./deploy) · [Local Worker secrets](https://developers.cloudflare.com/workers/development-testing/environment-variables/)

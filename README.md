@@ -17,104 +17,39 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/yiran168/Shirine">Documentation</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://yiran168.github.io/Shirine/en/guide/">Documentation</a>
 </p>
 
----
+Shirine is a personal blog built with Astro 7 and Svelte 5 on Cloudflare Pages, Workers, D1 and private object storage. Write in the browser, publish from `/admin/` and refresh the site to read the new post.
 
-## 📖 Introduction
+## What you can do
 
-**Shirine** is a modern, dynamic anime-themed blog system designed for creators, developers, and otaku culture enthusiasts.
+- **Publish** Markdown articles, moments, albums and custom pages. Reserve selected paragraphs for signed-in readers or protect a post or album with a password, points or a login.
+- **Moderate discussions** on each post, moment and album. Comments start collapsed and support replies, likes, emoji and HTTPS images. Admins can pin or delete comments.
+- **Choose storage at upload time** in the editors, profile settings and media library. Use the bound R2 bucket or add private S3-compatible destinations. The Worker serves protected files through short-lived same-origin URLs.
+- **Configure accounts** with email, optional phone signup, Turnstile and 11 OAuth providers. The avatar menu adapts to guests, readers and administrators.
+- **Personalize the blog** with 50 anime avatars, a hue slider, three glass effects, Live2D and synchronized sidebar and floating music controls. Switch between Simplified Chinese, Traditional Chinese, English and Japanese.
 
-It marries the visual elegance of Google's **Material 3 Expressive** (2025) design standard with the powerful **Serverless architecture** of Cloudflare Pages, Workers, D1 database, and R2 object storage. No more waiting minutes for static site builds: publish in admin, refresh, and see your new content immediately!
+## Run locally
 
----
+Use Node.js 24 and Bun. In the repository root run the following commands.
 
-## ✨ Features
-
-- 🎨 **Material 3 Expressive Standard**:
-  - 100% compliant with Google M3E design tokens, fluid layouts, and expressive spring animations.
-  - HCT dynamic color palette: adjusting theme hue (0-360°) automatically generates compliant tonal palettes.
-  - Rich Markdown extensions: Admonitions, Steps, Collapse panels, Code grouping, Mermaid diagrams, KaTeX formulas, and Bilibili/audio media players.
-- ⚡ **Instant Dynamic Publishing**:
-  - Frontend: Astro 7 SSR on Cloudflare Pages.
-  - Backend: Cloudflare Workers + Hono + Drizzle ORM.
-  - Storage: Cloudflare D1 distributed SQL for content, Cloudflare R2 for images.
-  - Newly published posts, albums, and moments appear on the frontend **immediately on refresh**.
-- 🔒 **3-Tier Permissions & Points Store**:
-  - **Public**: Accessible to anyone.
-  - **Login Required**: Frosted glass lock cover and login gate card.
-  - **Points Required**: Costs configurable points to permanently unlock with confetti particle animation.
-- 🎁 **Daily Check-in Reward Engine**:
-  - **Fixed mode**: Awards fixed points daily.
-  - **Random range mode**: Awards points randomly within $[min, max]$ range.
-  - Tracks consecutive check-in streaks and history.
-- 👤 **First Registered User Superadmin**:
-  - The first user to register automatically becomes `superadmin` with full system control.
-- 🖼️ **50 Preset Anime WebP Avatars**:
-  - 50 anime avatars with high-res and thumbnails; switcher grid modal.
-  - Global navbar avatar menu adapting to 3 states: Guest (Sign In/Up), User (Check-in/Avatar/Sign Out), Admin (Admin Panel/Avatar/Sign Out).
-- 🐱 **Sandboxed Pio Live2D Widget**:
-  - Embedded via an isolated iframe, preventing CSS class collisions and script conflicts.
-  - Independent toggles for visitor frontend and admin console; floating toggle button.
-- 🛡️ **Cloudflare Turnstile Anti-bot Protection**:
-  - Server-side and client-side integration for frictionless bot protection.
-- 🌍 **Internationalization (i18n)**:
-  - English, Simplified Chinese, Traditional Chinese, and Japanese.
-- 📡 **RSS 2.0 & Atom 1.0 Feeds**:
-  - Smart permission filtering to keep protected content secure.
-
----
-
-## 🚀 Quick Start
-
-### 1. Clone
 ```bash
-git clone https://github.com/yiran168/Shirine.git
-cd Shirine
+bun install --frozen-lockfile
+bun run db:migrate:local
+bun run dev:server
 ```
 
-### 2. Start Backend (Server)
-```bash
-cd server
-npm install
-npx wrangler d1 execute DB --local --file=./src/db/schema.sql
-npm run dev
-```
+In a second terminal run `bun run dev:client`. Open [Shirine](http://127.0.0.1:4321/) and the [admin setup wizard](http://127.0.0.1:4321/admin/). Local data stays separate from Cloudflare. See [development](https://yiran168.github.io/Shirine/en/guide/development.html) and [testing](https://yiran168.github.io/Shirine/en/guide/testing.html).
 
-### 3. Start Frontend (Client)
-```bash
-cd client
-npm install
-npm run dev
-```
+## Deploy to Cloudflare
 
-Visit `http://localhost:4321`. The first registered user is automatically promoted to superadmin! Access `/admin` for the admin dashboard.
+Follow the [deployment guide](https://yiran168.github.io/Shirine/en/guide/deploy.html) to configure GitHub Actions. New sites can set `SETUP_TOKEN` for the first administrator at `/admin/` or use `ADMIN_PASSWORD` and an optional `ADMIN_USERNAME`. Public signups create readers.
 
----
+**Use a dedicated R2 bucket.** The deployment workflow disables its public domains. For an existing site, [back up D1 and check resource names](https://yiran168.github.io/Shirine/en/guide/migration.html). Preserve `JWT_SECRET` to keep encrypted credentials readable.
 
-## ☁️ 5-Minute Cloudflare Deployment
+[Comments and storage](https://yiran168.github.io/Shirine/en/guide/comments-storage.html) · [OAuth](https://yiran168.github.io/Shirine/en/guide/oauth.html) · [Email and SMTP](https://yiran168.github.io/Shirine/en/guide/email.html) · [Phone signup](https://yiran168.github.io/Shirine/en/guide/sms.html)
 
-Deploy entirely on Cloudflare's free tier:
+## License
 
-1. **Backend**:
-   ```bash
-   cd server
-   wrangler d1 create shirine-db
-   wrangler r2 bucket create shirine-storage
-   wrangler d1 execute shirine-db --remote --file=./src/db/schema.sql
-   wrangler deploy
-   ```
-2. **Frontend**:
-   - In Cloudflare Dashboard, create a new Pages project connected to your GitHub repository.
-   - Build settings: Root directory `client`, Build command `npm run build`, Output directory `dist`.
-   - Environment variable: `PUBLIC_API_URL: https://<your-worker>.workers.dev/api`.
-3. **Enjoy**: Visit your blog and register to activate superadmin!
-
----
-
-## 📄 License
-
-Shirine is open source software licensed under the [MIT License](LICENSE).
-
-Avatar artwork sources and usage notes are listed in the [asset ledger](docs/maintenance/avatar-sources.md); artwork is excluded from the code MIT license.
+Code is available under the [MIT License](LICENSE). The illustrations and character artwork retain their original rights. See the [avatar sources and usage notes](docs/maintenance/avatar-sources.md).

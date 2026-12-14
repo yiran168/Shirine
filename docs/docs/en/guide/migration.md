@@ -12,11 +12,15 @@ Check the following under **Settings → Secrets and variables → Actions** in 
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploy resources and check public R2 access |
 | `JWT_SECRET` | Use at least 32 random characters for new sites. Keep the same value when upgrading. |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | For a deployment-managed owner, keep the existing superadmin username. Rotating the password requires signing in again. |
+| `SETUP_TOKEN` | New sites without a managed administrator can initialize the owner at `/admin/`. Existing sites can skip setup. |
 | `DB_NAME`, `D1_DATABASE_ID` | Identify the original database to avoid deploying to an empty one |
 | `WORKER_NAME`, `PAGES_NAME`, `R2_BUCKET_NAME` | Use the current resource names in Actions variables |
 | `PUBLIC_API_URL` | Optional HTTPS API endpoint. The default uses the same-origin proxy and service binding. |
 | `PUBLIC_R2_URL` | Optional origin used for recognizing historical media URLs |
 | `CF_TURNSTILE_SECRET` | Optional Turnstile secret. Configure the site key and enable verification in the dashboard. |
+
+Owners using a deployment password sign in once after upgrading to the new session checks. Update that password in the deployment secrets. Readers and owners created with the setup form continue using their database passwords. Choose a different admin username if it belongs to an existing reader. A name match never promotes a reader.
 
 ## 2. Check media storage
 

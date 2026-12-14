@@ -4,7 +4,7 @@ import { musicConfig } from "@/config/musicConfig";
 import { announcementConfig } from "@/config/announcementConfig";
 import { footerConfig } from "@/config/footerConfig";
 import type { TrackDescriptor } from "@/types/musicConfig";
-import { fetchApi } from "./content-utils";
+import { getRawSiteConfigData } from "./content-utils";
 
 function deepMerge<T extends Record<string, any>>(target: T, source: any): T {
   if (!source || typeof source !== "object") return target;
@@ -56,30 +56,26 @@ export async function getDynamicSiteConfig(request?: Request): Promise<DynamicSi
 
   const fetchConfig = async (): Promise<DynamicSiteConfigResult> => {
     try {
-      const res = await fetchApi("/config/site", request);
-      if (res && res.ok) {
-        const json = await res.json();
-        const data = json.data || json.config;
-        if (json.success && data) {
-          const rawSite = data.site || {};
-          const mergedSite = deepMerge(siteConfig, {
-            ...rawSite,
-            liquidGlassMode: data.liquidGlassMode || rawSite.liquidGlassMode || siteConfig.liquidGlassMode || "none",
-          });
-          if (mergedSite.title && (!mergedSite.banner?.homeText?.title || mergedSite.banner.homeText.title === siteConfig.title)) {
-            mergedSite.banner = {
-              ...mergedSite.banner,
-              homeText: { ...mergedSite.banner?.homeText, title: mergedSite.title },
-            };
-          }
-          return {
-            site: mergedSite,
-            profile: deepMerge(profileConfig, data.profile || {}),
-            music: deepMerge(musicConfig, data.music || {}),
-            announcement: deepMerge(announcementConfig, data.announcement || {}),
-            footer: deepMerge(footerConfig, data.footer || {}),
+      const data = await getRawSiteConfigData(request);
+      if (data) {
+        const rawSite = data.site || {};
+        const mergedSite = deepMerge(siteConfig, {
+          ...rawSite,
+          liquidGlassMode: data.liquidGlassMode || rawSite.liquidGlassMode || siteConfig.liquidGlassMode || "none",
+        });
+        if (mergedSite.title && (!mergedSite.banner?.homeText?.title || mergedSite.banner.homeText.title === siteConfig.title)) {
+          mergedSite.banner = {
+            ...mergedSite.banner,
+            homeText: { ...mergedSite.banner?.homeText, title: mergedSite.title },
           };
         }
+        return {
+          site: mergedSite,
+          profile: deepMerge(profileConfig, data.profile || {}),
+          music: deepMerge(musicConfig, data.music || {}),
+          announcement: deepMerge(announcementConfig, data.announcement || {}),
+          footer: deepMerge(footerConfig, data.footer || {}),
+        };
       }
     } catch {}
 

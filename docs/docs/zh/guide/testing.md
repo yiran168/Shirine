@@ -1,193 +1,36 @@
 # 测试指南
 
-本文档提供 Shirine 项目中测试的全面指南。
+测试使用 Bun 自带的 `bun:test`。测试环境用内存 SQLite 和模拟存储执行应用逻辑，不需要正式站账号。请先按[本地开发](./development)安装依赖。
 
-## 概述
+## 运行检查
 
-Shirine 在整个仓库统一使用一套测试运行器：
-
-- **运行器**：[Bun 原生测试运行器](https://bun.sh/docs/cli/test) 与 `bun:test` API
-- **客户端环境**：React 组件测试导入统一的 jsdom 初始化文件
-- **服务端环境**：Worker 兼容全局对象与内存 SQLite 数据库
-
-## 运行测试
-
-### 所有测试
+在项目根目录依次执行以下命令。
 
 ```bash
-# 使用根目录标准命令运行全部测试
-bun run test
-```
-
-### 客户端测试
-
-```bash
-# 运行一次测试
-bun run test:client
-
-# 监视模式运行测试
-bun run test:client:watch
-
-# 运行测试并生成覆盖率报告
-bun run test:client:coverage
-```
-
-### 服务端测试
-
-```bash
-# 运行一次测试
-bun run test:server
-
-# 运行测试并生成覆盖率报告
-bun run test:server:coverage
-```
-
-## 测试结构
-
-### 客户端测试
-
-位置：`client/src/**/__tests__/*.test.ts`
-
-```typescript
-// 客户端测试示例
-import '../../test/setup';
-import { describe, expect, it } from 'bun:test';
-import { render, screen } from '@testing-library/react';
-import { MyComponent } from '../components/MyComponent';
-
-describe('MyComponent', () => {
-  it('应该正确渲染', () => {
-    render(<MyComponent />);
-    expect(screen.getByText('Hello')).toBeInTheDocument();
-  });
-});
-```
-
-### 服务端测试
-
-位置：
-- 单元测试：`server/src/**/__tests__/*.test.ts`
-- 集成测试：`server/tests/integration/*.test.ts`
-- 安全测试：`server/tests/security/*.test.ts`
-
-```typescript
-// 服务端测试示例
-import { describe, it, expect } from 'bun:test';
-import { myFunction } from '../utils/myFunction';
-
-describe('myFunction', () => {
-  it('应该返回正确结果', () => {
-    const result = myFunction('input');
-    expect(result).toBe('expected output');
-  });
-});
-```
-
-## 编写测试
-
-### 客户端测试
-
-1. **组件测试**：单独测试 React 组件
-2. **API 客户端测试**：测试 HTTP 客户端和 API 调用
-3. **工具函数测试**：测试辅助函数
-
-示例：
-```typescript
-import { describe, expect, it } from 'bun:test';
-import { apiClient } from '../api/client';
-
-describe('API Client', () => {
-  it('应该处理 API 错误', async () => {
-    const result = await apiClient.get('/nonexistent');
-    expect(result.error).toBeDefined();
-    expect(result.error?.status).toBe(404);
-  });
-});
-```
-
-### 服务端测试
-
-1. **服务测试**：测试服务中的业务逻辑
-2. **路由测试**：测试 API 端点
-3. **工具函数测试**：测试辅助函数
-
-使用数据库的示例：
-```typescript
-import { describe, it, expect, beforeEach } from 'bun:test';
-import { createMockDB } from '../../tests/fixtures';
-
-describe('FeedService', () => {
-  let db: any;
-
-  beforeEach(() => {
-    const mockDB = createMockDB();
-    db = mockDB.db;
-  });
-
-  it('应该创建 feed', async () => {
-    // 使用模拟数据库进行测试
-  });
-});
-```
-
-## 测试夹具
-
-服务端测试使用夹具来设置模拟数据：
-
-- `server/tests/fixtures/index.ts` - 模拟数据库和环境设置
-- `server/tests/test-api-client.ts` - 用于测试的类型安全 API 客户端
-
-## 覆盖率
-
-根目录命令会生成一份合并覆盖率报告：
-
-```bash
-# 全仓测试覆盖率
-bun run test:coverage
-```
-
-合并报告生成在 `coverage/`。若从客户端或服务端目录单独运行覆盖率命令，报告仍分别写入 `client/coverage/` 或 `server/coverage/`。
-
-## CI/CD 集成
-
-测试在以下情况自动运行：
-- 每次推送到 `main` 或 `trunk` 分支
-- 每个 Pull Request
-- 部署前（阻塞性）
-
-详细信息请参阅 [GitHub Actions 工作流](./deploy.mdx#github-actions-工作流)。
-
-## 最佳实践
-
-1. **为新功能编写测试**：每个新功能都应该包含测试
-2. **测试边界情况**：包括错误条件和边界情况的测试
-3. **使用描述性名称**：测试描述应该清楚说明正在测试什么
-4. **保持测试独立**：每个测试都应该能够独立运行
-5. **模拟外部依赖**：为外部 API 和服务使用模拟
-6. **统一运行器**：测试 API 只从 `bun:test` 导入，不要再添加 Vitest 或其他运行器
-
-## 故障排除
-
-### 客户端测试失败
-
-```bash
-# 通过标准客户端入口运行
-bun run test:client
-```
-
-### 服务端测试失败
-
-```bash
-# 确保你在 server 目录中
-cd server
+bun scripts/audit-source.mjs
+bun run check
+bun run build
+node scripts/check-docs-links.mjs
+bun scripts/check-cloudflare-limits.mjs
 bun test
 ```
 
-### 覆盖率未生成
+源码清单检查会统计文件并检查可解析的脚本。`bun run check` 运行服务端 TypeScript 和前端 Astro 检查，`bun run build` 打包 Worker、Pages 和 Rspress 文档。体积检查读取新生成的 `client/dist`，因此需要先构建。
 
-确保你在测试配置中配置了覆盖率报告器。
+只排查某个模块时可以指定测试文件。
 
-## 其他资源
+```bash
+bun test test/tier2-boundaries/proxy-media.test.ts
+bun test test/tier2-boundaries/public-indexes.test.ts
+bun test test/tier2-boundaries/cross-feature-auth-regression.test.ts
+bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
+```
 
-- [Bun 测试运行器](https://bun.sh/docs/cli/test)
-- [Testing Library](https://testing-library.com/docs/)
+## 浏览器回归
+
+- 使用本地测试账号验证管理员、普通用户和访客三种身份。检查退出后的页面、后退导航以及登录专属段落。
+- 发布测试博文、动态和相册。切换上传目标，在媒体库按存储位置核对记录，并检查评论权限、回复、点赞、置顶和删除。
+- 分别用桌面和移动视口检查菜单、调色盘、音乐播放状态、看板娘和相册预览。
+- 打开 `/rss.xml`、`/atom.xml` 和 `/sitemap-index.xml`。核对域名和 XML，并确认登录专属正文未出现在公开输出。
+
+模拟服务可以验证协议和应用逻辑。第三方授权、短信和邮件送达、实际对象存储与在线音乐可用性还需各平台的测试账号或测试资源。

@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
-import { hashPassword, verifyPassword, generateSalt, signToken } from "../core/auth";
+import { hashPassword, verifyPassword, generateSalt, signToken, managedAdminName, isManagedAdmin } from "../core/auth";
 import { verifyTurnstile } from "../core/turnstile";
 import { requireAuth } from "../core/middleware";
 import { registerWithSms, SmsError, smsHash, verifyRegistrationSms } from "../core/sms-registration";
@@ -21,9 +21,7 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
 
     // V10-P0-23: Require setup to be completed before allowing public user registration in production
     if (c.env.ENVIRONMENT === "production") {
-      const envAdminUsername = (c.env.ADMIN_USERNAME || (c.env.ADMIN_PASSWORD ? "admin" : "")).trim();
-      const hasEnvAdmin = Boolean(c.env.ADMIN_PASSWORD && envAdminUsername);
-      if (!hasEnvAdmin) {
+      if (!managedAdminName(c.env)) {
         const superadmin = await db.query.users.findFirst({
           where: eq(schema.users.role, "superadmin"),
           columns: { id: true },
@@ -68,10 +66,10 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
       "moderator",
       "mod",
     ];
-    const envAdminUser = (c.env.ADMIN_USERNAME || (c.env.ADMIN_PASSWORD ? "admin" : "")).trim();
+    const envAdminUser = managedAdminName(c.env) || c.env.ADMIN_USERNAME?.trim().toLowerCase();
     if (
       reservedUsernames.includes(username.trim().toLowerCase()) ||
-      (envAdminUser && username.trim().toLowerCase() === envAdminUser.toLowerCase())
+      (envAdminUser && (username.trim().toLowerCase() === envAdminUser || trimmedEmail.toLowerCase() === envAdminUser))
     ) {
       return c.json({ success: false, error: "This username is reserved by the system" }, 400);
     }
@@ -182,8 +180,7 @@ authRouter.get("/setup/status", async (c) => {
       where: eq(schema.setupState.id, 1),
     });
 
-    const envAdminUsername = (c.env.ADMIN_USERNAME || (c.env.ADMIN_PASSWORD ? "admin" : "")).trim();
-    const hasEnvAdmin = Boolean(c.env.ADMIN_PASSWORD && envAdminUsername);
+    const hasEnvAdmin = Boolean(managedAdminName(c.env));
     let state: "completed" | "uninitialized" | "broken" = "uninitialized";
     let needsSetup = true;
 
@@ -210,8 +207,11 @@ authRouter.get("/setup/status", async (c) => {
 });
 
 // Bootstrap initial superadmin (atomic claim, fail-closed production check, self-heals broken state: V10-P0-08)
-authRouter.post("/setup/admin", async (c) => {
+authRouter.post("/setup/admin", authAttemptBudget(10, 600), async (c) => {
   try {
+    if (managedAdminName(c.env)) {
+      return c.json({ success: false, error: "管理员已在部署配置中指定，请直接登录" }, 403);
+    }
     const db = getDb(c.env.DB);
     const body = await c.req.json();
     const { username, password, nickname, setupToken } = body;
@@ -366,8 +366,8 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
     const db = getDb(c.env.DB);
     const trimmedUsername = username.trim();
 
-    const envAdminUsername = (c.env.ADMIN_USERNAME || (c.env.ADMIN_PASSWORD ? "admin" : "")).trim();
-    const envAdminPassword = c.env.ADMIN_PASSWORD ? c.env.ADMIN_PASSWORD.trim() : "";
+    const envAdminUsername = managedAdminName(c.env);
+    const envAdminPassword = c.env.ADMIN_PASSWORD?.trim();
 
     let user = await db.query.users.findFirst({
       where: sql`lower(${schema.users.username}) = lower(${trimmedUsername}) OR (coalesce(${schema.users.email}, '') != '' AND lower(${schema.users.email}) = lower(${trimmedUsername}))`,
@@ -381,49 +381,42 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
       }
     }
 
-    const isEnvAdminMatch = Boolean(
-      envAdminPassword &&
-      envAdminUsername &&
-      (trimmedUsername.toLowerCase() === envAdminUsername.toLowerCase() ||
-        (user && user.username.toLowerCase() === envAdminUsername.toLowerCase())) &&
-      (password === c.env.ADMIN_PASSWORD || password === envAdminPassword)
-    );
-
-    if (isEnvAdminMatch) {
+    // Never attach deployment credentials to a similarly named reader account
+    // or an unrelated account reached through an email or telephone alias.
+    const managed = user ? isManagedAdmin(user, c.env) : trimmedUsername.toLowerCase() === envAdminUsername;
+    if (managed && envAdminPassword) {
+      if (password !== envAdminPassword && password !== c.env.ADMIN_PASSWORD) {
+        return c.json({ success: false, error: "Invalid username or password" }, 401);
+      }
       if (!user) {
-        // Auto-bootstrap superadmin user from environment secrets (V10 / Rin parity)
+        // Create the configured identity only once, including concurrent logins.
         const salt = generateSalt();
-        const passwordHash = await hashPassword(password, salt);
-        const inserted = await db
-          .insert(schema.users)
-          .values({
-            username: trimmedUsername,
-            nickname: trimmedUsername,
-            passwordHash,
-            salt,
-            role: "superadmin",
-            points: 100,
-            status: "active",
-            sessionVersion: 1,
-          })
-          .returning();
-        user = inserted[0];
-      } else {
-        // User exists: ensure superadmin role, active status, and sync password hash if needed
+        const passwordHash = await hashPassword(envAdminPassword, salt);
+        const created = await c.env.DB.prepare(
+          "INSERT INTO users (username, nickname, password_hash, salt, role, points, status, session_version) SELECT ?, ?, ?, ?, 'superadmin', 0, 'active', 1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower(?) OR lower(email)=lower(?)) RETURNING id"
+        ).bind(trimmedUsername, trimmedUsername, passwordHash, salt, trimmedUsername, trimmedUsername).first<{ id: number }>();
+        if (!created) return c.json({ success: false, error: "账号状态已更新，请重新登录" }, 409);
+        user = await db.query.users.findFirst({ where: eq(schema.users.id, created.id) });
+        if (!user) return c.json({ success: false, error: "账号初始化失败" }, 503);
+      } else if (user.status !== "active") {
+        return c.json({ success: false, error: "This account has been banned" }, 403);
+      } else if (!await verifyPassword(envAdminPassword, user.salt, user.passwordHash)) {
+        // Sync a rotated credential once. A normal login should leave the
+        // administrator's other sessions intact and avoid unnecessary D1 writes.
         const salt = generateSalt();
-        const passwordHash = await hashPassword(password, salt);
-        await db
+        const passwordHash = await hashPassword(envAdminPassword, salt);
+        const [updated] = await db
           .update(schema.users)
           .set({
-            role: "superadmin",
-            status: "active",
             passwordHash,
             salt,
+            sessionVersion: sql`${schema.users.sessionVersion} + 1`,
             updatedAt: new Date(),
           })
-          .where(eq(schema.users.id, user.id));
-        user.role = "superadmin";
-        user.status = "active";
+          .where(sql`${schema.users.id} = ${user.id} AND ${schema.users.sessionVersion} = ${user.sessionVersion} AND ${schema.users.role} = 'superadmin' AND ${schema.users.status} = 'active'`)
+          .returning();
+        if (!updated) return c.json({ success: false, error: "账号状态已更新，请重新登录" }, 409);
+        user = updated;
       }
 
       // Mark setup state as completed
@@ -471,7 +464,7 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
 
     const token = await signToken(
       { id: user.id, username: user.username, role: user.role, sessionVersion: user.sessionVersion },
-      c.env.JWT_SECRET
+      c.env.JWT_SECRET, c.env
     );
 
     const isLoopback = isLoopbackRequest(c);

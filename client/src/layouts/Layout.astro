@@ -55,13 +55,11 @@ let { title, banner, ogImage, description, lang, setOGTypeArticle, page } =
 const initialPage =
 	page ?? (pathsEqual(Astro.url.pathname, url("/")) ? "home" : undefined);
 
-// `Astro.url` in a static build does not inherit a `site` set through an
-// integration's `updateConfig()` — Astro snapshots the build origin in the
-// build constructor before the `astro:config:setup` hook runs. Derive the
-// absolute URL from `Astro.site` ourselves so og/twitter URLs stay correct.
-const canonicalUrl = Astro.site
-	? new URL(Astro.url.pathname + Astro.url.search, Astro.site)
-	: Astro.url;
+// Pages assigns a hostname at deploy time. Never share the build template's
+// hostname or visitor-specific query parameters in social metadata.
+const canonicalUrl = new URL(Astro.url);
+canonicalUrl.search = "";
+canonicalUrl.hash = "";
 const defaultSocialImage =
 	siteConfig.ogImage ||
 	siteConfig.banner.src.desktop[0] ||
@@ -144,6 +142,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		<meta charset="UTF-8" />
 		<meta name="description" content={description || pageTitle}>
 		<meta name="author" content={profileConfig.name}>
+		<link rel="canonical" href={canonicalUrl} />
 
 		<meta property="og:site_name" content={siteConfig.title}>
 		<meta property="og:url" content={canonicalUrl}>
@@ -238,8 +237,8 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 
 		<slot name="head"></slot>
 		<link rel="preload" href={url("/assets/images/furina-loading.svg")} as="image" type="image/svg+xml" fetchpriority="high" />
-		<link rel="alternate" type="application/rss+xml" title={profileConfig.name} href={`${Astro.site}rss.xml`}/>
-		<link rel="alternate" type="application/atom+xml" title={profileConfig.name} href={`${Astro.site}atom.xml`}/>
+		<link rel="alternate" type="application/rss+xml" title={siteConfig.title} href={new URL(url("rss.xml"), Astro.url)}/>
+		<link rel="alternate" type="application/atom+xml" title={siteConfig.title} href={new URL(url("atom.xml"), Astro.url)}/>
 	</head>
 	<body
 		class="min-h-screen transition"

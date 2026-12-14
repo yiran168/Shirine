@@ -1,46 +1,38 @@
 ---
 pageType: home
-
 hero:
-  tagline: Dynamic blog system based on Cloudflare
+  name: Shirine
+  tagline: A personal blog for stories, moments and photo albums
   image:
     src: /shirine-logo.png
+    alt: Shirine
   actions:
     - theme: brand
-      text: Quick Start
-      link: /guide/
+      text: Deploy Shirine
+      link: /en/guide/deploy.html
     - theme: alt
-      text: Github
+      text: Read the guide
+      link: /en/guide/
+    - theme: alt
+      text: GitHub
       link: https://github.com/yiran168/Shirine
 features:
-  - title: Blazing fast build speed
-    details: 30s build & deploy
-    icon: 🏃🏻
-  - title: All Cloudflare
-    details: Based on Cloudflare Workers + D1 + R2 + Pages
-    icon: ☁️
-  - title: Dynamic
-    details: No build for write, just write and edit real-time
-    icon: 🪶
-  - title: Type Safety
-    details: End-to-end type safety with TypeScript DTOs and API clients
-    icon: 🛡️
-  - title: Health check
-    details: Check your friends link every 20 minutes
-    icon: 🧐
-  - title: Hashtags
-    details: Free to use hashtags in your article
-    icon: 🏷️
-  - title: Comprehensive Testing
-    details: Full test coverage with Vitest & Bun test runner
-    icon: 🧪
-  - title: Modern API Client
-    details: Custom HTTP client replacing Eden for better type safety
-    icon: 🔌
-  - title: CI/CD Ready
-    details: GitHub Actions workflows for automated testing & deployment
-    icon: 🚀
-  - title: Internationalization
-    details: Support English, Simplified Chinese and Japanese
-    icon: ✈️
+  - title: Publish from the browser
+    details: Write Markdown, share a moment or add photos in the admin panel. Readers can refresh to see your changes.
+    icon: 📝
+  - title: Choose who can read
+    details: Reserve parts of a public article for signed-in readers or set passwords and points requirements on posts and albums.
+    icon: 🔐
+  - title: Start a conversation
+    details: Expand comments for replies, likes, emoji and images. Choose who can comment, then pin or remove messages in the admin panel.
+    icon: 💬
+  - title: Manage private media
+    details: Choose R2 or an S3-compatible bucket at upload time. Browse the files by storage location in the media library.
+    icon: 🖼️
+  - title: Choose sign-in methods
+    details: Offer email signup, optional phone registration or OAuth. Enable Turnstile for human verification.
+    icon: 👤
+  - title: Personalize the site
+    details: Adjust colors and glass effects, avatars, music and Live2D. The interface supports Simplified and Traditional Chinese, English and Japanese.
+    icon: 🎨
 ---

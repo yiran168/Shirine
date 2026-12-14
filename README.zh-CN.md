@@ -17,120 +17,39 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/yiran168/Shirine">官方文档</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://yiran168.github.io/Shirine/guide/">使用文档</a>
 </p>
 
----
+Shirine 是一个使用 Astro 7 和 Svelte 5 构建的个人博客，运行在 Cloudflare Pages、Workers、D1 和私有对象存储上。在 `/admin/` 写作和发布，刷新前台即可阅读。
 
-## 📖 项目简介
+## 主要功能
 
-**Shirine** 是一款专为二次元、开发者与创作者打造的高性能动态博客系统。
+- **内容发布**支持 Markdown 博文、动态、相册和独立页面。可以把文章中的一段设为登录可见，也可以为整篇文章或相册设置登录、密码和积分条件。
+- **原生评论**默认折叠，支持回复、点赞、表情和 HTTPS 图片。博文、动态、相册都能单独控制谁可评论，后台可以置顶或删除评论。
+- **媒体库**支持绑定的 R2 和多个私有 S3 兼容存储桶。在编辑器、站长名片和媒体库等上传位置都可以选择目标。Worker 通过同源短期签名链接提供文件。
+- **账号管理**支持邮箱注册、可选手机号注册、Turnstile 和 11 种第三方账号。头像菜单随访客、读者和管理员身份变化。
+- **博客外观**提供 50 张不同番剧角色头像、色相滑块、三种液态玻璃效果、Live2D 看板娘和同步的侧栏与悬浮音乐控件。界面支持简体中文、繁體中文、英语和日语。
 
-深度融合了 Google Material 3 Expressive (2025) 设计语言与强大的 Cloudflare Serverless 动态全栈架构，彻底终结了静态博客“发布一篇文章必须全量构建数分钟”的历史：在后台编辑发布，刷新前台立刻直呈！
+## 本地体验
 
----
+准备 Node.js 24 和 Bun，在项目根目录运行以下命令。
 
-## ✨ 核心特性
-
-- 🎨 **Material 3 Expressive 设计规范**：
-  - 100% 遵循 Google M3E 大圆角流体布局与层级阴影；
-  - HCT 动态色彩算法：调整单一主色相（0-360°）即可自动派生全站合规色阶；
-  - 丰富的 Markdown 扩展：提示框 (Admonition)、步骤容器 (Steps)、折叠面板、代码分组、Mermaid 架构图、KaTeX 数学公式、多媒体播放器。
-- ⚡ **毫秒级全动态响应（即写即看）**：
-  - 前端基于 Astro 7 SSR + Cloudflare Pages；
-  - 后端基于 Cloudflare Workers + Hono + Drizzle ORM，毫秒级冷启动；
-  - 数据持久化于 Cloudflare D1 分布式 SQLite 数据库，文件存储于 Cloudflare R2 对象存储；
-  - 后台发布博文、新建相册或发布动态日记，**前台刷新即刻可见**。
-- 🔒 **三级阅读权限与积分商城**：
-  - **公开 (Public)**：全网畅读；
-  - **登录专属 (Login Required)**：毛玻璃锁面 + 引导登录卡片；
-  - **积分解锁 (Points Required)**：博主自定义所需积分，读者通过每日签到积攒点数永久解锁，附带五彩纸屑粒子动画。
-- 🎁 **每日签到与积分奖励引擎**：
-  - **固定模式**：每日发放固定点数；
-  - **区间随机模式**：在 $[min, max]$ 闭区间内密码学随机抽奖，趣味性强；
-  - 记录连续签到天数与打卡历史。
-- 👤 **首位注册超级管理员机制**：
-  - 部署完成后，系统首位注册用户自动提拔为最高权限 `superadmin`。
-- 🖼️ **50 款精选二次元 WebP 预设头像**：
-  - 内置 50 款动漫头像（含缩略图与高清图），支持网格弹窗自由切换；
-  - 全局导航栏右上角圆形头像自适应三种状态：未登录（登录/注册）、普通用户（打卡/换头像/登出）、管理员（管理后台/换头像/登出）。
-- 🐱 **Pio Live2D 看板娘沙箱隔离**：
-  - 基于 Mizuki 看板娘引擎，使用 iframe 沙箱彻底隔离渲染环境，避免样式污染与脚本冲突；
-  - 后台独立配置前台访客与后台控制台的开启状态；前台右下角常驻悬浮折叠按钮。
-- 🛡️ **Cloudflare Turnstile 智能人机防护**：
-  - 后台一键开启并配置 Site Key / Secret Key，非侵入式防御恶意爆破。
-- 🌍 **完整国际化 (i18n)**：
-  - 前台、用户菜单及后台支持简体中文、繁体中文、英语、日语多语言切换。
-- 📡 **RSS 2.0 & Atom 1.0 全文订阅**：
-  - 智能权限过滤，保护会员与积分解锁内容不被公共源泄露。
-
----
-
-## 🚀 快速开始
-
-### 1. 克隆项目
 ```bash
-git clone https://github.com/yiran168/Shirine.git
-cd Shirine
+bun install --frozen-lockfile
+bun run db:migrate:local
+bun run dev:server
 ```
 
-### 2. 启动后端 (Server)
-```bash
-cd server
-npm install
-# 初始化本地 D1 数据库
-npx wrangler d1 execute DB --local --file=./src/db/schema.sql
-# 启动后端 API (端口 11498)
-npm run dev
-```
+保持后端运行，在第二个终端执行 `bun run dev:client`。打开[首页](http://127.0.0.1:4321/)和[管理后台](http://127.0.0.1:4321/admin/)，空库会显示管理员初始化向导。本地数据独立于 Cloudflare 正式环境。详见[本地开发](https://yiran168.github.io/Shirine/guide/development.html)和[测试指南](https://yiran168.github.io/Shirine/guide/testing.html)。
 
-### 3. 启动前端博客 (Client)
-```bash
-cd client
-npm install
-# 启动前端博客 (端口 4321)
-npm run dev
-```
+## 部署到 Cloudflare
 
-访问 `http://localhost:4321`，注册首个账户自动成为超级管理员，访问 `http://localhost:4321/admin` 进入管理后台！
+按[部署指南](https://yiran168.github.io/Shirine/guide/deploy.html)设置 GitHub Actions。新站可通过 `SETUP_TOKEN` 在 `/admin/` 创建首个管理员，也可以设置 `ADMIN_PASSWORD` 和可选的 `ADMIN_USERNAME`。公开注册只创建普通用户。
 
----
+**请使用博客专用的 R2 桶。** 部署工作流会关闭该桶的公开域名。已有站点请先[备份 D1 并核对部署目标](https://yiran168.github.io/Shirine/guide/migration.html)，保留原来的 `JWT_SECRET`，以便继续读取加密凭据。
 
-## ☁️ 一键免费部署到 Cloudflare
+[评论与存储](https://yiran168.github.io/Shirine/guide/comments-storage.html) · [第三方登录](https://yiran168.github.io/Shirine/guide/oauth.html) · [邮箱和 SMTP](https://yiran168.github.io/Shirine/guide/email.html) · [手机号注册](https://yiran168.github.io/Shirine/guide/sms.html)
 
-整套 Shirine 系统可在 Cloudflare 免费配额内完整运行：
+## 开源许可
 
-1. **后端服务**：
-   ```bash
-   cd server
-   wrangler d1 create shirine-db
-   wrangler r2 bucket create shirine-storage
-   # 在 wrangler.jsonc 中填入 database_id
-   wrangler d1 execute shirine-db --remote --file=./src/db/schema.sql
-   wrangler deploy
-   ```
-2. **前端博客**：
-   - 在 Cloudflare 控制台创建 Pages 项目，连接你的 GitHub 仓库；
-   - 根目录选择 `client`，构建命令 `npm run build`，输出目录 `dist`；
-   - 环境变量添加 `PUBLIC_API_URL: https://你的Workers域名/api`。
-3. **完成部署**：访问前端注册账号，立刻体验全新动态博客！
-
----
-
-## 📚 详细文档
-
-更多进阶指南请查阅官方文档：
-- [快速开始与部署指南](docs/guide/deploy.md)
-- [权限与积分系统设计](docs/guide/permissions.md)
-- [管理后台与即写即看](docs/guide/admin.md)
-- [Live2D 看板娘配置](docs/guide/live2d.md)
-- [Cloudflare Turnstile 配置](docs/guide/turnstile.md)
-- [REST API 接口文档](docs/guide/api.md)
-
----
-
-## 📄 开源许可证
-
-本项目采用 [MIT License](LICENSE) 开源许可证。
-
-头像与插画素材的来源和使用说明见 [头像素材清单](docs/maintenance/avatar-sources.md)，不包含在代码的 MIT 许可内。
+代码采用 [MIT 许可证](LICENSE)。头像和插画的权利归原作者所有，来源和使用说明见[头像素材清单](docs/maintenance/avatar-sources.md)。

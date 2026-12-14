@@ -12,11 +12,15 @@
 | --- | --- |
 | `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` | 部署 Cloudflare 资源和核验 R2 公共访问状态 |
 | `JWT_SECRET` | 新站使用至少 32 个随机字符，升级时保留原值 |
+| `ADMIN_USERNAME`、`ADMIN_PASSWORD` | 使用部署密钥管理超级管理员时填写。沿用现有超级管理员的用户名。密码轮换后需重新登录 |
+| `SETUP_TOKEN` | 未设置管理员密码的新站可用一次性安装密钥在 `/admin/` 初始化。已有站点无需再次初始化 |
 | `DB_NAME`、`D1_DATABASE_ID` | 已有站点指定原 D1 数据库，避免指向空库 |
 | `WORKER_NAME`、`PAGES_NAME`、`R2_BUCKET_NAME` | 已有站点沿用原资源名称，变量放在 Actions 的 Variables 中 |
 | `PUBLIC_API_URL` | 可选，独立后端的 HTTPS API 地址。默认采用同源代理和 Worker 服务绑定 |
 | `PUBLIC_R2_URL` | 可选，旧图片曾使用的域名，仅用于识别并转换旧链接 |
 | `CF_TURNSTILE_SECRET` | 可选，Turnstile 私钥。站点密钥和启用状态在后台设置 |
+
+升级到启用管理员会话校验的版本后，使用部署密码的站长需要重新登录一次。密钥管理的账号在部署配置中更改密码。普通账号和通过安装页创建的账号仍使用各自的数据库密码。若部署用户名与现有读者重名，请指定其他名称，系统会保留该读者的原有身份。
 
 ## 2. 核对媒体存储
 

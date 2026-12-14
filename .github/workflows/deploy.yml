@@ -6,16 +6,29 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+# Finish a running rollout before applying the next main revision.
+concurrency:
+  group: shirine-production
+  cancel-in-progress: false
+
 jobs:
   validate:
     name: Validate before publishing
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: oven-sh/setup-bun@v2
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun scripts/audit-source.mjs
       - run: bun run check
@@ -27,26 +40,26 @@ jobs:
     needs: validate
     name: Deploy Backend to Cloudflare Workers
     runs-on: ubuntu-latest
-    outputs:
-      api_url: ${{ steps.server_deploy.outputs.api_url }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
       - name: Deploy Backend
-        id: server_deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -56,6 +69,7 @@ jobs:
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           CF_TURNSTILE_SECRET: ${{ secrets.CF_TURNSTILE_SECRET }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME || vars.ADMIN_USERNAME }}
+          SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
           ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
           PUBLIC_R2_URL: ${{ secrets.PUBLIC_R2_URL || vars.PUBLIC_R2_URL }}
@@ -68,16 +82,19 @@ jobs:
     needs: deploy-server
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install Dependencies
         run: bun install --frozen-lockfile
@@ -87,7 +104,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUBLIC_API_URL: ${{ secrets.PUBLIC_API_URL || vars.PUBLIC_API_URL }}
-          API_URL: ${{ needs.deploy-server.outputs.api_url }}
           WORKER_NAME: ${{ vars.WORKER_NAME || 'shirine-server' }}
           PAGES_NAME: ${{ vars.PAGES_NAME || 'shirine' }}
         run: bun run deploy:client

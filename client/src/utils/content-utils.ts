@@ -570,20 +570,21 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 					cover: a.cover || "",
 					count: a.photoCount ?? 0,
 					photoCount: a.photoCount ?? 0,
+					draft: Boolean(a.draft),
 					permissionType: a.permissionType || "public",
 					requiredPoints: a.requiredPoints || 0,
 					isUnlocked: Boolean(a.isUnlocked),
 					protected: a.permissionType !== "public" || Boolean(a.requiresPassword),
 					requiresPassword: Boolean(a.requiresPassword),
 					passwordHint: a.passwordHint || undefined,
-						tags: Array.isArray(a.tags) ? a.tags : [],
-						layout: a.layout || "masonry",
-						columns: a.columns || 3,
-						date: a.date || (a.createdAt ? new Date(a.createdAt).toISOString().slice(0, 10) : ""),
-					}));
-				}
+					tags: Array.isArray(a.tags) ? a.tags : [],
+					layout: a.layout || "masonry",
+					columns: a.columns || 3,
+					date: a.date || (a.createdAt ? new Date(a.createdAt).toISOString().slice(0, 10) : ""),
+				}));
 			}
-		} catch {}
+		}
+	} catch {}
 
 	let localAlbums: any[] = [];
 	if (!apiConnected) {
@@ -600,7 +601,8 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 
 
 
-function getRawSiteConfigData(request?: Request): Promise<any> {
+// Shared by the layout and feature pages, always scoped to this SSR request.
+export function getRawSiteConfigData(request?: Request): Promise<any> {
 	return contentCache.get(request, "getRawSiteConfigData", () => getRawSiteConfigDataUncached(request));
 }
 
@@ -609,7 +611,7 @@ async function getRawSiteConfigDataUncached(request?: Request): Promise<any> {
 		const res = await fetchApi("/config/site", request);
 		if (res && res.ok) {
 			const json = await res.json();
-			return json.data || json.site || json.config || null;
+			return json.success === false ? null : json.data || json.config || json.site || null;
 		}
 	} catch {}
 	return null;
@@ -689,7 +691,8 @@ export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
 	if (siteCfg) {
 		return {
 			name: siteCfg.title || siteCfg.name || defaultInfo.name,
-			url: siteCfg.site || defaultInfo.url,
+			url: (typeof siteCfg.site === "string" ? siteCfg.site : siteCfg.site?.site)
+				|| (request ? new URL(request.url).origin : defaultInfo.url),
 			avatar: siteCfg.avatar || siteCfg.profile?.avatar || defaultInfo.avatar,
 			desc: siteCfg.bio || siteCfg.profile?.bio || siteCfg.subtitle || defaultInfo.desc,
 		};
@@ -697,7 +700,7 @@ export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
 	return defaultInfo;
 }
 
-export async function getNavigationPages(request: Request): Promise<NavigationPage[]> {
+export async function getNavigationPages(request?: Request): Promise<NavigationPage[]> {
 	try {
 		const response = await fetchApi("/pages?view=navigation", request);
 		if (!response?.ok) return [];

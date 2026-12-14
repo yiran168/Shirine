@@ -41,6 +41,7 @@ const CF_ACCOUNT_ID = getEnv("CLOUDFLARE_ACCOUNT_ID", getEnv("CF_ACCOUNT_ID", ""
 const WORKER_SECRET_KEYS = [
   "JWT_SECRET",
   "CF_TURNSTILE_SECRET",
+  "SETUP_TOKEN",
   "ADMIN_USERNAME",
   "ADMIN_PASSWORD",
   "ALLOWED_ORIGINS",
@@ -393,8 +394,6 @@ export async function migrateDatabase(): Promise<void> {
   console.log("✅ Default hue migration checked.");
 }
 
-let detectedWorkerApiUrl = "";
-
 // 3. Deploy Backend Worker
 export async function deployServer(): Promise<void> {
   console.log(`\n⚡ [3/4] Deploying Backend Worker to Cloudflare Workers...`);
@@ -417,31 +416,39 @@ export async function deployServer(): Promise<void> {
   }
 
   console.log(`✅ Backend Worker deployed successfully!`);
-  if (deployRes.stdout) {
-    const cleanStdout = deployRes.stdout.replace(/\u001b\[[0-9;]*m/g, "");
-    const match = cleanStdout.match(/https:\/\/[a-zA-Z0-9_\-\.]+\.workers\.dev/);
-    if (match) {
-      detectedWorkerApiUrl = `${match[0]}/api`;
-      console.log(`📡 Auto-detected backend Worker API endpoint: ${detectedWorkerApiUrl}`);
-      if (process.env.GITHUB_OUTPUT) {
-        try {
-          const { appendFileSync } = await import("node:fs");
-          appendFileSync(process.env.GITHUB_OUTPUT, `api_url=${detectedWorkerApiUrl}\n`);
-        } catch {}
-      }
-    }
-  }
 
   // Synchronize production secrets after the Worker has been created.
   await syncWorkerSecrets(WORKER_NAME);
 }
 
+// The Pages /api route prefers the service binding. Only explicitly configured
+// public API endpoints may be embedded in a client build.
+export function publicApiEndpoint(value: string): string {
+  const raw = value.trim();
+  if (!raw || raw === "/api" || raw === "/api/") return "";
+  const invalid = new Error("PUBLIC_API_URL must be a public HTTPS API URL without credentials, query or fragment.");
+  let url: URL;
+  try { url = new URL(raw); } catch { throw invalid; }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash ||
+      /[\s\\?#]/.test(raw)) throw invalid;
+  return url.href.replace(/\/+$/, "");
+}
+
+export function clientBuildEnvironment(source: Record<string, string | undefined>, publicApi: string) {
+  const env = { ...source };
+  for (const key of [...WORKER_SECRET_KEYS, "CLOUDFLARE_API_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID",
+    "CF_ACCOUNT_ID", "D1_DATABASE_ID", "PUBLIC_R2_URL", "MANAGED_R2_ORIGIN", "API_URL", "GITHUB_TOKEN", "GH_TOKEN"]) {
+    delete env[key];
+  }
+  return { ...env, NODE_ENV: "production", ASTRO_TELEMETRY_DISABLED: "1", PUBLIC_API_URL: publicApiEndpoint(publicApi) };
+}
+
 // 4. Deploy Frontend Client (Cloudflare Pages)
 export async function deployClient(): Promise<void> {
-  const effectiveApiUrl = PUBLIC_API_URL || process.env.API_URL || detectedWorkerApiUrl;
+  const buildEnv = clientBuildEnvironment(process.env, PUBLIC_API_URL);
   console.log(`\n🌐 [4/4] Building and Deploying Frontend to Cloudflare Pages...`);
   console.log(`   • Project Name:   ${PAGES_NAME}`);
-  console.log(`   • PUBLIC_API_URL: ${effectiveApiUrl || "(relative /api fallback)"}`);
+  console.log(`   • API: ${buildEnv.PUBLIC_API_URL ? "service binding with HTTPS fallback" : "same-origin service binding"}`);
 
   checkCredentials(false);
 
@@ -449,12 +456,7 @@ export async function deployClient(): Promise<void> {
   console.log(`🔨 Building client Astro project...`);
   const buildProc = Bun.spawnSync([bunExec, "run", "build"], {
     cwd: clientDir,
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      ASTRO_TELEMETRY_DISABLED: "1",
-      PUBLIC_API_URL: effectiveApiUrl,
-    },
+    env: buildEnv,
     stdout: "inherit",
     stderr: "inherit",
   });
@@ -467,19 +469,8 @@ export async function deployClient(): Promise<void> {
   const limits = Bun.spawnSync([bunExec, path.join(rootDir, "scripts/check-cloudflare-limits.mjs")], { stdout: "inherit", stderr: "inherit" });
   if (limits.exitCode !== 0) throw new Error("Cloudflare size validation failed; deployment stopped");
 
-  // 1. Generate Cloudflare Pages native edge _redirects rule if external API URL is available
-  if (effectiveApiUrl && effectiveApiUrl.startsWith("http")) {
-    const cleanEffective = effectiveApiUrl.replace(/\/+$/, "");
-    const targetBase = cleanEffective.endsWith("/api") ? cleanEffective : `${cleanEffective}/api`;
-    const redirectsPath = path.join(clientDir, "dist", "_redirects");
-    const redirectRule = `/api/* ${targetBase}/:splat 200\n`;
-    try {
-      writeFileSync(redirectsPath, redirectRule, "utf-8");
-      console.log(`📝 Generated Cloudflare Pages edge proxy rule in dist/_redirects -> ${targetBase}`);
-    } catch {}
-  }
-
-  // 2. Ensure client/wrangler.toml has service binding to WORKER_NAME
+  // Pages _redirects cannot proxy external domains. The server-side /api
+  // route handles the optional HTTP fallback and preserves signed media paths.
   const clientWranglerPath = path.join(clientDir, "wrangler.toml");
   if (existsSync(clientWranglerPath)) {
     let clientWrangler = readFileSync(clientWranglerPath, "utf-8");

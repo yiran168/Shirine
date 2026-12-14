@@ -8,6 +8,95 @@ afterEach(() => { env.close(); setSystemTime(); });
 const json = (body: unknown, cookie = ""): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify(body) });
 const timezone = (zone: string) => env.d1.sqlite.query("INSERT INTO site_configs (key,value) VALUES ('site',?)").run(JSON.stringify({ timeZone: zone }));
 
+const login = (username: string, password: string) => env.requestJson("/api/auth/login", json({ username, password }));
+const me = (cookie: string) => env.requestJson("/api/auth/me", { headers: { Cookie: cookie } });
+const session = (result: { headers: Headers }) => result.headers.get("set-cookie")!.split(";")[0];
+
+test("rotating the managed password invalidates only that administrator's old sessions and credentials", async () => {
+  const admin = await env.createSuperadmin("ops", "old-local-password");
+  const reader = await env.createUser("ordinary_reader");
+  const other = await env.createSuperadmin("other_account");
+  env.env.ADMIN_USERNAME = "OPS";
+  env.env.ADMIN_PASSWORD = "old-local-password";
+  await env.d1.prepare("UPDATE users SET email=? WHERE id=?").bind("ops@example.org", admin.id).run();
+  const first = await login("ops@example.org", "old-local-password");
+  expect(first.status).toBe(200);
+  const cookie = session(first);
+  expect((await me(admin.cookie)).status).toBe(401);
+  expect((await me(cookie)).status).toBe(200);
+  expect((await login("OPS", "old-local-password")).status).toBe(200);
+  expect((await me(cookie)).status).toBe(200);
+  expect((await env.requestJson("/api/user/profile", {
+    ...json({ oldPassword: "old-local-password", newPassword: "new-local-password" }, cookie), method: "PUT",
+  })).status).toBe(409);
+  env.env.ADMIN_PASSWORD = "new-deployment-password";
+  expect((await me(cookie)).status).toBe(401);
+  expect((await login("ops", "old-local-password")).status).toBe(401);
+  expect((await login("ops@example.org", "old-local-password")).status).toBe(401);
+  const current = await login("ops@example.org", "new-deployment-password");
+  expect(current.status).toBe(200);
+  expect((await me(session(current))).status).toBe(200);
+  expect((await me(reader.cookie)).status).toBe(200);
+  expect((await me(other.cookie)).status).toBe(200);
+  const version = () => env.d1.sqlite.query("SELECT session_version AS v FROM users WHERE id=?").get(admin.id);
+  expect(version()).toEqual({ v: 2 });
+  expect((await login("ops", "new-deployment-password")).status).toBe(200);
+  expect(version()).toEqual({ v: 2 });
+  expect((await me(session(current))).status).toBe(200);
+  delete env.env.ADMIN_PASSWORD;
+  expect((await me(session(current))).status).toBe(401);
+  expect((await me(admin.cookie)).status).toBe(401);
+  expect((await login("ops", "new-deployment-password")).status).toBe(200);
+});
+
+test("a name or alias collision never promotes a reader, restores a banned user or overwrites their credential", async () => {
+  const reader = await env.createUser("local_owner", "ordinary-password");
+  await env.d1.prepare("UPDATE users SET email=? WHERE id=?").bind("reader@example.org", reader.id).run();
+  env.env.ADMIN_PASSWORD = "deployment-password";
+  for (const name of ["LOCAL_OWNER", "reader@example.org"]) {
+    env.env.ADMIN_USERNAME = name;
+    expect((await login(name, "deployment-password")).status).toBe(401);
+    expect((await login(name, "ordinary-password")).data.user.role).toBe("user");
+    expect((await me(reader.cookie)).data.user.role).toBe("user");
+  }
+  await env.d1.prepare("UPDATE users SET status='banned' WHERE id=?").bind(reader.id).run();
+  expect((await login("reader@example.org", "deployment-password")).status).toBe(403);
+  expect((await me(reader.cookie)).status).toBe(401);
+});
+
+test("only one identity is bootstrapped by simultaneous first administrator logins", async () => {
+  env.env.ADMIN_USERNAME = "Initial_Admin";
+  env.env.ADMIN_PASSWORD = "deployment-password";
+  const attempts = await Promise.all(["initial_admin", "INITIAL_ADMIN"].map(name => login(name, "deployment-password")));
+  expect(attempts.every(r => [200, 409].includes(r.status))).toBe(true);
+  const authenticated = attempts.filter(r => r.status === 200);
+  expect(authenticated.length).toBeGreaterThan(0);
+  expect(new Set(authenticated.map(r => r.data.user.id)).size).toBe(1);
+  expect(env.d1.sqlite.query("SELECT count(*) AS n FROM users WHERE role='superadmin'").get()).toEqual({ n: 1 });
+  expect((await me(session(authenticated[0]))).data.user.role).toBe("superadmin");
+  expect((await env.requestJson("/api/user/checkin", json({}, session(authenticated[0])))).status).toBe(403);
+});
+
+test("production setup requires its separate token and never promotes the first public registration", async () => {
+  env.env.ENVIRONMENT = "production";
+  env.env.SETUP_TOKEN = "temporary-installation-authorization";
+  const registration = () => env.requestJson("/api/auth/register", json({
+    username: "first_reader", email: "reader@example.org", password: "reader-only-password",
+  }));
+  const setup = (setupToken: string) => env.requestJson("/api/auth/setup/admin", json({
+    username: "site_owner", password: "installation-password", setupToken,
+  }));
+  expect((await registration()).status).toBe(403);
+  expect((await setup("wrong")).status).toBe(403);
+  env.env.ADMIN_PASSWORD = "deployment-password";
+  expect((await setup(env.env.SETUP_TOKEN)).status).toBe(403);
+  delete env.env.ADMIN_PASSWORD;
+  const created = await setup(env.env.SETUP_TOKEN);
+  expect(created.data.user.role).toBe("superadmin");
+  expect((await setup(env.env.SETUP_TOKEN)).status).toBe(403);
+  expect((await registration()).data.user.role).toBe("user");
+});
+
 test("a valid long registration email remains usable as a login identifier", async () => {
   const email = `${"a".repeat(60)}@example.com`;
   const registration = await env.requestJson("/api/auth/register", json({ username: "long_email", email, password: "password123" }));

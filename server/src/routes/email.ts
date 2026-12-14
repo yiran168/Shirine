@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
+import { managedAdminName } from "../core/auth";
 import { verifyTurnstile } from "../core/turnstile";
 import { digest, randomValue } from "../core/oauth-config";
 import { emailProviders, normalizeEmail, readEmailConfig, writeEmailConfig, type EmailConfig } from "../core/email-config";
@@ -51,7 +52,7 @@ emailRouter.post("/send",async c=>{
   try{
     const config=await readEmailConfig(c.env);
     if(!config.enabled) throw new SmsError("邮箱验证码未开启",403);
-    if(c.env.ENVIRONMENT==="production" && !c.env.ADMIN_PASSWORD && !await c.env.DB.prepare("SELECT id FROM users WHERE role='superadmin' LIMIT 1").first()) throw new SmsError("请先完成站点初始化",403);
+    if(c.env.ENVIRONMENT==="production" && !managedAdminName(c.env) && !await c.env.DB.prepare("SELECT id FROM users WHERE role='superadmin' LIMIT 1").first()) throw new SmsError("请先完成站点初始化",403);
     const body=await c.req.json();
     let email:string;try{email=normalizeEmail(body.email);}catch{throw new SmsError("请输入有效邮箱地址");}
     const now=Math.floor(Date.now()/1000),ip=await smsHash(c.env,"ip",c.req.header("CF-Connecting-IP")||"local");

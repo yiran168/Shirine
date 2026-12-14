@@ -1,5 +1,5 @@
-import { SignJWT, jwtVerify } from "jose";
-import type { UserPayload } from "../types";
+import { SignJWT, jwtVerify, decodeProtectedHeader } from "jose";
+import type { Env, UserPayload } from "../types";
 
 /**
  * PBKDF2-HMAC-SHA256 password hashing with 100,000 iterations using native Web Crypto API.
@@ -52,15 +52,37 @@ export function generateSalt(): string {
     .join("");
 }
 
-export async function signToken(payload: UserPayload, secret: string): Promise<string> {
-  const secretKey = new TextEncoder().encode(secret);
+type AdminConfig = Pick<Env, "ADMIN_USERNAME" | "ADMIN_PASSWORD">;
+export function managedAdminName(env?: AdminConfig): string {
+  return env?.ADMIN_PASSWORD?.trim() ? (env.ADMIN_USERNAME?.trim() || "admin").toLowerCase() : "";
+}
+
+export function isManagedAdmin(user: Pick<UserPayload, "username" | "role">, env?: AdminConfig): boolean {
+  const name = managedAdminName(env);
+  return !!name && user.role === "superadmin" && user.username.toLowerCase() === name;
+}
+
+// Bind only the configured administrator's cookie to the current deployment
+// credential. A rotation invalidates it immediately, without changing JWT_SECRET
+// (which also protects storage credentials) or signing every visitor out.
+async function sessionKey(secret: string, admin?: AdminConfig) {
+  const encoder = new TextEncoder();
+  if (!admin) return encoder.encode(secret);
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const context = JSON.stringify(["shirine-managed-admin-v1", managedAdminName(admin), admin.ADMIN_PASSWORD?.trim()]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(context)));
+}
+
+export async function signToken(payload: UserPayload, secret: string, env?: AdminConfig): Promise<string> {
+  const managed = isManagedAdmin(payload, env);
+  const secretKey = await sessionKey(secret, managed ? env : undefined);
   return await new SignJWT({
     id: payload.id,
     username: payload.username,
     role: payload.role,
     sessionVersion: payload.sessionVersion ?? 1,
   })
-    .setProtectedHeader({ alg: "HS256" })
+    .setProtectedHeader(managed ? { alg: "HS256", kid: "managed-admin" } : { alg: "HS256" })
     .setIssuer("shirine-auth")
     .setAudience("shirine-client")
     .setJti(crypto.randomUUID())
@@ -69,28 +91,35 @@ export async function signToken(payload: UserPayload, secret: string): Promise<s
     .sign(secretKey);
 }
 
-export async function verifyToken(token: string, secret: string): Promise<UserPayload | null> {
+export async function verifyToken(token: string, secret: string, env?: AdminConfig): Promise<UserPayload | null> {
   try {
-    const secretKey = new TextEncoder().encode(secret);
+    const { kid } = decodeProtectedHeader(token);
+    if (kid !== undefined && kid !== "managed-admin") return null;
+    const managed = kid === "managed-admin";
+    if (managed && !managedAdminName(env)) return null;
+    const secretKey = await sessionKey(secret, managed ? env : undefined);
     const { payload } = await jwtVerify(token, secretKey, {
+      algorithms: ["HS256"],
       issuer: "shirine-auth",
       audience: "shirine-client",
     });
 
     if (!payload.jti || typeof payload.jti !== "string") return null;
+    if (typeof payload.username !== "string" || !payload.username || !Number.isSafeInteger(payload.id)) return null;
     if (typeof payload.sessionVersion !== "number") return null;
 
     const role =
       payload.role === "superadmin" || payload.role === "admin"
         ? (payload.role as "superadmin" | "admin")
         : "user";
-    return {
+    const user: UserPayload = {
       id: Number(payload.id),
-      username: String(payload.username),
+      username: payload.username,
       role,
       sessionVersion: payload.sessionVersion,
       jti: payload.jti,
     };
+    return managed === isManagedAdmin(user, env) ? user : null;
   } catch {
     return null;
   }

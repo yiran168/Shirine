@@ -1,37 +1,20 @@
 import type { APIContext, APIRoute } from "astro";
-import { getSortedPosts } from "@utils/content-utils";
-import { isEncryptedPost } from "@utils/post-encryption";
-import { generateLlmsTxt } from "@utils/llms-utils";
-import { llmsConfig, profileConfig, siteConfig } from "@/config";
+import { getSortedPostsList } from "@utils/content-utils";
+import { includeInTextIndex, generateLlmsTxt } from "@utils/llms-utils";
+import { llmsConfig } from "@/config";
+import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
 export const GET: APIRoute = async (context: APIContext) => {
 	if (!llmsConfig.enable) {
 		return new Response("Not Found", { status: 404 });
 	}
 
-	const siteUrl = (context.site?.href ?? siteConfig.site ?? "https://shirine.mysqil.com").replace(/\/$/, "");
-	const allPosts = await getSortedPosts();
+	const siteUrl = context.url.origin;
+	const [allPosts, { site: siteConfig, profile: profileConfig }] = await Promise.all([
+		getSortedPostsList(), getDynamicSiteConfig(context.request),
+	]);
 
-	// 严格安全与隐私过滤：排除加密文章、草稿、受保护文章以及黑名单标签/分类
-	const publicPosts = allPosts.filter((post) => {
-		if (isEncryptedPost(post.data)) return false;
-		if ((post.data as any).permissionType && (post.data as any).permissionType !== "public") return false;
-		if (post.data.draft) return false;
-		if (
-			llmsConfig.excludeTags?.length &&
-			post.data.tags?.some((t) => llmsConfig.excludeTags?.includes(t))
-		) {
-			return false;
-		}
-		if (
-			llmsConfig.excludeCategories?.length &&
-			post.data.category &&
-			llmsConfig.excludeCategories.includes(post.data.category)
-		) {
-			return false;
-		}
-		return true;
-	});
+	const publicPosts = allPosts.filter((post) => includeInTextIndex(post, llmsConfig));
 
 	const siteSummary =
 		llmsConfig.siteSummary ||

@@ -10,14 +10,63 @@ const deployScriptPath = path.join(rootDir, "scripts/deploy.ts");
 const wranglerJsoncPath = path.join(rootDir, "server/wrangler.jsonc");
 const schemaSqlPath = path.join(rootDir, "server/src/db/schema.sql");
 
-describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () => {
-  it("verifies .github/workflows/deploy.yml has exact parity with Rin and robust environment wiring", () => {
+describe("Tier 4 - Scenario: Shirine deployment workflows", () => {
+  it("checks immutable action revisions, least privilege and matching toolchains across workflows", () => {
+    for (const file of ["ci", "deploy", "docs"]) {
+      const workflow = Bun.YAML.parse(readFileSync(path.join(rootDir, ".github/workflows", file + ".yml"), "utf8"));
+      expect(workflow.permissions).toEqual({ contents: file === "docs" ? "write" : "read" });
+      for (const job of Object.values(workflow.jobs) as any[]) {
+        const steps = job.steps.filter((s: any) => s.uses);
+        for (const step of steps) expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[a-f\d]{40}$/);
+        const action = (name: string) => steps.find((s: any) => s.uses.startsWith(name + "@"));
+        expect(action("actions/checkout")?.with?.["persist-credentials"]).toBe(false);
+        expect(action("actions/setup-node")?.with).toMatchObject({ "node-version": 24, "package-manager-cache": false });
+        expect(action("oven-sh/setup-bun")?.with?.["bun-version"]).toMatch(/^\d+\.\d+\.\d+$/);
+      }
+      if (file === "deploy") {
+        expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+        expect(workflow.jobs["deploy-server"].needs).toBe("validate");
+        expect(workflow.jobs["deploy-client"].needs).toBe("deploy-server");
+      } else {
+        const steps = (Object.values(workflow.jobs)[0] as any).steps;
+        const build = steps.findIndex((s: any) => s.run === "bun run build");
+        const checkLinks = steps.findIndex((s: any) => s.run === "node scripts/check-docs-links.mjs");
+        expect(build).toBeGreaterThan(-1);
+        expect(checkLinks).toBeGreaterThan(build);
+        if (file === "docs") {
+          const publish = steps.findIndex((s: any) => s.uses?.startsWith("peaceiris/actions-gh-pages@"));
+          expect(publish).toBeGreaterThan(checkLinks);
+        }
+      }
+    }
+  });
+
+  it("keeps Worker secrets and deployment credentials out of the client build", async () => {
+    const { clientBuildEnvironment, publicApiEndpoint } = await import("../../scripts/deploy");
+    const keys = ["JWT_SECRET", "SETUP_TOKEN", "ADMIN_PASSWORD", "ADMIN_USERNAME", "PUBLIC_R2_URL",
+      "CF_TURNSTILE_SECRET", "CLOUDFLARE_API_TOKEN", "CF_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "CF_ACCOUNT_ID",
+      "ALLOWED_ORIGINS", "MANAGED_R2_ORIGIN", "D1_DATABASE_ID", "API_URL", "GITHUB_TOKEN", "GH_TOKEN"];
+    const source = { ...Object.fromEntries(keys.map(key => [key, "private"])), PATH: "tools", TEMP: "local" };
+    expect(clientBuildEnvironment(source, "/api")).toEqual({
+      PATH: "tools", TEMP: "local", NODE_ENV: "production", ASTRO_TELEMETRY_DISABLED: "1", PUBLIC_API_URL: "",
+    });
+    expect(source.CLOUDFLARE_API_TOKEN).toBe("private");
+    expect(publicApiEndpoint("https://backend.example.org/api/")).toBe("https://backend.example.org/api");
+    for (const invalid of ["http://backend.example.org", "https://name:pass@backend.example.org",
+      "https://backend.example.org?token=private", "https://backend.example.org/#secret", "wrong"]) {
+      expect(() => publicApiEndpoint(invalid)).toThrow("PUBLIC_API_URL");
+    }
+    const deploy = readFileSync(deployScriptPath, "utf8");
+    expect(deploy).not.toContain("GITHUB_OUTPUT");
+    expect(deploy).not.toContain("writeFileSync(redirectsPath");
+    expect(readFileSync(path.join(rootDir, "client/wrangler.toml"), "utf8")).toContain('binding = "SHIRINE_SERVER"');
+  });
+
+  it("verifies required Cloudflare resource bindings and environment wiring", () => {
     expect(existsSync(deployYmlPath)).toBe(true);
     const yml = readFileSync(deployYmlPath, "utf-8");
 
-    // Must use bun setup and checkout v4
-    expect(yml).toContain("actions/checkout@v4");
-    expect(yml).toContain("oven-sh/setup-bun@v2");
+    expect(yml).not.toContain("outputs.api_url");
     expect(yml).toContain("bun install");
 
     // deploy-server job configuration
@@ -32,6 +81,7 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     expect(yml).toContain("JWT_SECRET: ${{ secrets.JWT_SECRET }}");
     expect(yml).toContain("CF_TURNSTILE_SECRET: ${{ secrets.CF_TURNSTILE_SECRET }}");
     expect(yml).toContain("ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}");
+    expect(yml).toContain("SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}");
     expect(yml).toContain("ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}");
     expect(yml).toContain("D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID || vars.D1_DATABASE_ID }}");
 
@@ -154,12 +204,13 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     }
   });
 
-  it("collects worker secrets adhering to Rin parity and filters empty/default keys", async () => {
+  it("collects worker secrets and filters empty/default keys", async () => {
     const { collectWorkerSecrets } = await import("../../scripts/deploy");
     const mockEnv = {
       JWT_SECRET: "test-jwt-secret-xyz-12345",
       CF_TURNSTILE_SECRET: "0x4AAAAAAABBBBBBBB",
       ADMIN_PASSWORD: "super-secure-admin-pass",
+      SETUP_TOKEN: "local-setup-token",
       ALLOWED_ORIGINS: "https://shirine.pages.dev",
       IRRELEVANT_VAR: "ignored",
     };
@@ -168,6 +219,7 @@ describe("Tier 4 - Scenario: Cloudflare Deployment Workflow & Rin Parity", () =>
     expect(secrets.JWT_SECRET).toBe("test-jwt-secret-xyz-12345");
     expect(secrets.CF_TURNSTILE_SECRET).toBe("0x4AAAAAAABBBBBBBB");
     expect(secrets.ADMIN_PASSWORD).toBe("super-secure-admin-pass");
+    expect(secrets.SETUP_TOKEN).toBe("local-setup-token");
     expect(secrets.ALLOWED_ORIGINS).toBe("https://shirine.pages.dev");
     expect((secrets as any).IRRELEVANT_VAR).toBeUndefined();
 

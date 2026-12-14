@@ -12,7 +12,7 @@ export const configRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 // Default Site Configs (Material 3 Expressive Dynamic Theme)
 export const defaultSiteConfig = {
   site: {
-    site: "https://shirine.pages.dev",
+    site: "",
     base: "/",
     title: "Shirine",
     subtitle: "A Material 3 Expressive dynamic blog",
@@ -700,7 +700,15 @@ configRouter.get("/site", async (c) => {
       } catch {}
     }
 
-    const flatSite = (merged as any).site || {};
+    // Upgrade the previous template address without rewriting stored settings.
+    // A service-binding request can have an internal hostname, so SSR uses the
+    // frontend request URL to construct public links.
+    const flatSite = { ...((merged as any).site || {}) };
+    if (!flatSite.site || /^https:\/\/shirine\.(?:pages\.dev|mysqil\.com)\/?$/i.test(flatSite.site)) {
+      const requestUrl = new URL(c.req.url);
+      flatSite.site = requestUrl.hostname === "shirine-internal" ? "" : requestUrl.origin;
+    }
+    merged.site = flatSite;
     const r2Row = rows.find(row => row.key === "publicR2Url");
     let customPublicR2Url = "";
     if (r2Row && r2Row.value !== undefined && r2Row.value !== null) {

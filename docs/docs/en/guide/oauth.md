@@ -30,7 +30,7 @@ Callbacks follow `https://blog.example.com/api/auth/oauth/PROVIDER/callback`.
 | `feishu` | App ID / App Secret, redirect URL, published version and eligible users. Enterprise custom apps are restricted to their configured availability. | [Feishu authorization](https://open.feishu.cn/document/common-capabilities/sso/api/obtain-oauth-code) |
 | `gitlab` | GitLab.com confidential application ID / Secret, `openid profile` scopes and Redirect URI. Self-hosted servers are not supported. | [GitLab OIDC](https://docs.gitlab.com/integration/openid_connect_provider/) |
 
-See the [detailed Chinese setup guide](../../zh/guide/oauth) for platform-specific steps and troubleshooting.
+See the [detailed Chinese setup guide](https://yiran168.github.io/Shirine/guide/oauth.html) for platform-specific steps and troubleshooting.
 
 ## Turnstile and account security
 

@@ -274,7 +274,7 @@ const jsonLd = {
 	author: {
 		"@type": "Person",
 		name: profileConfig.name,
-		url: Astro.site,
+		url: new URL("/", Astro.url).href,
 	},
 	datePublished: entry.data.publishedAt
 		? publishedInstant.toISOString()
