@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-4841135e8305.868bde23e8.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-4841135e8305.d968332da3.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.defc04648c.js"></script>
+<script defer src="/Shirine/static/js/index.90f7c2fecf.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/comments-storage.html">
@@ -50,6 +50,8 @@
 <li>选择默认上传桶并保存。博文与独立页面的正文插图、封面、动态、相册、横幅、头像及音乐的上传控件旁都有<strong>上传到</strong>选择框，可临时选择任一已启用的桶。当前后台会话中的选择保持同步，不会修改全站默认值。批量上传始终使用开始时选择的桶。</li>
 <li>进入媒体库，使用<strong>查看与上传到</strong>切换存储桶。停用上传的桶仍可查看历史文件。若所选桶不可用，上传会停止并提示重新选择，不会自动写入其他桶。</li>
 </ol>
+<p>批量上传会显示当前文件和进度。部分失败时，回到原来的存储桶点<strong>只重试失败项</strong>，已成功的文件不会再次上传。待重试文件只保留在当前页面内存中，刷新或退出后需重新选择。网络中断时建议先刷新列表，确认文件是否已经写入。</p>
+<p><strong>同步预设至存储桶</strong>会上传内置的音频和图片。同步前请等待列表完整加载。再次同步时，系统会根据当前桶内由 Shirine 生成的对象名和大小跳过已有副本。同步不会改变已发布内容的地址。</p>
 
 
 
