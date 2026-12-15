@@ -284,7 +284,12 @@ export const adminApi = {
 // -------------------------------------------------------------
 export const mediaApi = {
   list: (cursor?: string, signal?: AbortSignal, storage?: string) => request(`/upload?${new URLSearchParams({...(cursor?{cursor}:{}),...(storage?{storage}:{})})}`, { signal }),
-  delete: (key: string) => request(`/upload/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  references: (key: string, signal?: AbortSignal) =>
+    request(`/upload/references?${new URLSearchParams({ key })}`, { signal, cache: "no-store" }),
+  delete: (key: string, revision?: string) => {
+    const confirmation = revision ? "?confirmedReferences=" + encodeURIComponent(revision) : "";
+    return request(`/upload/${encodeURIComponent(key)}${confirmation}`, { method: "DELETE" });
+  },
 };
 
 // -------------------------------------------------------------

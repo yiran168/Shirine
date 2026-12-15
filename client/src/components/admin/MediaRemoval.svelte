@@ -1,0 +1,117 @@
+<script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+  import { showModalDialog } from "@utils/modal-dialog";
+  import type { MediaReport } from "../../../../shared/media-references";
+  import { getAdminText } from "../../i18n/adminI18n";
+  import { mediaApi } from "../../services/api";
+
+  let { objectKey, name, bucket, lang, inspectOnly, onclose, onremoved, removing = $bindable(false) }: {
+    objectKey: string; name: string; bucket: string; lang: string; inspectOnly: boolean;
+    onclose: () => void; onremoved: () => void; removing?: boolean;
+  } = $props();
+  const t = $derived(getAdminText(lang));
+  let checking = $state(false);
+  let accepted = $state(false);
+  let report = $state<MediaReport | null>(null);
+  let error = $state("");
+  let controller: AbortController | undefined;
+
+  function close() {
+    if (!removing) onclose();
+  }
+
+  async function refresh() {
+    if (checking || removing) return;
+    const request = new AbortController();
+    controller = request;
+    checking = true;
+    accepted = false;
+    report = null;
+    error = "";
+    try {
+      const result = await mediaApi.references(objectKey, request.signal);
+      if (request.signal.aborted) return;
+      if (result.success && result.report) report = result.report;
+      else error = t.referenceFailure;
+    } catch {
+      if (!request.signal.aborted) error = t.referenceFailure;
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function remove() {
+    if (inspectOnly || checking || removing || !report || (report.count > 0 && !accepted)) return;
+    removing = true;
+    error = "";
+    try {
+      const result = await mediaApi.delete(objectKey, report.count ? report.revision : undefined);
+      if (result.success) { onremoved(); return; }
+      if (result.code === "MEDIA_IN_USE" && result.report) {
+        report = result.report;
+        error = t.referencesChanged;
+      } else {
+        report = null;
+        error = t.deletionFailed;
+      }
+    } catch {
+      report = null;
+      error = t.deletionFailed;
+    } finally {
+      removing = false;
+      accepted = false;
+    }
+  }
+
+  onMount(() => { void refresh(); });
+  onDestroy(() => controller?.abort());
+</script>
+
+<dialog use:showModalDialog aria-labelledby="media-action-title" oncancel={e => { e.preventDefault(); close(); }}
+  class="media-preview flex items-center justify-center p-3 bg-black/50 backdrop-blur-sm">
+  <button type="button" tabindex="-1" aria-hidden="true" class="fixed inset-0 cursor-default" onclick={close}></button>
+  <section class="relative max-w-md w-full max-h-[92dvh] overflow-y-auto overscroll-contain p-5 rounded-3xl shadow-2xl bg-[var(--surface)] text-sm space-y-3">
+    <h2 id="media-action-title" class="text-lg font-bold">{inspectOnly ? t.checkReferences : t.removeMedia}</h2>
+    <div class="rounded-xl bg-[var(--surface-container)] p-3 [overflow-wrap:anywhere]">
+      <p class="font-semibold">{name}</p>
+      <p class="text-xs opacity-80 mt-1">{bucket} · {objectKey}</p>
+    </div>
+    {#if checking}<p role="status">{t.checkingReferences}</p>{/if}
+    {#if error}<p role="alert" class="text-error">{error}</p>{/if}
+    {#if report}
+      {#if report.count}
+        <p role="status" class="font-semibold">{t.referenceCount.replace("{count}", String(report.count))}</p>
+        <ul class="max-h-[30dvh] overflow-y-auto divide-y divide-[var(--outline-variant)]/40">
+          {#each report.examples as ref}
+            <li class="py-2 [overflow-wrap:anywhere]">
+              <span class="text-primary font-medium">{t.referenceTypes[ref.kind]}</span>
+              {ref.title || "#" + ref.id}
+              {#if ref.draft}<span class="text-xs opacity-75"> · {t.draft}</span>{/if}
+            </li>
+          {/each}
+        </ul>
+        {#if report.count > report.examples.length}<p class="text-xs">{t.referenceLimit}</p>{/if}
+      {:else}
+        <p role="status">{t.noReferences}</p>
+      {/if}
+      {#if !inspectOnly}
+        <p class="text-error">{t.irreversible}</p>
+        {#if report.count}
+          <label class="flex items-center gap-3 min-h-11 cursor-pointer">
+            <input type="checkbox" class="shrink-0 size-5" bind:checked={accepted} disabled={removing} />
+            {t.confirmRemoval}
+          </label>
+        {/if}
+      {/if}
+    {/if}
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" data-dialog-close class="min-h-11 rounded-full px-4 bg-[var(--surface-container)]" disabled={removing} onclick={close}>{t.cancel}</button>
+      {#if error && !report}
+        <button type="button" class="min-h-11 rounded-full px-4 bg-primary text-on-primary" onclick={refresh}>{t.retryCheck}</button>
+      {:else if report && !inspectOnly}
+        <button type="button" class="min-h-11 rounded-full px-4 bg-[var(--error)] text-[var(--on-error)] disabled:opacity-50"
+          disabled={removing || (report.count > 0 && !accepted)} onclick={remove}>{removing ? t.removing : t.removeMedia}</button>
+      {/if}
+    </div>
+  </section>
+</dialog>

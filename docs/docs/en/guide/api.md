@@ -28,6 +28,9 @@ See [Turnstile](./turnstile), [OAuth](./oauth), [email](./email) and [phone sign
 - `GET /api/storage` and `PUT /api/storage` manage private storage destinations. Use `POST /api/storage/:id/test` to check listing access.
 - `POST /api/upload` accepts multipart fields `file` and optional `storage`. List files with `GET /api/upload` using `storage` and `cursor`. Use the returned signed `/api/blob/` URL when displaying a file. The Worker also checks the file's content permissions.
 
+- Administrators can inspect a file with `GET /api/upload/references?key=…`. Supply the complete key from the listing. The report includes a count, up to 25 examples and a revision for the current set of references.
+- Use `DELETE /api/upload/:key` with the URL-encoded key. When references exist, review the report and pass `?confirmedReferences=` with its revision only after explicit confirmation. An unconfirmed or changed set of references returns `409 MEDIA_IN_USE` and an updated report.
+
 ## Discussions
 
 The discussion key combines the resource type and its numeric ID, such as `post:15`, `moment:8` or `album:3`. A new item can set `commentPolicy` to `public`, `login_required` or `off`.

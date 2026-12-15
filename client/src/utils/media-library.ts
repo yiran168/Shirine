@@ -18,6 +18,11 @@ export interface PresetFile extends MediaFile {
 export type UploadSource = File | PresetFile;
 export type FailedUpload = { source: UploadSource; error: string };
 
+/** Editors store a stable path. Keep the signed URL for the actual preview. */
+export function editorMediaPath(value: string): string {
+  return value.replace(/^(\/api\/(?:upload\/)?blob\/[^?#]+)\?expires=\d+(?:&|&amp;)signature=[a-f0-9]{64}$/, "$1");
+}
+
 export function sourceName(source: UploadSource) {
   return "key" in source ? source.key : source.name;
 }

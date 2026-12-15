@@ -79,6 +79,24 @@ test("Pages keeps escaped media paths, range requests, cancellations and binary 
   }
 });
 
+test("photo lists and flat banner fields save stable paths while unrelated fields stay intact", async () => {
+  const path = "/api/blob/_storage/photos/uploads/one.png";
+  const link = await signedMediaUrl("_storage/photos/uploads/one.png", env.env);
+  const other = "https://images.example.com/file.webp?size=640";
+  const saved = canonicalizeMediaInput({
+    photos: [link, { src: link, url: link, title: "图" }, other],
+    bannerDesktop: [link], bannerMobile: link,
+    banner: { src: { light: [link], mobile: [link] } },
+    password: link, nickname: link,
+  });
+  expect(saved.photos).toEqual([path, { src: path, url: path, title: "图" }, other]);
+  expect(saved.bannerDesktop).toEqual([path]);
+  expect(saved.bannerMobile).toBe(path);
+  expect(saved.banner.src).toEqual({ light: [path], mobile: [path] });
+  expect(saved.password).toBe(link);
+  expect(saved.nickname).toBe(link);
+});
+
 test("repeated markdown media and prefix-sharing keys sign and save without leaking an origin", async () => {
   const base = "https://media.example.org/assets";
   const content = "![a](/api/blob/a.jpg) ![b](/api/blob/a.jpg.webp) ![a](" + base + "/a.jpg)";

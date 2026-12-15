@@ -64,7 +64,11 @@ export async function protectMediaUrls(value: unknown, bases: string[], env: Env
   return visit(value);
 }
 
-const MEDIA_FIELDS = new Set(["avatar", "image", "images", "cover", "coverUrl", "coverImage", "thumbnail", "poster", "url", "src", "source", "audio", "audioUrl", "background", "banner", "favicon", "logo", "content", "description"]);
+const MEDIA_FIELDS = new Set([
+  "avatar", "image", "images", "photos", "cover", "coverUrl", "coverImage", "thumbnail", "poster",
+  "url", "src", "source", "audio", "audioUrl", "background", "banner", "bannerDesktop", "bannerMobile",
+  "favicon", "logo", "content", "description",
+]);
 
 /** Only media/content fields contain presentation signatures; account data is opaque. */
 export function canonicalizeMediaInput(value: any, field = ""): any {

@@ -3,7 +3,7 @@
   import { showModalDialog } from "@utils/modal-dialog";
   import { onMount, onDestroy, tick } from "svelte";
   import {
-    collectMediaPages, mergeMediaFiles, missingPresets, runMediaBatch, sourceName,
+    collectMediaPages, editorMediaPath, mergeMediaFiles, missingPresets, runMediaBatch, sourceName,
     type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
   } from "@utils/media-library";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
@@ -12,7 +12,8 @@
   import ContentAccessFields from "./ContentAccessFields.svelte";
   import { musicTrackError, trackId } from "../../../../shared/music";
   import { defaultProfileLinks } from "../../../../shared/profile-links";
-  import { requireUploadStorage } from "../../services/storage";
+  import { requireUploadStorage, storageChoices } from "../../services/storage";
+  import MediaRemoval from "./MediaRemoval.svelte";
   import { albumPath } from "@utils/album-path";
   import { keepControlsTappable, keepTappable } from "@utils/mascot-avoidance";
   import StorageSettings from "./StorageSettings.svelte";
@@ -180,7 +181,9 @@
     }
   }
   let listBusy = $state(false);
-  let postModalOpen = $state(false);
+  type ContentEditor = "post" | "album" | "moment" | "page";
+  let activeEditor = $state<ContentEditor | null>(null);
+  const postModalOpen = $derived(activeEditor === "post");
   let editingPost = $state<any>(null);
   let postForm = $state({
     id: 0,
@@ -203,7 +206,7 @@
 
   // Albums State
   let albums = $state<any[]>([]);
-  let albumModalOpen = $state(false);
+  const albumModalOpen = $derived(activeEditor === "album");
   let editingAlbum = $state<any>(null);
   let albumForm = $state({
     id: 0,
@@ -275,7 +278,7 @@
   let momentMood = $state("✨");
   let momentLocation = $state("");
   let momentPhotos = $state<string[]>([]);
-  let momentModalOpen = $state(false);
+  const momentModalOpen = $derived(activeEditor === "moment");
   let editingMoment = $state<any>(null);
   let editMomentForm = $state({
     id: 0,
@@ -289,7 +292,7 @@
 
   // Pages State
   let pages = $state<any[]>([]);
-  let pageModalOpen = $state(false);
+  const pageModalOpen = $derived(activeEditor === "page");
   let editingPage = $state<any>(null);
   let pageForm = $state({
     id: 0,
@@ -457,6 +460,7 @@
   let mediaStorage = $state("");
   let mediaCanUpload = $state(false);
   function changeMediaStorage() {
+    if (!removingMedia) mediaInspection = null;
     mediaLoadController?.abort();
     mediaLoading = false;
     mediaLoadError = "";
@@ -471,6 +475,8 @@
   let mediaFilter = $state<"all" | "image" | "audio" | "preset" | "uploaded">("all");
   let mediaSearch = $state("");
   let mediaUploading = $state(false);
+  let mediaInspection = $state<{ key: string; name: string; destination: string; bucket: string; inspectOnly: boolean } | null>(null);
+  let removingMedia = $state(false);
   let previewModalImage = $state<string | null>(null);
   let previewCopied = $state("");
   let customMediaNames = $state<Record<string, string>>({});
@@ -761,6 +767,9 @@
 
   function switchTab(tab: TabType) {
     if (currentTab !== tab) {
+      if (removingMedia) return;
+      mediaInspection = null;
+      if (activeEditor && !closeEditor()) return;
       document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
       previewModalImage = null;
       postRequest++;
@@ -815,7 +824,6 @@
   }
   // --- Posts Operations ---
   function openNewPostModal() {
-    editorRequest++;
     postCommentPolicy = "public";
     postEditorTab = "edit";
     editingPost = null;
@@ -837,7 +845,7 @@
       permissionType: "public",
       requiredPoints: 0,
     };
-    postModalOpen = true;
+    beginEditor("post");
   }
 
   async function openEditPostModal(post: any) {
@@ -867,7 +875,7 @@
         permissionType: p.permissionType === "public" && p.requiresPassword ? "password" : p.permissionType || "public",
         requiredPoints: p.requiredPoints || 0,
       };
-      postModalOpen = true;
+      beginEditor("post");
     } catch (e: any) {
       if (request === editorRequest) showMessage("加载文章内容失败: " + e.message, true);
     }
@@ -907,7 +915,7 @@
         : await postsApi.create({ ...payload, commentPolicy: postCommentPolicy });
       if (res.success) {
         showMessage(payload.draft ? "草稿已保存" : "文章已发布");
-        if (current === postForm) postModalOpen = false;
+        if (current === postForm) finishEditor();
         if (!payload.id) { postSearch = ""; postPage = 1; }
         if (currentTab === "posts") void loadTabData("posts");
       } else {
@@ -935,7 +943,6 @@
 
   // --- Albums Operations ---
   function openNewAlbumModal() {
-    editorRequest++;
     albumCommentPolicy = "public";
     editingAlbum = null;
     albumForm = {
@@ -957,7 +964,7 @@
       photosText: "",
     };
     lastUploadedAlbumPhotoUrl = "";
-    albumModalOpen = true;
+    beginEditor("album");
   }
 
   async function openEditAlbumModal(album: any) {
@@ -988,10 +995,10 @@
         password: "",
         passwordHint: a.passwordHint || "",
         photosText: Array.isArray(a.photos)
-          ? a.photos.map((p: any) => p.src || p.url || p).join("\n")
+          ? a.photos.map((p: any) => editorMediaPath(p.src || p.url || p)).join("\n")
           : "",
       };
-      albumModalOpen = true;
+      beginEditor("album");
     } catch (e: any) {
       if (request === editorRequest) showMessage("加载相册详情失败: " + e.message, true);
     }
@@ -1007,18 +1014,22 @@
     if (albumForm.permissionType === "points_required" && !validPointCost(albumForm.requiredPoints)) {
       return showMessage("请填写有效的解锁积分，免费解锁请填 0", true);
     }
-    const previousPhotos = new Map<string, any>((editingAlbum?.photos || []).map((photo: any) => [photo.src || photo.url, photo]));
+    const previousPhotos = new Map<string, any>((editingAlbum?.photos || []).map((photo: any) =>
+      [editorMediaPath(photo.src || photo.url || photo), photo]));
     const photos = photosText
       .split("\n")
-      .map((line) => line.trim())
+      .map((line) => editorMediaPath(line.trim()))
       .filter(Boolean)
-      .map((url) => ({ ...previousPhotos.get(url), url }));
+      .map((url) => ({ ...previousPhotos.get(url), src: url, url }));
     if (new Set(photos.map(photo => photo.url)).size !== photos.length) {
       return showMessage("同一相册中有重复的照片地址，请检查后再保存", true);
     }
     // Renaming, publishing or tagging an album must not overwrite newer photo changes.
     const photosChanged = !editingAlbum || editingAlbum.photos.length !== photos.length ||
-      photos.some((photo, index) => photo.url !== (editingAlbum.photos[index].src || editingAlbum.photos[index].url));
+      photos.some((photo, index) => {
+        const previous = editingAlbum.photos[index];
+        return photo.url !== editorMediaPath(previous.src || previous.url || previous);
+      });
 
     const payload = {
       ...details,
@@ -1036,7 +1047,7 @@
         : await albumsApi.create({ ...payload, commentPolicy: albumCommentPolicy });
       if (res.success) {
         showMessage("相册保存成功！");
-        if (current === albumForm) albumModalOpen = false;
+        if (current === albumForm) finishEditor();
         if (currentTab === "albums") void loadTabData("albums");
       } else {
         showMessage(res.error || "保存失败", true);
@@ -1132,6 +1143,7 @@
   // --- Moments Operations ---
   async function publishMoment() {
     if (!momentContent.trim()) return showMessage("请输入动态内容", true);
+    if (momentImageUrlInput.trim()) return showMessage(at.pendingImage, true);
     try {
       const res = await momentsApi.create({
         commentPolicy: momentCommentPolicy,
@@ -1145,7 +1157,9 @@
         showMessage("动态日记发布成功！");
         momentCommentPolicy = "public";
         momentContent = "";
+        momentMood = "✨";
         momentLocation = "";
+        momentImageUrlInput = "";
         momentPhotos = [];
         loadTabData("moments");
       } else {
@@ -1188,7 +1202,8 @@
       pinned: Boolean(moment.pinned),
       draft: Boolean(moment.draft),
     };
-    momentModalOpen = true;
+    editMomentImageUrlInput = "";
+    beginEditor("moment");
   }
 
   function removeEditMomentPhoto(index: number) {
@@ -1198,6 +1213,7 @@
   async function saveMomentEdit() {
     const currentMoment = editMomentForm;
     if (!editMomentForm.content.trim()) return showMessage("请输入动态内容", true);
+    if (editMomentImageUrlInput.trim()) return showMessage(at.pendingImage, true);
     try {
       const payload = {
         content: editMomentForm.content.trim(),
@@ -1211,10 +1227,7 @@
       const res = await momentsApi.update(editMomentForm.id, payload);
       if (res.success) {
         showMessage("动态日记更新成功！");
-        if (currentMoment === editMomentForm) {
-          momentModalOpen = false;
-          editingMoment = null;
-        }
+        if (currentMoment === editMomentForm) finishEditor();
         if (currentTab === "moments") void loadTabData("moments");
       } else {
         showMessage(res.error || "更新失败", true);
@@ -1236,7 +1249,7 @@
       status: "published",
     };
     pageEditorTab = "edit";
-    pageModalOpen = true;
+    beginEditor("page");
   }
 
   function openEditPageModal(page: any) {
@@ -1250,7 +1263,7 @@
       status: page.draft ? "draft" : (page.status || "published"),
     };
     pageEditorTab = "edit";
-    pageModalOpen = true;
+    beginEditor("page");
   }
 
   async function savePage() {
@@ -1275,7 +1288,7 @@
       }
       if (res.success) {
         showMessage("页面保存成功！可在 /pages/" + payload.slug + " 预览");
-        if (current === pageForm) pageModalOpen = false;
+        if (current === pageForm) finishEditor();
         if (currentTab === "pages") void loadTabData("pages");
       } else {
         showMessage(res.error || "保存失败", true);
@@ -2075,23 +2088,29 @@
     }
   }
 
-  async function deleteMediaFile(key: string) {
-    const destination = mediaStorage;
-    if (!confirm(`确定要从所属存储桶彻底删除文件 "${key}" 吗？此操作不可恢复！`)) return;
-    try {
-      const res = await mediaApi.delete(key);
-      if (res.success) {
-        showMessage("文件已成功从所属存储桶删除！");
-        if (mediaStorage !== destination || currentTab !== "media") return;
-        mediaFiles = mediaFiles.filter(file => file.key !== key);
-        uploadsDuringMediaLoad.delete(key);
-        await loadMediaLibrary();
-      } else {
-        showMessage(res.error || "删除失败", true);
-      }
-    } catch (err: any) {
-      showMessage(err.message || "删除异常", true);
+  function inspectMedia(file: MediaFile, inspectOnly: boolean) {
+    if (file.isPreset || !mediaStorage || removingMedia) return;
+    const bucket = mediaStorage === "r2" ? "Cloudflare R2"
+      : $storageChoices.config?.channels.find(c => c.id === mediaStorage)?.name || mediaStorage;
+    mediaInspection = {
+      key: file.key, destination: mediaStorage, bucket, inspectOnly,
+      name: customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key,
+    };
+  }
+
+  function removedMedia() {
+    if (!mediaInspection) return;
+    const { key, destination } = mediaInspection;
+    mediaInspection = null;
+    showMessage(at.mediaRemoved);
+    if (Object.hasOwn(customMediaNames, key)) {
+      delete customMediaNames[key];
+      try { browserStorage.setItem("shirine_media_custom_names", JSON.stringify(customMediaNames)); } catch {}
     }
+    if (mediaStorage !== destination || currentTab !== "media") return;
+    mediaFiles = mediaFiles.filter(file => file.key !== key);
+    uploadsDuringMediaLoad.delete(key);
+    void loadMediaLibrary();
   }
 
   function formatFileSize(bytes: number): string {
@@ -2343,6 +2362,73 @@
   let momentImageUrlInput = $state("");
   let editMomentImageUrlInput = $state("");
 
+  // Snapshot only the original form. Compare on exit, not on every keystroke.
+  // Neither the draft nor access passwords are written to browser storage.
+  let originalContent = "";
+  function editorSnapshot(kind: ContentEditor) {
+    switch (kind) {
+      case "post": return JSON.stringify([postForm, postCommentPolicy]);
+      case "album": return JSON.stringify([albumForm, albumCommentPolicy]);
+      case "moment": return JSON.stringify([editMomentForm, editMomentImageUrlInput]);
+      case "page": return JSON.stringify(pageForm);
+    }
+  }
+
+  function beginEditor(kind: ContentEditor) {
+    editorRequest++;
+    originalContent = editorSnapshot(kind);
+    activeEditor = kind;
+  }
+
+  function editorChanged() {
+    return activeEditor !== null && originalContent !== editorSnapshot(activeEditor);
+  }
+
+  function finishEditor() {
+    if (postModalOpen) { postForm.password = ""; editingPost = null; }
+    if (albumModalOpen) { albumForm.password = ""; editingAlbum = null; }
+    if (momentModalOpen) { editMomentImageUrlInput = ""; editingMoment = null; }
+    if (pageModalOpen) editingPage = null;
+    originalContent = "";
+    activeEditor = null;
+  }
+
+  function closeEditor() {
+    if (editorBusy) { showMessage(at.waitForTransfer, true); return false; }
+    if (editorChanged() && !window.confirm(at.discardEdits)) return false;
+    finishEditor();
+    return true;
+  }
+
+  // The inline composer survives tab switches, but not a refresh or sign-out.
+  const pendingMoment = $derived(Boolean(momentContent || momentLocation || momentPhotos.length ||
+    momentImageUrlInput || momentMood !== "✨" || momentCommentPolicy !== "public"));
+  const pendingTransfer = $derived(editorBusy || batchBusy || removingMedia);
+  let signingOut = $state(false);
+  $effect(() => {
+    if (!isAdmin || signingOut || !(activeEditor || pendingMoment || pendingTransfer)) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!pendingTransfer && !pendingMoment && !editorChanged()) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  });
+
+  async function signOut() {
+    if (signingOut) return;
+    if (pendingTransfer) return showMessage(at.waitForTransfer, true);
+    if ((pendingMoment || editorChanged()) && !window.confirm(at.discardEdits)) return;
+    signingOut = true;
+    try {
+      await authStore.logout();
+    } catch (err) {
+      signingOut = false;
+      showMessage(err instanceof Error ? err.message : at.signOut, true);
+    }
+  }
+
   function addMomentPhotoUrl() {
     const u = momentImageUrlInput.trim();
     if (!u) return;
@@ -2502,11 +2588,11 @@
         if (res?.success && res.url) {
           count++;
           if (album !== albumForm) return showMessage("上传的图片已保存在媒体库");
-          lastUploadedAlbumPhotoUrl = res.url;
+          lastUploadedAlbumPhotoUrl = editorMediaPath(res.url);
           if (albumForm.photosText && albumForm.photosText.trim()) {
-            albumForm.photosText += "\n" + res.url;
+            albumForm.photosText += "\n" + editorMediaPath(res.url);
           } else {
-            albumForm.photosText = res.url;
+            albumForm.photosText = editorMediaPath(res.url);
           }
         }
       }
@@ -2645,7 +2731,7 @@
             <span class="text-[10px] text-primary capitalize font-medium">{authStore.user.role}</span>
           </div>
           <button
-            onclick={() => authStore.logout().catch(err => window.alert(err.message))}
+            onclick={signOut} disabled={signingOut}
             class="text-xs text-[var(--on-surface-variant)] hover:text-error sm:ml-2 min-w-11 min-h-11 p-1.5 rounded-lg hover:bg-[var(--surface-container)] flex items-center justify-center"
             title={at.signOut}
           >
@@ -3180,7 +3266,7 @@
           </div>
 
           <!-- Quick Moment Publisher -->
-          <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm mb-8 max-w-4xl">
+          <div inert={savingContent || signingOut} class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm mb-8 max-w-4xl">
             <div class="flex items-center justify-between mb-2">
               <span class="text-xs font-semibold text-[var(--on-surface)]">撰写动态日记</span>
               <div class="flex items-center gap-2">
@@ -6158,6 +6244,7 @@
           {#if filteredMediaFiles.length > 0}
             <div class="grid media-grid gap-4">
               {#each filteredMediaFiles.slice(0, mediaVisibleCount) as file (file.key)}
+                {@const copyPath = editorMediaPath(file.url)}
                 {@const isImage = /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("image/")}
                 {@const isAudio = /\.(mp3|flac|wav|ogg|m4a|aac)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("audio/")}
                 <div class="rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] overflow-hidden shadow-sm flex flex-col group hover:shadow-md transition-shadow">
@@ -6225,7 +6312,7 @@
                           <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                         </button>
                       </div>
-                      <p class="text-[10px] text-[var(--on-surface-variant)] font-mono truncate" title={file.url}>{file.url}</p>
+                      <p class="text-[10px] text-[var(--on-surface-variant)] font-mono truncate" title={copyPath}>{copyPath}</p>
                       {#if isAudio}
                         <audio
                           controls
@@ -6247,11 +6334,11 @@
                       {/if}
                     </div>
 
-                    <div class="mt-3 pt-2 border-t border-[var(--outline-variant)]/10 flex items-center justify-between text-xs">
+                    <div class="mt-3 pt-1 border-t border-[var(--outline-variant)]/10 flex flex-wrap gap-x-2 items-center justify-between text-xs">
                       <button
                         type="button"
-                        onclick={() => copyToClipboard(file.url)}
-                        class="text-primary hover:underline text-[11px] font-medium flex items-center gap-1"
+                        onclick={() => copyToClipboard(copyPath)}
+                        class="min-h-11 text-primary hover:underline text-[11px] font-medium flex items-center gap-1"
                         title="复制站内媒体链接，可粘贴到编辑器中"
                       >
                         <span>📋 复制站内链接</span>
@@ -6259,11 +6346,19 @@
                       {#if !file.isPreset}
                         <button
                           type="button"
-                          onclick={() => deleteMediaFile(file.key)}
-                          class="text-error hover:underline text-[11px] font-medium"
-                          title="从所属存储桶彻底删除"
+                          onclick={() => inspectMedia(file, true)}
+                          class="min-h-11 text-primary hover:underline text-[11px] font-medium"
                         >
-                          删除
+                          {at.checkReferences}
+                        </button>
+                        <button
+                          type="button"
+                          onclick={() => inspectMedia(file, false)}
+                          disabled={batchBusy}
+                          class="min-h-11 min-w-11 text-error hover:underline text-[11px] font-medium disabled:opacity-40"
+                          title={at.removeMedia}
+                        >
+                          {at.delete}
                         </button>
                       {:else}
                         <span class="text-[10px] text-[var(--on-surface-variant)]">内置</span>
@@ -6289,6 +6384,13 @@
 
           </section>
 
+          {#if mediaInspection}
+            <MediaRemoval objectKey={mediaInspection.key} name={mediaInspection.name}
+              bucket={mediaInspection.bucket} inspectOnly={mediaInspection.inspectOnly}
+              lang={adminLang} bind:removing={removingMedia}
+              onclose={() => mediaInspection = null} onremoved={removedMedia} />
+          {/if}
+
           <!-- Image Lightbox Preview Modal -->
           {#if previewModalImage}
             <dialog use:showModalDialog aria-label="媒体预览" oncancel={() => (previewModalImage = null)}
@@ -6301,10 +6403,10 @@
                 <div class="mt-4 flex items-center gap-3 flex-wrap justify-center">
                   <button
                     type="button"
-                    onclick={async () => { await copyToClipboard(previewModalImage!); previewCopied = errorMsg || successMsg; }}
+                    onclick={async () => { await copyToClipboard(editorMediaPath(previewModalImage!)); previewCopied = errorMsg || successMsg; }}
                     class="min-h-11 flex items-center px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold backdrop-blur-sm transition-all"
                   >
-                    📋 复制图片 URL
+                    📋 复制站内链接
                   </button>
                   <a
                     href={previewModalImage}
@@ -7531,13 +7633,13 @@ sequenceDiagram
   {#if postModalOpen}
     <div
       class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) postModalOpen = false; }}
-      role="dialog"
+      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
+      role="dialog" aria-labelledby="post-editor-title" data-content-editor="post"
     >
-      <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-6xl max-h-[96vh] flex flex-col shadow-2xl">
+      <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-6xl max-h-[96vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <h2 class="text-xl font-bold">{editingPost ? "编辑博文" : "撰写新文章"}</h2>
-          <button onclick={() => (postModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <h2 id="post-editor-title" class="text-xl font-bold">{editingPost ? "编辑博文" : "撰写新文章"}</h2>
+          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -7710,7 +7812,7 @@ sequenceDiagram
         </div>
 
         <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
-          <button onclick={() => (postModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
+          <button onclick={closeEditor} disabled={editorBusy} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">{at.cancel}</button>
 
           <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(savePost)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : postForm.draft ? '保存草稿' : '保存并发布'}</button>
         </div>
@@ -7722,13 +7824,13 @@ sequenceDiagram
   {#if albumModalOpen}
     <div
       class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) albumModalOpen = false; }}
-      role="dialog"
+      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
+      role="dialog" aria-labelledby="album-editor-title" data-content-editor="album"
     >
-      <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
+      <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <h2 class="text-xl font-bold">{editingAlbum ? "编辑相册" : "新建相册"}</h2>
-          <button onclick={() => (albumModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <h2 id="album-editor-title" class="text-xl font-bold">{editingAlbum ? "编辑相册" : "新建相册"}</h2>
+          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -7826,7 +7928,7 @@ sequenceDiagram
         </div>
 
         <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
-          <button onclick={() => (albumModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
+          <button onclick={closeEditor} disabled={editorBusy} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">{at.cancel}</button>
           <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(saveAlbum)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存相册'}</button>
         </div>
       </div>
@@ -7837,13 +7939,13 @@ sequenceDiagram
   {#if momentModalOpen}
     <div
       class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) momentModalOpen = false; }}
-      role="dialog"
+      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
+      role="dialog" aria-labelledby="moment-editor-title" data-content-editor="moment"
     >
-      <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl">
+      <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <h2 class="text-xl font-bold">编辑动态日记</h2>
-          <button onclick={() => (momentModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <h2 id="moment-editor-title" class="text-xl font-bold">编辑动态日记</h2>
+          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -7986,7 +8088,7 @@ sequenceDiagram
         </div>
 
         <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
-          <button onclick={() => (momentModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
+          <button onclick={closeEditor} disabled={editorBusy} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">{at.cancel}</button>
           <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(saveMomentEdit)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存修改'}</button>
         </div>
       </div>
@@ -7997,13 +8099,13 @@ sequenceDiagram
   {#if pageModalOpen}
     <div
       class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) pageModalOpen = false; }}
-      role="dialog"
+      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
+      role="dialog" aria-labelledby="page-editor-title" data-content-editor="page"
     >
-      <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
+      <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <h2 class="text-xl font-bold">{editingPage ? "编辑独立页面" : "新建独立页面"}</h2>
-          <button onclick={() => (pageModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <h2 id="page-editor-title" class="text-xl font-bold">{editingPage ? "编辑独立页面" : "新建独立页面"}</h2>
+          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -8143,7 +8245,7 @@ sequenceDiagram
             {/if}
           </div>
           <div class="flex items-center gap-3">
-            <button onclick={() => (pageModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">取消</button>
+            <button onclick={closeEditor} disabled={editorBusy} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">{at.cancel}</button>
             <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(savePage)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存页面'}</button>
           </div>
         </div>

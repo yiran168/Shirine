@@ -116,7 +116,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/storage/:id/test` | `POST` | 管理员 | 测试当前存储桶的列举权限 |
 | `/api/upload` | `POST` | 管理员 | 以 multipart 表单上传图片或音频，字段为 `file` 和可选的 `storage` 桶标识 |
 | `/api/upload` | `GET` | 管理员 | 用 `storage` 指定存储桶，使用 `cursor` 读取下一页 |
-| `/api/upload/:key` | `DELETE` | 管理员 | 按列表返回的完整对象键删除原桶中的文件，对键使用 `encodeURIComponent` |
+| `/api/upload/references?key=…` | `GET` | 管理员 | 传入完整对象键，返回引用总数 `report.count`、前 25 条 `report.examples` 和当前引用版本 `report.revision` |
+| `/api/upload/:key` | `DELETE` | 管理员 | 对完整对象键使用 `encodeURIComponent`。如果有引用，需要在管理员确认后传入 `?confirmedReferences=当前版本`。未确认或引用记录发生变化会返回 `409 MEDIA_IN_USE` 及更新后的清单 |
 | `/api/blob/:key` | `GET` | 按引用内容授权 | 读取媒体，支持单段 Range 请求，访客需要有效短期签名 |
 
 ## 八、原生评论

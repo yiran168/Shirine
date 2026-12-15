@@ -129,6 +129,13 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
       "adminConsole",
       "backToSite",
       "signOut",
+      "discardEdits",
+      "waitForTransfer",
+      "pendingImage",
+      "checkReferences",
+      "removeMedia",
+      "confirmRemoval",
+      "referencesChanged",
       "overview",
       "posts",
       "albums",
@@ -151,6 +158,8 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
       }
       const text = getAdminText(lang);
       expect(text.adminTitle).toBe("Shirine Admin");
+      expect(Object.keys(text.referenceTypes)).toEqual(Object.keys(adminI18n.zh_CN.referenceTypes));
+      expect(text.referenceCount).toContain("{count}");
     }
 
     // Verify frontend LanguageSwitch component exists

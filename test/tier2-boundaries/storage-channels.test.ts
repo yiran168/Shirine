@@ -265,14 +265,20 @@ test("S3 uploads, catalog, private proxy reads and deletes preserve R2 compatibi
     (await env.requestJson("/api/upload", { method: "POST", headers: { Cookie: admin.cookie }, body }))
       .status,
   ).toBe(503);
-  expect(
-    (
-      await env.requestJson(`/api/upload/${encodeURIComponent(result.data.key)}`, {
-        method: "DELETE",
-        headers: { Cookie: admin.cookie },
-      })
-    ).data.success,
-  ).toBe(true);
+  const remove = `/api/upload/${encodeURIComponent(result.data.key)}`;
+  const del = { method: "DELETE", headers: { Cookie: admin.cookie } };
+  const held = await env.requestJson(remove, del);
+  expect(held.status).toBe(409);
+  expect(held.data.report.count).toBe(1);
+  expect(held.data.report.examples[0].kind).toBe("post");
+  expect(remote.size).toBe(1);
+  // Do not attach the S3 reference to a same-named file in the default R2 bucket.
+  const rawKey = result.data.key.replace("_storage/photos/", "");
+  const other = await env.requestJson("/api/upload/references?key=" + encodeURIComponent(rawKey), {
+    headers: { Cookie: admin.cookie },
+  });
+  expect(other.data.report.count).toBe(0);
+  expect((await env.requestJson(remove + "?confirmedReferences=" + held.data.report.revision, del)).data.success).toBe(true);
   expect(remote.size).toBe(0);
 });
 test("endpoint and XML handling reject unsafe inputs while supporting encoded object keys and pagination", () => {

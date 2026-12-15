@@ -5,6 +5,7 @@ import { requireAdmin } from "../core/middleware";
 import { stripExifFromBuffer } from "../utils/exif";
 import { handleBlobStream } from "../core/blob-handler";
 import { encodeMediaKey } from "../core/media-access";
+import { mediaReferences } from "../core/media-references";
 
 export const uploadRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -146,10 +147,27 @@ uploadRouter.delete("/:key{.+$}", requireAdmin, async (c) => {
   try {
     const destination = parseStorageObjectKey(key);
     const { bucket } = await storageAdapter(c.env,destination.id);
+    const report = await mediaReferences(c.env, c.req.url, key);
+    if (report.count && c.req.query("confirmedReferences") !== report.revision) {
+      return c.json({
+        success: false, code: "MEDIA_IN_USE", error: "文件仍被引用，请先核对引用记录。", report,
+      }, 409);
+    }
     await bucket.delete(destination.key);
     return c.json({ success: true });
   } catch (err) {
     return c.json({ success: false, error: err instanceof StorageError ? err.message : "删除媒体文件失败" }, err instanceof StorageError ? err.status : 500);
+  }
+});
+
+uploadRouter.get("/references", requireAdmin, async (c) => {
+  const key = c.req.query("key");
+  if (!key) return c.json({ success: false, error: "请选择要检查的文件" }, 400);
+  try {
+    parseStorageObjectKey(key);
+    return c.json({ success: true, report: await mediaReferences(c.env, c.req.url, key) });
+  } catch {
+    return c.json({ success: false, error: "暂时无法检查引用，请稍后再试" }, 503);
   }
 });
 

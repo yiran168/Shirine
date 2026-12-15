@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
-import { collectMediaPages, mergeMediaFiles, missingPresets, runMediaBatch, type MediaFile, type PresetFile } from "../../client/src/utils/media-library";
+import { collectMediaPages, editorMediaPath, mergeMediaFiles, missingPresets, runMediaBatch, type MediaFile, type PresetFile } from "../../client/src/utils/media-library";
 import { ownerPreviews, presetMedia } from "../../client/public-assets.mjs";
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -84,7 +84,13 @@ test("post, moment, album and site uploads share the media library before and af
   expect((await env.requestJson("/api/moments", json({ content:"Uploaded moment",images:[files[1].url] },admin.cookie))).data.success).toBe(true);
   expect((await env.requestJson("/api/albums", json({ title:"Uploaded album",photos:[files[2].url] },admin.cookie))).data.success).toBe(true);
   expect((await env.requestJson("/api/config/site", { ...json({ avatar:files[4].url,bannerDesktop:[files[3].url],musicTracks:[{title:"Test",source:"/assets/music/test.mp3",cover:files[5].url}] },admin.cookie),method:"PUT" })).data.success).toBe(true);
-  for (const file of files) expect((await env.request(file.url)).status).toBe(200);
+  for (const [index, file] of files.entries()) {
+    expect((await env.request(file.url)).status).toBe(200);
+    const where = await env.requestJson("/api/upload/references?key=" + encodeURIComponent(file.key), { headers: { Cookie: admin.cookie } });
+    expect(where.status).toBe(200);
+    expect(where.data.report.examples.map((x: any) => x.kind)).toContain(["post", "moment", "album"][index] ?? "site");
+    if (index === 0) expect(where.data.report.count).toBe(1);
+  }
   expect((await env.requestJson("/api/upload", { headers: { Cookie: admin.cookie } })).data.objects).toHaveLength(names.length);
 });
 
@@ -131,6 +137,76 @@ test("deleting an uploaded object requires admin and removes it from the catalog
   expect((await env.requestJson("/api/upload",{headers:{Cookie:admin.cookie}})).data.objects).toHaveLength(0);
 });
 
+test("media reports include drafts and require fresh confirmation when references change", async () => {
+  const admin = await env.createSuperadmin();
+  const user = await env.createUser();
+  const file = (await upload("参考照片.png", admin.cookie)).data;
+  const path = "/api/upload/" + encodeURIComponent(file.key);
+  const report = "/api/upload/references?key=" + encodeURIComponent(file.key);
+  const headers = { Cookie: admin.cookie };
+  const del = { method: "DELETE", headers };
+  const lookup = () => env.requestJson(report, { headers });
+  expect((await env.requestJson(report)).status).toBe(401);
+  expect((await env.requestJson(report, { headers: { Cookie: user.cookie } })).status).toBe(403);
+  expect((await env.requestJson("/api/upload/references", { headers })).status).toBe(400);
+  await env.createPost({ title: "Longer key", content: "/api/blob/" + file.key + ".backup" });
+  await env.createPost({ title: "Remote copy", content: "https://outside.example/api/blob/" + file.key });
+  expect((await lookup()).data.report.count).toBe(0);
+  const post = await env.createPost({ title: "草稿", draft: 1, content: "PRIVATE_MARKER\n![](" + file.url + ")" });
+  const first = (await lookup()).data.report;
+  expect(first.count).toBe(1);
+  expect(first.examples[0]).toEqual({ kind: "post", id: String(post.id), title: "草稿", draft: true });
+  expect(JSON.stringify(first)).not.toContain("PRIVATE_MARKER");
+  expect((await env.requestJson(path, del)).status).toBe(409);
+  await env.createAlbum({ title: "旅行", hidden: 1, cover: file.url, photos: [{ url: file.url }] });
+  await env.d1.prepare("INSERT INTO pages(title,slug,content) VALUES ('FAQ','faq',?)").bind("/api/upload/blob/" + file.key).run();
+  await env.d1.prepare("INSERT INTO discussion_threads(key,post_id) VALUES (?,?)").bind("post:" + post.id, post.id).run();
+  await env.d1.prepare("INSERT INTO discussion_comments(thread_key,images,content) VALUES (?,?,'')")
+    .bind("post:" + post.id, JSON.stringify([file.url])).run();
+  const stale = await env.requestJson(path + "?confirmedReferences=" + first.revision, del);
+  expect(stale.status).toBe(409);
+  expect(stale.data.code).toBe("MEDIA_IN_USE");
+  expect(stale.data.report.count).toBe(4);
+  expect(stale.data.report.examples.map((x: any) => x.kind)).toEqual(["album", "comment", "page", "post"]);
+  expect(stale.data.report.revision).not.toBe(first.revision);
+  const confirmed = path + "?confirmedReferences=" + stale.data.report.revision;
+  expect((await env.requestJson(confirmed, { method: "DELETE", headers: { Cookie: user.cookie } })).status).toBe(403);
+  expect((await env.request(file.url, { headers })).status).toBe(200);
+  expect((await env.requestJson(confirmed, del)).data.success).toBe(true);
+  expect((await env.request(file.url, { headers })).status).toBe(404);
+});
+
+test("the reference preview is bounded but the revision covers every record", async () => {
+  const admin = await env.createSuperadmin();
+  const headers = { Cookie: admin.cookie };
+  const file = (await upload("reused.png", admin.cookie)).data;
+  const path = "/api/upload/references?key=" + encodeURIComponent(file.key);
+  for (let n = 0; n < 26; n++) await env.createPost({ title: "Post " + n, image: file.url });
+  const before = (await env.requestJson(path, { headers })).data.report;
+  expect(before.count).toBe(26);
+  expect(before.examples).toHaveLength(25);
+  await env.d1.prepare("UPDATE users SET avatar=? WHERE id=?").bind(file.url, admin.id).run();
+  const after = (await env.requestJson(path, { headers })).data.report;
+  expect(after.count).toBe(27);
+  expect(after.examples).toHaveLength(25);
+  expect(after.revision).not.toBe(before.revision);
+  expect((await env.requestJson("/api/upload/" + encodeURIComponent(file.key) + "?confirmedReferences=" + before.revision, {
+    headers, method: "DELETE",
+  })).status).toBe(409);
+  expect((await env.request(file.url, { headers })).status).toBe(200);
+});
+
+test("the editor strips only local presentation signatures and leaves external links untouched", () => {
+  const path = "/api/blob/_storage/photos/album/hello%20world%3F.webp";
+  const url = path + "?expires=123&signature=" + "a".repeat(64);
+  expect(editorMediaPath(url)).toBe(path);
+  expect(editorMediaPath(url.replace("&", "&amp;"))).toBe(path);
+  expect(editorMediaPath(url.replace("/api/blob/", "/api/upload/blob/"))).toBe(path.replace("/api/blob/", "/api/upload/blob/"));
+  expect(editorMediaPath("https://example.com" + url)).toBe("https://example.com" + url);
+  expect(editorMediaPath(path + "?width=70")).toBe(path + "?width=70");
+  expect(editorMediaPath(path)).toBe(path);
+});
+
 test("existing media keys containing spaces and URL punctuation remain previewable", async () => {
   const admin = await env.createSuperadmin();
   const key = "archive/旅行 #1?.png";
@@ -138,6 +214,9 @@ test("existing media keys containing spaces and URL punctuation remain previewab
   const list = await env.requestJson("/api/upload", { headers: { Cookie: admin.cookie } });
   const file = list.data.objects[0];
   expect(file.originalName).toBe("旅行 #1?.png");
+  await env.createPost({ content: "![照片](" + editorMediaPath(file.url).replace(/%[A-F0-9]{2}/g, m => m.toLowerCase()) + ")", draft: 1 });
+  const report = await env.requestJson("/api/upload/references?key=" + encodeURIComponent(key), { headers: { Cookie: admin.cookie } });
+  expect(report.data.report.count).toBe(1);
   expect(new URL(file.url, "https://shirine.example").pathname).toBe(`/api/blob/archive/${encodeURIComponent("旅行 #1?.png")}`);
   expect((await env.request(file.url, { headers: { Cookie: admin.cookie } })).status).toBe(200);
   expect((await env.request(file.url)).status).toBe(403);

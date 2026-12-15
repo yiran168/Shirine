@@ -14,6 +14,8 @@ Open `/admin/` on the blog domain. A fresh site uses the [setup method chosen du
 
 When you publish, the Worker writes the update to D1. Refresh the public page to see the result. Uploaded media stays in the bucket selected at upload time.
 
+The post, album, moment and page editors ask before discarding changes. Wait for uploads and saves to finish before closing an editor. New moment text stays in memory when you switch dashboard tabs. Refreshing or signing out clears it. Add each image link before publishing. Save long posts as drafts as you work.
+
 ## Manage readers and discussions
 
 Set a discussion policy for each post, moment or album. Use comment management to pin or delete a message. Review friend-link applications in the friend manager. See [roles and points](./permissions) before editing accounts.
