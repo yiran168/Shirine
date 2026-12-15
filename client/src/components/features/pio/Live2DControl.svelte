@@ -7,7 +7,10 @@
   import type { PublicSystemConfig } from "../../../utils/system-config";
 
   let { mode = "guest", initialConfig = null }: { mode?: "guest" | "admin"; initialConfig?: PublicSystemConfig | null } = $props();
-  // Render the frame in the server HTML so downloads don't wait for Svelte hydration.
+  // The inline bootstrap starts the frame before hydration if this tab wants it.
+  const packed = __SHIRINE_PACKED_MASCOT__;
+  const host = "/pio/live2d-host.html" + (packed ? "#" + packed : "");
+  let mounted = false;
   let enabled = $state(isMascotEnabled(initialConfig, mode));
   let visible = $state(true);
   let started = $state(isMascotEnabled(initialConfig, mode));
@@ -59,6 +62,10 @@
     frame?.contentWindow?.postMessage({ type, ...extra }, window.location.origin);
   }
   function init(force = false) {
+    if (!mounted || !enabled || !visible || !frame) return;
+    // A user can reveal a previously dismissed model, or enable one after the
+    // initial page response. The frame's load event will finish initialization.
+    if (!frame.hasAttribute("src")) { frame.src = host; return; }
     send("l2d-init", {
       force, lang, quotes,
       config: {
@@ -148,6 +155,7 @@
   onMount(() => {
     let alive = true;
     visible = readMascotVisibility(mode);
+    mounted = true;
     try {
       const pos = JSON.parse(localStorage.getItem(positionKey) || "null");
       if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) { manuallyPositioned = true; x = pos.x; y = pos.y; }
@@ -209,6 +217,7 @@
     window.addEventListener("blur", pointerExit);
     if (initialConfig) void applyConfig(initialConfig); else void refresh();
     return () => {
+      mounted = false;
       alive = false;
       stopDrag();
       clearTimeout(speechTimer);
@@ -233,7 +242,7 @@
   {#if started}
     <div id="shirine-mascot" class="mascot" class:mascot-hidden={!visible} class:yielding={overlapping}
       inert={overlapping || !visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
-      <iframe bind:this={frame} src="/pio/live2d-host.html" loading="eager" onload={() => init()} title="Shirine Live2D" tabindex="-1"
+      <iframe bind:this={frame} data-mascot-src={host} loading="eager" onload={() => init()} title="Shirine Live2D" tabindex="-1"
         style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>
       {#if !loaded}<p role="status">{failed ? labels.retry : labels.loading}</p>{/if}
       {#if loaded}

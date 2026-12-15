@@ -11,6 +11,32 @@
 </style>
 </head>
 <body>
+<script>
+// The bundled renderer only exposes a model URL and fetches the MOC itself.
+// Adapt its one built-in request inside this isolated frame. No page, custom
+// model or other asset request needs to know about the compressed version.
+(() => {
+  const packed = location.hash.slice(1);
+  const digest = /^\/pio\/packed\/noir\.([a-f0-9]{64})\.bin$/.exec(packed)?.[1];
+  if (!digest || typeof DecompressionStream !== "function" || !crypto.subtle) return;
+  const original = "/pio/models/NOIR/noir.moc3";
+  const request = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    if (init || (input !== original && input !== location.origin + original)) return request(input, init);
+    try {
+      const response = await request(packed);
+      if (!response.ok || !response.body) throw Error("Missing model");
+      const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+      const bytes = await new Response(stream).arrayBuffer();
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      if (Array.from(hash, n => n.toString(16).padStart(2, "0")).join("") !== digest) throw Error("Model mismatch");
+      return new Response(bytes, { headers: { "Content-Type": "application/octet-stream" } });
+    } catch {
+      return request(input);
+    }
+  };
+})();
+</script>
 <!-- The widget bundle already includes both Cubism runtimes. -->
 <script defer src="/pio/l2d-widget.min.js"></script>
 <script>

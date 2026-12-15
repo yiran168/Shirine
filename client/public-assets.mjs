@@ -1,11 +1,36 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const assets = fileURLToPath(new URL("./public/assets/", import.meta.url));
 const avatar = "images/demo-avatar.webp";
+
+// Pages serves .moc3 as an uncompressed binary. Keep the original available
+// for custom integrations and browsers without native gzip decompression.
+export function packagedMascot(enabled) {
+  const source = readFileSync(new URL("./public/pio/models/NOIR/noir.moc3", import.meta.url));
+  const digest = createHash("sha256").update(source).digest("hex");
+  const src = `/pio/packed/noir.${digest}.bin`;
+  return {
+    src: enabled ? src : "",
+    integration: {
+      name: "shirine-packed-mascot",
+      hooks: {
+        "astro:build:done": async ({ dir, logger }) => {
+          if (!enabled) return;
+          const target = join(fileURLToPath(dir), src);
+          const data = gzipSync(source, { level: 9 });
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, data);
+          logger.info(`Compressed default model from ${source.length} to ${data.length} bytes.`);
+        },
+      },
+    },
+  };
+}
 
 // An explicit list prevents unrelated files in public/ from being included in
 // bulk sync. Sizes and URLs come from the actual files shipped by this build.

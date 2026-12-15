@@ -8,6 +8,7 @@ const origin = "https://shirine.example";
 function page(options: {
   offline?: boolean; hidden?: boolean; editing?: boolean; noStorage?: boolean;
   refreshed?: boolean; last?: number; elapsed?: number;
+  streaming?: boolean; responseEnd?: number; historyVisit?: boolean;
 } = {}) {
   const handlers = new Map<string, (e: any) => void>();
   const timers: (() => void)[] = [];
@@ -23,7 +24,10 @@ function page(options: {
     navigator: { onLine: !options.offline },
     performance: {
       now: () => options.elapsed || 20,
-      getEntriesByType: () => [{ type: options.refreshed ? "reload" : "navigate" }],
+      getEntriesByType: () => [{
+        type: options.refreshed ? "reload" : options.historyVisit ? "back_forward" : "navigate",
+        responseEnd: options.responseEnd ?? 0,
+      }],
     },
     window: { addEventListener },
     document: {
@@ -32,25 +36,60 @@ function page(options: {
       currentScript: { dataset: { reload: "Reload", close: "Close", message: "Failed" } },
       querySelector: () => options.editing ? {} : null,
       createElement: () => ({ style: {}, setAttribute() {}, append() {}, addEventListener() {} }),
-      body: { append: () => notices++ },
+      readyState: options.streaming ? "loading" : "complete",
+      body: options.streaming ? null : { append: () => notices++ },
     },
     sessionStorage: {
       getItem: () => { if (options.noStorage) throw Error("Unavailable"); return stored; },
       setItem: (_: string, value: string) => { stored = value; },
     },
-    setTimeout: (fn: () => void) => timers.push(fn),
+    setTimeout: (fn: () => void) => { timers.push(fn); return fn; },
+    clearTimeout: (fn: () => void) => {
+      const i = timers.indexOf(fn);
+      if (i >= 0) timers.splice(i, 1);
+    },
   };
   const install = () => runInNewContext(script, context);
   install();
   const send = (type: string, event = {}) => handlers.get(type)?.(event);
   return {
     send, install, location,
+    bodyArrived: () => { context.document.body = { append: () => notices++ }; },
     css: (href = "/_astro/index.123.css", optional = false) =>
       send("error", { target: { tagName: "LINK", rel: "stylesheet", href, hasAttribute: () => optional } }),
     flush: () => { for (const timer of timers.splice(0)) timer(); },
     status: () => ({ reloads, notices, listeners, timers: timers.length, stored }),
   };
 }
+
+test("a stalled document can retry once while the body is still missing", () => {
+  const p = page({ streaming: true });
+  p.flush();
+  expect(p.status().reloads).toBe(1);
+  for (const options of [
+    { refreshed: true }, { historyVisit: true }, { last: Date.now() }, { responseEnd: 20 },
+    { offline: true }, { hidden: true }, { noStorage: true }, { elapsed: 26000 },
+  ]) {
+    const other = page({ streaming: true, ...options });
+    other.flush();
+    expect(other.status()).toMatchObject({ reloads: 0, notices: 0 });
+  }
+});
+
+test("a healthy response, user interaction or a slow subresource stops document recovery", () => {
+  const complete = page({ streaming: true });
+  complete.bodyArrived();
+  complete.send("readystatechange");
+  expect(complete.status().timers).toBe(0);
+  const waiting = page({ streaming: true });
+  waiting.bodyArrived();
+  waiting.flush();
+  expect(waiting.status().reloads).toBe(0);
+  const user = page({ streaming: true });
+  user.send("keydown");
+  user.flush();
+  expect(user.status().reloads).toBe(0);
+});
 
 test("asset recovery is idle on normal loads and ignores unrelated errors and external resources", () => {
   const p = page();

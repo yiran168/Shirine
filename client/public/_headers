@@ -1,5 +1,18 @@
-# Public mascot assets only. Authentication, R2 proxy and page responses keep
-# their existing private/no-store policies. Unversioned files have bounded TTLs.
+# Only generated, fingerprinted files use immutable caching. Account, page
+# and media proxy responses are handled by the Worker, outside these rules.
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/pio/packed/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Unversioned public files have bounded TTLs.
+/assets/images/furina-loading.svg
+  Cache-Control: public, max-age=86400
+
+/pio/live2d-host.html
+  Cache-Control: public, max-age=300
+
 /pio/l2d-widget.min.js
   Cache-Control: public, max-age=86400
 

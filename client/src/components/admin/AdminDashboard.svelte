@@ -2780,7 +2780,7 @@
 
   <!-- Content Container -->
   {#if !isAdmin}
-    <main class="admin-access flex-1 min-h-0 overflow-y-auto flex flex-col items-center p-3 sm:p-6">
+    <main data-admin-scroll class="admin-access flex-1 min-h-0 overflow-y-auto flex flex-col items-center p-3 sm:p-6">
     {#if needsSetup}
       <!-- Setup Wizard: Bootstrap Initial SuperAdmin -->
         <div class="w-full max-w-md my-auto shrink-0 p-4 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">

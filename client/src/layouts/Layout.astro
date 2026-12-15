@@ -117,7 +117,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 	<head>
 		<meta charset="UTF-8" />
 		<AssetRecovery lang={uiLang} />
-		<Live2DPreload config={publicSystemConfig} />
 		<style is:inline>@layer properties, theme, base, components, utilities;</style>
 
 		{runtimeApiUrl && (
@@ -333,9 +332,8 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		<slot />
 		<div id="page-height-extend" class="hidden h-[300vh]"></div>
 		<Live2DControl client:load mode="guest" initialConfig={publicSystemConfig} />
+		<Live2DPreload config={publicSystemConfig} />
 		<AccountDialogs client:only="svelte" />
-	</body>
-</html>
 
 <style lang="stylus" is:global>
 @import "../styles/variables.styl"
@@ -581,3 +579,5 @@ const setup = () => {
 if (window.swup) setup();
 else document.addEventListener("swup:enable", setup);
 </script>
+	</body>
+</html>

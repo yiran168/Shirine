@@ -2,6 +2,7 @@
 /// <reference path="../.astro/types.d.ts" />
 
 declare const __SHIRINE_PRESET_MEDIA__: import("./utils/media-library").PresetFile[];
+declare const __SHIRINE_PACKED_MASCOT__: string;
 
 declare namespace App {
 	interface Locals {

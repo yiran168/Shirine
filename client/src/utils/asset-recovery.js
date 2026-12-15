@@ -22,7 +22,8 @@
     if (interacted || location.href !== start || performance.now() > 20000 ||
         document.visibilityState === "hidden" || navigator.onLine === false ||
         document.querySelector("dialog[open], [data-content-editor], form:focus-within")) return false;
-    if (performance.getEntriesByType("navigation")[0]?.type === "reload") return false;
+    const navigation = performance.getEntriesByType("navigation")[0];
+    if (navigation?.type !== "navigate") return false;
     try {
       const key = "shirine:asset-reload";
       const last = Number(sessionStorage.getItem(key));
@@ -31,6 +32,20 @@
       sessionStorage.setItem(key, String(now));
       return sessionStorage.getItem(key) === String(now);
     } catch { return false; }
+  }
+
+  // A stalled HTML stream can stop inside <head> without an error event.
+  // Never retry an already rendered page, a completed response or a back/forward visit.
+  if (!document.body && document.readyState === "loading") {
+    const stalled = setTimeout(() => {
+      if (failed || document.body || document.readyState !== "loading") return;
+      const navigation = performance.getEntriesByType("navigation")[0];
+      if (navigation?.responseEnd === 0 && canReload()) {
+        failed = true;
+        location.reload();
+      }
+    }, 12000);
+    document.addEventListener("readystatechange", () => clearTimeout(stalled), { once: true });
   }
 
   function notice() {
@@ -56,7 +71,7 @@
   function recover(source) {
     if (failed || !source || !isBundle(source)) return;
     failed = true;
-    // Group simultaneous CSS and JS failures. Healthy page loads have no timer.
+    // Group simultaneous CSS and JS failures.
     setTimeout(() => {
       if (canReload()) location.reload();
       else if (document.body) notice();

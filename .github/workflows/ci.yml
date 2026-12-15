@@ -48,5 +48,8 @@ jobs:
       - name: Check Cloudflare Pages and Worker Limits
         run: bun scripts/check-cloudflare-limits.mjs
 
+      - name: Render public and admin HTML in the Pages runtime
+        run: node scripts/check-pages-render.mjs
+
       - name: Run Tests
         run: bun test

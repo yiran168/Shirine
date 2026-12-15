@@ -34,6 +34,7 @@ jobs:
       - run: bun run check
       - run: bun run build:client
       - run: bun scripts/check-cloudflare-limits.mjs
+      - run: node scripts/check-pages-render.mjs
       - run: bun test
 
   deploy-server:
