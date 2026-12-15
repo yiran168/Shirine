@@ -57,7 +57,9 @@
 <style>
   .oauth-divider { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--on-surface-variant); margin: 12px 0; }
   .oauth-divider::before, .oauth-divider::after { content: ""; height: 1px; flex: 1; background: color-mix(in srgb, var(--outline-variant) 50%, transparent); }
-  .oauth-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .oauth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px; }
+  button span { min-width: 0; overflow-wrap: anywhere; }
+  button :global(svg) { flex-shrink: 0; }
   button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 8px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--outline-variant) 50%, transparent); color: var(--on-surface); background: var(--surface-container-low); font-size: 12px; transition: background 160ms, opacity 160ms; }
   button:hover:not(:disabled) { background: var(--surface-container-high); }
   button:disabled { opacity: .45; cursor: not-allowed; }

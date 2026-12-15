@@ -4,6 +4,9 @@ export const prerender = false;
 import AdminDashboard from "@components/admin/AdminDashboard.svelte";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
+import { getAdminText } from "@i18n/adminI18n";
+import { normalizePermissionLang } from "@i18n/permission";
+import { getUserMenuText } from "@i18n/userMenu";
 import { getPublicSystemConfig } from "@utils/system-config";
 const publicSystemConfig = await getPublicSystemConfig(Astro.request);
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
@@ -12,7 +15,7 @@ import "@/styles/main.css";
 
 const queryLang = Astro.url.searchParams.get("lang");
 const cookieLang = Astro.cookies.get("shirine_admin_lang")?.value || Astro.cookies.get("shirine_lang")?.value || "zh_CN";
-const currentAdminLang = queryLang || cookieLang;
+const currentAdminLang = normalizePermissionLang(queryLang || cookieLang);
 const htmlLang = currentAdminLang.replace("_", "-");
 ---
 
@@ -23,7 +26,7 @@ const htmlLang = currentAdminLang.replace("_", "-");
     <AssetRecovery lang={currentAdminLang} />
     <Live2DPreload config={publicSystemConfig} mode="admin" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>Shirine 管理控制台</title>
+		<title>Shirine {getAdminText(currentAdminLang).adminConsole}</title>
 		<link rel="icon" href={url("/logo/icon.webp")} />
 		<link rel="preload" href={url("/assets/images/furina-loading.svg")} as="image" type="image/svg+xml" fetchpriority="high" />
 		<script is:inline>
@@ -56,13 +59,13 @@ const htmlLang = currentAdminLang.replace("_", "-");
 		<div
 			id="furina-admin-loader"
 			class="fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-[var(--surface-container-lowest,#f8fafc)]/90 backdrop-blur-xl transition-all duration-300 ease-out select-none"
-			aria-label="管理后台加载中..."
+			aria-label={getUserMenuText(currentAdminLang).loadingPanel}
 			role="status"
 		>
 			<div class="relative flex flex-col items-center justify-center max-w-[280px] sm:max-w-[340px] md:max-w-[380px] w-full px-4">
 				<img
 					src={url("/assets/images/furina-loading.svg")}
-					alt="Shirine Loading..."
+					alt=""
 					width="380"
 					height="380"
 					loading="eager"

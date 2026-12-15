@@ -39,7 +39,11 @@
     aiApi,
     uploadFile as uploadMediaFile,
   } from "../../services/api";
-  import { SUPPORTED_LANGUAGES, getAdminText, type AdminLang, type LanguageOption } from "../../i18n/adminI18n";
+  import { SUPPORTED_LANGUAGES, getAdminText } from "@i18n/adminI18n";
+  import { normalizePermissionLang } from "@i18n/permission";
+  import { getUserMenuText } from "@i18n/userMenu";
+  import I18nKey from "@i18n/i18nKey";
+  import { i18n } from "@i18n/translation";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { compassData } from "../../data/compass";
   import { animeData } from "../../data/anime";
@@ -56,22 +60,47 @@
   let successMsg = $state("");
 
   // Admin Language i18n State
-  let adminLang = $state("zh_CN");
+  // The dashboard is client-only. Use the server's cookie selection when
+  // browser storage is unavailable, including on the first login screen.
+  function initialAdminLang() {
+    if (typeof window === "undefined") return "zh_CN";
+    return normalizePermissionLang(new URL(location.href).searchParams.get("lang")
+      || browserStorage.getItem("shirine_admin_lang") || browserStorage.getItem("shirine_lang")
+      || document.documentElement.lang);
+  }
+  let adminLang = $state(initialAdminLang());
   let adminLangOpen = $state(false);
+  let languageButton: HTMLButtonElement;
   const at = $derived(getAdminText(adminLang));
+  const accountText = $derived(getUserMenuText(adminLang));
+  $effect(() => {
+    document.documentElement.lang = adminLang.replace("_", "-");
+    document.title = `Shirine ${at.adminConsole}`;
+    const recovery = document.querySelector<HTMLScriptElement>("script[data-asset-recovery]");
+    if (recovery) {
+      recovery.dataset.message = i18n(I18nKey.pageAssetsFailed, adminLang);
+      recovery.dataset.reload = i18n(I18nKey.reloadPage, adminLang);
+      recovery.dataset.close = i18n(I18nKey.close, adminLang);
+    }
+  });
   const currentAdminLangOption = $derived(
     SUPPORTED_LANGUAGES.find((l) => l.code === adminLang) || SUPPORTED_LANGUAGES[0]
   );
 
   function setAdminLanguage(langCode: string) {
-    adminLang = langCode;
+    adminLang = normalizePermissionLang(langCode);
     adminLangOpen = false;
+    languageButton?.focus({ preventScroll: true });
     if (typeof window !== "undefined") {
       browserStorage.setItem("shirine_admin_lang", langCode);
       browserStorage.setItem("shirine_lang", langCode);
       document.cookie = `shirine_admin_lang=${langCode}; path=/; max-age=31536000; SameSite=Lax`;
       document.cookie = `shirine_lang=${langCode}; path=/; max-age=31536000; SameSite=Lax`;
-      document.documentElement.lang = langCode.replace("_", "-");
+      const current = new URL(location.href);
+      if (current.searchParams.has("lang")) {
+        current.searchParams.set("lang", adminLang);
+        history.replaceState(history.state, "", current);
+      }
       const selected = SUPPORTED_LANGUAGES.find((l) => l.code === langCode);
       showMessage(`${at.languageSwitched}: ${selected ? selected.name : langCode}`);
     }
@@ -101,8 +130,9 @@
   let setupLoading = $state(false);
 
   async function handleSetupAdmin() {
+    if (setupLoading) return;
     if (setupPassword !== setupConfirmPassword) {
-      showMessage("两次输入的密码不一致", true);
+      showMessage(at.passwordMismatch, true);
       return;
     }
     setupLoading = true;
@@ -117,13 +147,14 @@
       if (res.success && res.user) {
         authStore.setUser(res.user);
         needsSetup = false;
-        showMessage("首位超级管理员初始化成功！欢迎使用 Shirine！");
+        setupPassword = setupConfirmPassword = setupToken = "";
+        showMessage(at.setupSuccess);
         loadDashboardData();
       } else {
-        showMessage(res.error || "初始化失败", true);
+        showMessage(res.error || at.setupFailure, true);
       }
     } catch (err: any) {
-      showMessage(err.message || "请求异常", true);
+      showMessage(err.message || accountText.networkError, true);
     } finally {
       setupLoading = false;
     }
@@ -544,23 +575,24 @@
 
   async function handleAdminLogin() {
     if (loginLoading || oauthLoginBusy) return;
-    if (!loginVerificationReady) { showMessage("请先完成人机验证", true); return; }
+    if (!loginVerificationReady) { showMessage(accountText.captcha, true); return; }
     loginLoading = true;
     errorMsg = "";
     try {
       const res = await authApi.login({ username: loginUsername, password: loginPassword, turnstileToken: loginVerificationToken || undefined });
       if (res.success && res.user) {
         if (res.user.role !== "superadmin" && res.user.role !== "admin") {
-          showMessage("该账户不是管理员角色，无法进入后台控制台", true);
+          showMessage(at.adminOnly, true);
         } else {
+          loginPassword = "";
           authStore.setUser(res.user);
           loadDashboardData();
         }
       } else {
-        showMessage(res.error || "登录失败", true);
+        showMessage(res.error || accountText.loginFailed, true);
       }
     } catch (err: any) {
-      showMessage(err.message || "登录请求异常", true);
+      showMessage(err.message || accountText.networkError, true);
     } finally {
       loginLoading = false;
       if (!isAdmin) loginVerificationReset++;
@@ -2612,16 +2644,16 @@
   onMount(() => {
     const events = new AbortController();
     if (typeof window !== "undefined") {
-      const urlLang = new URL(window.location.href).searchParams.get("lang");
-      const savedAdminLang = urlLang || browserStorage.getItem("shirine_admin_lang") || browserStorage.getItem("shirine_lang");
-      if (savedAdminLang) adminLang = savedAdminLang;
-      const onDocClick = (e: MouseEvent) => {
-        const target = e.target as HTMLElement;
-        if (!target.closest("#shirine-admin-lang-container")) {
-          adminLangOpen = false;
-        }
+      const dismissLanguage = (e: Event) => {
+        if (adminLangOpen && e.target instanceof Element && !e.target.closest("#shirine-admin-lang-container")) adminLangOpen = false;
       };
-      document.addEventListener("click", onDocClick, { signal: events.signal });
+      document.addEventListener("click", dismissLanguage, { signal: events.signal });
+      document.addEventListener("focusin", dismissLanguage, { signal: events.signal });
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || !adminLangOpen) return;
+        adminLangOpen = false;
+        languageButton.focus({ preventScroll: true });
+      }, { signal: events.signal });
     }
 
     // Login and setup can be checked together without a second /auth/me call.
@@ -2648,7 +2680,7 @@
 {/snippet}
 
 <div data-protected-content={isAdmin ? "admin" : undefined}
-  class="h-screen overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
+  class="h-screen supports-[height:100dvh]:h-dvh overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
   <!-- Toast Messages -->
   {#if errorMsg}
     <div role="alert" class="admin-toast fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-rose-600 text-white shadow-2xl flex items-center gap-3 animate-fade-in border border-white/20">
@@ -2679,11 +2711,13 @@
       <!-- Admin Language Switcher -->
       <div id="shirine-admin-lang-container" class="relative inline-block text-left">
         <button
+          bind:this={languageButton}
           type="button"
           onclick={(e) => { e.stopPropagation(); adminLangOpen = !adminLangOpen; }}
           class="text-xs font-medium min-w-11 min-h-11 sm:min-h-0 px-3 py-1.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] transition-all flex items-center justify-center gap-1.5"
-          title="Switch Language / 切换语言"
-          aria-label={currentAdminLangOption.name}
+          title={i18n(I18nKey.switchLanguage, adminLang)}
+          aria-label={`${i18n(I18nKey.switchLanguage, adminLang)} · ${currentAdminLangOption.name}`}
+          aria-expanded={adminLangOpen}
         >
           <svg class="w-3.5 h-3.5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
@@ -2694,11 +2728,13 @@
           </svg>
         </button>
         {#if adminLangOpen}
-          <div class="absolute right-0 mt-2 w-36 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-xl py-1.5 z-50 animate-fade-in backdrop-blur-lg">
+          <div class="absolute right-0 mt-2 w-36 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-xl py-1.5 z-50 animate-fade-in backdrop-blur-lg">
             {#each SUPPORTED_LANGUAGES as lang}
               <button
                 type="button"
                 onclick={() => setAdminLanguage(lang.code)}
+                lang={lang.code.replace("_", "-")}
+                aria-pressed={adminLang === lang.code}
                 class="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-left transition-colors {adminLang === lang.code ? 'bg-primary/10 text-primary font-bold' : 'text-[var(--on-surface)] hover:bg-[var(--surface-container)]'}"
               >
                 <span>{lang.name}</span>
@@ -2744,125 +2780,147 @@
 
   <!-- Content Container -->
   {#if !isAdmin}
+    <main class="admin-access flex-1 min-h-0 overflow-y-auto flex flex-col items-center p-3 sm:p-6">
     {#if needsSetup}
       <!-- Setup Wizard: Bootstrap Initial SuperAdmin -->
-      <div class="flex-1 flex items-center justify-center p-6">
-        <div class="w-full max-w-md p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">
+        <div class="w-full max-w-md my-auto shrink-0 p-4 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">
           <div class="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
             <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
           </div>
-          <h2 class="text-2xl font-bold mb-2">系统初始化向导</h2>
+          <h1 class="text-2xl font-bold mb-2">{at.setupTitle}</h1>
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
-            欢迎部署 Shirine！检测到系统尚未初始化管理员账号，请在此创建首位超级管理员。
+            {at.setupDescription}
           </p>
           <form use:keepTappable onsubmit={(e) => { e.preventDefault(); handleSetupAdmin(); }} class="space-y-4 text-left">
             <div>
-              <label class="text-xs font-medium block mb-1.5">超级管理员账号</label>
+              <label for="setup-account" class="text-xs font-medium block mb-1.5">{at.setupUsername}</label>
               <input
+                id="setup-account"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
                 type="text"
                 bind:value={setupUsername}
-                placeholder="例如 admin"
+                placeholder={accountText.usernameHint}
                 required
                 minlength="3"
+                maxlength="32"
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
             <div>
-              <label class="text-xs font-medium block mb-1.5">管理员昵称</label>
+              <label for="setup-nickname" class="text-xs font-medium block mb-1.5">{accountText.nickname}</label>
               <input
+                id="setup-nickname"
+                maxlength="64"
+                autocomplete="nickname"
                 type="text"
                 bind:value={setupNickname}
-                placeholder="例如 Shirine Admin"
+                placeholder="Shirine Admin"
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
             <div>
-              <label class="text-xs font-medium block mb-1.5">登录密码 (至少6位)</label>
+              <label for="setup-password" class="text-xs font-medium block mb-1.5">{accountText.password}</label>
               <input
+                id="setup-password"
+                autocomplete="new-password"
                 type="password"
                 bind:value={setupPassword}
-                placeholder="请输入密码"
+                placeholder={accountText.newPassword}
                 required
                 minlength="6"
+                maxlength="128"
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
             <div>
-              <label class="text-xs font-medium block mb-1.5">确认密码</label>
+              <label for="setup-confirm" class="text-xs font-medium block mb-1.5">{at.confirmPassword}</label>
               <input
+                id="setup-confirm"
+                autocomplete="new-password"
                 type="password"
                 bind:value={setupConfirmPassword}
-                placeholder="请再次输入密码"
+                placeholder={at.confirmPassword}
                 required
                 minlength="6"
+                maxlength="128"
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
             <div>
-              <label class="text-xs font-medium block mb-1.5">安装验证密钥 (生产环境必填 SETUP_TOKEN；本地开发未配置可留空)</label>
+              <label for="setup-key" class="text-xs font-medium block mb-1.5">{at.setupKey}</label>
               <input
-                type="text"
+                id="setup-key"
+                type="password"
+                autocomplete="off"
+                aria-describedby="setup-help"
                 bind:value={setupToken}
-                placeholder="生产环境必填 SETUP_TOKEN"
+                placeholder="SETUP_TOKEN"
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
+              <p id="setup-help" class="mt-1.5 text-xs text-[var(--on-surface-variant)]">{at.setupKeyHelp}</p>
             </div>
             <button
               type="submit"
               disabled={setupLoading}
               class="w-full py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all disabled:opacity-50 mt-4"
             >
-              {setupLoading ? "正在初始化系统..." : "完成初始化并登入"}
+              {setupLoading ? accountText.busy : at.setupAction}
             </button>
           </form>
         </div>
-      </div>
     {:else}
       <!-- Auth Gate / Admin Login -->
-      <div class="flex-1 flex items-center justify-center p-6">
-        <div class="w-full max-w-md p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">
+        <div class="w-full max-w-md my-auto shrink-0 p-4 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">
           <div class="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
             <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
           </div>
-          <h2 class="text-2xl font-bold mb-2">需要管理员登录</h2>
+          <h1 class="text-2xl font-bold mb-2">{at.loginTitle}</h1>
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
-            当前后台仅对超级管理员或管理员开放。
+            {at.adminOnly}
           </p>
           <form use:keepTappable onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
             <div>
-              <label class="text-xs font-medium block mb-1.5">用户名或邮箱</label>
+              <label for="admin-account" class="text-xs font-medium block mb-1.5">{accountText.loginName}</label>
               <input
+                id="admin-account"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
                 type="text"
                 bind:value={loginUsername}
-                placeholder="请输入管理员账号或邮箱"
+                placeholder={accountText.loginHint}
                 required
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
             <div>
-              <label class="text-xs font-medium block mb-1.5">登录密码</label>
+              <label for="admin-password" class="text-xs font-medium block mb-1.5">{accountText.password}</label>
               <input
+                id="admin-password"
+                autocomplete="current-password"
                 type="password"
                 bind:value={loginPassword}
-                placeholder="请输入密码"
+                placeholder={accountText.passwordHint}
                 required
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
-            <TurnstileGate bind:token={loginVerificationToken} bind:ready={loginVerificationReady} resetKey={loginVerificationReset} />
+            <TurnstileGate lang={adminLang} bind:token={loginVerificationToken} bind:ready={loginVerificationReady} resetKey={loginVerificationReset} />
             <OAuthButtons ready={loginVerificationReady && !loginLoading} token={loginVerificationToken} bind:busy={oauthLoginBusy} onfailure={() => { loginVerificationReset++; }} />
             <button
               type="submit"
               disabled={loginLoading || oauthLoginBusy || !loginVerificationReady}
               class="w-full py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all disabled:opacity-50 mt-4"
             >
-              {loginLoading ? "验证中..." : "进入管理面板"}
+              {loginLoading ? at.verifying : at.loginAction}
             </button>
 
           </form>
         </div>
-      </div>
     {/if}
+    </main>
   {:else}
     <!-- Main Admin Layout -->
     <div use:keepControlsTappable class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
@@ -8657,6 +8715,21 @@ sequenceDiagram
 </div>
 
 <style>
+  .admin-access {
+    padding-bottom: max(clamp(.75rem, 3vw, 1.5rem), env(safe-area-inset-bottom));
+    scroll-padding-block: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .admin-access input:focus-visible,
+  #shirine-admin-lang-container button:focus-visible,
+  .admin-access button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse), (max-width: 767px) {
+    .admin-access input { min-height: 44px; font-size: 16px; }
+    #shirine-admin-lang-container button { min-height: 44px; }
+  }
   .admin-toast {
     pointer-events: none;
     top: 4.5rem;

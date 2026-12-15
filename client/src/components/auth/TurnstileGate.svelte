@@ -4,17 +4,17 @@
   import { getCurrentLang } from "@i18n/translation";
   import { configApi } from "../../services/api";
   import { loadTurnstile, type TurnstileClient } from "../../utils/turnstile-client";
-  let { token = $bindable(""), ready = $bindable(false), resetKey = 0 }:
-    { token?: string; ready?: boolean; resetKey?: number } = $props();
+  let { token = $bindable(""), ready = $bindable(false), resetKey = 0, lang = getCurrentLang() }:
+    { token?: string; ready?: boolean; resetKey?: number; lang?: string } = $props();
   let enabled = $state(false);
   let busy = $state(true);
-  let error = $state("");
+  let error = $state<"" | "loadFailed" | "captchaMissing" | "captchaError">("");
   let container: HTMLDivElement;
   let client: TurnstileClient | undefined;
   let widget: string | undefined;
   let alive = false;
   let generation = 0;
-  const t = getUserMenuText(getCurrentLang());
+  const t = $derived(getUserMenuText(lang));
   let sizeObserver: ResizeObserver | undefined;
   function remove() { sizeObserver?.disconnect(); sizeObserver = undefined; if (widget !== undefined) { client?.remove(widget); widget = undefined; } }
   async function initialize() {
@@ -24,11 +24,11 @@
     try {
       const result = await configApi.getSystem();
       if (!alive || attempt !== generation) return;
-      if (!result.success) { error = t.loadFailed; return; }
+      if (!result.success) { error = "loadFailed"; return; }
       const config = result.data || result.config || {};
       enabled = Boolean(config.turnstileEnabled);
       if (!enabled) { ready = true; return; }
-      if (!config.turnstileSiteKey) { error = t.captchaMissing; return; }
+      if (!config.turnstileSiteKey) { error = "captchaMissing"; return; }
       await tick();
       if (!alive || attempt !== generation) return;
       client = await loadTurnstile();
@@ -38,13 +38,13 @@
         sitekey: config.turnstileSiteKey, theme: "auto", size: compact ? "compact" : "flexible",
         callback: (value: string) => { if (alive && attempt === generation) { token = value; ready = true; error = ""; } },
         "expired-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; } },
-        "error-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; error = t.captchaError; } },
+        "error-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; error = "captchaError"; } },
       });
       sizeObserver = new ResizeObserver(() => {
         if (alive && attempt === generation && (container.clientWidth < 300) !== compact) void initialize();
       });
       sizeObserver.observe(container);
-    } catch { if (alive && attempt === generation) error = t.captchaError; }
+    } catch { if (alive && attempt === generation) error = "captchaError"; }
     finally { if (alive && attempt === generation) busy = false; }
   }
   $effect(() => {
@@ -57,12 +57,12 @@
 <div class="turnstile-gate">
   {#if enabled}<div bind:this={container} class="turnstile-container"></div>{/if}
   {#if busy}<p role="status">{t.captchaLoading}</p>{/if}
-  {#if error}<p role="alert">{error}</p><button type="button" onclick={initialize}>{t.retry}</button>{/if}
+  {#if error}<p role="alert">{t[error]}</p><button type="button" onclick={initialize}>{t.retry}</button>{/if}
 </div>
 <style>
   .turnstile-gate { width: 100%; text-align: center; font-size: 12px; color: var(--on-surface-variant); }
   .turnstile-container { min-height: 65px; width: 100%; }
   p { margin-block: 8px; }
   [role="alert"] { color: var(--error); }
-  button { padding: 8px 12px; border-radius: 10px; color: var(--primary); cursor: pointer; }
+  button { min-height: 44px; padding: 8px 12px; border-radius: 10px; color: var(--primary); cursor: pointer; }
 </style>

@@ -127,6 +127,20 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
     const adminKeys = [
       "adminTitle",
       "adminConsole",
+      "loginTitle",
+      "adminOnly",
+      "loginAction",
+      "verifying",
+      "setupTitle",
+      "setupDescription",
+      "setupUsername",
+      "confirmPassword",
+      "passwordMismatch",
+      "setupKey",
+      "setupKeyHelp",
+      "setupAction",
+      "setupSuccess",
+      "setupFailure",
       "backToSite",
       "signOut",
       "discardEdits",
@@ -158,6 +172,7 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
       }
       const text = getAdminText(lang);
       expect(text.adminTitle).toBe("Shirine Admin");
+      expect(text.setupKeyHelp).toContain("SETUP_TOKEN");
       expect(Object.keys(text.referenceTypes)).toEqual(Object.keys(adminI18n.zh_CN.referenceTypes));
       expect(text.referenceCount).toContain("{count}");
     }
@@ -168,6 +183,20 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
     const langSwitchContent = readFileSync(langSwitchPath, "utf-8");
     expect(langSwitchContent).toContain("shirine_lang");
     expect(langSwitchContent).toContain("SUPPORTED_LANGUAGES");
+  });
+
+  it("uses the same locale for admin sign-in, setup and account fields", async () => {
+    const { adminI18n, getAdminText } = await import("../../client/src/i18n/adminI18n");
+    for (const [locale, expected] of [
+      ["en-GB", "en"], ["ja_JP", "ja"], ["zh-TW", "zh_TW"], ["zh-HK", "zh_TW"],
+      ["zh-CN", "zh_CN"], ["", "zh_CN"], ["unknown", "zh_CN"],
+    ] as const) {
+      expect(getAdminText(locale)).toBe(adminI18n[expected]);
+      expect(getUserMenuText(locale)).toBe(userMenuI18n[expected]);
+    }
+    for (const key of ["loginTitle", "loginAction", "setupAction", "passwordMismatch"] as const) {
+      expect(new Set(supportedLangs.map(lang => getAdminText(lang)[key])).size).toBe(supportedLangs.length);
+    }
   });
 
   it("localizes the palette and navigation consistently with the active language", async () => {

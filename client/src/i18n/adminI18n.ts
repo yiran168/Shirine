@@ -3,6 +3,8 @@
  * Supports: 简体中文 (zh_CN), 繁體中文 (zh_TW), English (en), 日本語 (ja)
  */
 
+import { normalizePermissionLang } from "./permission";
+
 export interface LanguageOption {
   code: string;
   name: string;
@@ -22,6 +24,20 @@ export const adminI18n = {
     adminConsole: "管理控制台",
     backToSite: "返回前台",
     signOut: "退出登录",
+    loginTitle: "需要管理员登录",
+    adminOnly: "仅管理员和超级管理员可以进入后台。",
+    loginAction: "进入管理面板",
+    verifying: "验证中…",
+    setupTitle: "系统初始化向导",
+    setupDescription: "欢迎使用 Shirine。请创建首位超级管理员。",
+    setupUsername: "超级管理员账号",
+    confirmPassword: "确认密码",
+    passwordMismatch: "两次输入的密码不一致。",
+    setupKey: "安装验证密钥",
+    setupKeyHelp: "正式部署需填写 SETUP_TOKEN。本地开发未配置时可留空。",
+    setupAction: "完成初始化并登录",
+    setupSuccess: "管理员账号已创建，欢迎使用 Shirine！",
+    setupFailure: "初始化失败，请重试。",
     discardEdits: "还有未保存的内容。确定要放弃这些修改吗？",
     waitForTransfer: "正在上传或保存，请完成后再试。",
     pendingImage: "图片链接还未添加，请先点击「添加」或清空链接。",
@@ -88,6 +104,20 @@ export const adminI18n = {
     adminConsole: "管理控制台",
     backToSite: "返回前台",
     signOut: "退出登入",
+    loginTitle: "需要管理員登入",
+    adminOnly: "僅管理員及超級管理員可以進入後台。",
+    loginAction: "進入管理面板",
+    verifying: "驗證中…",
+    setupTitle: "系統初始化精靈",
+    setupDescription: "歡迎使用 Shirine。請建立第一位超級管理員。",
+    setupUsername: "超級管理員帳號",
+    confirmPassword: "確認密碼",
+    passwordMismatch: "兩次輸入的密碼不一致。",
+    setupKey: "安裝驗證金鑰",
+    setupKeyHelp: "正式部署時需填寫 SETUP_TOKEN。本機開發時若未設定可留空。",
+    setupAction: "完成初始化並登入",
+    setupSuccess: "管理員帳號已建立，歡迎使用 Shirine！",
+    setupFailure: "初始化失敗，請重試。",
     discardEdits: "還有未儲存的內容。確定要放棄這些變更嗎？",
     waitForTransfer: "正在上傳或儲存，請完成後再試。",
     pendingImage: "圖片連結尚未加入，請先點選「新增」或清空連結。",
@@ -154,6 +184,20 @@ export const adminI18n = {
     adminConsole: "Admin Console",
     backToSite: "Back to Site",
     signOut: "Sign Out",
+    loginTitle: "Admin sign-in",
+    adminOnly: "Only admins and super admins can access this panel.",
+    loginAction: "Sign in to admin panel",
+    verifying: "Verifying…",
+    setupTitle: "Set up Shirine",
+    setupDescription: "Create the first super admin account to get started.",
+    setupUsername: "Super admin username",
+    confirmPassword: "Confirm password",
+    passwordMismatch: "The passwords do not match.",
+    setupKey: "Setup key",
+    setupKeyHelp: "Enter SETUP_TOKEN for a live site. Leave it blank only if local development has no key configured.",
+    setupAction: "Finish setup and sign in",
+    setupSuccess: "Admin account created. Welcome to Shirine!",
+    setupFailure: "Setup failed. Please try again.",
     discardEdits: "You have unsaved changes. Discard them?",
     waitForTransfer: "Wait for the upload or save to finish, then try again.",
     pendingImage: "Add the image link or clear the field before saving.",
@@ -220,6 +264,20 @@ export const adminI18n = {
     adminConsole: "管理コンソール",
     backToSite: "サイトに戻る",
     signOut: "ログアウト",
+    loginTitle: "管理者ログイン",
+    adminOnly: "管理者と最高管理者のみ管理画面にアクセスできます。",
+    loginAction: "管理画面にログイン",
+    verifying: "確認中…",
+    setupTitle: "Shirine の初期設定",
+    setupDescription: "最初の最高管理者アカウントを作成してください。",
+    setupUsername: "最高管理者のユーザー名",
+    confirmPassword: "パスワードの確認",
+    passwordMismatch: "パスワードが一致しません。",
+    setupKey: "セットアップキー",
+    setupKeyHelp: "本番環境では SETUP_TOKEN を入力してください。ローカル開発で未設定の場合は空欄にできます。",
+    setupAction: "初期設定を完了してログイン",
+    setupSuccess: "管理者アカウントを作成しました。Shirine へようこそ！",
+    setupFailure: "初期設定に失敗しました。もう一度お試しください。",
     discardEdits: "保存していない変更があります。破棄しますか？",
     waitForTransfer: "アップロードまたは保存の完了後にもう一度お試しください。",
     pendingImage: "画像のリンクを追加するか、入力欄を空にしてください。",
@@ -286,6 +344,5 @@ export const adminI18n = {
 export type AdminLang = keyof typeof adminI18n;
 
 export function getAdminText(lang: string = "zh_CN") {
-  const normalized = lang.replace("-", "_") as AdminLang;
-  return adminI18n[normalized] || adminI18n.zh_CN;
+  return adminI18n[normalizePermissionLang(lang)];
 }
