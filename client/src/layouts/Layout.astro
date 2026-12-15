@@ -330,7 +330,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		)}
 		<Snackbar client:only="svelte"></Snackbar>
 		<slot />
-		<div id="page-height-extend" class="hidden h-[300vh]"></div>
 		<Live2DControl client:load mode="guest" initialConfig={publicSystemConfig} />
 		<Live2DPreload config={publicSystemConfig} />
 		<AccountDialogs client:only="svelte" />
@@ -380,6 +379,7 @@ import { initLastUpdatedNotices } from "../utils/last-updated-notice";
 import {getHue, getStoredTheme, setHue, setTheme} from "../utils/setting-utils";
 import { WALLPAPER_MODE_CHANGE_EVENT, BANNER_HEIGHT, BANNER_HEIGHT_EXTEND } from "../constants/constants";
 import { copyPageLink } from "../utils/copy-page-link";
+import { createNavigationProgress } from "../utils/navigation-progress";
 
 function setClickOutsideToClose(panel: string, ignores: string[]) {
 	document.addEventListener('click', event => {
@@ -425,34 +425,6 @@ function dismissFurinaLoader() {
 	}, 200);
 }
 
-function startFurinaTopProgressBar() {
-	const container = document.getElementById('furina-top-progress-bar');
-	const line = document.getElementById('furina-top-progress-line');
-	if (!container || !line) return;
-	line.style.transition = 'none';
-	line.style.width = '0%';
-	container.classList.remove('opacity-0');
-	requestAnimationFrame(() => {
-		line.style.transition = 'width 6s cubic-bezier(0.1, 0.5, 0.1, 1)';
-		line.style.width = '82%';
-	});
-}
-
-function finishFurinaTopProgressBar() {
-	const container = document.getElementById('furina-top-progress-bar');
-	const line = document.getElementById('furina-top-progress-line');
-	if (!container || !line) return;
-	line.style.transition = 'width 0.25s ease-out';
-	line.style.width = '100%';
-	setTimeout(() => {
-		container.classList.add('opacity-0');
-		setTimeout(() => {
-			line.style.transition = 'none';
-			line.style.width = '0%';
-		}, 300);
-	}, 200);
-}
-
 dismissFurinaLoader();
 if (document.readyState === 'complete' || document.readyState === 'interactive') {
 	dismissFurinaLoader();
@@ -463,78 +435,35 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
 }
 
 const setup = () => {
-	if (!window.swup || window.__shirineNavigationBound) return;
+	const swup = window.swup;
+	if (!swup || window.__shirineNavigationBound) return;
 	window.__shirineNavigationBound = true;
-	let visitActive = false;
-	let finishTimer: number | undefined;
-	let navWatchdogTimer: number | undefined;
+	const progress = createNavigationProgress(
+		document.getElementById('furina-top-progress-bar'),
+		document.getElementById('furina-top-progress-line'),
+	);
 
-	function finishVisit() {
-		if (!visitActive) return;
-		visitActive = false;
-		window.clearTimeout(finishTimer);
-		window.clearTimeout(navWatchdogTimer);
-		document.getElementById('page-height-extend')?.classList.add('hidden');
-		document.documentElement.classList.remove('is-changing', 'is-animating');
-	}
-
-	window.swup.hooks.on('link:click', () => document.documentElement.style.setProperty('--content-delay', '0ms'));
-	window.swup.hooks.on('visit:start', () => {
-		startFurinaTopProgressBar();
-		window.clearTimeout(finishTimer);
-		window.clearTimeout(navWatchdogTimer);
-		visitActive = true;
-		document.getElementById('page-height-extend')?.classList.remove('hidden');
-
-		// Hard navigation watchdog: never allow page transition to lock up in is-animating state
-		navWatchdogTimer = window.setTimeout(() => {
-			if (visitActive) {
-				finishFurinaTopProgressBar();
-				finishVisit();
-				document.documentElement.classList.remove('is-changing', 'is-animating');
-			}
-		}, 2500);
+	swup.hooks.on('visit:start', (visit: { animation: { animate: boolean } }) => {
+		// Content has a short CSS entrance. Do not block replacement or history on animation frames.
+		visit.animation.animate = false;
+		progress.start(visit);
 	});
-
-	window.swup.hooks.on('visit:end', () => {
-		finishFurinaTopProgressBar();
-		document.documentElement.classList.remove('is-changing', 'is-animating');
-		finishVisit();
+	swup.hooks.before('content:replace', (visit: { to: { document?: Document } }) => {
+		visit.to.document?.getElementById('swup-container')?.setAttribute('data-swapped', '');
 	});
-
-	window.swup.hooks.on('page:view', () => {
+	swup.hooks.on('visit:end', progress.finish);
+	swup.hooks.on('visit:abort', progress.finish);
+	swup.hooks.on('visit:fail', progress.finish);
+	swup.hooks.on('fetch:error', progress.finish);
+	swup.hooks.on('fetch:timeout', progress.finish);
+	swup.hooks.on('page:view', () => {
 		document.body.dataset.liquidGlass = document.getElementById('config-carrier')?.dataset.liquidGlass || 'none';
-		finishVisit();
-		window.clearTimeout(navWatchdogTimer);
-		finishFurinaTopProgressBar();
-		document.documentElement.classList.remove('is-changing', 'is-animating');
 		dismissFurinaLoader();
 		if (document.querySelector('[data-no-swup-cache]')) {
-			try {
-				window.swup?.cache?.delete?.(window.location.href);
-				window.swup?.cache?.delete?.(window.location.pathname);
-			} catch {}
+			swup.cache?.delete?.(window.location.href);
+			swup.cache?.delete?.(window.location.pathname);
 		}
 	});
-
-	if (window.swup.hooks.exists('fetch:error')) {
-		window.swup.hooks.on('fetch:error', () => {
-			window.clearTimeout(navWatchdogTimer);
-			finishFurinaTopProgressBar();
-			document.documentElement.classList.remove('is-changing', 'is-animating');
-			finishVisit();
-		});
-	}
-
-	if (window.swup.hooks.exists('visit:abort')) {
-		window.swup.hooks.on('visit:abort', () => {
-			window.clearTimeout(navWatchdogTimer);
-			finishFurinaTopProgressBar();
-			document.documentElement.classList.remove('is-changing', 'is-animating');
-			finishVisit();
-		});
-	}
-
 };
 if (window.swup?.hooks) setup();
 else document.addEventListener('swup:enable', setup, { once: true });

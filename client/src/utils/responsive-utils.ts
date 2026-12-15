@@ -113,7 +113,6 @@ export function generateMainContentClasses(
 	config: ResponsiveSidebarConfig,
 ): string {
 	const base = [
-		"transition-swup-fade",
 		"col-span-2",
 		"lg:col-span-1",
 		"overflow-hidden",

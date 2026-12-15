@@ -67,6 +67,8 @@ try {
         assert.ok(script, route + " missing navigation module");
         const entry = readFileSync(join(dist, "_astro", script), "utf8");
         assert.ok(!entry.includes("requestIdleCallback"), "Navigation must start even if the browser stays busy");
+        assert.ok(!html.includes('id="page-height-extend"') && !html.includes("transition-swup-fade"),
+          route + " must remain readable while fetching the next page");
       } else {
         assert.ok(html.includes("AdminDashboard.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
       }

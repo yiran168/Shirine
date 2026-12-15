@@ -176,7 +176,8 @@ export default defineConfig({
 				/^\/(?:admin|api|_astro|assets|avatars|images|pio)(?:[/?#]|$)/,
 				/^\/(?:(?:rss|atom|sitemap-[\w-]+)\.xml|(?:robots|llms(?:-full)?)\.txt)(?:[?#]|$)/,
 			],
-			animationClass: "transition-swup-",
+			// Main content stays readable until the replacement has arrived.
+			animationClass: false,
 			containers: ["main", "#toc", "#config-carrier"],
 			smoothScrolling: false,
 			cache: false,
