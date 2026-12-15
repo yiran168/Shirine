@@ -168,7 +168,14 @@ export default defineConfig({
 	integrations: [
 		swup({
 			theme: false,
-			ignore: 'a[href="#"]',
+			// Rendering the mascot can keep the main thread busy indefinitely.
+			// Bind navigation without waiting for an idle period or window.load.
+			loadOnIdle: false,
+			ignore: [
+				'a[href="#"], a[download]',
+				/^\/(?:admin|api|_astro|assets|avatars|images|pio)(?:[/?#]|$)/,
+				/^\/(?:(?:rss|atom|sitemap-[\w-]+)\.xml|(?:robots|llms(?:-full)?)\.txt)(?:[?#]|$)/,
+			],
 			animationClass: "transition-swup-",
 			containers: ["main", "#toc", "#config-carrier"],
 			smoothScrolling: false,

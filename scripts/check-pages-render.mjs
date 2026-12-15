@@ -49,14 +49,27 @@ try {
   await runtime.ready;
   for (const visible of [true, false]) {
     enabled = visible;
-    for (const [route, mode] of [["/", "guest"], ["/admin/", "admin"]]) {
+    const routes = visible ? ["/", "/moments/", "/albums/", "/archive/", "/about/", "/admin/"] : ["/", "/admin/"];
+    for (const route of routes) {
+      const mode = route === "/admin/" ? "admin" : "guest";
       const response = await runtime.dispatchFetch("https://shirine.example" + route);
       assert.equal(response.status, 200, route);
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
       const html = await response.text();
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
       assert.ok(html.includes("data-asset-recovery"), route + " lacks the asset recovery script");
-      assert.ok(html.includes(mode === "guest" ? "<main" : "AdminDashboard."), route);
+      if (mode === "guest") {
+        // Each browser navigation replaces exactly one of each of these containers.
+        for (const container of [/<main\b/g, /\bid="toc"/g, /\bid="config-carrier"/g]) {
+          assert.equal(html.match(container)?.length, 1, route + " missing or duplicate " + container);
+        }
+        const script = html.match(/src="\/_astro\/(page\.[\w-]+\.js)"/)?.[1];
+        assert.ok(script, route + " missing navigation module");
+        const entry = readFileSync(join(dist, "_astro", script), "utf8");
+        assert.ok(!entry.includes("requestIdleCallback"), "Navigation must start even if the browser stays busy");
+      } else {
+        assert.ok(html.includes("AdminDashboard.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
+      }
       const marker = 'data-mascot-mode="' + mode + '"';
       assert.equal(html.includes(marker), visible, route + " unexpected bootstrap state");
       assert.equal(html.includes("data-mascot-src="), visible, route + " unexpected frame state");
