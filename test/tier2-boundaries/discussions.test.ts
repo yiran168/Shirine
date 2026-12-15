@@ -15,6 +15,10 @@ test("native comments support replies, pinned order, idempotent likes and safe r
  const list=(await env.requestJson(path)).data.data;expect(list[0].id).toBe(first.data.id);expect(list[0].likes).toBe(1);expect(list[1].replyTo).toBe("访客");
  await env.requestJson(`/api/discussions/moderation/${first.data.id}`,{method:"DELETE",headers:{Cookie:admin.cookie}});
  const deleted=(await env.requestJson(path)).data.data.find((x:any)=>x.id===first.data.id);expect(deleted.content).toBe("");expect(deleted.deleted).toBe(true);expect(deleted.likes).toBe(0);
+ const reply=(await env.requestJson(path)).data.data.find((x:any)=>x.id===second.data.id);
+ expect(reply.parentDeleted).toBe(true);
+ expect(reply.replyTo).not.toBe(message.name);
+ expect((await env.requestJson(path,write({...message,parentId:first.data.id}))).data.code).toBe("DISCUSSION_CHANGED");
 });
 test("policy and parent-content permissions apply to reads, comments, replies and likes",async()=>{
  const admin=await env.createSuperadmin(),user=await env.createUser();const p=await env.createPost();const path=`/api/discussions/post:${p.id}`;

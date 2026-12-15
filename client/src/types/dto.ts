@@ -37,7 +37,7 @@ export interface UserDto {
 }
 
 // Post DTOs
-export type PermissionType = "public" | "login_required" | "points_required" | "password";
+export type PermissionType = import("../../../shared/content-access").ContentAccessMode;
 
 export interface PostListDto {
   id: number;
@@ -54,6 +54,9 @@ export interface PostListDto {
   permissionType: PermissionType;
   requiredPoints: number;
   isUnlocked: boolean;
+  isPurchased?: boolean;
+  requiresPassword?: boolean;
+  isAuthenticated?: boolean;
   commentEnabled: boolean;
   createdAt: number | Date;
   updatedAt: number | Date;
@@ -96,6 +99,7 @@ export interface AlbumIndexDto {
   permissionType: PermissionType;
   requiredPoints: number;
   isUnlocked: boolean;
+  isPurchased?: boolean;
   protected?: boolean;
   requiresPassword?: boolean;
   passwordHint?: string;
@@ -110,6 +114,7 @@ export interface AlbumIndexDto {
 }
 
 export interface AlbumDetailDto extends AlbumIndexDto {
+  isAuthenticated?: boolean;
   lockReason?: string;
   userPoints?: number;
   photos: AlbumPhotoDto[];

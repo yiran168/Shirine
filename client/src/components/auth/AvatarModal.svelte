@@ -1,25 +1,22 @@
 <script lang="ts">
-import { browserStorage } from "@utils/browser-storage";
+  import { getCurrentLang } from "@i18n/translation";
+  import { showModalDialog } from "@utils/modal-dialog";
   import { onMount } from "svelte";
   import presetAvatars from "../../data/avatar-presets.json";
   import { authStore } from "../../stores/auth";
   import { userApi } from "../../services/api";
   import { getUserMenuText } from "../../i18n/userMenu";
 
-  interface Props {
-    open: boolean;
-    onClose: () => void;
-  }
-
-  let { open = $bindable(false), onClose }: Props = $props();
+  const open = $derived(authStore.avatarModalOpen);
+  function onClose() { authStore.avatarModalOpen = false; }
 
   const avatars = presetAvatars;
   let selectedUrl = $state("");
   let saving = $state(false);
   let error = $state("");
-  let currentLang = $state("zh_CN");
+  let currentLang = $state(getCurrentLang());
   onMount(() => {
-    const sync = () => { currentLang = browserStorage.getItem("shirine_lang") || document.documentElement.lang || "zh_CN"; };
+    const sync = () => { currentLang = getCurrentLang(); };
     sync();
     window.addEventListener("shirine-lang-change", sync);
     return () => window.removeEventListener("shirine-lang-change", sync);
@@ -56,32 +53,22 @@ import { browserStorage } from "@utils/browser-storage";
     }
   }
 
-  function portal(node: HTMLElement) {
-    if (typeof document !== "undefined") {
-      document.body.appendChild(node);
-    }
-    return {
-      destroy() {
-        if (node.parentNode) {
-          node.parentNode.removeChild(node);
-        }
-      },
-    };
-  }
 </script>
 
 {#if open}
-  <div use:portal class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm transition-opacity animate-fade-in">
+  <dialog use:showModalDialog aria-label={t.selectAvatar} oncancel={onClose}
+    class="account-modal flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm transition-opacity animate-fade-in">
     <!-- Click backdrop to close -->
     <button
       type="button"
+      tabindex="-1"
+      aria-hidden="true"
       class="fixed inset-0 w-full h-full cursor-default"
       onclick={onClose}
-      aria-label={t.close}
     ></button>
 
     <!-- Modal Box: Semi-transparent frosted glass centered in viewport -->
-    <div role="dialog" aria-modal="true" aria-label={t.selectAvatar} tabindex="-1" onkeydown={(event) => { if (event.key === "Escape") onClose(); }} class="relative w-full max-w-2xl max-h-[85vh] bg-white/85 dark:bg-zinc-900/90 backdrop-blur-xl border border-white/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 md:p-8 flex flex-col z-10 overflow-hidden">
+    <div class="relative w-full max-w-2xl max-h-[85dvh] bg-white/85 dark:bg-zinc-900/90 backdrop-blur-xl border border-white/20 dark:border-white/10 rounded-3xl shadow-2xl p-6 md:p-8 flex flex-col z-10 overflow-hidden">
       <!-- Header -->
       <div class="flex items-center justify-between pb-4 border-b border-outline/10">
         <div>
@@ -89,9 +76,10 @@ import { browserStorage } from "@utils/browser-storage";
           <p class="text-xs text-on-surface-variant mt-0.5">{t.avatarHint}</p>
         </div>
         <button
+          data-dialog-close
           onclick={onClose}
           aria-label={t.close}
-          class="w-11 h-11 shrink-0 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition-all"
+          class="w-[44px] h-[44px] shrink-0 rounded-full flex items-center justify-center text-on-surface-variant hover:bg-surface-container transition-all"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
@@ -101,12 +89,12 @@ import { browserStorage } from "@utils/browser-storage";
 
       {#if error}<p role="alert" class="text-error text-sm mt-3">{error}</p>{/if}
       <!-- Avatar Grid -->
-      <div class="flex-1 overflow-y-auto py-5 pr-1 grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-3.5 custom-scrollbar">
+      <div aria-busy={saving} class="flex-1 overflow-y-auto py-5 pr-1 grid grid-cols-3 sm:grid-cols-5 gap-2 sm:gap-3.5 custom-scrollbar">
         {#each avatars as av}
           {@const isSelected = selectedUrl === av.url}
           <button
             type="button"
-            disabled={saving}
+            aria-disabled={saving}
             aria-pressed={isSelected}
             title={`${av.name} · ${av.series}`}
             onclick={() => handleSelect(av.url)}
@@ -161,11 +149,11 @@ import { browserStorage } from "@utils/browser-storage";
         <button
           onclick={onClose}
           disabled={saving}
-          class="px-5 py-2 min-h-11 rounded-xl bg-primary text-on-primary font-semibold text-xs shadow hover:brightness-105 active:scale-95 transition-all"
+          class="px-5 py-2 min-h-[44px] shrink-0 rounded-xl bg-primary text-on-primary font-semibold text-xs shadow hover:brightness-105 active:scale-95 transition-all"
         >
           {t.confirm}
         </button>
       </div>
     </div>
-  </div>
+  </dialog>
 {/if}

@@ -151,6 +151,7 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
         role: newUser.role,
         points: newUser.points,
         checkinStreak: newUser.checkinStreak,
+        checkedInToday: false,
       },
     }, 201);
   } catch (err: any) {
@@ -462,6 +463,8 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
       }
     }
 
+    const checkedInToday = Boolean(user.role === "user" && user.lastCheckinDate &&
+      user.lastCheckinDate === (await getCheckinCalendar(c.env)).today);
     const token = await signToken(
       { id: user.id, username: user.username, role: user.role, sessionVersion: user.sessionVersion },
       c.env.JWT_SECRET, c.env
@@ -489,6 +492,7 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
         points: user.points,
         checkinStreak: user.checkinStreak,
         lastCheckinDate: user.lastCheckinDate,
+        checkedInToday,
       },
     });
   } catch (err: any) {

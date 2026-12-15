@@ -43,6 +43,7 @@ onMount(() => {
 });
 
 const seq: LIGHT_DARK_MODE[] = [LIGHT_MODE, DARK_MODE, AUTO_MODE];
+const schemeLabel = [I18nKey.lightMode, I18nKey.darkMode, I18nKey.systemMode].map(key => i18n(key)).join(" / ");
 
 function switchScheme(newMode: LIGHT_DARK_MODE) {
 	mode = newMode;
@@ -70,8 +71,9 @@ function onMainButtonClick() {
 </script>
 
 <!-- z-50 make the menu higher than other float panels -->
-<div class="relative z-50 flex h-10 w-10 shrink-0 items-center justify-center">
-    <button aria-label="Light/Dark Mode" aria-haspopup="menu" aria-expanded={menuOpen}
+<div class="scheme-control relative z-50 flex h-10 w-10 shrink-0 items-center justify-center">
+    <button aria-label={schemeLabel}
+            aria-haspopup={isDesktop ? "menu" : undefined} aria-expanded={isDesktop ? menuOpen : undefined}
             class="m3-state-layer relative inline-flex items-center justify-center rounded-full h-10 w-10 border-none cursor-pointer select-none text-[var(--on-surface)]"
             style="font-size: 1.25rem; line-height: 1; --m3e-state-color: var(--on-surface); --m3e-focus-outline: var(--on-surface);"
             id="scheme-switch" onclick={onMainButtonClick}>
@@ -86,7 +88,7 @@ function onMainButtonClick() {
         </div>
     </button>
 
-    <Menu bind:open={menuOpen} label="Light/Dark Mode" class="absolute top-11 right-0 hidden lg:block">
+    <Menu bind:open={menuOpen} label={schemeLabel} class="absolute top-11 right-0 hidden lg:block">
         <button class="m3-menu-item" class:selected={mode === LIGHT_MODE}
                 onclick={() => switchScheme(LIGHT_MODE)}>
             <Icon icon="material-symbols:wb-sunny-outline-rounded" class="text-[1.25rem]"></Icon>

@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { browserStorage } from "@utils/browser-storage";
+  import { getCurrentLang } from "@i18n/translation";
   import { listenForUnlock } from "@utils/content-unlock";
   import { onMount } from "svelte";
   import { getPermissionText } from "../../i18n/permission";
-  import { siteConfig } from "../../config/siteConfig";
 
   interface Props {
     permissionType?: string;
@@ -11,6 +10,7 @@
     requiredPoints?: number;
     points?: number;
     isUnlocked?: boolean;
+    isPurchased?: boolean;
     target?: string;
     class?: string;
     lang?: string;
@@ -22,6 +22,7 @@
     requiredPoints: rPoints,
     points,
     isUnlocked = false,
+    isPurchased = false,
     target,
     class: className = "",
     lang: propLang
@@ -30,15 +31,16 @@
   const permissionType = $derived(pType || type || "public");
   const requiredPoints = $derived(rPoints ?? points ?? 0);
 
-  let currentLang = $state(propLang || siteConfig.lang || "zh_CN");
+  let currentLang = $state(getCurrentLang());
   let unlockedLocally = $state(false);
+  let purchasedLocally = $state(false);
 
-  onMount(() => listenForUnlock(target, () => { unlockedLocally = true; }));
+  onMount(() => listenForUnlock(target, () => { unlockedLocally = true; }, () => { purchasedLocally = true; }));
 
   onMount(() => {
     if (propLang) return;
     if (typeof window !== "undefined") {
-      currentLang = browserStorage.getItem("shirine_lang") || document.documentElement.lang?.replace("-", "_") || siteConfig.lang || "zh_CN";
+      currentLang = getCurrentLang();
       const onStorage = (e: StorageEvent) => {
         if (e.key === "shirine_lang" && e.newValue) {
           currentLang = e.newValue;
@@ -71,12 +73,12 @@
     {t.badgeLoginRequired}
   </span>
 {:else if permissionType === "points_required"}
-  {#if isUnlocked || unlockedLocally}
+  {#if isUnlocked || unlockedLocally || isPurchased || purchasedLocally}
     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 {className}">
       <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
       </svg>
-      {t.badgeUnlocked}
+      {isUnlocked || unlockedLocally ? t.badgeUnlocked : t.badgePurchased}
     </span>
   {:else}
     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 {className}">

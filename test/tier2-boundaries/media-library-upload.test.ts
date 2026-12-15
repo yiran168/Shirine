@@ -1,10 +1,58 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
-import { collectMediaPages, mergeMediaFiles, type MediaFile } from "../../client/src/utils/media-library";
+import { collectMediaPages, mergeMediaFiles, missingPresets, runMediaBatch, type MediaFile, type PresetFile } from "../../client/src/utils/media-library";
+import { ownerPreviews, presetMedia } from "../../client/public-assets.mjs";
+import { statSync } from "node:fs";
+import { join } from "node:path";
 
 let env: TestEnvironment;
 beforeEach(() => { env = new TestEnvironment(); });
 afterEach(() => env.close());
+
+test("the preset catalog matches all real public audio and image files and skips existing copies per bucket", () => {
+  const files = presetMedia() as PresetFile[];
+  expect(new Set(files.map(f => f.key)).size).toBe(17);
+  const music = files.filter(f => f.key.endsWith(".mp3"));
+  expect(music).toHaveLength(4);
+  for (const file of music) expect(file.url).toStartWith("/assets/music/url/");
+  for (const file of files) {
+    expect(file.size).toBe(statSync(join(import.meta.dir, "../../client/public", file.url)).size);
+    expect(file.size).toBeGreaterThan(0);
+    expect(file.fingerprint).toMatch(/^[0-9a-f]{40}$/);
+  }
+  const copy = { ...music[0], key: `_storage/my-bucket/audio/${music[0].fingerprint}-00000001.mp3`, isPreset: false };
+  expect(missingPresets(files, files)).toEqual(files);
+  expect(missingPresets(files, [{ ...copy, size: 1 }])).toEqual(files);
+  expect(missingPresets(files, [copy])).toEqual(files.filter(f => f !== music[0]));
+  expect(ownerPreviews(false).manifest).toEqual([]);
+  const variants = ownerPreviews(true).manifest;
+  expect(variants.map(v => v.width)).toEqual([64, 96, 192, 256, 384]);
+  for (const v of variants) expect(v.src).toMatch(/^\/assets\/images\/owner\/[a-f0-9]+-\d+\.webp$/);
+});
+
+test("batch retries keep only failed files and pass the original destination through each upload", async () => {
+  const files = ["a.png", "b.png", "c.png"].map(name => new File(["picture"], name));
+  const uploaded: string[] = [];
+  const progress: number[] = [];
+  let selection = "albums";
+  const failed = await runMediaBatch(files, selection, async (file, bucket) => {
+    uploaded.push(bucket + ":" + file.name);
+    selection = "r2";
+    if (file === files[1]) throw new Error("timeout");
+    return file === files[2] ? { success: false, error: "unavailable" } : { success: true };
+  }, index => progress.push(index));
+  expect(progress).toEqual([1, 2, 3]);
+  expect(uploaded).toEqual(["albums:a.png", "albums:b.png", "albums:c.png"]);
+  expect(failed.map(f => f.error)).toEqual(["timeout", "unavailable"]);
+  expect(failed[0].source).toBe(files[1]);
+  expect(failed[1].source).toBe(files[2]);
+  expect(await runMediaBatch(failed.map(f => f.source), "albums", async (file, bucket) => {
+    uploaded.push(bucket + ":" + file.name);
+    return { success: true };
+  }, () => {})).toEqual([]);
+  expect(uploaded.slice(3)).toEqual(["albums:b.png", "albums:c.png"]);
+});
+
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6wS8AAAAASUVORK5CYII=", "base64");
 async function upload(name: string, cookie: string) {
   const body = new FormData();

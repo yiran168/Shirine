@@ -6,7 +6,60 @@ export interface MediaFile {
   originalName?: string;
   fallbackUrl?: string;
   isPreset?: boolean;
+  duration?: number;
   httpMetadata?: { contentType?: string };
+}
+
+export interface PresetFile extends MediaFile {
+  isPreset: true;
+  fingerprint: string;
+}
+
+export type UploadSource = File | PresetFile;
+export type FailedUpload = { source: UploadSource; error: string };
+
+export function sourceName(source: UploadSource) {
+  return "key" in source ? source.key : source.name;
+}
+
+export function missingPresets(presets: PresetFile[], bucket: MediaFile[]) {
+  const known = new Set<string>();
+  for (const file of bucket) {
+    if (file.isPreset) continue;
+    const hash = file.key.match(/(?:^|\/)([a-f0-9]{40})-[a-f0-9]{8}\.[a-z0-9]+$/i)?.[1];
+    if (hash) known.add(hash.toLowerCase() + ":" + file.size);
+  }
+  return presets.filter(file => !known.has(file.fingerprint + ":" + file.size));
+}
+
+async function loadPreset(preset: PresetFile): Promise<File> {
+  const response = await fetch(preset.url, { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`预设加载失败 (HTTP ${response.status})`);
+  const blob = await response.blob();
+  if (blob.size !== preset.size || !/^(audio|image)\//.test(blob.type)) {
+    throw new Error("预设素材已变更，请刷新后重试。");
+  }
+  return new File([blob], preset.key.split("/").pop() || preset.key, { type: blob.type });
+}
+
+/** Serialize the batch to limit memory, retaining references only for failed items. */
+export async function runMediaBatch(
+  sources: UploadSource[], destination: string,
+  upload: (file: File, destination: string) => Promise<{ success: boolean; error?: string }>,
+  progress: (index: number, name: string) => void,
+) {
+  const failures: FailedUpload[] = [];
+  for (const [index, source] of sources.entries()) {
+    progress(index + 1, sourceName(source));
+    try {
+      const file = "key" in source ? await loadPreset(source) : source;
+      const result = await upload(file, destination);
+      if (!result.success) throw new Error(result.error || "上传失败");
+    } catch (err) {
+      failures.push({ source, error: err instanceof Error ? err.message : "上传失败" });
+    }
+  }
+  return failures;
 }
 
 export function mergeMediaFiles(uploads: MediaFile[], presets: MediaFile[]): MediaFile[] {

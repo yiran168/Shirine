@@ -36,7 +36,7 @@ userRouter.post("/checkin", requireAuth, async (c) => {
     });
 
     if (existingCheckin || user.lastCheckinDate === today) {
-      return c.json({ success: false, error: "You have already checked in today! Come back tomorrow." }, 400);
+      return c.json({ success: false, code: "ALREADY_CHECKED_IN", error: "You have already checked in today! Come back tomorrow." }, 400);
     }
 
     // Read checkin rules from system_configs
@@ -96,7 +96,7 @@ userRouter.post("/checkin", requireAuth, async (c) => {
     });
   } catch (err: any) {
     if (err.message?.includes("UNIQUE")) {
-      return c.json({ success: false, error: "You have already checked in today!" }, 400);
+      return c.json({ success: false, code: "ALREADY_CHECKED_IN", error: "You have already checked in today!" }, 400);
     }
     console.error("Checkin error:", err instanceof Error ? err.name : "Unexpected error");
     return c.json({ success: false, error: "Failed to complete daily check-in" }, 500);

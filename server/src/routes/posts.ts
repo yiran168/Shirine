@@ -3,6 +3,7 @@ import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
+import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
 import { requireAuth, requireAdmin } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signPostGrant, verifyPostGrant } from "../core/auth";
@@ -101,30 +102,13 @@ postsRouter.get("/", async (c) => {
     }
 
     // Map posts with permission flags
-    const postsWithPerms: PostListDto[] = allPosts.map((post) => {
-      const isPurchased = Boolean(
-        user &&
-          (user.role === "superadmin" ||
-            user.role === "admin" ||
-            user.id === post.uid ||
-            unlockedPostIds.has(post.id))
-      );
-      let isUnlocked = true;
-      let lockReason: PostListDto["lockReason"] = "";
-      const hasPassword = post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password && post.password.length > 0);
-
-      if (post.permissionType === "login_required") {
-        isUnlocked = !!user;
-        if (!isUnlocked) lockReason = "login_required";
-      } else if (post.permissionType === "points_required") {
-        isUnlocked = isPurchased;
-        if (!isUnlocked) lockReason = "points_required";
-      }
-
-      if (hasPassword && !user?.role?.includes("admin")) {
-        isUnlocked = false;
-        lockReason = "password_required";
-      }
+    const grants = readPostGrants(c.req.header("Cookie") || "");
+    const postsWithPerms: PostListDto[] = await Promise.all(allPosts.map(async (post) => {
+      const hasPassword = postRequiresPassword(post);
+      const grant = hasPassword ? extractPostGrant(c, post.id, grants) : undefined;
+      const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET, unlockedPostIds);
+      const { allGatesSatisfied: isUnlocked, lockReason } = access;
+      const isPurchased = post.permissionType === "points_required" && unlockedPostIds.has(post.id);
 
       let parsedTags: string[] = [];
       try {
@@ -162,12 +146,13 @@ postsRouter.get("/", async (c) => {
         ...("preview" in post && !post.memberBlock && !post.description?.trim()
           && post.permissionType === "public" && !hasPassword && !post.draft
           ? { excerpt: publicExcerpt(post.preview) } : {}),
-        content: isUnlocked ? content : "",
+        // Show the real badge, but keep protected bodies out of public indexes.
+        content: isUnlocked && (!hasPassword || isAdmin) ? content : "",
         commentEnabled: post.commentEnabled === 1,
         createdAt: post.createdAt,
         updatedAt: post.updatedAt,
       };
-    });
+    }));
 
     return c.json({
       success: true,
@@ -194,12 +179,20 @@ interface ResolvedPostAccess {
   lockReason: "" | "password_required" | "login_required" | "points_required";
 }
 
+type AccessPost = Pick<typeof schema.posts.$inferSelect,
+  "id" | "uid" | "permissionType" | "draft" | "encrypted" | "password" | "passwordVersion">;
+
+function postRequiresPassword(post: AccessPost) {
+  return post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password);
+}
+
 export async function resolvePostAccess(
-  post: typeof schema.posts.$inferSelect,
+  post: AccessPost,
   user: { id: number; role: string } | undefined,
   grant: string | undefined,
   db: ReturnType<typeof getDb>,
-  jwtSecret: string
+  jwtSecret: string,
+  unlockedIds?: ReadonlySet<number>
 ): Promise<ResolvedPostAccess> {
   const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
   const isAuthor = user && post.uid && user.id === post.uid;
@@ -209,7 +202,7 @@ export async function resolvePostAccess(
   const draftPassed = post.draft === 0 || Boolean(isAdmin);
 
   // 2. Password Gate
-  const hasPassword = post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password && post.password.length > 0);
+  const hasPassword = postRequiresPassword(post);
   let passwordPassed = true;
   if (hasPassword && !isPrivileged) {
     if (grant) {
@@ -236,6 +229,8 @@ export async function resolvePostAccess(
   if (post.permissionType === "points_required" && !isPrivileged) {
     if (!user) {
       purchasePassed = false;
+    } else if (unlockedIds) {
+      purchasePassed = unlockedIds.has(post.id);
     } else {
       const unlock = await db.query.postUnlocks.findFirst({
         where: and(
@@ -268,21 +263,29 @@ export async function resolvePostAccess(
   };
 }
 
-export function extractPostGrant(c: any, postId: number): string | undefined {
+function readPostGrants(cookie: string): Record<string, string> {
+  const encoded = cookie.match(/(?:^|;\s*)shirine_post_grants=([^;]+)/)?.[1];
+  if (!encoded) return {};
+  try {
+    const parsed = JSON.parse(decodeURIComponent(encoded));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const grants: Record<string, string> = {};
+      for (const [id, value] of Object.entries(parsed)) {
+        if (positiveId(id) && typeof value === "string" && value) grants[id] = value;
+      }
+      return grants;
+    }
+  } catch { /* Malformed cookies carry no access. */ }
+  return {};
+}
+
+export function extractPostGrant(c: any, postId: number, knownGrants?: Record<string, string>): string | undefined {
   const headerGrant = c.req.header("X-Post-Grant");
   if (headerGrant) return headerGrant;
 
   const cookieHeader = c.req.header("Cookie") || "";
-  // 1. Consolidated cookie map: shirine_post_grants={postId: grant} (V10-P0-10)
-  const matchMap = cookieHeader.match(/shirine_post_grants=([^;]+)/);
-  if (matchMap) {
-    try {
-      const parsed = JSON.parse(decodeURIComponent(matchMap[1]));
-      if (parsed && typeof parsed === "object" && parsed[postId.toString()]) {
-        return parsed[postId.toString()];
-      }
-    } catch {}
-  }
+  const saved = (knownGrants ?? readPostGrants(cookieHeader))[postId];
+  if (saved) return saved;
 
   // 2. Legacy fallback: shirine_post_grant_<id>=<grant>
   const matchSingle = cookieHeader.match(new RegExp(`shirine_post_grant_${postId}=([^;]+)`));
@@ -374,8 +377,8 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       }) : null,
     ]);
     const userPoints = viewer?.points ?? 0;
-    const isPurchased = Boolean(user && (isAdmin || user.id === post.uid ||
-      (post.permissionType === "points_required" && access.purchasePassed)));
+    const isPurchased = Boolean(user && !isAdmin && user.id !== post.uid &&
+      post.permissionType === "points_required" && access.purchasePassed);
 
     let parsedTags: string[] = [];
     try {
@@ -384,7 +387,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       parsedTags = [];
     }
 
-    const hasPassword = post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password && post.password.length > 0);
+    const hasPassword = postRequiresPassword(post);
 
     const postDetail: PostDetailDto = {
       id: post.id,
@@ -461,7 +464,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
       return c.json({ success: false, error: "Post not published" }, 404);
     }
 
-    const hasPassword = post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password && post.password.length > 0);
+    const hasPassword = postRequiresPassword(post);
     if (!hasPassword) {
       const access = await resolvePostAccess(post, user, undefined, db, c.env.JWT_SECRET);
       return c.json({
@@ -475,11 +478,11 @@ postsRouter.post("/:id/password/verify", async (c) => {
 
     const body = await c.req.json();
     const { password } = body;
-    if (!password || typeof password !== "string" || password.length > 128) {
+    if (!password || typeof password !== "string" || password.length > accessPasswordLimit) {
       return c.json({ success: false, error: "密码格式不正确" }, 400);
     }
     if (password !== post.password) {
-      return c.json({ success: false, error: "密码错误，请重新输入" }, 401);
+      return c.json({ success: false, code: "INVALID_PASSWORD", error: "密码错误，请重新输入" }, 401);
     }
 
     const grant = await signPostGrant(
@@ -498,23 +501,19 @@ postsRouter.post("/:id/password/verify", async (c) => {
 
     // Store in consolidated cookie shirine_post_grants (bounded to 10 entries) (V10-P0-10)
     const cookieHeader = c.req.header("Cookie") || "";
-    let grantsMap: Record<string, string> = {};
-    const matchMap = cookieHeader.match(/shirine_post_grants=([^;]+)/);
-    if (matchMap) {
-      try {
-        const parsed = JSON.parse(decodeURIComponent(matchMap[1]));
-        if (parsed && typeof parsed === "object") grantsMap = parsed;
-      } catch {}
-    }
+    const grantsMap = readPostGrants(cookieHeader);
+    // Numeric object keys sort by ID. Always retain the newly verified post,
+    // even when it is older than every entry already in the cookie.
+    delete grantsMap[post.id];
+    const otherIds = Object.keys(grantsMap);
     grantsMap[post.id.toString()] = grant;
-    const keys = Object.keys(grantsMap);
-    if (keys.length > 10) {
-      const toDelete = keys.slice(0, keys.length - 10);
-      for (const k of toDelete) {
-        delete grantsMap[k];
-      }
+    let encodedMap = encodeURIComponent(JSON.stringify(grantsMap));
+    while (otherIds.length > 9 || encodedMap.length > 3900) {
+      const id = otherIds.shift();
+      if (id === undefined) break;
+      delete grantsMap[id];
+      encodedMap = encodeURIComponent(JSON.stringify(grantsMap));
     }
-    const encodedMap = encodeURIComponent(JSON.stringify(grantsMap));
     c.header(
       "Set-Cookie",
       `shirine_post_grants=${encodedMap}; Path=/; HttpOnly; SameSite=Lax; Max-Age=7200${secureFlag}`
@@ -760,17 +759,17 @@ postsRouter.post("/", requireAdmin, async (c) => {
       return c.json({ success: false, error: `Slug "${finalSlug}" is already taken` }, 409);
     }
 
-    const hasPassword = Boolean(password && String(password).trim().length > 0);
+    if (!isAccessMode(permissionType)) return c.json({ success: false, error: "文章权限类型无效" }, 400);
+    if (!validPointCost(requiredPoints)) return c.json({ success: false, error: "解锁积分必须是非负整数" }, 400);
+    if (!validAccessPassword(password)) {
+      return c.json({ success: false, error: `文章访问密码必须是最多 ${accessPasswordLimit} 个字符的文本` }, 400);
+    }
+    const hasPassword = Boolean(password.trim());
     if ((permissionType === "password" || encrypted) && !hasPassword) {
       return c.json({ success: false, error: "启用密码保护时必须设置非空密码" }, 400);
     }
 
-    const resolvedPermission =
-      permissionType === "login_required" || permissionType === "points_required" || permissionType === "password"
-        ? permissionType
-        : hasPassword
-        ? "password"
-        : "public";
+    const resolvedPermission = permissionType === "public" && hasPassword ? "password" : permissionType;
 
     const valuesToInsert = {
       slug: finalSlug,
@@ -786,10 +785,10 @@ postsRouter.post("/", requireAdmin, async (c) => {
       draft: draft ? 1 : 0,
       commentEnabled: (commentPolicy === undefined ? commentEnabled : commentPolicy !== "off") ? 1 : 0,
       permissionType: resolvedPermission,
-      requiredPoints: Math.max(0, parseInt(requiredPoints) || 0),
+      requiredPoints: Number(requiredPoints),
       encrypted: (encrypted || hasPassword) ? 1 : 0,
-      password: hasPassword ? String(password).trim() : "",
-      passwordHint: passwordHint ? String(passwordHint).trim() : "",
+      password: password.trim(),
+      passwordHint: hasPassword && typeof passwordHint === "string" ? passwordHint.trim() : "",
       hideHomeContent: hideHomeContent ? 1 : 0,
       passwordVersion: 1,
       uid: user.id,
@@ -871,21 +870,23 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
     if (body.draft !== undefined) updates.draft = body.draft ? 1 : 0;
     if (body.commentEnabled !== undefined) updates.commentEnabled = body.commentEnabled ? 1 : 0;
     if (body.permissionType !== undefined) {
-      updates.permissionType =
-        body.permissionType === "login_required" || body.permissionType === "points_required" || body.permissionType === "password"
-          ? body.permissionType
-          : "public";
+      if (!isAccessMode(body.permissionType)) return c.json({ success: false, error: "文章权限类型无效" }, 400);
+      updates.permissionType = body.permissionType;
     }
     if (body.requiredPoints !== undefined) {
-      updates.requiredPoints = Math.max(0, parseInt(body.requiredPoints) || 0);
+      if (!validPointCost(body.requiredPoints)) return c.json({ success: false, error: "解锁积分必须是非负整数" }, 400);
+      updates.requiredPoints = Number(body.requiredPoints);
     }
-    if (body.passwordHint !== undefined) updates.passwordHint = body.passwordHint?.trim() || "";
+    if (body.passwordHint !== undefined) updates.passwordHint = typeof body.passwordHint === "string" ? body.passwordHint.trim() : "";
     if (body.hideHomeContent !== undefined) updates.hideHomeContent = body.hideHomeContent ? 1 : 0;
 
     // Password & Encrypted changes with passwordVersion invalidation (V10-P0-09, V10-P0-20)
     let passwordChanged = false;
     if (body.password !== undefined) {
-      const newPwd = body.password ? String(body.password).trim() : "";
+      if (!validAccessPassword(body.password)) {
+        return c.json({ success: false, error: `文章访问密码必须是最多 ${accessPasswordLimit} 个字符的文本` }, 400);
+      }
+      const newPwd = body.password.trim();
       if (newPwd !== (existing.password || "")) {
         updates.password = newPwd;
         passwordChanged = true;
@@ -901,6 +902,7 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
     if (updates.password && updates.password.length > 0) {
       updates.encrypted = 1;
     }
+    if (!(updates.password ?? existing.password)) updates.passwordHint = "";
     if (((updates.permissionType ?? existing.permissionType) === "password" || (updates.encrypted ?? existing.encrypted) === 1) && !(updates.password ?? existing.password)?.trim()) {
       return c.json({ success: false, error: "启用密码保护时必须设置非空密码；取消保护请同时切换访问权限" }, 400);
     }

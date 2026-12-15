@@ -97,7 +97,8 @@
   }
   function talk() { send("l2d-talk"); }
   function scrollToTop() {
-    window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    const scroller = mode === "admin" ? document.querySelector<HTMLElement>("[data-admin-scroll]") : null;
+    (scroller ?? window).scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
   function savePosition() {
     try { localStorage.setItem(positionKey, JSON.stringify({ x, y })); } catch {}
@@ -151,7 +152,7 @@
       const pos = JSON.parse(localStorage.getItem(positionKey) || "null");
       if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) { manuallyPositioned = true; x = pos.x; y = pos.y; }
     } catch {}
-    lang = document.documentElement.lang.replace("-", "_");
+    lang = (document.documentElement.dataset.uiLang || document.documentElement.lang).replace("-", "_");
     clampPosition();
     const applyConfig = async (conf: PublicSystemConfig) => {
       if (!alive) return;

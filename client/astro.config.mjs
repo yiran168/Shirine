@@ -12,6 +12,7 @@ import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
 import { momentPreviews } from "./moment-previews.mjs";
+import { ownerPreviews, presetMedia } from "./public-assets.mjs";
 import { expressiveCodeConfig } from "./src/config/expressiveCodeConfig.ts";
 import { resolvedFontOptions } from "./src/config/fontConfig.ts";
 import { musicConfig, resolveMusicOptions } from "./src/config/musicConfig.ts";
@@ -80,6 +81,7 @@ const optionalMusicSidebarPlugin = {
 const isBuildCommand = process.argv.includes("build");
 const isDevCommand = process.argv.includes("dev");
 const previews = momentPreviews(isBuildCommand);
+const ownerImages = ownerPreviews(isBuildCommand);
 
 const prismVirtualPlugin = {
 	name: "vite-plugin-astro-cloudflare-prism-virtual",
@@ -238,6 +240,7 @@ export default defineConfig({
 			optimize: true,
 		}),
 		previews.integration,
+		ownerImages.integration,
 		cloudflareWorkerManifestIntegration,
 	],
 	markdown: {
@@ -250,6 +253,8 @@ export default defineConfig({
 		...(isDevCommand ? { cacheDir: fileURLToPath(new URL("./node_modules/.vite-dev", import.meta.url)) } : {}),
 		define: {
 			__SHIRINE_MOMENT_PREVIEWS__: JSON.stringify(previews.manifest),
+			__SHIRINE_OWNER_IMAGES__: JSON.stringify(ownerImages.manifest),
+			__SHIRINE_PRESET_MEDIA__: JSON.stringify(presetMedia()),
 		},
 		resolve: {
 			alias: [

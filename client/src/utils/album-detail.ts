@@ -11,6 +11,8 @@ export type AlbumPageData = Omit<AlbumGroup, "password"> & {
 	requiredPoints: number;
 	photoCount: number;
 	isLocked: boolean;
+	isPurchased?: boolean;
+	isAuthenticated?: boolean;
 	lockReason?: string;
 	userPoints?: number;
 };
@@ -55,6 +57,8 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 		requiredPoints: album.requiredPoints || 0,
 		userPoints: album.userPoints ?? 0,
 		isLocked,
+		isPurchased: Boolean(album.isPurchased),
+		isAuthenticated: Boolean(album.isAuthenticated),
 		lockReason: album.lockReason,
 		passwordHint: album.passwordHint,
 		photoCount: album.photoCount ?? album.count ?? pictures.length,

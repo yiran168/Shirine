@@ -94,5 +94,8 @@
   [role="alert"] { color: var(--error); }
   button { color: var(--primary); padding: .3rem; text-decoration: underline; }
   button:focus-visible, select:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-  @media (pointer: coarse) { button, select { min-height: 44px; } }
+  @media (pointer: coarse), (max-width: 767px) {
+    button, select { min-height: 44px; }
+    select { font-size: 16px; }
+  }
 </style>

@@ -345,6 +345,7 @@ const jsonLd = {
 						<span>{entry.data.title}</span>
 						{permissionType !== "public" && (
 							<PermissionBadge client:load type={permissionType} points={requiredPoints}
+								isPurchased={Boolean(dynamicDetail?.isPurchased)}
 								isUnlocked={!isLocked} target={`post:${dbId || slug}`} />
 						)}
 					</div>
@@ -395,7 +396,8 @@ const jsonLd = {
 						quality={65}
 					/>
 					{isLocked && (
-						<CoverLockOverlay client:load type={permissionType} points={requiredPoints} target={`post:${dbId || slug}`} />
+						<CoverLockOverlay client:load type={permissionType} points={requiredPoints}
+							isPurchased={Boolean(dynamicDetail?.isPurchased)} target={`post:${dbId || slug}`} />
 					)}
 				</div>
 			}
@@ -407,6 +409,8 @@ const jsonLd = {
 					permissionType={permissionType === "public" && isEncrypted ? "password" : permissionType}
 					requiredPoints={requiredPoints}
 					userPoints={dynamicDetail?.userPoints ?? 0}
+					isPurchased={Boolean(dynamicDetail?.isPurchased)}
+					isAuthenticated={authenticated}
 					lockReason={dynamicDetail?.lockReason || "password_required"}
 					passwordHint={dynamicDetail?.passwordHint || (entry.data as any).passwordHint}
 				/>

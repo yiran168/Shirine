@@ -222,6 +222,9 @@ export const en: Translation = {
 	[Key.musicErrorInvalidTrack]: "This track is invalid.",
 
 	[Key.themeColor]: "Theme Color",
+	[Key.displaySettings]: "Display settings",
+	[Key.navigationMenu]: "Navigation menu",
+	[Key.switchLanguage]: "Switch language",
 	[Key.colorStyle]: "Color Style",
 	[Key.colorSpec]: "Color Spec",
 

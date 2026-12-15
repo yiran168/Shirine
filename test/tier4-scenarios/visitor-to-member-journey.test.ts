@@ -52,6 +52,7 @@ describe("Tier 4 - Scenario: Visitor to Active Member End-to-End Journey", () =>
     expect(regRes.status).toBe(201);
     const token = regRes.data.token;
     const user = regRes.data.user;
+    expect(user.checkedInToday).toBe(false);
 
     // 5. New member performs first daily check-in to earn points
     const checkinRes = await env.requestJson("/api/user/checkin", {
@@ -62,7 +63,23 @@ describe("Tier 4 - Scenario: Visitor to Active Member End-to-End Journey", () =>
     expect(checkinRes.data.awardedPoints).toBeGreaterThanOrEqual(10);
     expect(checkinRes.data.checkinStreak).toBe(1);
 
-    // 6. User chooses anime avatar #15 from 20-grid modal and updates profile
+    // A fresh login must disable the daily check-in button immediately.
+    const login = await env.requestJson("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: "sakura_reader", password: "readerpassword123" }),
+    });
+    expect(login.status).toBe(200);
+    expect(login.data.user.checkedInToday).toBe(true);
+    expect(login.data.user.points).toBe(checkinRes.data.currentPoints);
+    const repeat = await env.requestJson("/api/user/checkin", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${login.data.token}` },
+    });
+    expect(repeat.status).toBe(400);
+    expect(repeat.data.code).toBe("ALREADY_CHECKED_IN");
+
+    // 6. User chooses a character avatar from the presets and updates their profile
     const avatarChoice = "/assets/avatars/frieren.webp";
     const updateProfileRes = await env.requestJson("/api/user/profile", {
       method: "PUT",

@@ -1,6 +1,8 @@
 /// <reference types="astro/client" />
 /// <reference path="../.astro/types.d.ts" />
 
+declare const __SHIRINE_PRESET_MEDIA__: import("./utils/media-library").PresetFile[];
+
 declare namespace App {
 	interface Locals {
 		lang?: string;

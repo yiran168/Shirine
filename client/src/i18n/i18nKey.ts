@@ -213,6 +213,9 @@ enum I18nKey {
 	musicErrorInvalidTrack = "musicErrorInvalidTrack",
 
 	themeColor = "themeColor",
+	displaySettings = "displaySettings",
+	navigationMenu = "navigationMenu",
+	switchLanguage = "switchLanguage",
 	colorStyle = "colorStyle",
 	colorSpec = "colorSpec",
 

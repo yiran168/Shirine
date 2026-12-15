@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { getUserMenuText } from "@i18n/userMenu";
+  import { getCurrentLang } from "@i18n/translation";
   import { configApi } from "../../services/api";
   import { loadTurnstile, type TurnstileClient } from "../../utils/turnstile-client";
   let { token = $bindable(""), ready = $bindable(false), resetKey = 0 }:
@@ -12,6 +14,7 @@
   let widget: string | undefined;
   let alive = false;
   let generation = 0;
+  const t = getUserMenuText(getCurrentLang());
   let sizeObserver: ResizeObserver | undefined;
   function remove() { sizeObserver?.disconnect(); sizeObserver = undefined; if (widget !== undefined) { client?.remove(widget); widget = undefined; } }
   async function initialize() {
@@ -21,12 +24,13 @@
     try {
       const result = await configApi.getSystem();
       if (!alive || attempt !== generation) return;
-      if (!result.success) throw new Error("无法读取人机验证设置，请重试");
+      if (!result.success) { error = t.loadFailed; return; }
       const config = result.data || result.config || {};
       enabled = Boolean(config.turnstileEnabled);
       if (!enabled) { ready = true; return; }
-      if (!config.turnstileSiteKey) throw new Error("人机验证站点密钥未配置，请联系站长");
+      if (!config.turnstileSiteKey) { error = t.captchaMissing; return; }
       await tick();
+      if (!alive || attempt !== generation) return;
       client = await loadTurnstile();
       if (!alive || attempt !== generation) return;
       const compact = container.clientWidth < 300;
@@ -34,13 +38,13 @@
         sitekey: config.turnstileSiteKey, theme: "auto", size: compact ? "compact" : "flexible",
         callback: (value: string) => { if (alive && attempt === generation) { token = value; ready = true; error = ""; } },
         "expired-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; } },
-        "error-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; error = "人机验证未完成，请重试；如持续失败，请核对站点域名配置"; } },
+        "error-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; error = t.captchaError; } },
       });
       sizeObserver = new ResizeObserver(() => {
         if (alive && attempt === generation && (container.clientWidth < 300) !== compact) void initialize();
       });
       sizeObserver.observe(container);
-    } catch (err) { if (alive && attempt === generation) error = err instanceof Error ? err.message : "人机验证加载失败"; }
+    } catch { if (alive && attempt === generation) error = t.captchaError; }
     finally { if (alive && attempt === generation) busy = false; }
   }
   $effect(() => {
@@ -52,8 +56,8 @@
 
 <div class="turnstile-gate">
   {#if enabled}<div bind:this={container} class="turnstile-container"></div>{/if}
-  {#if busy}<p role="status">正在加载安全验证…</p>{/if}
-  {#if error}<p role="alert">{error}</p><button type="button" onclick={initialize}>重新加载验证</button>{/if}
+  {#if busy}<p role="status">{t.captchaLoading}</p>{/if}
+  {#if error}<p role="alert">{error}</p><button type="button" onclick={initialize}>{t.retry}</button>{/if}
 </div>
 <style>
   .turnstile-gate { width: 100%; text-align: center; font-size: 12px; color: var(--on-surface-variant); }

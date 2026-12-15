@@ -2,8 +2,11 @@
   import { authStore } from "@/stores/auth";
   import { keepTappable } from "@utils/mascot-avoidance";
   import { onMount } from "svelte";
+  import { getPermissionText } from "@i18n/permission";
+  import { getCurrentLang } from "@i18n/translation";
 
   let { authenticated }: { authenticated: boolean } = $props();
+  const t = getPermissionText(getCurrentLang());
 
   onMount(() => {
     let previousUser = authStore.user?.id;
@@ -23,9 +26,9 @@
 
 {#if !authenticated}
   <aside use:keepTappable>
-    🔒 本文有部分内容仅登录后可见。
+    🔒 {t.memberFragment}
     <button type="button" onclick={() => authStore.user ? window.location.reload() : authStore.openAuthModal("login")}>
-      {authStore.user ? "刷新查看" : "登录查看"}
+      {authStore.user ? t.reloadFragment : t.signInFragment}
     </button>
   </aside>
 {/if}

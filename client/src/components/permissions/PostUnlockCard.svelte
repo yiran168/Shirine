@@ -1,5 +1,8 @@
 <script lang="ts">
   import { authStore } from "../../stores/auth";
+  import { getCurrentLang } from "@i18n/translation";
+  import { getPermissionText } from "@i18n/permission";
+  import { accessPasswordLimit } from "../../../../shared/content-access";
   import { postsApi, albumsApi } from "../../services/api";
   import { onDestroy } from "svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
@@ -15,6 +18,8 @@
     permissionType: string;
     requiredPoints?: number;
     userPoints?: number;
+    isPurchased?: boolean;
+    isAuthenticated?: boolean;
     itemType?: "post" | "album";
     lockReason?: string;
     passwordHint?: string;
@@ -24,6 +29,7 @@
 
   let {
     postId, permissionType, requiredPoints = 0, userPoints = 0,
+    isPurchased = false, isAuthenticated = false,
     itemType = "post", lockReason, passwordHint, layout = "masonry", columns = 3,
   }: Props = $props();
 
@@ -35,10 +41,15 @@
   let hasMemberBlock = $state(false);
   let authenticated = $state(false);
   let checkedUser = $state<number | null>(null);
+  const t = getPermissionText(getCurrentLang());
   let active = true;
   onDestroy(() => { active = false; });
 
-  const effectiveReason = $derived(lockReason ||
+  // Password confirmations belong to the current account. Sign in before
+  // collecting a password so the reader only needs to enter it once.
+  const loginFirst = $derived(!authStore.user && !isAuthenticated && lockReason === "password_required" &&
+    (permissionType === "points_required" || permissionType === "login_required"));
+  const effectiveReason = $derived(loginFirst ? "login_required" : lockReason ||
     (permissionType === "public" || permissionType === "password" ? "password_required" : permissionType));
   const isAdmin = $derived(
     authStore.user?.role === "admin" || authStore.user?.role === "superadmin"
@@ -70,7 +81,7 @@
       const data = res.data ?? res.post ?? res.album ?? res;
       if (data.lockReason) lockReason = data.lockReason;
       if (!res.success) {
-        errorMsg = res.error || "暂时无法访问，请重试";
+        errorMsg = res.code === "INVALID_PASSWORD" ? t.wrongPassword : res.error || t.unavailable;
         return;
       }
       if (action === "password") inputPassword = "";
@@ -78,7 +89,14 @@
         authStore.user.points = res.remainingPoints;
         authStore.notify();
       }
-      if (data.isUnlocked === false || data.lockReason) return;
+      if (data.isUnlocked === false || data.lockReason) {
+        if (permissionType === "points_required" &&
+            (data.isPurchased || (action === "points" && data.lockReason === "password_required"))) {
+          isPurchased = true;
+          window.dispatchEvent(new CustomEvent("shirine-content-purchased", { detail: { postId, itemType } }));
+        }
+        return;
+      }
       if (itemType === "album" && Array.isArray(data.photos)) {
         unlockedPhotos = data.photos;
       } else if (itemType === "post" && typeof data.content === "string") {
@@ -86,7 +104,7 @@
         hasMemberBlock = Boolean(data.hasMemberContent);
         authenticated = Boolean(viewer);
       } else {
-        errorMsg = "暂时无法加载内容，请刷新重试";
+        errorMsg = t.loadFailed;
         return;
       }
 
@@ -99,7 +117,7 @@
         }).catch(() => {});
       }
     } catch {
-      errorMsg = "暂时无法加载内容，请重试";
+      errorMsg = t.unavailable;
     } finally {
       loading = false;
     }
@@ -108,7 +126,7 @@
   function handleVerifyPassword(event: SubmitEvent) {
     event.preventDefault();
     if (!inputPassword.trim()) {
-      errorMsg = "请输入访问密码";
+      errorMsg = t.enterPassword;
       return;
     }
     void loadProtected("password");
@@ -132,8 +150,8 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
         </svg>
       </div>
-      <p class="font-bold text-lg">相册已成功解锁！</p>
-      <p class="text-sm text-on-surface-variant mt-1">该相册暂无公开照片。</p>
+      <p class="font-bold text-lg">{t.albumUnlocked}</p>
+      <p class="text-sm text-on-surface-variant mt-1">{t.emptyAlbum}</p>
     </div>
   {/if}
 {:else if unlockedContent !== null}
@@ -149,9 +167,9 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
         </svg>
       </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">👑 管理员特权访问</h3>
+    <h3 class="text-xl font-bold text-on-surface mb-2">{t.adminAccess}</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
-      已识别管理员身份（{authStore.user?.role}），享有免密、免积分直接查看全站受限内容权限。正在为您呈现正文...
+      {t.adminDescription}
     </p>
     <button
       type="button"
@@ -159,7 +177,7 @@
       onclick={() => void loadProtected("check")}
       class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
     >
-      {loading ? "正在加载内容..." : "立即直接查看（免密免积分）"}
+      {loading ? t.loading : t.viewNow}
     </button>
   {:else if effectiveReason === "password_required"}
     <div class="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mb-4 ring-1 ring-amber-500/30 shadow-inner">
@@ -167,14 +185,18 @@
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
       </svg>
     </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">受密码保护的内容</h3>
+    <h3 class="text-xl font-bold text-on-surface mb-2">{t.passwordTitle}</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
-      请输入{itemType === "album" ? "相册" : "文章"}的访问密码。
+      {#if isPurchased && permissionType === "points_required"}
+        {t.passwordAfterPurchase}
+      {:else}
+        {itemType === "album" ? t.albumPassword : t.postPassword}
+      {/if}
     </p>
 
     {#if passwordHint}
       <div class="mb-4 text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-2 w-full max-w-md">
-        <span class="font-semibold">密码提示：</span>{passwordHint}
+        <span class="font-semibold">{t.passwordHint}</span> · {passwordHint}
       </div>
     {/if}
 
@@ -182,9 +204,10 @@
       <div class="flex flex-col sm:flex-row gap-2">
         <input
           type="password"
-          aria-label="访问密码"
+          aria-label={t.accessPassword}
+          maxlength={accessPasswordLimit}
           bind:value={inputPassword}
-          placeholder="请输入访问密码..."
+          placeholder={t.enterPassword}
           class="flex-1 px-4 py-2.5 rounded-full border border-outline/30 bg-surface-container-low text-on-surface text-sm focus:border-primary focus:outline-none"
         />
         <button
@@ -192,7 +215,7 @@
           disabled={loading}
           class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50 shrink-0"
         >
-          {loading ? "验证中..." : "验证密码"}
+          {loading ? t.verifying : t.verifyPassword}
         </button>
       </div>
 
@@ -204,22 +227,22 @@
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
       </svg>
     </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">专属会员内容</h3>
+    <h3 class="text-xl font-bold text-on-surface mb-2">{t.membersOnly}</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
-      登录后可继续{itemType === "album" ? "查看相册" : "阅读文章"}。还没有账号？可以免费注册。
+      {itemType === "album" ? t.signInAlbum : t.signInPost}
     </p>
     <div class="flex flex-wrap justify-center items-center gap-3">
       <button
         onclick={() => authStore.openAuthModal("login")}
         class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
       >
-        立即登录
+        {t.signIn}
       </button>
       <button
         onclick={() => authStore.openAuthModal("register")}
         class="px-6 py-2.5 rounded-full border border-outline/30 text-on-surface hover:bg-surface-container font-medium text-sm transition-all"
       >
-        免费注册
+        {t.signUp}
       </button>
     </div>
   {:else if effectiveReason === "points_required"}
@@ -228,20 +251,20 @@
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
       </svg>
     </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">积分专享内容</h3>
+    <h3 class="text-xl font-bold text-on-surface mb-2">{t.pointsTitle}</h3>
     <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
-      解锁记录保存在当前账号下，再次访问无需重复扣除积分。
+      {t.pointsNotice}
     </p>
 
     <!-- Point balance bar -->
     <div class="w-full bg-surface-container-low/70 border border-outline/10 rounded-2xl p-4 mb-6 flex items-center justify-around text-xs md:text-sm">
       <div class="flex flex-col items-center">
-        <span class="text-on-surface-variant">解锁所需积分</span>
+        <span class="text-on-surface-variant">{t.pointsCost}</span>
         <span class="font-bold text-purple-600 dark:text-purple-400 text-lg mt-0.5">{requiredPoints}</span>
       </div>
       <div class="h-8 w-px bg-outline/20"></div>
       <div class="flex flex-col items-center">
-        <span class="text-on-surface-variant">您的当前积分</span>
+        <span class="text-on-surface-variant">{t.pointsBalance}</span>
         <span class="font-bold text-on-surface text-lg mt-0.5">{authStore.user?.points ?? userPoints}</span>
       </div>
     </div>
@@ -251,7 +274,7 @@
         onclick={() => authStore.openAuthModal("login")}
         class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
       >
-        登录后解锁
+        {t.loginToUnlock}
       </button>
     {:else if (authStore.user.points ?? 0) >= requiredPoints}
       <button
@@ -259,7 +282,7 @@
         onclick={handleUnlockPoints}
         class="px-8 py-3 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm shadow-md hover:shadow-purple-500/25 hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
       >
-        {loading ? "正在解锁中..." : `立即使用 ${requiredPoints} 积分解锁`}
+        {loading ? t.unlocking : t.spendPoints.replace("{points}", String(requiredPoints))}
       </button>
     {:else}
       <div class="flex flex-col sm:flex-row items-center gap-3">
@@ -267,7 +290,7 @@
           onclick={() => authStore.openUserDrawer()}
           class="px-6 py-2.5 rounded-full bg-amber-500 text-on-primary font-medium text-sm shadow-md hover:shadow-amber-500/20 active:scale-95 transition-all"
         >
-          积分不足？立即每日签到赚积分
+          {t.earnPoints}
         </button>
       </div>
     {/if}

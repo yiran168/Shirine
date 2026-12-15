@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { browserStorage } from "@utils/browser-storage";
+  import { getCurrentLang } from "@i18n/translation";
   import { listenForUnlock } from "@utils/content-unlock";
   import { onMount } from "svelte";
   import { authStore } from "../../stores/auth";
   import { getPermissionText } from "../../i18n/permission";
-  import { siteConfig } from "../../config/siteConfig";
 
   interface Props {
     permissionType?: string;
@@ -12,6 +11,7 @@
     requiredPoints?: number;
     points?: number;
     isUnlocked?: boolean;
+    isPurchased?: boolean;
     target?: string;
     lang?: string;
     class?: string;
@@ -23,6 +23,7 @@
     requiredPoints: rPoints,
     points,
     isUnlocked = false,
+    isPurchased = false,
     target,
     lang: propLang,
     class: className = "",
@@ -32,15 +33,16 @@
   const requiredPoints = $derived(rPoints ?? points ?? 0);
   const isAdmin = $derived(authStore.user?.role === "admin" || authStore.user?.role === "superadmin");
 
-  let currentLang = $state(propLang || siteConfig.lang || "zh_CN");
+  let currentLang = $state(getCurrentLang());
   let unlockedLocally = $state(false);
+  let purchasedLocally = $state(false);
 
-  onMount(() => listenForUnlock(target, () => { unlockedLocally = true; }));
+  onMount(() => listenForUnlock(target, () => { unlockedLocally = true; }, () => { purchasedLocally = true; }));
 
   onMount(() => {
     if (typeof window !== "undefined") {
       if (!propLang) {
-        currentLang = browserStorage.getItem("shirine_lang") || document.documentElement.lang?.replace("-", "_") || siteConfig.lang || "zh_CN";
+        currentLang = getCurrentLang();
         const onStorage = (e: StorageEvent) => {
           if (e.key === "shirine_lang" && e.newValue) {
             currentLang = e.newValue;
@@ -76,7 +78,7 @@
         </svg>
       </div>
       <span class="text-white text-xs md:text-sm font-medium tracking-wide drop-shadow">{t.overlayLoginRequired}</span>
-    {:else if permissionType === "points_required"}
+    {:else if permissionType === "points_required" && !isPurchased && !purchasedLocally}
       <div class="w-12 h-12 rounded-full bg-purple-500/20 text-purple-300 flex items-center justify-center mb-2 shadow-lg ring-1 ring-purple-400/30">
         <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />

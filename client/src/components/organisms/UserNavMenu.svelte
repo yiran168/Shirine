@@ -1,36 +1,27 @@
 <script lang="ts">
-import { browserStorage } from "@utils/browser-storage";
+  import { getCurrentLang } from "@i18n/translation";
   import { onMount } from "svelte";
+  import { navigationMenu } from "@utils/navigation-menu";
   import { authStore } from "../../stores/auth";
-  import { userApi } from "../../services/api";
-  import { getUserMenuText } from "../../i18n/userMenu";
-  import AvatarModal from "../auth/AvatarModal.svelte";
+  import { getUserMenuText, pointUnit } from "../../i18n/userMenu";
 
   let menuOpen = $state(false);
-  let avatarModalOpen = $state(false);
-  let checkinLoading = $state(false);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let checkinToast = $state<{ show: boolean; msg: string }>({ show: false, msg: "" });
-  let currentLang = $state("zh_CN");
+  let currentLang = $state(getCurrentLang());
 
   onMount(() => {
     if (typeof window !== "undefined") {
-      currentLang = browserStorage.getItem("shirine_lang") || "zh_CN";
-      const onDocClick = (e: MouseEvent) => {
-        const target = e.target as HTMLElement;
-        if (!target.closest("#shirine-user-nav-container")) {
-          menuOpen = false;
-        }
-      };
+      currentLang = getCurrentLang();
       const onLangChange = (e: Event) => {
         const detail = (e as CustomEvent).detail;
         if (detail?.lang) {
           currentLang = detail.lang;
         }
       };
-      document.addEventListener("click", onDocClick);
       window.addEventListener("shirine-lang-change", onLangChange);
       return () => {
-        document.removeEventListener("click", onDocClick);
+        clearTimeout(toastTimer);
         window.removeEventListener("shirine-lang-change", onLangChange);
       };
     }
@@ -44,60 +35,45 @@ import { browserStorage } from "@utils/browser-storage";
   const isAdmin = $derived(authStore.user && (authStore.user.role === "superadmin" || authStore.user.role === "admin"));
   const isNormalUser = $derived(authStore.user && authStore.user.role !== "superadmin" && authStore.user.role !== "admin");
 
-  function toggleMenu(e: MouseEvent) {
-    e.stopPropagation();
+  function toggleMenu() {
     menuOpen = !menuOpen;
   }
 
-  function handleLogin() {
+  function dismissForDialog() {
+    document.querySelector<HTMLButtonElement>("#shirine-user-nav-container > button")?.focus({ preventScroll: true });
     menuOpen = false;
+  }
+
+  function handleLogin() {
+    dismissForDialog();
     authStore.openAuthModal("login");
   }
 
   function handleRegister() {
-    menuOpen = false;
+    dismissForDialog();
     authStore.openAuthModal("register");
   }
 
   function handleChangeAvatar() {
-    menuOpen = false;
-    avatarModalOpen = true;
+    dismissForDialog();
+    authStore.avatarModalOpen = true;
   }
 
   async function handleCheckin() {
-    if (!authStore.user || authStore.user.checkedInToday || checkinLoading) return;
-    checkinLoading = true;
-
+    const user = authStore.user;
     try {
-      const res = await userApi.checkin();
-      if (res.success) {
-        authStore.user.points = res.currentPoints;
-        authStore.user.checkinStreak = res.checkinStreak;
-        authStore.user.checkedInToday = true;
-        authStore.notify();
-
-        const pts = res.pointsAwarded ?? (res as any).awardedPoints ?? 0;
-        showToast(t.checkinSuccess.replace("{points}", String(pts)));
-
-        if (typeof window !== "undefined") {
-          try {
-            const confetti = (await import("canvas-confetti")).default;
-            confetti({ particleCount: 70, spread: 60, origin: { y: 0.2 } });
-          } catch {}
-        }
-      } else {
-        showToast(res.error || "签到失败");
-      }
-    } catch (err: any) {
-      showToast(err.message || "打卡异常");
-    } finally {
-      checkinLoading = false;
+      const reward = await authStore.checkIn();
+      if (reward === null || user !== authStore.user) return;
+      showToast(reward === "already" ? t.checkedInToday : t.checkinSuccess.replace("{points}", String(reward)));
+    } catch {
+      if (user === authStore.user) showToast(t.checkinFailed);
     }
   }
 
   function showToast(msg: string) {
     checkinToast = { show: true, msg };
-    setTimeout(() => {
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
       checkinToast = { show: false, msg: "" };
     }, 3500);
   }
@@ -107,18 +83,19 @@ import { browserStorage } from "@utils/browser-storage";
     try {
       await authStore.logout();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "退出登录失败，请重试");
+      showToast(err instanceof Error ? err.message : t.signOutFailed);
     }
   }
 </script>
 
-<div id="shirine-user-nav-container" class="relative inline-flex items-center select-none shrink-0">
+<div use:navigationMenu={() => { menuOpen = false; }} id="shirine-user-nav-container" class="relative inline-flex items-center select-none shrink-0">
   <!-- Avatar Button -->
   <button
     type="button"
     onclick={toggleMenu}
     class="relative w-11 h-11 rounded-full overflow-hidden flex items-center justify-center border border-[var(--outline-variant)]/30 hover:border-primary/50 shadow-xs hover:shadow-md transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary/40 group bg-transparent text-[var(--on-surface)]"
-    aria-label="用户菜单"
+    aria-label={t.userMenu}
+    aria-haspopup="menu"
     aria-expanded={menuOpen}
   >
     {#if isGuest}
@@ -149,6 +126,7 @@ import { browserStorage } from "@utils/browser-storage";
     <div
       class="shirine-dropdown absolute right-0 top-full mt-2 w-52 rounded-2xl bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 shadow-2xl backdrop-blur-xl p-1.5 z-[100] transition-all duration-150 animate-fade-in text-sm font-medium text-zinc-900 dark:text-zinc-100"
       role="menu"
+      aria-label={t.userMenu}
     >
       <!-- STATE 1: GUEST / NOT LOGGED IN -->
       {#if isGuest}
@@ -182,13 +160,13 @@ import { browserStorage } from "@utils/browser-storage";
         <!-- User summary header -->
         <div class="px-3.5 py-2 rounded-xl bg-[var(--surface-container)]/40 mb-1">
           <div class="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{authStore.user?.nickname || authStore.user?.username}</div>
-          <div class="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">{authStore.user?.points ?? 0} Points</div>
+          <div class="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">{authStore.user?.points ?? 0} {pointUnit(currentLang, authStore.user?.points ?? 0)}</div>
         </div>
 
         <!-- ① Daily checkin -->
         <button
           type="button"
-          disabled={authStore.user?.checkedInToday || checkinLoading}
+          disabled={authStore.user?.checkedInToday || authStore.checkinLoading}
           onclick={handleCheckin}
           class="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition-colors !border-0 !shadow-none !bg-transparent group cursor-pointer {authStore.user?.checkedInToday ? 'opacity-50 text-zinc-500 cursor-not-allowed' : 'text-zinc-900 dark:text-zinc-100 hover:!bg-amber-500/10 hover:!text-amber-500'}"
           role="menuitem"
@@ -242,7 +220,7 @@ import { browserStorage } from "@utils/browser-storage";
         <!-- Admin summary header -->
         <div class="px-3.5 py-2 rounded-xl bg-[var(--surface-container)]/40 mb-1">
           <div class="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{authStore.user?.nickname || authStore.user?.username}</div>
-          <div class="text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">{authStore.user?.role === "superadmin" ? "Super Admin" : "Admin"}</div>
+          <div class="text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">{authStore.user?.role === "superadmin" ? t.superadmin : t.admin}</div>
         </div>
 
         <!-- ① Admin panel -->
@@ -291,12 +269,9 @@ import { browserStorage } from "@utils/browser-storage";
   {/if}
 </div>
 
-<!-- Avatar Selector Modal -->
-<AvatarModal open={avatarModalOpen} onClose={() => (avatarModalOpen = false)} />
-
 <!-- Toast popup for checkin -->
 {#if checkinToast.show}
-  <div class="fixed top-20 right-5 z-[99999] px-4 py-2.5 rounded-2xl bg-surface border border-primary/30 shadow-xl text-xs font-semibold text-primary flex items-center gap-2 backdrop-blur-md animate-fade-in pointer-events-none">
+  <div role="status" class="fixed top-20 right-5 z-[99999] px-4 py-2.5 rounded-2xl bg-surface border border-primary/30 shadow-xl text-xs font-semibold text-primary flex items-center gap-2 backdrop-blur-md animate-fade-in pointer-events-none">
     <span>✨</span>
     <span>{checkinToast.msg}</span>
   </div>
@@ -316,6 +291,6 @@ import { browserStorage } from "@utils/browser-storage";
   .animate-fade-in {
     animation: fadeIn 0.15s cubic-bezier(0.2, 0, 0, 1) forwards;
   }
-  .shirine-dropdown { max-width: calc(100vw - 2rem); }
+  .shirine-dropdown { max-width: calc(100vw - 2rem); max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; }
   .shirine-dropdown button, .shirine-dropdown a { min-height: 44px; }
 </style>

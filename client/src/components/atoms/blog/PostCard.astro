@@ -38,6 +38,7 @@ interface Props {
 	permissionType?: string;
 	requiredPoints?: number;
 	isUnlocked?: boolean;
+	isPurchased?: boolean;
 	class?: string;
 	style?: string;
 }
@@ -63,6 +64,7 @@ const {
 	permissionType = "public",
 	requiredPoints = 0,
 	isUnlocked = true,
+	isPurchased = false,
 	class: className,
 	style,
 } = Astro.props;
@@ -90,6 +92,7 @@ const titleLabel =
 					permissionType={permissionType}
 					requiredPoints={requiredPoints}
 					isUnlocked={isUnlocked ?? true}
+					isPurchased={isPurchased}
 				/>
 			</div>
 		)}
@@ -153,6 +156,7 @@ const titleLabel =
 					permissionType={permissionType}
 					requiredPoints={requiredPoints}
 					isUnlocked={isUnlocked ?? true}
+					isPurchased={isPurchased}
 				/>
 			)}
 			<picture>

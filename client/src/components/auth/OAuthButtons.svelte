@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { getCurrentLang } from "@i18n/translation";
   import Icon from "@components/atoms/display/Icon.svelte";
   import { oauthApi, type OAuthProviderInfo } from "../../services/oauth";
   let { ready = false, token = "", busy = $bindable(false), onfailure = () => {}, mode = "login" }:
@@ -15,9 +16,9 @@
     : { title: "其他账号", login: "登录", register: "注册", progress: "正在跳转…" });
   onMount(() => {
     alive = true;
-    language = document.documentElement.lang;
-    const observer = new MutationObserver(() => { language = document.documentElement.lang; });
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+    language = getCurrentLang();
+    const observer = new MutationObserver(() => { language = getCurrentLang(); });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["lang", "data-ui-lang"] });
     oauthApi.providers().then(result => { if (alive) providers = result.providers; }).catch(() => {});
     const restore = () => { if (busy) { busy = false; pending = ""; onfailure(); } };
     window.addEventListener("pageshow", restore);

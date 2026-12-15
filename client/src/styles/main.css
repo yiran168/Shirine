@@ -11,6 +11,25 @@
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:where(.dark, .dark *));
 
+html:has(dialog:is(.account-modal,.media-preview)[open]) {
+    overflow: hidden;
+    scrollbar-gutter: stable;
+}
+dialog:is(.account-modal,.media-preview) {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    overscroll-behavior: contain;
+    color: var(--on-surface);
+}
+dialog:is(.account-modal,.media-preview)::backdrop { background: transparent; }
+dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
+
 @theme {
     --font-sans: var(--m3e-font-sans);
     /* Tailwind's baseline must stay literal; Astro Fonts may override
@@ -90,7 +109,7 @@
         @apply top-[5.25rem] rounded-[var(--radius-large)] bg-[var(--float-panel-bg)] transition shadow-xl dark:shadow-none max-h-[calc(100dvh-6rem)] overflow-y-auto overflow-x-hidden overscroll-contain
     }
     .float-panel-closed {
-        @apply -translate-y-1 opacity-0 pointer-events-none
+        @apply invisible -translate-y-1 opacity-0 pointer-events-none
     }
     .float-control {
         @apply text-[var(--on-surface)] bg-[var(--float-control-bg)]

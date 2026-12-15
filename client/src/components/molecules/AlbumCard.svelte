@@ -30,9 +30,10 @@ let { album }: { album: any } = $props();
 					permissionType={album.permissionType}
 					requiredPoints={album.requiredPoints}
 					isUnlocked={album.isUnlocked ?? true}
+					isPurchased={album.isPurchased}
 				/>
 			{/if}
-			{#if album.protected && !album.isUnlocked}
+			{#if album.requiresPassword && !album.isUnlocked}
 				<div class="album-card__badges">
 					<span class="album-card__protected" title={i18n(I18nKey.albumPasswordTitle)}>
 						<Icon icon="material-symbols:lock-rounded" aria-hidden="true" />
@@ -48,6 +49,7 @@ let { album }: { album: any } = $props();
 						permissionType={album.permissionType}
 						requiredPoints={album.requiredPoints}
 						isUnlocked={album.isUnlocked ?? true}
+						isPurchased={album.isPurchased}
 					/>
 				</div>
 			{/if}

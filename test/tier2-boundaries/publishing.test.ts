@@ -23,6 +23,84 @@ function publish(kind: Kind, slug: string, fields: Record<string, unknown> = {})
   });
 }
 
+for (const kind of ["post", "album"] as const) {
+  test(`${kind} rejects malformed access changes and preserves an omitted password and an explicit zero cost`, async () => {
+    const create = await publish(kind, "protected", {
+      permissionType: "points_required", requiredPoints: 0, password: "kept", passwordHint: "Old",
+    });
+    expect(create.data.success).toBe(true);
+    const url = `/api/${kind}s/${create.data.data.id}`;
+    const edit = (fields: object) => env.requestJson(url, {
+      method: "PUT", headers: { Cookie: cookie, "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    });
+    for (const fields of [
+      { requiredPoints: -1 }, { requiredPoints: 1.5 }, { requiredPoints: "12oops" }, { requiredPoints: "" },
+      { requiredPoints: Number.MAX_SAFE_INTEGER + 1 }, { permissionType: "other" }, { password: 123 },
+      { password: "a".repeat(129) },
+    ]) {
+      expect((await publish(kind, "invalid", fields)).status).toBe(400);
+      expect((await edit(fields)).status).toBe(400);
+    }
+    const update = await edit({ title: "New title", permissionType: "points_required", requiredPoints: 0, encrypted: 1 });
+    expect(update.status).toBe(200);
+    const detail = (await env.requestJson(url)).data.data;
+    expect(detail).toMatchObject({ title: "New title", requiresPassword: true, requiredPoints: 0,
+      permissionType: "points_required", isUnlocked: false, passwordHint: "Old" });
+    const verify = await env.requestJson(url + "/password/verify", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "kept" }),
+    });
+    expect(verify.data.success).toBe(true);
+    expect(verify.data.isUnlocked).toBe(false);
+    expect((await edit({ permissionType: "public", password: "", encrypted: 0 })).status).toBe(200);
+    const opened = (await env.requestJson(url)).data.data;
+    expect(opened.requiresPassword).toBe(false);
+    expect(opened.passwordHint).toBeUndefined();
+    expect(opened.isUnlocked).toBe(true);
+  });
+}
+
+test("post metadata and detail agree before and after password rotation without exposing the full post", async () => {
+  const create = await publish("post", "returning", {
+    permissionType: "points_required", requiredPoints: 10, password: "old",
+    content: "Protected full text", hideHomeContent: 1,
+  });
+  const id = create.data.data.id;
+  const url = "/api/posts/" + id;
+  const account = await env.createUser("post-reader", "sample-password", 100);
+  const headers = { Cookie: account.cookie, "Content-Type": "application/json" };
+  const verify = async (password: string, extra = "") => {
+    const result = await env.request(url + "/password/verify", {
+      method: "POST", headers: { ...headers, Cookie: account.cookie + extra }, body: JSON.stringify({ password }),
+    });
+    expect(result.status).toBe(200);
+    return result.headers.get("set-cookie")!.split(";")[0];
+  };
+  const fullJar = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [id + 10 + i, "a".repeat(400)]));
+  const grant = await verify("old", "; shirine_post_grants=" + encodeURIComponent(JSON.stringify(fullJar)));
+  expect(grant.length).toBeLessThan(4096);
+  const withGrant = { ...headers, Cookie: account.cookie + "; " + grant };
+  const metadata = async (auth: typeof headers) => {
+    const response = await env.requestJson("/api/posts?view=metadata", { headers: auth });
+    const post = response.data.data.find((item: { id: number }) => item.id === id);
+    expect(post.content).toBe("");
+    expect(post).not.toHaveProperty("password");
+    return post;
+  };
+  expect(await metadata(withGrant)).toMatchObject({ isPurchased: false, isUnlocked: false, lockReason: "points_required" });
+  expect((await env.requestJson(url + "/unlock", { headers: withGrant, method: "POST" })).data.remainingPoints).toBe(90);
+  expect(await metadata(withGrant)).toMatchObject({ isPurchased: true, isUnlocked: true, lockReason: "" });
+  expect((await env.requestJson(url, { headers: withGrant })).data.data.content).toBe("Protected full text");
+  expect(await metadata(headers)).toMatchObject({ isPurchased: true, isUnlocked: false, lockReason: "password_required" });
+  expect((await env.requestJson(url, {
+    method: "PUT", headers: { ...headers, Cookie: cookie }, body: JSON.stringify({ password: "new" }),
+  })).status).toBe(200);
+  expect(await metadata(withGrant)).toMatchObject({ isPurchased: true, isUnlocked: false, lockReason: "password_required" });
+  const newGrant = { ...headers, Cookie: account.cookie + "; " + await verify("new") };
+  expect(await metadata(newGrant)).toMatchObject({ isPurchased: true, isUnlocked: true });
+  expect((await env.requestJson(url, { headers: newGrant })).data.data.userPoints).toBe(90);
+});
+
 const tables = ["posts", "moments", "albums", "album_photos", "discussion_threads"] as const;
 async function counts() {
   const result: number[] = [];

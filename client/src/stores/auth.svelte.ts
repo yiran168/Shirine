@@ -1,7 +1,7 @@
 /**
  * Shirine Client State Management (Svelte 5 Runes)
  */
-import { authApi, SESSION_EVENT_KEY } from "../services/api";
+import { authApi, SESSION_EVENT_KEY, userApi } from "../services/api";
 import { createProtectedHistory } from "../utils/protected-history";
 
 export interface UserState {
@@ -21,6 +21,8 @@ class StoreManager {
   authModalOpen = $state(false);
   authModalTab = $state<"login" | "register">("login");
   userDrawerOpen = $state(false);
+  avatarModalOpen = $state(false);
+  checkinLoading = $state(false);
   listeners: Set<() => void> = new Set();
   private sessionRevision = 0;
 
@@ -53,8 +55,50 @@ class StoreManager {
 
   setUser(user: UserState | null) {
     this.sessionRevision++;
+    if (user?.id !== this.user?.id) {
+      this.userDrawerOpen = false;
+      this.avatarModalOpen = false;
+    }
     this.user = user;
     this.notify();
+  }
+
+  /** Both check-in entry points share the in-flight request and account state. */
+  async checkIn(): Promise<number | "already" | null> {
+    const user = this.user;
+    if (this.checkinLoading || user?.role !== "user" || user.checkedInToday) return null;
+    this.checkinLoading = true;
+    try {
+      const result = await userApi.checkin();
+      if (this.user !== user) return null;
+      if (!result.success) {
+        if (result.code !== "ALREADY_CHECKED_IN") throw new Error("Check-in failed");
+        // Another tab may already have collected today's points.
+        user.checkedInToday = true;
+        const latest = await authApi.me();
+        if (this.user !== user) return null;
+        if (latest.success && latest.user?.id === user.id) {
+          user.points = latest.user.points;
+          user.checkinStreak = latest.user.checkinStreak;
+          user.lastCheckinDate = latest.user.lastCheckinDate;
+        }
+        this.notify();
+        return "already";
+      }
+      user.points = result.currentPoints;
+      user.checkinStreak = result.checkinStreak;
+      user.lastCheckinDate = result.checkinDate;
+      user.checkedInToday = true;
+      this.notify();
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        void import("canvas-confetti").then(({ default: confetti }) => {
+          if (this.user === user) confetti({ particleCount: 70, spread: 60, origin: { y: 0.2 } });
+        }).catch(() => {});
+      }
+      return result.pointsAwarded ?? result.awardedPoints ?? 0;
+    } finally {
+      this.checkinLoading = false;
+    }
   }
 
   openAuthModal(tab: "login" | "register" = "login") {
@@ -81,20 +125,14 @@ class StoreManager {
   async logout() {
     const res = await authApi.logout();
     if (!res.success) throw new Error(res.error || "退出登录失败，请重试");
-    this.sessionRevision++;
-    this.user = null;
-    this.userDrawerOpen = false;
-    this.notify();
+    this.setUser(null);
     protectedHistory?.reauthorize();
   }
 
   async logoutAll() {
     const res = await authApi.logoutAll();
     if (!res.success) throw new Error(res.error || "退出登录失败，请重试");
-    this.sessionRevision++;
-    this.user = null;
-    this.userDrawerOpen = false;
-    this.notify();
+    this.setUser(null);
     protectedHistory?.reauthorize();
   }
 }

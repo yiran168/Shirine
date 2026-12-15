@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { getCurrentLang, getTranslation } from "@i18n/translation";
+  import { getDiscussionText } from "@i18n/discussion";
+  import { getUserMenuText } from "@i18n/userMenu";
   import { innerWidth } from "svelte/reactivity/window";
   import { keepTappable } from "@utils/mascot-avoidance";
   import { request } from "@/services/api";
@@ -18,6 +21,7 @@
     deleted: boolean;
     content: string;
     replyTo: string | null;
+    parentDeleted?: boolean;
     likes: number;
     liked: boolean;
   }
@@ -27,6 +31,10 @@
     "😅", "😮", "😴", "🤗", "👍", "👎", "👏", "🙏", "💪", "❤️",
     "💙", "✨", "🎉", "🌸", "🐱", "🍰", "☕", "🔥", "💯", "👀",
   ];
+  const language = getCurrentLang();
+  const t = getDiscussionText(language);
+  const ui = getTranslation(language);
+  const account = getUserMenuText(language);
   const pageSize = 20;
   let { target }: { target: string } = $props();
   const endpoint = $derived(`/discussions/${encodeURIComponent(target)}`);
@@ -36,6 +44,7 @@
   let operation = $state<"load" | "submit" | "like" | null>(null);
   const busy = $derived(operation !== null);
   let error = $state("");
+  let sent = $state(false);
   let comments = $state<Comment[]>([]);
   let page = $state(1);
   let total = $state(0);
@@ -85,6 +94,7 @@
       loaded = false;
       authenticated = false;
       total = 0;
+      sent = false;
       page = 1;
       operation = null;
       error = "";
@@ -105,7 +115,7 @@
     if (!result.success) {
       comments = [];
       loaded = false;
-      error = result.error || "评论加载失败";
+      error = ui.commentsLoadFailed;
       return;
     }
     comments = result.data ?? [];
@@ -118,7 +128,8 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || !ready || images.length > 3) return;
+    if (busy || !ready || images.length > 3 || (!authenticated && !name.trim())) return;
+    sent = false;
     const attempt = ++revision;
     operation = "submit";
     error = "";
@@ -130,12 +141,33 @@
     operation = null;
     reset++;
     if (!result.success) {
-      error = result.error || "发送失败";
+      error = result.code === "INVALID_IMAGE" ? t.invalidImage
+        : result.code === "VERIFICATION_REQUIRED" ? account.captcha
+        : result.code === "AUTH_RATE_LIMITED" ? t.wait
+        : result.code === "DISCUSSION_CLOSED" ? t.closed
+        : result.code === "DISCUSSION_CHANGED" ? t.changed : account.sendFailed;
       return;
     }
     clearDraft();
-    if (open) await load(1);
-    else loaded = false;
+    sent = true;
+    if (!open) { loaded = false; return; }
+    await load(1);
+    await tick();
+    if (!open || !sent || !discussion?.isConnected) return;
+    // Bring the new comment into view even when replying from below a long thread.
+    const posted = discussion.querySelector<HTMLElement>("#comment-" + Number(result.id));
+    (posted || discussion).scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+
+  function insertEmoji(emoji: string) {
+    if (busy || !input) return;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    if (content.length - (end - start) + emoji.length > 2000) return;
+    input.setRangeText(emoji, start, end, "end");
+    content = input.value;
+    sent = false;
+    input.focus({ preventScroll: true });
   }
 
   function signIn() {
@@ -145,6 +177,7 @@
   function startReply(comment: Comment) {
     if (requiresLogin) return signIn();
     reply = comment;
+    sent = false;
     input?.focus();
   }
 
@@ -161,7 +194,7 @@
     if (attempt !== revision) return;
     operation = null;
     if (!result.success) {
-      error = result.error || "点赞失败";
+      error = result.code === "DISCUSSION_CHANGED" ? t.changed : result.code === "AUTH_RATE_LIMITED" ? t.wait : t.likeFailed;
       return;
     }
     comment.likes = result.likes;
@@ -172,92 +205,93 @@
 <details id={`discussion-${target}`} class="discussion" class:in-view={inView} bind:this={discussion} bind:open
   ontoggle={event => { if (event.currentTarget.open && !loaded && !busy) void load(1); }}>
   <summary use:keepTappable class="m3-state-layer">
-    <span aria-hidden="true">💬</span> 评论{loaded && policy !== "off" ? ` (${total})` : ""}
-    <span class="hint">{open ? "收起" : "展开"}</span>
+    <span aria-hidden="true">💬</span> {ui.comments}{loaded && policy !== "off" ? ` (${total})` : ""}
+    <span class="hint">{open ? t.collapse : t.expand}</span>
   </summary>
   {#if open}
     <div class="panel">
+      {#if sent}<p role="status">{t.sent}</p>{/if}
       {#if error}
-        <p role="alert">{error} <button type="button" onclick={() => load()}>刷新评论</button></p>
+        <p role="alert">{error} <button type="button" onclick={() => load()}>{t.refresh}</button></p>
       {/if}
-      {#if !loaded && operation === "load"}<p role="status">加载评论中…</p>{/if}
+      {#if !loaded && operation === "load"}<p role="status">{ui.commentsLoading}</p>{/if}
       {#if loaded && policy === "off"}
-        <p>评论已关闭</p>
+        <p>{t.closed}</p>
       {:else if loaded}
-        {#if !comments.length}<p class="muted">还没有评论，来聊聊吧。</p>{/if}
+        {#if !comments.length}<p class="muted">{t.empty}</p>{/if}
         {#each comments as comment (comment.id)}
           <article class:reply={comment.parentId} id={`comment-${comment.id}`}>
             <header>
               {#if comment.avatar}<img class="avatar" src={comment.avatar} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}
-              <strong>{comment.deleted ? "评论已删除" : comment.name || "访客"}</strong>
-              {#if comment.pinned}<span class="badge">置顶</span>{/if}
+              <strong>{comment.deleted ? t.deleted : comment.name || t.guest}</strong>
+              {#if comment.pinned}<span class="badge">{ui.pinned}</span>{/if}
               {#if !comment.deleted && ["admin", "superadmin"].includes(comment.role)}
-                <span class="badge">站长</span>
+                <span class="badge">{t.owner}</span>
               {:else if !comment.deleted && comment.role === "guest"}
-                <span class="muted">访客</span>
+                <span class="muted">{t.guest}</span>
               {/if}
               <time datetime={new Date(comment.createdAt * 1000).toISOString()}>
-                {new Date(comment.createdAt * 1000).toLocaleDateString()}
+                {new Date(comment.createdAt * 1000).toLocaleDateString(language.replace("_", "-"))}
               </time>
             </header>
-            {#if comment.parentId}<p class="muted">回复 @{comment.replyTo || "访客"}</p>{/if}
+            {#if comment.parentId}<p class="muted">{comment.parentDeleted ? t.deleted : t.replyTo.replace("{name}", () => comment.replyTo || t.guest)}</p>{/if}
             {#if !comment.deleted}
               <p class="body">{comment.content}</p>
               {#if comment.images.length}
                 <div class="images">
                   {#each comment.images as src}
-                    <img {src} alt="评论图片" loading="lazy" referrerpolicy="no-referrer"
-                      onerror={e => { e.currentTarget.alt = "图片无法加载"; }} />
+                    <img {src} alt={t.image} loading="lazy" referrerpolicy="no-referrer"
+                      onerror={e => { e.currentTarget.alt = t.imageError; }} />
                   {/each}
                 </div>
               {/if}
               <footer>
                 <button type="button" disabled={busy} aria-pressed={comment.liked} onclick={() => like(comment)}
-                  aria-label={`${comment.liked ? "取消点赞" : "点赞"}，当前 ${comment.likes} 赞`}>
+                  aria-label={`${comment.liked ? t.unlike : t.like} · ${comment.likes}`}>
                   {comment.liked ? "♥" : "♡"} {comment.likes}
                 </button>
-                <button type="button" disabled={busy} onclick={() => startReply(comment)}>↩ 回复</button>
+                <button type="button" disabled={busy} onclick={() => startReply(comment)}>↩ {t.reply}</button>
               </footer>
             {/if}
           </article>
         {/each}
         {#if total > pageSize}
-          <nav aria-label="评论分页">
-            <button type="button" disabled={busy || page === 1} onclick={() => load(page - 1)}>上一页</button>
+          <nav aria-label={t.paging}>
+            <button type="button" disabled={busy || page === 1} onclick={() => load(page - 1)}>{t.previous}</button>
             <span>{page} / {Math.ceil(total / pageSize)}</span>
-            <button type="button" disabled={busy || page * pageSize >= total} onclick={() => load(page + 1)}>下一页</button>
+            <button type="button" disabled={busy || page * pageSize >= total} onclick={() => load(page + 1)}>{t.next}</button>
           </nav>
         {/if}
         {#if requiresLogin}
-          <p>请先<button type="button" onclick={signIn}>登录</button>后评论或点赞。</p>
+          <p>{t.login} <button type="button" onclick={signIn}>{account.signIn}</button></p>
         {:else}
           <form onsubmit={submit}>
             {#if reply}
-              <p>回复 @{reply.name} <button type="button" disabled={busy} onclick={() => reply = null}>取消回复</button></p>
+              <p>{t.replyTo.replace("{name}", () => reply?.name || t.guest)} <button type="button" disabled={busy} onclick={() => reply = null}>{t.cancelReply}</button></p>
             {/if}
             {#if !authenticated}
-              <label>昵称<input bind:value={name} maxlength="40" required autocomplete="nickname" disabled={busy} /></label>
+              <label>{t.nickname}<input bind:value={name} maxlength="40" required autocomplete="nickname" disabled={busy} /></label>
             {/if}
-            <label for={`comment-input-${target}`}>发表{reply ? "回复" : "评论"}</label>
+            <label for={`comment-input-${target}`}>{reply ? t.writeReply : t.write}</label>
             <textarea id={`comment-input-${target}`} bind:this={input} bind:value={content} disabled={busy}
-              maxlength="2000" rows="3" placeholder="说点什么吧…" />
-            <button type="button" aria-expanded={emojis} onclick={() => emojis = !emojis}>😊 表情</button>
+              maxlength="2000" rows="3" placeholder={t.placeholder} oninput={() => sent = false} />
+            <button type="button" aria-expanded={emojis} onclick={() => emojis = !emojis}>😊 {t.emoji}</button>
             {#if emojis}
               <div class="emojis">
                 {#each emojiList as emoji}
-                  <button type="button" aria-label={`插入 ${emoji}`} disabled={busy || content.length + emoji.length > 2000}
-                    onclick={() => content += emoji}>{emoji}</button>
+                  <button type="button" aria-label={t.insert.replace("{emoji}", emoji)} disabled={busy}
+                    onclick={() => insertEmoji(emoji)}>{emoji}</button>
                 {/each}
               </div>
             {/if}
-            <label>图片 URL（可选，最多 3 张，每行一个 HTTPS 地址）
-              <textarea bind:value={imageUrls} disabled={busy} rows="2" maxlength="6200" placeholder="https://…/image.webp" />
+            <label>{t.images}
+              <textarea bind:value={imageUrls} oninput={() => sent = false} disabled={busy} rows="2" maxlength="6200" placeholder="https://…/image.webp" />
             </label>
-            {#if images.length > 3}<p role="alert">每条评论最多添加 3 张图片</p>{/if}
+            {#if images.length > 3}<p role="alert">{t.maxImages}</p>{/if}
             <TurnstileGate bind:token bind:ready resetKey={reset} />
             <button type="submit" class="submit m3-state-layer"
-              disabled={busy || !ready || (!content.trim() && !images.length) || images.length > 3}>
-              {operation === "submit" ? "发送中…" : reply ? "发送回复" : "发送评论"}
+              disabled={busy || !ready || (!authenticated && !name.trim()) || (!content.trim() && !images.length) || images.length > 3}>
+              {operation === "submit" ? account.sending : reply ? t.sendReply : t.send}
             </button>
           </form>
         {/if}
@@ -289,7 +323,7 @@
   summary::-webkit-details-marker { display: none; }
   .hint { margin-left: auto; font-size: .8rem; opacity: .65; }
   .panel { padding: 0 1rem 1rem; }
-  article { padding: 1rem 0; border-top: 1px solid var(--outline-variant); }
+  article { scroll-margin-top: 5rem; padding: 1rem 0; border-top: 1px solid var(--outline-variant); }
   article.reply { padding-left: .8rem; border-left: 2px solid var(--outline-variant); }
   header, footer, nav { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
   time, .muted { font-size: .8rem; color: var(--on-surface-variant); }
@@ -326,6 +360,7 @@
   .submit { background: var(--primary); color: var(--on-primary); justify-self: end; }
   [role="alert"] { color: var(--error); }
   @media (max-width: 900px) {
+    input, textarea { font-size: 16px; }
     :global(body:has(details.discussion[open].in-view) :is(#floating-controls, #shirine-mascot, .mascot-speech, .mascot-toggle)) {
       visibility: hidden;
       opacity: 0;

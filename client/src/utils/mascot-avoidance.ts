@@ -27,6 +27,42 @@ export function keepTappable(node: HTMLElement) {
 	};
 }
 
+/** The dashboard swaps editors and paginates its lists in place. Only
+ * observe actual controls. Watching the whole scrolling pane would keep the
+ * mascot hidden even over whitespace. No geometry reads are needed on scroll. */
+export function keepControlsTappable(root: HTMLElement) {
+	const selector = "button, input, textarea, select, summary, audio[controls], label:has(input[type=file]), a[href], [role=button], [draggable=true]";
+	const controls = new Map<HTMLElement, ReturnType<typeof keepTappable>>();
+	function visit(node: Node, add: boolean) {
+		if (!(node instanceof HTMLElement)) return;
+		function register(control: HTMLElement) {
+			if (add) {
+				if (!controls.has(control)) controls.set(control, keepTappable(control));
+			} else {
+				controls.get(control)?.destroy();
+				controls.delete(control);
+			}
+		}
+		if (node.matches(selector)) register(node);
+		node.querySelectorAll<HTMLElement>(selector).forEach(register);
+	}
+	visit(root, true);
+	const changes = new MutationObserver(records => {
+		for (const record of records) {
+			record.removedNodes.forEach(node => visit(node, false));
+			record.addedNodes.forEach(node => visit(node, true));
+		}
+	});
+	changes.observe(root, { childList: true, subtree: true });
+	return {
+		destroy() {
+			changes.disconnect();
+			for (const control of controls.values()) control.destroy();
+			controls.clear();
+		},
+	};
+}
+
 export function observeMascotOverlap(rootMargin: string, update: (overlap: boolean) => void) {
 	if (typeof IntersectionObserver === "undefined") return;
 	const overlaps = new Set<Element>();

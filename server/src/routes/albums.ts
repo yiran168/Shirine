@@ -3,6 +3,7 @@ import { eq, desc, and, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
+import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
 import { requireAuth, requireAdmin } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signAlbumGrant, verifyAlbumGrant } from "../core/auth";
@@ -71,6 +72,13 @@ export async function albumAccess(c: any, album: typeof schema.albums.$inferSele
   const user = c.get("user");
   const privileged = user && (user.role === "admin" || user.role === "superadmin" || user.id === album.uid);
   const hasPassword = album.permissionType === "password" || album.encrypted === 1 || Boolean(album.password);
+  // A password grant expires separately from the account's permanent purchase.
+  let isPurchased = false;
+  if (album.permissionType === "points_required" && user && !privileged) {
+    isPurchased = unlockedIds ? unlockedIds.has(album.id) : Boolean(await getDb(c.env.DB).query.albumUnlocks.findFirst({
+      where: and(eq(schema.albumUnlocks.userId, user.id), eq(schema.albumUnlocks.albumId, album.id)),
+    }));
+  }
   let lockReason = "";
   if (!privileged) {
     if (hasPassword && !passwordVerified) {
@@ -82,14 +90,11 @@ export async function albumAccess(c: any, album: typeof schema.albums.$inferSele
     if (!lockReason && ["login_required", "points_required"].includes(album.permissionType) && !user) {
       lockReason = "login_required";
     }
-    if (!lockReason && album.permissionType === "points_required" && user) {
-      const purchased = unlockedIds ? unlockedIds.has(album.id) : await getDb(c.env.DB).query.albumUnlocks.findFirst({
-        where: and(eq(schema.albumUnlocks.userId, user.id), eq(schema.albumUnlocks.albumId, album.id)),
-      });
-      if (!purchased) lockReason = "points_required";
+    if (!lockReason && album.permissionType === "points_required" && !isPurchased) {
+      lockReason = "points_required";
     }
   }
-  return { hasPassword, isUnlocked: !lockReason, lockReason };
+  return { hasPassword, isPurchased, isUnlocked: !lockReason, lockReason };
 }
 
 // List albums
@@ -134,7 +139,7 @@ albumsRouter.get("/", async (c) => {
 
     const albumsWithPerms: AlbumIndexDto[] = await Promise.all(
       allAlbums.map(async (album) => {
-        const { hasPassword, isUnlocked } = await albumAccess(c, album, unlockedAlbumIds);
+        const { hasPassword, isPurchased, isUnlocked } = await albumAccess(c, album, unlockedAlbumIds);
 
         const photoCount = countMap.get(album.id) ?? 0;
 
@@ -149,6 +154,7 @@ albumsRouter.get("/", async (c) => {
           permissionType: album.permissionType as any,
           requiredPoints: album.requiredPoints,
           isUnlocked,
+          isPurchased,
           protected: album.permissionType !== "public" || hasPassword,
           requiresPassword: hasPassword,
           passwordHint: album.passwordHint || undefined,
@@ -190,7 +196,7 @@ albumsRouter.get("/:id", async (c) => {
     }
     if (album.hidden || album.draft) c.header("X-Robots-Tag", "noindex");
 
-    const { hasPassword, isUnlocked, lockReason } = await albumAccess(c, album);
+    const { hasPassword, isPurchased, isUnlocked, lockReason } = await albumAccess(c, album);
 
     // Get current user points if logged in
     let userPoints = 0;
@@ -221,6 +227,8 @@ albumsRouter.get("/:id", async (c) => {
       permissionType: album.permissionType as any,
       requiredPoints: album.requiredPoints,
       isUnlocked,
+      isPurchased,
+      isAuthenticated: Boolean(user),
       protected: album.permissionType !== "public" || hasPassword,
       requiresPassword: hasPassword,
       passwordHint: album.passwordHint || undefined,
@@ -392,11 +400,11 @@ albumsRouter.post("/:id/password/verify", async (c) => {
 
     const body = await c.req.json();
     const { password } = body;
-    if (!password || typeof password !== "string" || password.length > 128) {
+    if (!password || typeof password !== "string" || password.length > accessPasswordLimit) {
       return c.json({ success: false, error: "密码格式不正确" }, 400);
     }
     if (password !== album.password) {
-      return c.json({ success: false, error: "密码错误，请重新输入" }, 401);
+      return c.json({ success: false, code: "INVALID_PASSWORD", error: "密码错误，请重新输入" }, 401);
     }
 
     const grant = await signAlbumGrant(
@@ -470,7 +478,16 @@ albumsRouter.post("/", requireAdmin, async (c) => {
     if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
       return c.json({ success: false, error: "评论权限无效" }, 400);
     }
-    if (permissionType === "password" && !(typeof password === "string" && password.trim())) {
+    if (!isAccessMode(permissionType)) {
+      return c.json({ success: false, error: "相册权限类型无效" }, 400);
+    }
+    if (!validPointCost(requiredPoints)) {
+      return c.json({ success: false, error: "解锁积分必须是非负整数" }, 400);
+    }
+    if (!validAccessPassword(password)) {
+      return c.json({ success: false, error: `相册访问密码必须是最多 ${accessPasswordLimit} 个字符的文本` }, 400);
+    }
+    if (permissionType === "password" && !password.trim()) {
       return c.json({ success: false, error: "请先设置相册访问密码" }, 400);
     }
     if (!title || typeof title !== "string" || !title.trim()) {
@@ -489,18 +506,11 @@ albumsRouter.post("/", requireAdmin, async (c) => {
       layout: layout === "grid" ? "grid" : "masonry",
       columns: Math.max(2, Math.min(4, Number(columns) || 3)),
       tags: JSON.stringify(albumTags(body.tags)),
-      permissionType:
-        permissionType === "login_required" ||
-        permissionType === "points_required" ||
-        permissionType === "password"
-          ? permissionType
-          : hasPassword
-          ? "password"
-          : "public",
-      requiredPoints: Math.max(0, parseInt(requiredPoints) || 0),
+      permissionType: permissionType === "public" && hasPassword ? "password" : permissionType,
+      requiredPoints: Number(requiredPoints),
       encrypted: hasPassword ? 1 : 0,
       password: password ? password.trim() : "",
-      passwordHint: passwordHint ? passwordHint.trim() : "",
+      passwordHint: hasPassword && typeof passwordHint === "string" ? passwordHint.trim() : "",
       passwordVersion: 1,
       draft: draft ? 1 : 0,
       hidden: hidden ? 1 : 0,
@@ -589,29 +599,32 @@ albumsRouter.put("/:id", requireAdmin, async (c) => {
     if (body.columns !== undefined) updates.columns = Math.max(2, Math.min(4, Number(body.columns) || 3));
     if (Array.isArray(body.tags)) updates.tags = JSON.stringify(albumTags(body.tags));
     if (body.permissionType !== undefined) {
-      updates.permissionType =
-        body.permissionType === "login_required" ||
-        body.permissionType === "points_required" ||
-        body.permissionType === "password"
-          ? body.permissionType
-          : "public";
+      if (!isAccessMode(body.permissionType)) {
+        return c.json({ success: false, error: "相册权限类型无效" }, 400);
+      }
+      updates.permissionType = body.permissionType;
     }
     if (body.password !== undefined) {
+      if (!validAccessPassword(body.password)) {
+        return c.json({ success: false, error: `相册访问密码必须是最多 ${accessPasswordLimit} 个字符的文本` }, 400);
+      }
       const trimmedPass = body.password.trim();
       if (trimmedPass !== existing.password) {
         updates.password = trimmedPass;
         updates.passwordVersion = (existing.passwordVersion || 1) + 1;
       }
       updates.encrypted = trimmedPass.length > 0 ? 1 : 0;
-      if (trimmedPass.length > 0 && updates.permissionType === undefined) {
+      if (trimmedPass.length > 0 && (updates.permissionType ?? existing.permissionType) === "public") {
         updates.permissionType = "password";
       }
+      if (!trimmedPass) updates.passwordHint = "";
     }
-    if (body.passwordHint !== undefined) {
-      updates.passwordHint = body.passwordHint.trim();
+    if (body.passwordHint !== undefined && (updates.password ?? existing.password)) {
+      updates.passwordHint = typeof body.passwordHint === "string" ? body.passwordHint.trim() : "";
     }
     if (body.requiredPoints !== undefined) {
-      updates.requiredPoints = Math.max(0, parseInt(body.requiredPoints) || 0);
+      if (!validPointCost(body.requiredPoints)) return c.json({ success: false, error: "解锁积分必须是非负整数" }, 400);
+      updates.requiredPoints = Number(body.requiredPoints);
     }
     for (const field of ["draft", "hidden"] as const) {
       if (body[field] === undefined) continue;

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import { userMenuI18n, getUserMenuText } from "../../client/src/i18n/userMenu";
+import { discussionI18n, getDiscussionText } from "../../client/src/i18n/discussion";
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -10,6 +11,7 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
 
   it("Verifies full parity of user menu action keys across all 4 supported languages", () => {
     const requiredKeys = [
+      "userMenu",
       "signIn",
       "signUp",
       "dailyCheckin",
@@ -157,6 +159,48 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
     const langSwitchContent = readFileSync(langSwitchPath, "utf-8");
     expect(langSwitchContent).toContain("shirine_lang");
     expect(langSwitchContent).toContain("SUPPORTED_LANGUAGES");
+  });
+
+  it("localizes the palette and navigation consistently with the active language", async () => {
+    const { getTranslation } = await import("../../client/src/i18n/translation");
+    const { getPermissionText } = await import("../../client/src/i18n/permission");
+    const headings = {
+      zh_CN: "主题色", zh_TW: "主題色", ja: "テーマカラー", en: "Theme Color",
+      es: "Color del tema", id: "Warna tema", ko: "테마 색상", th: "สีธีม", tr: "Tema rengi", vi: "Màu chủ đề",
+    };
+    for (const [locale, title] of Object.entries(headings)) {
+      const t = getTranslation(locale.replace("_", "-"));
+      expect(t.themeColor).toBe(title);
+      for (const label of [t.navigationMenu, t.displaySettings, t.switchLanguage, t.reset]) {
+        expect(label.trim().length).toBeGreaterThan(0);
+      }
+      const names = [t.styleTonalSpot, t.styleVibrant, t.styleContent, t.styleExpressive, t.styleRainbow,
+        t.styleFruitSalad, t.styleMonochrome, t.styleNeutral, t.styleFidelity];
+      expect(new Set(names.filter(name => name.trim())).size).toBe(9);
+    }
+    for (const locale of supportedLangs) {
+      const t = getPermissionText(locale);
+      const menu = getUserMenuText(locale);
+      const discussion = getDiscussionText(locale);
+      expect(Object.keys(discussion).sort()).toEqual(Object.keys(discussionI18n.zh_CN).sort());
+      expect(Object.values(discussion).every(text => text.trim())).toBe(true);
+      expect(discussion.insert.match(/\{\w+\}/g)).toEqual(["{emoji}"]);
+      expect(discussion.replyTo.match(/\{\w+\}/g)).toEqual(["{name}"]);
+      expect(Object.keys(menu).sort()).toEqual(Object.keys(userMenuI18n.zh_CN).sort());
+      for (const key of Object.keys(userMenuI18n.zh_CN) as (keyof typeof menu)[]) {
+        expect(menu[key].trim().length).toBeGreaterThan(0);
+        expect((menu[key].match(/\{\w+\}/g) ?? []).sort())
+          .toEqual((userMenuI18n.zh_CN[key].match(/\{\w+\}/g) ?? []).sort());
+      }
+      expect(t.badgePurchased).not.toBe(t.badgeUnlocked);
+      expect(t.passwordAfterPurchase.length).toBeGreaterThan(0);
+      expect(t.spendPoints.match(/\{\w+\}/g)).toEqual(["{points}"]);
+      expect(Object.keys(t).sort()).toEqual(Object.keys(getPermissionText("zh_CN")).sort());
+      expect(Object.values(t).every(text => text.trim())).toBe(true);
+    }
+    expect(getUserMenuText("en-GB").userMenu).toBe("User menu");
+    expect(getUserMenuText("ja-JP").signIn).toBe("ログイン");
+    expect(getUserMenuText("zh-tw").signOut).toBe("退出登入");
   });
 
   it("Verifies dynamic i18n runtime switching and translation output parity", async () => {

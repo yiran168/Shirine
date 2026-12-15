@@ -5,8 +5,11 @@ Open `/admin/` on the blog domain. A fresh site uses the [setup method chosen du
 ## Publish content
 
 - **Posts.** Save a draft or publish Markdown, a slug, cover, categories, tags and access rules. Select a paragraph and use the login-only editor action for a [member section](./comments-storage).
+- **Reading access.** Choose public, sign-in, points, or password-only access. Posts and albums can also require a password alongside sign-in or points. A cost of zero lets signed-in readers unlock for free. Leave an existing password blank to keep it.
 - **Moments and albums.** Add text, photos and access settings. For albums, check the saved photo count and preview. Use the storage selector at the upload control to choose a destination.
 - **Album visibility.** Enter comma-separated tags for readers to filter by. Only administrators can see a draft. Publish the album and use **Copy link** to share it. Hiding a published album removes it from the public list and sitemap. Anyone with the link can still open it under the selected access rules. Require a login, password or points to restrict access.
+- **Additional password.** A login or points album can also require a password. Readers sign in first, then enter the password. Each account pays once per album. If the password changes or its verification expires, returning readers only need to verify the password again.
+- Leave the password blank when editing to keep the current password. Uncheck the additional password option and save to remove both the password and its hint. Choose password-only access to allow visitors to enter without an account.
 - **Pages.** Use the page editor for independent content. Skills, projects and devices have dedicated managers. Drag the handle on a group or entry to change the order where supported.
 
 When you publish, the Worker writes the update to D1. Refresh the public page to see the result. Uploaded media stays in the bucket selected at upload time.

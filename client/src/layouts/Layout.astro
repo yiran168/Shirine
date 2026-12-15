@@ -3,11 +3,11 @@ import Snackbar from "@components/atoms/overlay/Snackbar.svelte";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getPublicSystemConfig } from "@utils/system-config";
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
-import AuthModal from "@components/auth/AuthModal.svelte";
-import UserDrawer from "@components/auth/UserDrawer.svelte";
+import AccountDialogs from "@components/auth/AccountDialogs.svelte";
 import ConfigCarrier from "@components/system/ConfigCarrier.astro";
 import UmamiRuntime from "@components/system/UmamiRuntime.astro";
 import { resolveAsset } from "@utils/asset-utils";
+import { ownerImage } from "@utils/profile-image";
 import { pathsEqual, toAbsoluteUrl, url } from "@utils/url-utils";
 import {
 	expressiveCodeConfig,
@@ -17,7 +17,6 @@ import {
 	umamiConfig,
 } from "@/config";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
-import { setSiteLang } from "@i18n/translation";
 
 const [{ site: siteConfig, profile: profileConfig }, publicSystemConfig] = await Promise.all([getDynamicSiteConfig(Astro.request), getPublicSystemConfig(Astro.request)]);
 import type { SidebarPage } from "@/types/sidebarConfig";
@@ -49,7 +48,7 @@ interface Props {
 	page?: SidebarPage;
 }
 
-let { title, banner, ogImage, description, lang, setOGTypeArticle, page } =
+const { title, banner, ogImage, description, lang, setOGTypeArticle, page } =
 	Astro.props;
 
 const initialPage =
@@ -93,19 +92,8 @@ if (title) {
 const favicons: Favicon[] =
 	siteConfig.favicon.length > 0 ? siteConfig.favicon : defaultFavicons;
 
-const cookieLang = Astro.cookies.get("shirine_lang")?.value;
-const queryLang = Astro.url.searchParams.get("lang");
-if (queryLang && queryLang !== cookieLang) {
-	try {
-		Astro.cookies.set("shirine_lang", queryLang, { path: "/", maxAge: 31536000, sameSite: "lax" });
-	} catch {}
-}
-if (!lang) {
-	lang = queryLang || cookieLang || `${siteConfig.lang}` || "zh_CN";
-}
-setSiteLang(lang);
-siteConfig.lang = lang as any;
-const siteLang = lang.replace("_", "-");
+const uiLang = Astro.locals.lang || siteConfig.lang || "zh_CN";
+const siteLang = (lang || uiLang).replace("_", "-");
 const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 const runtimeBinding =
 	(Astro.locals as any)?.runtime?.env?.SHIRINE_SERVER ||
@@ -124,7 +112,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 ---
 
 <!DOCTYPE html>
-<html lang={siteLang} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
+<html lang={siteLang} data-ui-lang={uiLang} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
     <Live2DPreload config={publicSystemConfig} />
 		<style is:inline>@layer properties, theme, base, components, utilities;</style>
@@ -261,7 +249,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 				class="h-full bg-gradient-to-r from-sky-400 via-primary to-indigo-500 shadow-[0_0_12px_rgba(56,189,248,0.8)] relative w-0 transition-all duration-300 ease-out"
 			>
 				<div class="absolute -right-3.5 -top-3 w-8 h-8 flex items-center justify-center filter drop-shadow-md">
-					<img src={url("/assets/images/demo-avatar.webp")} alt="Furina" class="w-7 h-7 rounded-full object-cover animate-bounce border border-white/60 shadow-sm" loading="eager" decoding="async" />
+					<img src={ownerImage("loading").src} alt="Furina" width="28" height="28" class="w-7 h-7 rounded-full object-cover animate-bounce border border-white/60 shadow-sm" loading="eager" decoding="async" />
 				</div>
 			</div>
 		</div>
@@ -343,8 +331,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		<slot />
 		<div id="page-height-extend" class="hidden h-[300vh]"></div>
 		<Live2DControl client:load mode="guest" initialConfig={publicSystemConfig} />
-		<AuthModal client:only="svelte" />
-		<UserDrawer client:only="svelte" />
+		<AccountDialogs client:only="svelte" />
 	</body>
 </html>
 

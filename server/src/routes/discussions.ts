@@ -14,13 +14,13 @@ type App = { Bindings: Env; Variables: Variables };
 type Ctx = Context<App>;
 type Policy = "public" | "login_required" | "off";
 type Target = { kind: "post" | "moment" | "album"; id: number; key: string; policy: Policy };
-type CommentRow = { images: string; pinned: number; deleted: number; liked: number };
+type CommentRow = { images: string; pinned: number; deleted: number; liked: number; parentDeleted: number | null };
 
 export const discussionsRouter = new Hono<App>();
 const PAGE_SIZE = 20;
 const ADMIN_PAGE_SIZE = 30;
-const fail = (c: Ctx, error: string, status: 400 | 401 | 403 | 404 | 409 | 415 | 503 = 400) =>
-  c.json({ success: false, error }, status);
+const fail = (c: Ctx, error: string, status: 400 | 401 | 403 | 404 | 409 | 415 | 503 = 400, code?: string) =>
+  c.json({ success: false, error, code }, status);
 const isAdmin = (c: Ctx) => ["admin", "superadmin"].includes(c.get("user")?.role ?? "");
 const getPage = (c: Ctx) => Math.max(1, Math.min(100000, Math.floor(Number(c.req.query("page"))) || 1));
 
@@ -81,6 +81,7 @@ const commentFields = `c.id, c.thread_key AS target, c.parent_id AS parentId, c.
   CASE WHEN c.deleted=1 THEN '' ELSE COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) END AS name,
   CASE WHEN c.deleted=1 THEN '' ELSE COALESCE(u.avatar,'') END AS avatar,
   COALESCE(u.role,'guest') AS role,
+  p.deleted AS parentDeleted,
   CASE WHEN p.deleted=1 THEN '已删除的评论' ELSE COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
   (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) AS likes,
   EXISTS(SELECT 1 FROM discussion_likes l WHERE l.comment_id=c.id AND l.actor=?) AS liked`;
@@ -93,6 +94,7 @@ function serialize(row: CommentRow) {
     ...row,
     images: JSON.parse(row.images || "[]"),
     pinned: !!row.pinned,
+    parentDeleted: !!row.parentDeleted,
     deleted: !!row.deleted,
     liked: !!row.liked,
   };
@@ -215,7 +217,7 @@ function imageUrl(value: unknown): string | null {
 discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), async c => {
   const t = await target(c);
   if (!t) return fail(c, "内容不存在或尚未获得访问权限", 403);
-  if (t.policy === "off") return fail(c, "评论已关闭", 403);
+  if (t.policy === "off") return fail(c, "评论已关闭", 403, "DISCUSSION_CLOSED");
   const user = c.get("user");
   if (t.policy === "login_required" && !user) return fail(c, "请先登录后评论", 401);
   const body = await parseBody(c);
@@ -226,7 +228,7 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
   if (content.length > 2000) return fail(c, "评论最多 2000 字");
   if (!Array.isArray(body.images) || body.images.length > 3) return fail(c, "最多添加 3 张图片");
   const images = body.images.map(imageUrl);
-  if (images.includes(null)) return fail(c, "请使用有效的公网 HTTPS 图片地址或站内媒体地址");
+  if (images.includes(null)) return fail(c, "请使用有效的公网 HTTPS 图片地址或站内媒体地址", 400, "INVALID_IMAGE");
   if (!content && !images.length) return fail(c, "评论不能为空");
 
   const parentId = body.parentId ?? null;
@@ -234,10 +236,10 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
     if (typeof parentId !== "number" || !Number.isSafeInteger(parentId) || parentId < 1) return fail(c, "回复目标无效");
     const parent = await c.env.DB.prepare("SELECT id FROM discussion_comments WHERE id=? AND thread_key=? AND deleted=0")
       .bind(parentId, t.key).first();
-    if (!parent) return fail(c, "回复目标不存在或已删除");
+    if (!parent) return fail(c, "回复目标不存在或已删除", 400, "DISCUSSION_CHANGED");
   }
   const verification = await verifyTurnstile(c, typeof body.turnstileToken === "string" ? body.turnstileToken : undefined);
-  if (!verification.success) return fail(c, verification.message || "请完成人机验证", 403);
+  if (!verification.success) return fail(c, verification.message || "请完成人机验证", 403, "VERIFICATION_REQUIRED");
 
   // Turnstile can take several seconds. Recheck the policy and parent in the write itself.
   const [, inserted] = await c.env.DB.batch([
@@ -251,7 +253,7 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
       ))`).bind(t.key, user?.id ?? null, user ? "" : name, parentId, content, JSON.stringify(images),
         t.key, user ? 1 : 0, parentId, parentId, t.key),
   ]);
-  if (!inserted.meta.changes) return fail(c, "评论设置或回复目标已改变，请刷新重试", 409);
+  if (!inserted.meta.changes) return fail(c, "评论设置或回复目标已改变，请刷新重试", 409, "DISCUSSION_CHANGED");
   return c.json({ success: true, id: inserted.meta.last_row_id }, 201);
 });
 
@@ -278,6 +280,6 @@ discussionsRouter.put("/:key/likes/:id", authAttemptBudget(60, 60, "discussion-l
       EXISTS(SELECT 1 FROM discussion_likes WHERE comment_id=? AND actor=?) AS liked
     WHERE EXISTS (${active})`)
     .bind(id, id, who, id, t.key, user ? 1 : 0).first<{ likes: number; liked: number }>();
-  if (!counts) return fail(c, "评论不存在或已关闭", 404);
+  if (!counts) return fail(c, "评论不存在或已关闭", 404, "DISCUSSION_CHANGED");
   return c.json({ success: true, likes: counts.likes, liked: !!counts.liked });
 });

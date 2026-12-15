@@ -1,41 +1,28 @@
 <script lang="ts">
-import { browserStorage } from "@utils/browser-storage";
+  import { browserStorage } from "@utils/browser-storage";
   import { onMount } from "svelte";
+  import { navigationMenu } from "@utils/navigation-menu";
   import { SUPPORTED_LANGUAGES, type LanguageOption } from "../../i18n/adminI18n";
-  import { setSiteLang } from "../../i18n/translation";
+  import { getCurrentLang, i18n, setSiteLang } from "../../i18n/translation";
+  import I18nKey from "@i18n/i18nKey";
+  import { normalizePermissionLang } from "@i18n/permission";
 
   let open = $state(false);
   let currentLang = $state("zh_CN");
 
   onMount(() => {
     if (typeof window !== "undefined") {
-      const urlLang = new URL(window.location.href).searchParams.get("lang");
-      const stored = urlLang || browserStorage.getItem("shirine_lang");
-      if (stored) {
-        currentLang = stored;
-      } else {
-        const docLang = document.documentElement.lang.replace("-", "_");
-        const found = SUPPORTED_LANGUAGES.find((l) => l.code.toLowerCase() === docLang.toLowerCase());
-        if (found) currentLang = found.code;
-      }
+      currentLang = normalizePermissionLang(getCurrentLang());
       setSiteLang(currentLang);
 
-      const onDocClick = (e: MouseEvent) => {
-        const target = e.target as HTMLElement;
-        if (!target.closest("#shirine-lang-switch-container")) {
-          open = false;
-        }
-      };
       const onLangChange = (e: Event) => {
         const detail = (e as CustomEvent).detail;
         if (detail?.lang && detail.lang !== currentLang) {
           currentLang = detail.lang;
         }
       };
-      document.addEventListener("click", onDocClick);
       window.addEventListener("shirine-lang-change", onLangChange);
       return () => {
-        document.removeEventListener("click", onDocClick);
         window.removeEventListener("shirine-lang-change", onLangChange);
       };
     }
@@ -45,8 +32,7 @@ import { browserStorage } from "@utils/browser-storage";
     SUPPORTED_LANGUAGES.find((l) => l.code === currentLang) || SUPPORTED_LANGUAGES[0]
   );
 
-  function toggleDropdown(e: MouseEvent) {
-    e.stopPropagation();
+  function toggleDropdown() {
     open = !open;
   }
 
@@ -63,6 +49,7 @@ import { browserStorage } from "@utils/browser-storage";
 
       // 3. Document attribute
       document.documentElement.lang = option.code.replace("_", "-");
+      document.documentElement.dataset.uiLang = option.code;
 
       // 4. Update memory runtime
       setSiteLang(option.code);
@@ -80,14 +67,15 @@ import { browserStorage } from "@utils/browser-storage";
   }
 </script>
 
-<div id="shirine-lang-switch-container" class="relative inline-block text-left shrink-0">
+<div use:navigationMenu={() => { open = false; }} id="shirine-lang-switch-container" class="relative inline-block text-left shrink-0">
   <button
     type="button"
     onclick={toggleDropdown}
     class="flex items-center gap-1.5 h-10 px-3 rounded-full text-xs font-semibold text-[var(--on-surface)] hover:bg-[var(--surface-container)] hover:text-primary transition-all border border-[var(--outline-variant)]/30 hover:border-primary/40 shadow-xs active:scale-95"
-    title="Switch Language / 切换语言"
+    title={i18n(I18nKey.switchLanguage)}
+    aria-label={i18n(I18nKey.switchLanguage) + " · " + currentOption.name}
     aria-expanded={open}
-    aria-haspopup="true"
+    aria-haspopup="menu"
   >
     <!-- Language / Translate Icon -->
     <svg class="w-4 h-4 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -103,9 +91,10 @@ import { browserStorage } from "@utils/browser-storage";
     <div
       class="shirine-dropdown absolute right-0 mt-2 w-44 rounded-2xl bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 shadow-2xl p-1.5 z-[100] animate-fade-in backdrop-blur-xl text-zinc-900 dark:text-zinc-100"
       role="menu"
+      aria-label={i18n(I18nKey.switchLanguage)}
     >
       <div class="px-3 py-1.5 text-[11px] font-bold text-zinc-600 dark:text-zinc-400 uppercase tracking-wider border-b border-[var(--outline-variant)]/15 mb-1">
-        Language / 语言
+        {i18n(I18nKey.switchLanguage)}
       </div>
       {#each SUPPORTED_LANGUAGES as lang}
         <button
@@ -128,6 +117,14 @@ import { browserStorage } from "@utils/browser-storage";
 </div>
 
 <style>
+  .shirine-dropdown { max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; }
+  .shirine-dropdown button { min-height: 44px; }
+  @media (max-width: 479px) {
+    #shirine-lang-switch-container > button { justify-content: center; padding-inline: 0; border: none; box-shadow: none; }
+    #shirine-lang-switch-container > button > :is(span, svg:last-child) { display: none; }
+    #shirine-lang-switch-container > button > svg:first-child { width: 18px; height: 18px; }
+    .shirine-dropdown { right: 50%; translate: 50% 0; }
+  }
   @keyframes fadeIn {
     from {
       opacity: 0;

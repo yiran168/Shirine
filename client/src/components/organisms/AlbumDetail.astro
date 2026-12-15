@@ -48,6 +48,7 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 					/>
 					{permissionType !== "public" && (
 						<PermissionBadge client:load type={permissionType} points={requiredPoints}
+							isPurchased={resolvedAlbum.isPurchased}
 							isUnlocked={!isLocked} target={`album:${dbId || resolvedAlbum.id}`} />
 					)}
 				</div>
@@ -83,6 +84,8 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 					permissionType={permissionType}
 					requiredPoints={requiredPoints}
 					lockReason={resolvedAlbum.lockReason}
+					isPurchased={resolvedAlbum.isPurchased}
+					isAuthenticated={resolvedAlbum.isAuthenticated}
 					userPoints={resolvedAlbum.userPoints ?? 0}
 					passwordHint={resolvedAlbum.passwordHint}
 					layout={resolvedAlbum.layout}

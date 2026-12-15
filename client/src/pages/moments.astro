@@ -1,12 +1,11 @@
 ---
 export const prerender = false;
 
-import { getImage } from "astro:assets";
 import MomentSection from "@components/organisms/MomentSection.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
-import { resolveImageAsset } from "@utils/asset-utils";
+import { profileImage } from "@utils/profile-image";
 import { getSortedMoments } from "@utils/content-utils";
 import { url } from "@utils/url-utils";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
@@ -15,36 +14,13 @@ const [moments, { profile: profileConfig }] = await Promise.all([
 	getSortedMoments(Astro.request),
 	getDynamicSiteConfig(Astro.request),
 ]);
-const avatarAsset = await resolveImageAsset(profileConfig.avatar ?? "");
-let avatar = typeof avatarAsset === "string" ? avatarAsset : avatarAsset.src;
-let avatarSrcset: string | undefined;
-let avatarWidth: number | undefined;
-let avatarHeight: number | undefined;
-if (typeof avatarAsset !== "string") {
-	const candidates = await Promise.all(
-		[64, 96].map(async (width) => ({
-			width,
-			image: await getImage({
-				src: avatarAsset,
-				width,
-				format: "webp",
-				quality: 72,
-			}),
-		})),
-	);
-	avatar = candidates[0].image.src;
-	avatarSrcset = candidates
-		.map(({ image, width }) => `${image.src} ${width}w`)
-		.join(", ");
-	avatarWidth = avatarAsset.width;
-	avatarHeight = avatarAsset.height;
-}
+const image = await profileImage(profileConfig.avatar ?? "", "moment");
 const author = {
 	name: profileConfig.name,
-	avatar,
-	avatarSrcset,
-	avatarWidth,
-	avatarHeight,
+	avatar: image.src,
+	avatarSrcset: image.srcset,
+	avatarWidth: image.width,
+	avatarHeight: image.height,
 	url: url("/about/"),
 };
 ---

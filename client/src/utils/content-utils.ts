@@ -578,6 +578,7 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 					permissionType: a.permissionType || "public",
 					requiredPoints: a.requiredPoints || 0,
 					isUnlocked: Boolean(a.isUnlocked),
+					isPurchased: Boolean(a.isPurchased),
 					protected: a.permissionType !== "public" || Boolean(a.requiresPassword),
 					requiresPassword: Boolean(a.requiresPassword),
 					passwordHint: a.passwordHint || undefined,

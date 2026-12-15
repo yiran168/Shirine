@@ -55,17 +55,22 @@ export function setSiteLang(lang: string) {
 
 export function getCurrentLang(): string {
 	if (typeof window !== "undefined") {
-		let stored: string | null = null;
-		try { stored = localStorage.getItem("shirine_lang"); } catch {}
-		if (stored) return stored;
-		const htmlLang = document.documentElement.lang?.replace("-", "_");
-		if (htmlLang) return htmlLang;
+		// The server has already resolved query, cookie and site preferences.
+		// An article's own language may differ from the visitor's interface.
+		const root = typeof document === "undefined" ? undefined : document.documentElement;
+		const pageLang = root?.dataset?.uiLang || root?.lang;
+		if (pageLang) return pageLang.replace("-", "_");
+		try {
+			const stored = localStorage.getItem("shirine_lang");
+			if (stored) return stored;
+		} catch {}
 	}
 	return serverLanguage?.() || activeRuntimeLang || siteConfig.lang || "zh_CN";
 }
 
 export function getTranslation(lang: string): Translation {
-	return map[lang.toLowerCase()] || defaultTranslation;
+	const key = lang.toLowerCase().replace("-", "_");
+	return Object.hasOwn(map, key) ? map[key] : defaultTranslation;
 }
 
 export function i18n(key: I18nKey, langOverride?: string): string {

@@ -1,14 +1,20 @@
 <script lang="ts">
-import { browserStorage } from "@utils/browser-storage";
+  import { browserStorage } from "@utils/browser-storage";
+  import { showModalDialog } from "@utils/modal-dialog";
   import { onMount, onDestroy, tick } from "svelte";
-  import { collectMediaPages, mergeMediaFiles, type MediaFile } from "@utils/media-library";
+  import {
+    collectMediaPages, mergeMediaFiles, missingPresets, runMediaBatch, sourceName,
+    type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
+  } from "@utils/media-library";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { memberContent } from "../../../../shared/member-content";
+  import { hasAccessPassword, validPointCost } from "../../../../shared/content-access";
+  import ContentAccessFields from "./ContentAccessFields.svelte";
   import { musicTrackError, trackId } from "../../../../shared/music";
   import { defaultProfileLinks } from "../../../../shared/profile-links";
   import { requireUploadStorage } from "../../services/storage";
   import { albumPath } from "@utils/album-path";
-  import { keepTappable } from "@utils/mascot-avoidance";
+  import { keepControlsTappable, keepTappable } from "@utils/mascot-avoidance";
   import StorageSettings from "./StorageSettings.svelte";
   import StoragePicker from "./StoragePicker.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
@@ -212,6 +218,7 @@ import { browserStorage } from "@utils/browser-storage";
     columns: 3,
     permissionType: "public",
     requiredPoints: 0,
+    passwordEnabled: false,
     password: "",
     passwordHint: "",
     photosText: "", // JSON or newline separated URLs
@@ -445,27 +452,7 @@ import { browserStorage } from "@utils/browser-storage";
   // Media Library state
   let fallbackR2Url = $state("");
 
-  const PRESET_MEDIA: Array<{ key: string; size: number; uploaded: string; url: string; fallbackUrl?: string; isPreset?: boolean }> = [
-    // Audio Presets
-    { key: "audio/dazbee.mp3", size: 4521000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/dazbee.mp3", fallbackUrl: "/assets/audio/dazbee.mp3", isPreset: true },
-    { key: "audio/hitori.mp3", size: 5120000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/hitori.mp3", fallbackUrl: "/assets/audio/hitori.mp3", isPreset: true },
-    { key: "audio/xryx.mp3", size: 4890000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/xryx.mp3", fallbackUrl: "/assets/audio/xryx.mp3", isPreset: true },
-    { key: "audio/cl.mp3", size: 4760000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/cl.mp3", fallbackUrl: "/assets/audio/cl.mp3", isPreset: true },
-    { key: "audio/Baka.wav", size: 245000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Baka.wav", fallbackUrl: "/assets/audio/Baka.wav", isPreset: true },
-    { key: "audio/Ciallo.wav", size: 312000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Ciallo.wav", fallbackUrl: "/assets/audio/Ciallo.wav", isPreset: true },
-    { key: "audio/Ehe.wav", size: 198000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Ehe.wav", fallbackUrl: "/assets/audio/Ehe.wav", isPreset: true },
-    { key: "audio/Imoi.wav", size: 220000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Imoi.wav", fallbackUrl: "/assets/audio/Imoi.wav", isPreset: true },
-    { key: "audio/Zako.wav", size: 280000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/audio/Zako.wav", fallbackUrl: "/assets/audio/Zako.wav", isPreset: true },
-    // Image / Cover / Banner Presets
-    { key: "images/banner/desktop/1.webp", size: 845000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/images/banner/desktop/1.webp", fallbackUrl: "/assets/images/banner/desktop/1.webp", isPreset: true },
-    { key: "images/banner/mobile/1.webp", size: 412000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/images/banner/mobile/1.webp", fallbackUrl: "/assets/images/banner/mobile/1.webp", isPreset: true },
-    { key: "images/demo-avatar.webp", size: 688000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/images/demo-avatar.webp", fallbackUrl: "/assets/images/demo-avatar.webp", isPreset: true },
-    { key: "anime/lkls.webp", size: 320000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/lkls.webp", fallbackUrl: "/assets/anime/lkls.webp", isPreset: true },
-    { key: "anime/rynh.webp", size: 310000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/rynh.webp", fallbackUrl: "/assets/anime/rynh.webp", isPreset: true },
-    { key: "anime/laxxx.webp", size: 340000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/laxxx.webp", fallbackUrl: "/assets/anime/laxxx.webp", isPreset: true },
-    { key: "anime/tz1.webp", size: 290000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/tz1.webp", fallbackUrl: "/assets/anime/tz1.webp", isPreset: true },
-    { key: "anime/cmmn.webp", size: 330000, uploaded: "2026-01-01T00:00:00.000Z", url: "/assets/anime/cmmn.webp", fallbackUrl: "/assets/anime/cmmn.webp", isPreset: true },
-  ];
+  const PRESET_MEDIA = __SHIRINE_PRESET_MEDIA__;
 
   let mediaStorage = $state("");
   let mediaCanUpload = $state(false);
@@ -475,16 +462,17 @@ import { browserStorage } from "@utils/browser-storage";
     mediaLoadError = "";
     mediaSearch = "";
     mediaFilter = "all";
-    mediaFiles = [];
+    mediaFiles = [...PRESET_MEDIA];
     uploadsDuringMediaLoad.clear();
     if (currentTab === "media" && mediaStorage) void loadMediaLibrary();
   }
-  let mediaFiles = $state<MediaFile[]>([]);
+  let mediaFiles = $state<MediaFile[]>([...PRESET_MEDIA]);
   let mediaVisibleCount = $state(100);
   let mediaFilter = $state<"all" | "image" | "audio" | "preset" | "uploaded">("all");
   let mediaSearch = $state("");
   let mediaUploading = $state(false);
   let previewModalImage = $state<string | null>(null);
+  let previewCopied = $state("");
   let customMediaNames = $state<Record<string, string>>({});
   let audioDurations = $state<Record<string, number>>({});
 
@@ -773,6 +761,8 @@ import { browserStorage } from "@utils/browser-storage";
 
   function switchTab(tab: TabType) {
     if (currentTab !== tab) {
+      document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
+      previewModalImage = null;
       postRequest++;
       userRequest++;
       editorRequest++;
@@ -870,11 +860,11 @@ import { browserStorage } from "@utils/browser-storage";
         image: p.image || "",
         pinned: Boolean(p.pinned),
         draft: Boolean(p.draft),
-        encrypted: Boolean(p.encrypted || (p.password && p.password.length > 0)),
-        password: p.password || "",
+        encrypted: Boolean(p.requiresPassword || p.encrypted || p.password),
+        password: "",
         passwordHint: p.passwordHint || "",
         hideHomeContent: p.hideHomeContent !== undefined ? Boolean(p.hideHomeContent) : true,
-        permissionType: p.permissionType === "password" ? "public" : p.permissionType || "public",
+        permissionType: p.permissionType === "public" && p.requiresPassword ? "password" : p.permissionType || "public",
         requiredPoints: p.requiredPoints || 0,
       };
       postModalOpen = true;
@@ -890,7 +880,13 @@ import { browserStorage } from "@utils/browser-storage";
       .map((t) => t.trim())
       .filter(Boolean);
 
-    const hasPassword = Boolean(postForm.password && postForm.password.trim().length > 0);
+    const hasPassword = hasAccessPassword(postForm.permissionType, postForm.encrypted);
+    if (hasPassword && !postForm.password.trim() && !editingPost?.requiresPassword) {
+      return showMessage("请先设置文章访问密码", true);
+    }
+    if (postForm.permissionType === "points_required" && !validPointCost(postForm.requiredPoints)) {
+      return showMessage("请填写有效的解锁积分，免费解锁请填 0", true);
+    }
 
     const payload = {
       ...postForm,
@@ -898,8 +894,8 @@ import { browserStorage } from "@utils/browser-storage";
       pinned: postForm.pinned ? 1 : 0,
       draft: postForm.draft ? 1 : 0,
       encrypted: hasPassword ? 1 : 0,
-      password: postForm.password.trim(),
-      passwordHint: postForm.passwordHint.trim(),
+      password: hasPassword ? postForm.password.trim() || undefined : editingPost?.requiresPassword ? "" : undefined,
+      passwordHint: hasPassword ? postForm.passwordHint.trim() : "",
       hideHomeContent: postForm.hideHomeContent ? 1 : 0,
       requiredPoints: Number(postForm.requiredPoints) || 0,
     };
@@ -955,6 +951,7 @@ import { browserStorage } from "@utils/browser-storage";
       columns: 3,
       permissionType: "public",
       requiredPoints: 0,
+      passwordEnabled: false,
       password: "",
       passwordHint: "",
       photosText: "",
@@ -987,7 +984,8 @@ import { browserStorage } from "@utils/browser-storage";
         columns: a.columns || 3,
         permissionType: a.permissionType === "public" && a.requiresPassword ? "password" : a.permissionType || "public",
         requiredPoints: a.requiredPoints || 0,
-        password: a.password || "",
+        passwordEnabled: Boolean(a.requiresPassword),
+        password: "",
         passwordHint: a.passwordHint || "",
         photosText: Array.isArray(a.photos)
           ? a.photos.map((p: any) => p.src || p.url || p).join("\n")
@@ -1001,7 +999,14 @@ import { browserStorage } from "@utils/browser-storage";
 
   async function saveAlbum() {
     if (!albumForm.title.trim()) return showMessage("请输入相册标题", true);
-    const { photosText, tagsText, ...details } = albumForm;
+    const { photosText, tagsText, passwordEnabled, ...details } = albumForm;
+    const hasPassword = hasAccessPassword(albumForm.permissionType, passwordEnabled);
+    if (hasPassword && !albumForm.password.trim() && !editingAlbum?.requiresPassword) {
+      return showMessage("请先设置相册访问密码", true);
+    }
+    if (albumForm.permissionType === "points_required" && !validPointCost(albumForm.requiredPoints)) {
+      return showMessage("请填写有效的解锁积分，免费解锁请填 0", true);
+    }
     const previousPhotos = new Map<string, any>((editingAlbum?.photos || []).map((photo: any) => [photo.src || photo.url, photo]));
     const photos = photosText
       .split("\n")
@@ -1020,9 +1025,8 @@ import { browserStorage } from "@utils/browser-storage";
       tags: editingAlbum?.tags?.join(", ") === tagsText ? undefined : tagsText.split(/[,，]/).map(tag => tag.trim()).filter(Boolean),
       photos: photosChanged ? photos : undefined,
       requiredPoints: Number(albumForm.requiredPoints) || 0,
-      password: albumForm.permissionType === "password" ? albumForm.password.trim() || undefined
-        : editingAlbum?.permissionType === "password" || (editingAlbum?.permissionType === "public" && editingAlbum.requiresPassword) ? "" : undefined,
-      passwordHint: albumForm.passwordHint.trim(),
+      password: hasPassword ? albumForm.password.trim() || undefined : editingAlbum?.requiresPassword ? "" : undefined,
+      passwordHint: hasPassword ? albumForm.passwordHint.trim() : "",
     };
 
     try {
@@ -2061,27 +2065,11 @@ import { browserStorage } from "@utils/browser-storage";
           if (savedNames) customMediaNames = JSON.parse(savedNames);
         } catch {}
       }
-      const presetDurations: Record<string, number> = {
-        "audio/dazbee.mp3": 241,
-        "audio/hitori.mp3": 253,
-        "audio/xryx.mp3": 245,
-        "audio/cl.mp3": 242,
-        "audio/Baka.wav": 1,
-        "audio/Ciallo.wav": 1,
-        "audio/Ehe.wav": 1,
-        "audio/Imoi.wav": 1,
-        "audio/Zako.wav": 1,
-      };
-      audioDurations = { ...presetDurations, ...audioDurations };
     } catch (err: any) {
       if (controller.signal.aborted) return;
       console.error(err);
       mediaLoadError = err.message || "媒体列表加载失败";
       showMessage(mediaLoadError, true);
-      if (!mediaFiles.length) mediaFiles = PRESET_MEDIA.map((p) => ({
-        ...p,
-        url: p.fallbackUrl || `/api/blob/${p.key.split("/").map(encodeURIComponent).join("/")}`,
-      }));
     } finally {
       if (mediaLoadController === controller) mediaLoading = false;
     }
@@ -2114,63 +2102,64 @@ import { browserStorage } from "@utils/browser-storage";
     return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
   }
 
-  async function handleMediaLibraryUpload(e: Event) {
+  type BatchStatus = { done: number; total: number; skipped: number; failures: FailedUpload[] };
+  let batchResults = $state.raw<Record<string, BatchStatus>>({});
+  let batchProgress = $state<{ destination: string; index: number; name: string; total: number } | null>(null);
+  let mediaSyncing = $state(false);
+  const currentBatch = $derived(batchResults[mediaStorage]);
+  const batchBusy = $derived(mediaUploading || mediaSyncing);
+
+  function clearBatch(destination: string) {
+    const next = { ...batchResults };
+    delete next[destination];
+    batchResults = next;
+  }
+
+  function handleMediaLibraryUpload(e: Event) {
     const input = e.target as HTMLInputElement;
-    if (!input.files || input.files.length === 0) return;
+    const files = Array.from(input.files || []);
+    input.value = "";
+    if (files.length) void submitMedia(files);
+  }
+
+  async function submitMedia(sources: UploadSource[], retry = false) {
+    if (!mediaStorage || !mediaCanUpload || batchBusy) return;
     const destination = mediaStorage;
-    const files = Array.from(input.files);
-    mediaUploading = true;
+    const presets = sources.some(file => "key" in file);
+    if (presets && (mediaLoading || mediaLoadError)) {
+      showMessage("请先完整加载当前存储桶，再同步预设。", true);
+      return;
+    }
+    const previous = currentBatch;
+    const toSync = new Set(missingPresets(sources.filter((file): file is PresetFile => "key" in file), bucketFiles));
+    const pending = sources.filter(source => !("key" in source) || toSync.has(source));
+    const skipped = sources.length - pending.length;
+    mediaSyncing = presets;
+    mediaUploading = !presets;
     try {
-      let failed = 0;
-      for (const file of files) {
-        showMessage(`正在上传 ${file.name} 至所选存储桶...`);
-        try {
-          const res = await uploadFile(file, destination);
-          if (!res.success) throw new Error(res.error || `上传 ${file.name} 失败`);
-        } catch (err: any) {
-          failed++;
-          showMessage(err.message || "上传失败", true);
-        }
+      const failures = await runMediaBatch(pending, destination, uploadFile, (index, name) => {
+        batchProgress = { destination, index, name, total: pending.length };
+      });
+      const done = pending.length - failures.length;
+      const retained = retry ? [] : (previous?.failures || []).filter(f => !("key" in f.source) || !presets);
+      const remaining = [...retained, ...failures];
+      batchResults = { ...batchResults, [destination]: { done, total: pending.length, skipped, failures: remaining } };
+      if (currentTab !== "media" || mediaStorage !== destination) return;
+      if (done) {
+        // Reveal successful uploads even when the list was filtered to presets.
+        mediaFilter = "uploaded";
+        mediaSearch = "";
+        await loadMediaLibrary();
       }
-      showMessage(failed ? `${files.length - failed} 个文件上传成功，${failed} 个失败，请重试。` : "所有文件上传成功！", failed > 0);
-      if (currentTab === "media" && mediaStorage === destination) await loadMediaLibrary();
-    } catch (err: any) {
-      showMessage(err.message || "上传异常", true);
     } finally {
+      batchProgress = null;
+      mediaSyncing = false;
       mediaUploading = false;
-      input.value = "";
     }
   }
 
-  let mediaSyncing = $state(false);
-
-  async function syncPresetsToStorage() {
-    const destination = mediaStorage;
-    mediaSyncing = true;
-    let synced = 0;
-    try {
-      for (const preset of PRESET_MEDIA) {
-        if (!preset.fallbackUrl) continue;
-        try {
-          const res = await fetch(preset.fallbackUrl);
-          if (res.ok) {
-            const blob = await res.blob();
-            const fileName = preset.key.split("/").pop() || "preset";
-            const file = new File([blob], fileName, { type: blob.type || "application/octet-stream" });
-            const uploadRes = await uploadFile(file, destination);
-            if (uploadRes.success) synced++;
-          }
-        } catch (e) {
-          console.warn(`Failed to sync preset ${preset.key}:`, e);
-        }
-      }
-      showMessage(`预设素材已成功同步 ${synced} 个至所选存储桶！`);
-      if (currentTab === "media" && mediaStorage === destination) await loadMediaLibrary();
-    } catch (err: any) {
-      showMessage(err.message || "同步预设失败", true);
-    } finally {
-      mediaSyncing = false;
-    }
+  function syncPresetsToStorage() {
+    void submitMedia(PRESET_MEDIA);
   }
 
   // --- AI Writing Assistant Operations ---
@@ -2790,7 +2779,7 @@ import { browserStorage } from "@utils/browser-storage";
     {/if}
   {:else}
     <!-- Main Admin Layout -->
-    <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+    <div use:keepControlsTappable class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
       <!-- Sidebar Navigation -->
       <aside class="w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
         <button
@@ -2930,7 +2919,7 @@ import { browserStorage } from "@utils/browser-storage";
       </aside>
 
       <!-- Main Workspace -->
-      <main class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
+      <main data-admin-scroll class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
         {#if currentTab === "overview"}
           <!-- Overview Cards -->
           <div class="mb-8">
@@ -3156,7 +3145,10 @@ import { browserStorage } from "@utils/browser-storage";
                   {/if}
                   {#if album.requiresPassword || album.permissionType !== 'public'}
                     <span class="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold backdrop-blur-md {album.permissionType === 'login_required' ? 'bg-amber-500/80 text-white' : 'bg-purple-600/80 text-white'}">
-                      {album.requiresPassword || album.permissionType === "password" ? "密码保护" : album.permissionType === "login_required" ? "需登录" : `${album.requiredPoints} 积分`}
+                      {[
+                        album.permissionType === "points_required" ? `${album.requiredPoints} 积分` : album.permissionType === "login_required" ? "需登录" : "",
+                        album.requiresPassword || album.permissionType === "password" ? "密码保护" : "",
+                      ].filter(Boolean).join(" + ")}
                     </span>
                   {/if}
                 </div>
@@ -6016,6 +6008,7 @@ import { browserStorage } from "@utils/browser-storage";
           <DiscussionModeration />
         {:else if currentTab === "media"}
           <!-- Media Library Panel -->
+          <section class="media-panel" aria-label="媒体库">
           <div class="flex items-center justify-between mb-6 flex-wrap gap-4">
             <div>
               <h1 class="text-2xl font-bold">🖼️ 媒体库</h1>
@@ -6031,28 +6024,63 @@ import { browserStorage } from "@utils/browser-storage";
               </button>
               <button
                 type="button"
-                disabled={!mediaCanUpload || mediaSyncing || mediaUploading}
+                disabled={!mediaCanUpload || batchBusy || mediaLoading || !!mediaLoadError}
                 onclick={syncPresetsToStorage}
                 class="px-4 py-2.5 rounded-full border border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-98 disabled:opacity-50"
-                title="将全站内置预设音频与封面自动同步至当前存储桶"
+                title="将预设音频和封面同步到当前存储桶，已有副本会跳过"
               >
                 <span>{mediaSyncing ? "正在同步预设..." : "☁️ 同步预设至存储桶"}</span>
               </button>
               <StoragePicker bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label="查看与上传到" />
-              <label class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
+              <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                <span>{mediaUploading ? "正在上传中..." : "📤 上传文件到存储桶"}</span>
+                <span>{mediaUploading ? "正在上传中..." : "上传文件到存储桶"}</span>
                 <input
                   type="file"
                   multiple
                   accept="image/jpeg,image/png,image/webp,image/gif,image/avif,audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac"
                   disabled={!mediaCanUpload || mediaUploading || mediaSyncing}
-                  class="hidden"
+                  class="sr-only"
                   onchange={handleMediaLibraryUpload}
                 />
               </label>
             </div>
           </div>
+
+          {#if batchProgress && batchProgress.destination === mediaStorage}
+            <div role="status" class="mb-4 p-4 rounded-2xl bg-[var(--surface-container)] text-sm">
+              <div class="truncate">正在上传 {batchProgress.index} / {batchProgress.total} · {batchProgress.name}</div>
+              <progress aria-label="已完成的文件数" class="mt-2 w-full h-2 accent-primary" value={batchProgress.index - 1} max={batchProgress.total}></progress>
+            </div>
+          {:else if batchProgress}
+            <p role="status" class="mb-4 text-sm">其他存储桶正在上传文件，完成后可继续上传。</p>
+          {:else if currentBatch}
+            <div class="mb-4 grid gap-2 p-4 rounded-2xl bg-[var(--surface-container)] text-sm">
+              <div class="flex flex-wrap gap-2 items-center">
+                <span role="status" class="grow">
+                  {#if currentBatch.total}本次上传成功 {currentBatch.done} / {currentBatch.total}{:else}预设已全部同步{/if}
+                  {#if currentBatch.skipped} · 已跳过 {currentBatch.skipped} 个已有预设{/if}
+                  {#if currentBatch.failures.length} · 有 {currentBatch.failures.length} 个文件待重试{/if}
+                </span>
+                {#if currentBatch.failures.length}
+                  <button type="button" class="px-4 min-h-11 rounded-xl bg-primary text-on-primary disabled:opacity-50"
+                    disabled={!mediaCanUpload || batchBusy || mediaLoading}
+                    onclick={() => submitMedia(currentBatch.failures.map(item => item.source), true)}>只重试失败项</button>
+                {/if}
+                <button type="button" class="px-3 min-h-11 text-primary" onclick={() => clearBatch(mediaStorage)}>
+                  {currentBatch.failures.length ? "清除失败记录" : "关闭"}
+                </button>
+              </div>
+              {#if currentBatch.failures.length}
+                <ul class="grid gap-1 max-h-44 overflow-y-auto text-xs break-all text-error">
+                  {#each currentBatch.failures as failure}
+                    <li>{sourceName(failure.source)} · {failure.error}</li>
+                  {/each}
+                </ul>
+                <p class="text-xs text-[var(--on-surface-variant)]">重试只会上传到当前选中的原存储桶。刷新页面后需要重新选择文件。</p>
+              {/if}
+            </div>
+          {/if}
 
           <!-- Stats & Filter Bar -->
           <div class="p-4 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -6067,38 +6095,43 @@ import { browserStorage } from "@utils/browser-storage";
 
             <div class="flex flex-wrap items-center gap-3 w-full min-w-0 lg:w-auto lg:justify-end">
               <!-- Filter tabs -->
-              <div class="flex flex-wrap items-center rounded-xl bg-[var(--surface-container)] p-0.5 text-xs font-medium whitespace-nowrap border border-[var(--outline-variant)]/20">
+              <div role="group" aria-label="筛选媒体" class="flex flex-wrap items-center rounded-xl bg-[var(--surface-container)] p-0.5 text-xs font-medium whitespace-nowrap border border-[var(--outline-variant)]/20">
                 <button
                   type="button"
-                  onclick={() => (mediaFilter = "all")}
+                  aria-pressed={mediaFilter === "all"}
+                  onclick={() => { mediaFilter = "all"; mediaVisibleCount = 100; }}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'all' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
                   全部 ({mediaFiles.length})
                 </button>
                 <button
                   type="button"
-                  onclick={() => (mediaFilter = "image")}
+                  aria-pressed={mediaFilter === "image"}
+                  onclick={() => { mediaFilter = "image"; mediaVisibleCount = 100; }}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'image' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
                   图片
                 </button>
                 <button
                   type="button"
-                  onclick={() => (mediaFilter = "audio")}
+                  aria-pressed={mediaFilter === "audio"}
+                  onclick={() => { mediaFilter = "audio"; mediaVisibleCount = 100; }}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'audio' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
                   音频
                 </button>
                 <button
                   type="button"
-                  onclick={() => (mediaFilter = "uploaded")}
+                  aria-pressed={mediaFilter === "uploaded"}
+                  onclick={() => { mediaFilter = "uploaded"; mediaVisibleCount = 100; }}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'uploaded' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
                   云端上传 ({bucketFiles.length})
                 </button>
                 <button
                   type="button"
-                  onclick={() => (mediaFilter = "preset")}
+                  aria-pressed={mediaFilter === "preset"}
+                  onclick={() => { mediaFilter = "preset"; mediaVisibleCount = 100; }}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'preset' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
                   全站预设 ({mediaFiles.length - bucketFiles.length})
@@ -6108,12 +6141,12 @@ import { browserStorage } from "@utils/browser-storage";
               <!-- Search -->
               <div class="relative w-full sm:w-64">
                 <input
-                  type="text"
+                  type="search" aria-label="搜索文件名或路径"
                   bind:value={mediaSearch}
                   placeholder="搜索文件名或路径..."
                   class="w-full px-3 py-1.5 pl-8 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-xs outline-none focus:border-primary"
                 />
-                <svg class="w-3.5 h-3.5 text-[var(--on-surface-variant)] absolute left-2.5 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                <svg class="w-3.5 h-3.5 text-[var(--on-surface-variant)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
               </div>
             </div>
           </div>
@@ -6123,7 +6156,7 @@ import { browserStorage } from "@utils/browser-storage";
             {!mediaStorage ? "请选择要查看的存储桶。" : mediaLoading ? "正在读取云端文件，列表将持续更新…" : mediaLoadError ? `列表未完整加载，${mediaLoadError}。请点击刷新重试。` : "云端文件已全部读取，新上传的文件排在前面。外站链接和内置预设不会自动上传到存储桶。"}
           </p>
           {#if filteredMediaFiles.length > 0}
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+            <div class="grid media-grid gap-4">
               {#each filteredMediaFiles.slice(0, mediaVisibleCount) as file (file.key)}
                 {@const isImage = /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("image/")}
                 {@const isAudio = /\.(mp3|flac|wav|ogg|m4a|aac)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("audio/")}
@@ -6132,7 +6165,7 @@ import { browserStorage } from "@utils/browser-storage";
                     {#if isImage}
                       <button
                         type="button"
-                        onclick={() => (previewModalImage = file.url)}
+                        onclick={() => { previewModalImage = file.url; previewCopied = ""; }}
                         class="w-full h-full block cursor-zoom-in group/img"
                         title="点击打开大图预览"
                       >
@@ -6154,7 +6187,7 @@ import { browserStorage } from "@utils/browser-storage";
                         <span class="text-2xl">🎵</span>
                         <span class="text-[10px] font-mono text-[var(--on-surface-variant)] truncate max-w-[100px]">{file.key.split('.').pop()?.toUpperCase()}</span>
                         <span class="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--surface-container-high)] text-primary font-semibold">
-                          ⏱️ {formatAudioDurationBadge(audioDurations[file.key])}
+                          ⏱️ {formatAudioDurationBadge(audioDurations[file.key] ?? file.duration)}
                         </span>
                       </div>
                     {:else}
@@ -6197,7 +6230,8 @@ import { browserStorage } from "@utils/browser-storage";
                         <audio
                           controls
                           preload="none"
-                          class="w-full mt-2 h-7 rounded"
+                          aria-label={file.originalName || file.key}
+                          class="w-full mt-2 h-11 rounded"
                           onloadedmetadata={(e) => {
                             const d = (e.currentTarget as HTMLAudioElement).duration;
                             if (d && isFinite(d) && d > 0) {
@@ -6206,7 +6240,7 @@ import { browserStorage } from "@utils/browser-storage";
                           }}
                         >
                           <source src={file.url} />
-                          {#if file.fallbackUrl}
+                          {#if file.fallbackUrl && file.fallbackUrl !== file.url}
                             <source src={file.fallbackUrl} />
                           {/if}
                         </audio>
@@ -6253,20 +6287,22 @@ import { browserStorage } from "@utils/browser-storage";
             </button>
           {/if}
 
+          </section>
+
           <!-- Image Lightbox Preview Modal -->
           {#if previewModalImage}
-            <div
-              class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
-              onclick={() => (previewModalImage = null)}
-              role="dialog"
-            >
-              <div class="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onclick={(e) => e.stopPropagation()}>
-                <img src={previewModalImage} alt="Preview" class="max-w-full max-h-[75vh] object-contain rounded-2xl shadow-2xl border border-white/20" />
+            <dialog use:showModalDialog aria-label="媒体预览" oncancel={() => (previewModalImage = null)}
+              class="media-preview flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+              <button type="button" tabindex="-1" aria-hidden="true" class="fixed inset-0 cursor-default"
+                onclick={() => (previewModalImage = null)}></button>
+              <div class="relative max-w-4xl max-h-[92dvh] w-full overflow-y-auto flex flex-col items-center">
+                <img src={previewModalImage} alt="图片预览" class="max-w-full max-h-[max(42dvh,calc(90dvh-10rem))] object-contain rounded-2xl shadow-2xl border border-white/20" />
+                {#if previewCopied}<p role="status" class="mt-2 text-white text-sm">{previewCopied}</p>{/if}
                 <div class="mt-4 flex items-center gap-3 flex-wrap justify-center">
                   <button
                     type="button"
-                    onclick={() => copyToClipboard(previewModalImage!)}
-                    class="px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold backdrop-blur-sm transition-all"
+                    onclick={async () => { await copyToClipboard(previewModalImage!); previewCopied = errorMsg || successMsg; }}
+                    class="min-h-11 flex items-center px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold backdrop-blur-sm transition-all"
                   >
                     📋 复制图片 URL
                   </button>
@@ -6274,20 +6310,20 @@ import { browserStorage } from "@utils/browser-storage";
                     href={previewModalImage}
                     target="_blank"
                     rel="noreferrer"
-                    class="px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold backdrop-blur-sm transition-all"
+                    class="min-h-11 flex items-center px-4 py-2 rounded-full bg-white/20 hover:bg-white/30 text-white text-xs font-semibold backdrop-blur-sm transition-all"
                   >
                     在新标签页打开 ↗
                   </a>
                   <button
                     type="button"
                     onclick={() => (previewModalImage = null)}
-                    class="px-5 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 transition-all"
+                    data-dialog-close class="min-h-11 px-5 py-2 rounded-full bg-white text-black text-xs font-bold hover:bg-white/90 transition-all"
                   >
                     关闭预览
                   </button>
                 </div>
               </div>
-            </div>
+            </dialog>
           {/if}
 
         {:else if currentTab === "guide"}
@@ -7524,7 +7560,7 @@ sequenceDiagram
               class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none focus:border-primary"></textarea>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <div class="flex items-center justify-between mb-1">
                 <label class="text-xs font-semibold">分类 Category</label>
@@ -7568,42 +7604,12 @@ sequenceDiagram
                 </div>
               {/if}
             </div>
-            <div>
-              <label class="text-xs font-semibold block mb-1">阅读权限级别</label>
-              <select bind:value={postForm.permissionType} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none">
-                <option value="public">完全公开 (Public)</option>
-                <option value="login_required">登录可见 (Login Required)</option>
-                <option value="points_required">积分解锁 (Points Required)</option>
-              </select>
-            </div>
           </div>
 
-          {#if postForm.permissionType === 'points_required'}
-            <div class="p-3 rounded-2xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-between">
-              <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">所需解锁积分点数：</span>
-              <input type="number" bind:value={postForm.requiredPoints} min="1" class="w-28 px-3 py-1.5 rounded-xl border border-purple-500/30 bg-[var(--surface-container-low)] text-sm font-bold text-center outline-none" />
-            </div>
-          {/if}
-
+          <ContentAccessFields kind="post" savedPassword={Boolean(editingPost?.requiresPassword)}
+            bind:mode={postForm.permissionType} bind:points={postForm.requiredPoints}
+            bind:extraPassword={postForm.encrypted} bind:password={postForm.password} bind:hint={postForm.passwordHint} />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20">
-            <div>
-              <label class="text-xs font-semibold block mb-1">独立访问密码 (Encrypted / Password)</label>
-              <input
-                type="text"
-                bind:value={postForm.password}
-                placeholder="设置访问密码，留空则无需密码"
-                class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-sm outline-none font-mono"
-              />
-            </div>
-            <div>
-              <label class="text-xs font-semibold block mb-1">密码提示 (Password Hint)</label>
-              <input
-                type="text"
-                bind:value={postForm.passwordHint}
-                placeholder="例如：博主的生日"
-                class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-sm outline-none"
-              />
-            </div>
             <div class="sm:col-span-2 flex flex-wrap gap-6 pt-2">
               <label class="flex items-center gap-2 cursor-pointer text-xs font-medium">
                 <input type="checkbox" bind:checked={postForm.pinned} class="rounded text-primary focus:ring-primary w-4 h-4" />
@@ -7790,46 +7796,9 @@ sequenceDiagram
                 : "发布后显示在相册列表，照片和评论按下方权限开放。"}
             </p>
           </fieldset>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label for="album-access" class="text-xs font-semibold block mb-1">相册权限类型</label>
-              <select id="album-access" bind:value={albumForm.permissionType} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none">
-                <option value="public">完全公开</option>
-                <option value="login_required">登录可见</option>
-                <option value="points_required">积分解锁</option>
-                <option value="password">独立密码保护 (Password)</option>
-              </select>
-            </div>
-            {#if albumForm.permissionType === 'points_required'}
-              <div>
-                <label class="text-xs font-semibold block mb-1">所需解锁积分</label>
-                <input type="number" bind:value={albumForm.requiredPoints} min="1" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
-              </div>
-            {/if}
-          </div>
-
-          {#if albumForm.permissionType === 'password'}
-            <div class="grid grid-cols-2 gap-4 p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/20">
-              <div>
-                <label class="text-xs font-semibold block mb-1 text-rose-600 dark:text-rose-400">相册访问密码 *</label>
-                <input
-                  type="text"
-                  bind:value={albumForm.password}
-                  placeholder={albumForm.id && editingAlbum?.requiresPassword ? "留空沿用原密码" : "设置访问密码"}
-                  class="w-full px-3.5 py-2 rounded-xl border border-rose-500/30 bg-[var(--surface)] text-sm outline-none font-mono"
-                />
-              </div>
-              <div>
-                <label class="text-xs font-semibold block mb-1 text-rose-600 dark:text-rose-400">密码提示 Password Hint</label>
-                <input
-                  type="text"
-                  bind:value={albumForm.passwordHint}
-                  placeholder="例如：某次旅行的地点"
-                  class="w-full px-3.5 py-2 rounded-xl border border-rose-500/30 bg-[var(--surface)] text-sm outline-none"
-                />
-              </div>
-            </div>
-          {/if}
+          <ContentAccessFields kind="album" savedPassword={Boolean(editingAlbum?.requiresPassword)}
+            bind:mode={albumForm.permissionType} bind:points={albumForm.requiredPoints}
+            bind:extraPassword={albumForm.passwordEnabled} bind:password={albumForm.password} bind:hint={albumForm.passwordHint} />
 
           <div>
             <div class="flex items-center justify-between mb-1 flex-wrap min-w-0">
@@ -8598,6 +8567,22 @@ sequenceDiagram
   button[aria-busy]:disabled {
     cursor: progress;
     opacity: .65;
+  }
+  .media-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  }
+  .media-input:focus-within {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  .media-input:has(input:disabled) { opacity: .55; cursor: not-allowed; }
+  @media (pointer: coarse), (max-width: 767px) {
+    aside > button, .media-panel button, .media-panel .media-input, .media-panel input[type="search"] {
+      min-height: 44px;
+      min-width: 44px;
+    }
+    .media-panel input[type="search"] { font-size: 16px; }
+    .media-panel button[title="自定义显示名字"] { display: grid; place-items: center; }
   }
   @media (max-width: 767px) {
     .admin-record-table td:first-child span:not(.break-all) {

@@ -89,6 +89,48 @@ test("a shared numeric slug cannot redirect ID-based purchases, detail or passwo
   expect((await env.requestJson("/api/albums/12345678?by=id")).status).toBe(404);
 });
 
+test("password expiry and rotation retain the same album purchase and never charge twice", async () => {
+  const created = await save({
+    title: "Combined", slug: "combined", permissionType: "points_required", requiredPoints: 10,
+    password: "first", passwordHint: "one", photos: ["https://example.com/a.webp"],
+  });
+  expect(created.status).toBe(200);
+  const id = created.data.data.id;
+  const reader = await env.createUser("returning-reader", "local-password", 100);
+  const auth = { Cookie: reader.cookie, "Content-Type": "application/json" };
+  const detail = async (withGrant = auth) => (await env.requestJson("/api/albums/combined", { headers: withGrant })).data.data;
+  async function verify(password: string) {
+    const verified = await env.request("/api" + albumEndpoint(id, "/password/verify"), {
+      method: "POST", headers: auth, body: JSON.stringify({ password }),
+    });
+    expect(verified.status).toBe(200);
+    const grant = verified.headers.get("set-cookie")!.split(";")[0];
+    return { ...auth, Cookie: reader.cookie + "; " + grant };
+  }
+  const buy = (withGrant: typeof auth) => env.requestJson("/api" + albumEndpoint(id, "/unlock"), {
+    method: "POST", headers: withGrant, body: "{}",
+  });
+  const first = await verify("first");
+  expect(await detail(first)).toMatchObject({ isPurchased: false, lockReason: "points_required", photos: [] });
+  expect((await buy(first)).data.photos).toHaveLength(1);
+  expect(await detail(first)).toMatchObject({ isPurchased: true, isUnlocked: true });
+  const pending = { isPurchased: true, isUnlocked: false, requiresPassword: true, permissionType: "points_required" };
+  expect(await detail()).toMatchObject({ ...pending, lockReason: "password_required", photos: [], photoCount: 1 });
+  const list = (await env.requestJson("/api/albums", { headers: auth })).data.data;
+  expect(list[0]).toMatchObject(pending);
+  expect(list[0]).not.toHaveProperty("password");
+  expect((await env.requestJson("/api/albums/combined")).data.data.isPurchased).toBe(false);
+  expect((await save({ password: "second" }, id)).status).toBe(200);
+  expect(await detail(first)).toMatchObject({ ...pending, photos: [] });
+  const second = await verify("second");
+  expect((await detail(second)).photos).toHaveLength(1);
+  expect((await buy(second)).status).toBe(200);
+  expect((await save({ password: "" }, id)).status).toBe(200);
+  expect(await detail()).toMatchObject({ isUnlocked: true, isPurchased: true, requiresPassword: false });
+  expect((await detail()).passwordHint).toBeUndefined();
+  expect((await env.requestJson("/api/user/profile", { headers: auth })).data.user.points).toBe(90);
+});
+
 test("admin actions require exact positive IDs and public links use stable paths", async () => {
   const album = await save({ title: "Untitled", photos: ["https://example.com/one.jpg"] });
   const id = album.data.data.id;
@@ -101,6 +143,10 @@ test("admin actions require exact positive IDs and public links use stable paths
     expect((await env.requestJson(`/api/albums/${id}-suffix`, { method, headers })).status).toBe(400);
   }
   expect((await save({ draft: "false" }, id)).status).toBe(400);
+  for (const invalid of [{ password: "a".repeat(129) }, { permissionType: "unknown" }, { password: 123 }]) {
+    expect((await save({ title: "Invalid", ...invalid })).status).toBe(400);
+    expect((await save(invalid, id)).status).toBe(400);
+  }
   expect((await save({ title: "Incorrect", hidden: "false" })).status).toBe(400);
   expect((await env.requestJson("/api/albums/" + id)).data.data.photoCount).toBe(1);
 });

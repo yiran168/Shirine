@@ -63,6 +63,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 相册详情、积分解锁和密码验证默认优先匹配分享别名。已知数据库编号时，使用 `GET /api/albums/1?by=id`、`POST /api/albums/1/unlock?by=id` 或 `POST /api/albums/1/password/verify?by=id`，避免选中别名恰好为 `1` 的其他相册。更新和删除必须使用编号。
 
+博文和相册的列表、详情分别返回积分记录 `isPurchased` 和当前访问权限 `isUnlocked`。是否展示正文、照片和评论以 `isUnlocked` 为准。若 `isPurchased` 为真且详情的 `lockReason` 为 `password_required`，只需重新验证密码。编辑时省略 `password` 会保留原密码。移除密码时传入空字符串，并同步取消仅密码保护模式。积分必须为非负整数，访问密码最长 128 个字符。
+
 新建或更新可提交布尔值 `draft` 和 `hidden`，以及字符串数组 `tags`。草稿仅管理员可读。隐藏相册不出现在公开列表或站点地图中，直接访问仍需满足相册权限。
 
 ---

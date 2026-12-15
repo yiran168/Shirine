@@ -10,7 +10,8 @@ import { navigationWithPages, resolvePageKey, type NavigationPage } from "@utils
 import { url } from "@utils/url-utils";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import { getDynamicNavBarConfig } from "@/config/navBarConfig";
-import { getCurrentLang } from "@i18n/translation";
+import { getCurrentLang, i18n } from "@i18n/translation";
+import Key from "@i18n/i18nKey";
 import { Icon } from "astro-icon/components";
 
 const { site: siteConfig } = await getDynamicSiteConfig(Astro.request);
@@ -51,18 +52,18 @@ function isActive(link: (typeof links)[number]): boolean {
 		className,
 	]}
 >
-	<div class="relative max-w-[var(--page-width)] mx-auto h-16 px-3 md:px-5 flex items-center gap-1">
-		<IconButton id="nav-drawer-switch" label="Menu" class="shrink-0 xl:!hidden">
+	<div class="top-app-bar__inner relative max-w-[var(--page-width)] mx-auto h-16 px-3 md:px-5 flex items-center gap-1">
+		<IconButton id="nav-drawer-switch" label={i18n(Key.navigationMenu, currentLang)} class="shrink-0 xl:!hidden">
 			<Icon is:inline name="material-symbols:menu-rounded" class="text-[1.25rem]"></Icon>
 		</IconButton>
 		<a
 			href={url("/")}
-			class="group flex h-10 items-center gap-2 px-2 text-[var(--on-surface)] transition whitespace-nowrap"
+			class="top-app-bar__brand group flex h-10 items-center gap-2 px-2 text-[var(--on-surface)] transition whitespace-nowrap"
 		>
 			<span class="h-5 w-1 rounded-full bg-[var(--primary)] transition-all group-hover:h-7"></span>
 			<span class="text-lg font-bold group-hover:text-[var(--primary)]">{siteConfig.title}</span>
 		</a>
-		<nav class:list={["top-app-bar__nav hidden h-full w-max items-center gap-1 xl:flex transition-opacity duration-200 overflow-visible", siteConfig.topAppBar.contentAlign === "center" ? "xl:absolute xl:left-1/2 xl:-translate-x-1/2 xl:max-w-[calc(100%-28rem)]" : "ml-4"]} aria-label="Main navigation">
+		<nav class:list={["top-app-bar__nav hidden h-full w-max items-center gap-1 xl:flex transition-opacity duration-200 overflow-visible", siteConfig.topAppBar.contentAlign === "center" ? "xl:absolute xl:left-1/2 xl:-translate-x-1/2 xl:max-w-[calc(100%-28rem)]" : "ml-4"]} aria-label={i18n(Key.navigationMenu, currentLang)}>
 			{links.map((link) => {
 				const href = link.external ? link.url : hrefFor(link.url);
 				const active = isActive(link);
@@ -101,7 +102,7 @@ function isActive(link: (typeof links)[number]): boolean {
 		<Search client:only="svelte"></Search>
 		<LanguageSwitch client:only="svelte" />
 		{!siteConfig.themeColor.fixed && (
-			<IconButton id="display-settings-switch" label="Display Settings" class="shrink-0">
+			<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
 				<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
 			</IconButton>
 		)}
@@ -224,7 +225,14 @@ function isActive(link: (typeof links)[number]): boolean {
 				}
 			});
 			document.addEventListener("keydown", (event) => {
-				if (event.key === "Escape") closeTopAppBarMenus();
+				if (event.key !== "Escape") return;
+				closeTopAppBarMenus();
+				for (const [panel, trigger] of [["display-setting", "display-settings-switch"], ["search-panel", "search-switch"]]) {
+					const node = document.getElementById(panel);
+					if (!node || node.classList.contains("float-panel-closed")) continue;
+					node.classList.add("float-panel-closed");
+					document.getElementById(trigger)?.focus({ preventScroll: true });
+				}
 			});
 			window.addEventListener("popstate", syncTopAppBarNavigation);
 			window.addEventListener("shirine-lang-change", (event: any) => {
@@ -239,6 +247,41 @@ function isActive(link: (typeof links)[number]): boolean {
 </script>
 
 <style>
+	.top-app-bar__brand {
+		min-width: 0;
+	}
+	.top-app-bar__brand span:last-child {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	@media (max-width: 479px) {
+		.top-app-bar__inner {
+			/* Reserve space for the brand and avatar even with a scrollbar. */
+			padding-inline: clamp(2px, calc(10vw - 30px), 10px);
+			gap: 0;
+		}
+		.top-app-bar__brand {
+			padding-inline: 2px;
+			height: 44px;
+		}
+		.top-app-bar__brand span:first-child { display: none; }
+		.top-app-bar__brand span:last-child { font-size: clamp(14px, 4.2vw, 17px); }
+		.top-app-bar__inner :global(#shirine-lang-switch-container > button) {
+			width: var(--nav-button);
+		}
+	}
+	@media (max-width: 1023px) {
+		.top-app-bar__inner { --nav-button: clamp(34px, calc((100vw - 88px) / 6), 44px); }
+		.top-app-bar__inner :global(:is(#nav-drawer-switch, #search-switch, #display-settings-switch, #scheme-switch, .scheme-control, #shirine-lang-switch-container > button)) {
+			min-width: var(--nav-button);
+			min-height: 44px;
+			flex-shrink: 0;
+		}
+	}
+	.top-app-bar__inner :global(#shirine-user-nav-container > button) {
+		width: 44px;
+		height: 44px;
+	}
 	.top-app-bar {
 		transition:
 			background-color var(--m3e-duration-medium) var(--m3e-easing-standard),

@@ -12,6 +12,7 @@ import { authStore } from "@/stores/auth";
 let keywordDesktop = "";
 let keywordMobile = "";
 let expanded = false;
+let panelVisible = false;
 let panelResults: { url: string; title: string; excerpt: string }[] = [];
 let status = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -74,6 +75,11 @@ function schedule(keyword: string, desktop: boolean) {
 }
 
 onMount(() => {
+	const panel = document.getElementById("search-panel");
+	const syncPanel = () => { panelVisible = Boolean(panel && !panel.classList.contains("float-panel-closed")); };
+	const observer = new MutationObserver(syncPanel);
+	if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["class"] });
+	syncPanel();
 	let userId = authStore.user?.id;
 	const unsubscribe = authStore.subscribe(() => {
 		if (userId === authStore.user?.id) return;
@@ -81,7 +87,7 @@ onMount(() => {
 		cancel();
 		setPanelVisibility(false);
 	});
-	return () => { unsubscribe(); cancel(); };
+	return () => { observer.disconnect(); unsubscribe(); cancel(); };
 });
 
 $: if (expanded) schedule(keywordDesktop, true);
@@ -104,6 +110,8 @@ $: if (!expanded) schedule(keywordMobile, false);
     icon="material-symbols:search"
     label={i18n(I18nKey.search)}
     id="search-switch"
+    ariaControls="search-panel"
+    ariaExpanded={panelVisible}
     size="small"
     shape="round"
     onclick={togglePanel}
