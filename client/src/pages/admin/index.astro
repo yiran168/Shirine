@@ -2,6 +2,7 @@
 export const prerender = false;
 
 import AdminDashboard from "@components/admin/AdminDashboard.svelte";
+import AssetRecovery from "@components/system/AssetRecovery.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getPublicSystemConfig } from "@utils/system-config";
 const publicSystemConfig = await getPublicSystemConfig(Astro.request);
@@ -18,8 +19,9 @@ const htmlLang = currentAdminLang.replace("_", "-");
 <!doctype html>
 <html lang={htmlLang} class="h-full">
 	<head>
-    <Live2DPreload config={publicSystemConfig} mode="admin" />
 		<meta charset="UTF-8" />
+    <AssetRecovery lang={currentAdminLang} />
+    <Live2DPreload config={publicSystemConfig} mode="admin" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Shirine 管理控制台</title>
 		<link rel="icon" href={url("/logo/icon.webp")} />

@@ -282,6 +282,8 @@ export const id: Translation = {
 	[Key.downloadSharePoster]: "Unduh Gambar",
 	[Key.sharePosterFailed]: "Gagal membuat poster berbagi. Silakan coba lagi.",
 	[Key.retry]: "Coba Lagi",
+	[Key.pageAssetsFailed]: "Sebagian berkas gagal dimuat. Simpan perubahan sebelum memuat ulang.",
+	[Key.reloadPage]: "Muat ulang",
 	[Key.backToTop]: "Kembali ke atas",
 	[Key.backToComment]: "Lompat ke komentar",
 	[Key.notFound]: "404",

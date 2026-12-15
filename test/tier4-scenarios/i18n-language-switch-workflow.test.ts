@@ -180,7 +180,7 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
     for (const [locale, title] of Object.entries(headings)) {
       const t = getTranslation(locale.replace("_", "-"));
       expect(t.themeColor).toBe(title);
-      for (const label of [t.navigationMenu, t.displaySettings, t.switchLanguage, t.reset]) {
+      for (const label of [t.navigationMenu, t.displaySettings, t.switchLanguage, t.reset, t.pageAssetsFailed, t.reloadPage]) {
         expect(label.trim().length).toBeGreaterThan(0);
       }
       const names = [t.styleTonalSpot, t.styleVibrant, t.styleContent, t.styleExpressive, t.styleRainbow,

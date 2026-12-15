@@ -1,0 +1,82 @@
+// Kept inline so it runs even when the new deployment's bundles are unavailable.
+(() => {
+  if (window.__shirineAssetWatch) return;
+  window.__shirineAssetWatch = true;
+  const labels = document.currentScript.dataset;
+  const start = location.href;
+  let interacted = false;
+  let failed = false;
+  const protect = () => { interacted = true; };
+  for (const event of ["pointerdown", "keydown", "input", "change", "submit", "swup:visit:start"]) {
+    document.addEventListener(event, protect, { once: true, capture: true, passive: true });
+  }
+
+  function isBundle(source) {
+    try {
+      const url = new URL(source, document.baseURI);
+      return url.origin === location.origin && /^\/_astro\/[\w./-]+\.(?:css|m?js)$/.test(url.pathname);
+    } catch { return false; }
+  }
+
+  function canReload() {
+    if (interacted || location.href !== start || performance.now() > 20000 ||
+        document.visibilityState === "hidden" || navigator.onLine === false ||
+        document.querySelector("dialog[open], [data-content-editor], form:focus-within")) return false;
+    if (performance.getEntriesByType("navigation")[0]?.type === "reload") return false;
+    try {
+      const key = "shirine:asset-reload";
+      const last = Number(sessionStorage.getItem(key));
+      const now = Date.now();
+      if (last && now - last < 120000) return false;
+      sessionStorage.setItem(key, String(now));
+      return sessionStorage.getItem(key) === String(now);
+    } catch { return false; }
+  }
+
+  function notice() {
+    const box = document.createElement("div");
+    box.setAttribute("role", "alert");
+    box.id = "shirine-asset-notice";
+    box.style.cssText = "position:fixed;inset:auto 12px 12px;z-index:2147483647;box-sizing:border-box;margin:auto;max-width:560px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;background:#252733;color:white;border-radius:18px;font:14px/1.5 system-ui;box-shadow:0 4px 22px #0003";
+    const message = document.createElement("span");
+    message.style.cssText = "flex:1 1 230px;overflow-wrap:anywhere";
+    message.textContent = labels.message;
+    box.append(message);
+    for (const [text, action] of [[labels.reload, () => location.reload()], [labels.close, () => box.remove()]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.style.cssText = "min-height:44px;min-width:44px;padding:6px 12px;border:0;border-radius:22px;background:#f2f3ff;color:#212439;font:inherit;cursor:pointer";
+      button.textContent = text;
+      button.addEventListener("click", action);
+      box.append(button);
+    }
+    document.body.append(box);
+  }
+
+  function recover(source) {
+    if (failed || !source || !isBundle(source)) return;
+    failed = true;
+    // Group simultaneous CSS and JS failures. Healthy page loads have no timer.
+    setTimeout(() => {
+      if (canReload()) location.reload();
+      else if (document.body) notice();
+      else document.addEventListener("DOMContentLoaded", notice, { once: true });
+    }, 1600);
+  }
+
+  window.addEventListener("error", event => {
+    const node = event.target;
+    if (node?.tagName === "SCRIPT") recover(node.src);
+    if (node?.tagName === "LINK" && node.rel === "stylesheet" && !node.hasAttribute("data-swup-optional")) {
+      recover(node.href);
+    }
+  }, true);
+  const importFailure = /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|failed to load module script/i;
+  document.addEventListener("astro:hydration-error", event => {
+    if (importFailure.test(event.detail?.error?.message)) recover(event.detail.componentUrl);
+  });
+  window.addEventListener("vite:preloadError", event => {
+    const message = event.payload?.message || "";
+    if (importFailure.test(message)) recover(message.match(/https?:\/\/[^\s"']+/)?.[0]);
+  });
+})();

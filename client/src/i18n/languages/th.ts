@@ -268,6 +268,8 @@ export const th: Translation = {
 	[Key.downloadSharePoster]: "ดาวน์โหลดรูปภาพ",
 	[Key.sharePosterFailed]: "สร้างรูปภาพแชร์ไม่สำเร็จ โปรดลองอีกครั้ง",
 	[Key.retry]: "ลองอีกครั้ง",
+	[Key.pageAssetsFailed]: "โหลดไฟล์บางส่วนไม่สำเร็จ โปรดบันทึกการแก้ไขก่อนโหลดหน้าใหม่",
+	[Key.reloadPage]: "โหลดหน้าใหม่",
 	[Key.backToTop]: "กลับไปด้านบน",
 	[Key.backToComment]: "ไปยังความคิดเห็น",
 	[Key.notFound]: "404",

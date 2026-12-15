@@ -280,6 +280,8 @@ export const vi: Translation = {
 	[Key.downloadSharePoster]: "Tải ảnh về",
 	[Key.sharePosterFailed]: "Tạo ảnh chia sẻ thất bại. Vui lòng thử lại.",
 	[Key.retry]: "Thử lại",
+	[Key.pageAssetsFailed]: "Không tải được một số tệp. Hãy lưu thay đổi trước khi tải lại trang.",
+	[Key.reloadPage]: "Tải lại trang",
 	[Key.backToTop]: "Về đầu trang",
 	[Key.backToComment]: "Đến bình luận",
 	[Key.notFound]: "404",

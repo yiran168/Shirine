@@ -269,6 +269,8 @@ export const zh_CN: Translation = {
 	[Key.downloadSharePoster]: "下载分享图",
 	[Key.sharePosterFailed]: "分享图生成失败，请重试",
 	[Key.retry]: "重试",
+	[Key.pageAssetsFailed]: "页面资源加载失败，请保留未保存的内容后再刷新。",
+	[Key.reloadPage]: "重载页面",
 	[Key.backToTop]: "返回顶部",
 	[Key.backToComment]: "直达评论",
 	[Key.notFound]: "404",

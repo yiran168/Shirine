@@ -279,6 +279,8 @@ export const ja: Translation = {
 	[Key.sharePosterFailed]:
 		"シェアカードの生成に失敗しました。再試行してください。",
 	[Key.retry]: "再試行",
+	[Key.pageAssetsFailed]: "一部を読み込めませんでした。編集中の内容を保存してから再読み込みしてください。",
+	[Key.reloadPage]: "再読み込み",
 	[Key.backToTop]: "トップへ戻る",
 	[Key.backToComment]: "コメントへ移動",
 	[Key.notFound]: "404",

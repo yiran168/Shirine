@@ -1,0 +1,12 @@
+---
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import recovery from "../../utils/asset-recovery.js?raw";
+
+const { lang } = Astro.props as { lang: string };
+---
+<script is:inline data-asset-recovery
+  data-message={i18n(I18nKey.pageAssetsFailed, lang)}
+  data-reload={i18n(I18nKey.reloadPage, lang)}
+  data-close={i18n(I18nKey.close, lang)}
+  set:html={recovery}></script>

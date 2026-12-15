@@ -294,6 +294,8 @@ enum I18nKey {
 	downloadSharePoster = "downloadSharePoster",
 	sharePosterFailed = "sharePosterFailed",
 	retry = "retry",
+	pageAssetsFailed = "pageAssetsFailed",
+	reloadPage = "reloadPage",
 	backToTop = "backToTop",
 	backToComment = "backToComment",
 	backToHome = "backToHome",

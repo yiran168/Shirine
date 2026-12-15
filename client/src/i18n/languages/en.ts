@@ -278,6 +278,8 @@ export const en: Translation = {
 	[Key.downloadSharePoster]: "Download Image",
 	[Key.sharePosterFailed]: "Failed to generate share poster. Please retry.",
 	[Key.retry]: "Retry",
+	[Key.pageAssetsFailed]: "Some page files could not load. Save any edits before reloading.",
+	[Key.reloadPage]: "Reload page",
 	[Key.backToTop]: "Back to top",
 	[Key.backToComment]: "Scroll to comments",
 	[Key.notFound]: "404",

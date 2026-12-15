@@ -280,6 +280,8 @@ export const es: Translation = {
 	[Key.downloadSharePoster]: "Descargar imagen",
 	[Key.sharePosterFailed]: "No se pudo generar la tarjeta. Inténtalo de nuevo.",
 	[Key.retry]: "Reintentar",
+	[Key.pageAssetsFailed]: "Algunos archivos no se cargaron. Guarda los cambios antes de recargar.",
+	[Key.reloadPage]: "Recargar página",
 	[Key.backToTop]: "Volver arriba",
 	[Key.backToComment]: "Ir a los comentarios",
 	[Key.notFound]: "404",

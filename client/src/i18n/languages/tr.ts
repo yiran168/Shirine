@@ -281,6 +281,8 @@ export const tr: Translation = {
 	[Key.sharePosterFailed]:
 		"Paylaşım görseli oluşturulamadı. Lütfen tekrar deneyin.",
 	[Key.retry]: "Tekrar Dene",
+	[Key.pageAssetsFailed]: "Bazı dosyalar yüklenemedi. Yenilemeden önce değişiklikleri kaydedin.",
+	[Key.reloadPage]: "Sayfayı yenile",
 	[Key.backToTop]: "Yukarı dön",
 	[Key.backToComment]: "Yorumlara git",
 	[Key.notFound]: "404",

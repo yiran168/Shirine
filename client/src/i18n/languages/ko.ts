@@ -277,6 +277,8 @@ export const ko: Translation = {
 	[Key.downloadSharePoster]: "이미지 다운로드",
 	[Key.sharePosterFailed]: "공유 카드 생성에 실패했습니다. 다시 시도해 주세요.",
 	[Key.retry]: "다시 시도",
+	[Key.pageAssetsFailed]: "페이지 일부를 불러오지 못했습니다. 변경 사항을 저장한 후 새로고침하세요.",
+	[Key.reloadPage]: "새로고침",
 	[Key.backToTop]: "맨 위로 돌아가기",
 	[Key.backToComment]: "댓글로 이동",
 	[Key.notFound]: "404",

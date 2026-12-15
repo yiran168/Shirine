@@ -269,6 +269,8 @@ export const zh_TW: Translation = {
 	[Key.downloadSharePoster]: "下載分享圖",
 	[Key.sharePosterFailed]: "分享圖生成失敗，請重試",
 	[Key.retry]: "重試",
+	[Key.pageAssetsFailed]: "網頁資源載入失敗，請先保留未儲存的內容再重新整理。",
+	[Key.reloadPage]: "重新載入",
 	[Key.backToTop]: "返回頂部",
 	[Key.backToComment]: "直達評論",
 	[Key.notFound]: "404",

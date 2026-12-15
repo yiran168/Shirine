@@ -4,6 +4,7 @@ import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getPublicSystemConfig } from "@utils/system-config";
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
 import AccountDialogs from "@components/auth/AccountDialogs.svelte";
+import AssetRecovery from "@components/system/AssetRecovery.astro";
 import ConfigCarrier from "@components/system/ConfigCarrier.astro";
 import UmamiRuntime from "@components/system/UmamiRuntime.astro";
 import { resolveAsset } from "@utils/asset-utils";
@@ -114,7 +115,9 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 <!DOCTYPE html>
 <html lang={siteLang} data-ui-lang={uiLang} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
-    <Live2DPreload config={publicSystemConfig} />
+		<meta charset="UTF-8" />
+		<AssetRecovery lang={uiLang} />
+		<Live2DPreload config={publicSystemConfig} />
 		<style is:inline>@layer properties, theme, base, components, utilities;</style>
 
 		{runtimeApiUrl && (
@@ -127,7 +130,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 
 		<title>{pageTitle}</title>
 
-		<meta charset="UTF-8" />
 		<meta name="description" content={description || pageTitle}>
 		<meta name="author" content={profileConfig.name}>
 		<link rel="canonical" href={canonicalUrl} />
