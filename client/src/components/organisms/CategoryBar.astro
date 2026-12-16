@@ -39,7 +39,7 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 
 <!-- nav landmark：分类栏静态渲染在 Swup 容器外，需要独立 landmark 才能通过
      axe region 规则（内容必须处于某个 landmark 区域内） -->
-<nav id="category-bar-region" aria-label={i18n(I18nKey.categories)}>
+<nav id="category-bar-region" data-mascot-avoid aria-label={i18n(I18nKey.categories)}>
 	<Card color="var(--card-bg)" radius="l" class="category-bar onload-animation mb-4 p-2" id="category-bar">
 		<div class="category-bar-inner flex gap-2 items-center">
 			<Chip
@@ -49,7 +49,7 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 				label={i18n(I18nKey.home)}
 				class="shrink-0"
 			>
-				<Icon name="material-symbols:home" class="text-lg" aria-hidden="true" />
+				<Icon is:inline name="material-symbols:home" class="text-lg" aria-hidden="true" />
 			</Chip>
 			<Chip
 				variant="tonal"
@@ -58,7 +58,7 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 				label={i18n(I18nKey.archive)}
 				class="shrink-0 flex items-center gap-1"
 			>
-				<Icon name="material-symbols:archive-outline-rounded" class="text-lg" aria-hidden="true" />
+				<Icon is:inline name="material-symbols:archive-outline-rounded" class="text-lg" aria-hidden="true" />
 				<span>{i18n(I18nKey.archive)}</span>
 			</Chip>
 

@@ -119,6 +119,9 @@ class FabController {
 		document.addEventListener("shirine:toc-synced", () =>
 			this.syncFloatingToc(),
 		);
+		window.addEventListener("shirine-content-unlocked", () =>
+			requestAnimationFrame(() => this.syncPageState()),
+		);
 
 		// 目录项点击平滑跳转并自动收起
 		panel?.addEventListener("click", (e) => {
@@ -207,8 +210,11 @@ class FabController {
 			document.querySelector(".comment-section");
 		if (target) {
 			const native = target.matches("details.discussion") ? target : target.querySelector("details.discussion");
-			if (native instanceof HTMLDetailsElement) native.open = true;
-			(native || target).scrollIntoView({ behavior: "smooth" });
+			if (native instanceof HTMLDetailsElement) {
+				native.open = true;
+				native.querySelector("summary")?.focus({ preventScroll: true });
+			}
+			(native || target).scrollIntoView({ behavior: prefersReducedMotion() ? "instant" : "smooth" });
 		}
 	}
 

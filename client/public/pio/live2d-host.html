@@ -37,8 +37,32 @@
   };
 })();
 </script>
+<script>
+// A preload belongs to the document that consumes it. Loading the same script,
+// texture and package in the parent too can double the bytes on a cold visit.
+(() => {
+  if (!window.frameElement?.hasAttribute("data-packed")) return;
+  const folder = "/pio/models/NOIR/";
+  const packed = window.frameElement.dataset.packed;
+  const compressed = packed && location.hash.slice(1) === packed &&
+    /^\/pio\/packed\/noir\.[a-f0-9]{64}\.bin$/.test(packed) &&
+    typeof DecompressionStream === "function" && crypto.subtle;
+  for (const path of [
+    folder + "noir.model3.json", folder + "noir.physics3.json",
+    compressed ? packed : folder + "noir.moc3", folder + "noir.2048/texture_00.webp",
+  ]) {
+    const hint = document.createElement("link");
+    hint.rel = "preload";
+    hint.href = path;
+    hint.as = path.endsWith(".webp") ? "image" : "fetch";
+    hint.crossOrigin = "anonymous";
+    hint.fetchPriority = "low";
+    document.head.append(hint);
+  }
+})();
+</script>
 <!-- The widget bundle already includes both Cubism runtimes. -->
-<script defer src="/pio/l2d-widget.min.js"></script>
+<script defer src="/pio/l2d-widget.min.js?v=lazy-blends"></script>
 <script>
 window.addEventListener("DOMContentLoaded", function() {
   var widgetInstance = null;

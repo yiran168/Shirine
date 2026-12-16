@@ -18,22 +18,26 @@ bun test
 
 The source audit inventories the tree and checks supported script syntax. It also compares the atoms directory with its manifest and reports missing, duplicate or incomplete entries. Run `bun run check:manifest` for that check alone. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. Size checks read the fresh `client/dist` output.
 
-The rendering check runs the bundled Worker locally with the pinned Wrangler runtime and `client/wrangler.toml`. It uses a mock API to render the home page, moments, albums, archive, about page and admin panel. It checks the HTML, the containers used for navigation and both mascot settings. The runtime listens on loopback and needs no production credentials.
+The rendering check runs the bundled Worker locally with the pinned Wrangler runtime and `client/wrangler.toml`. It uses a mock API to render the home page, moments, albums, archive, about page, posts and admin panel. It checks the HTML, navigation containers, icons and both mascot settings. Post checks cover comments on and off, locked content and GitHub repository cards. The runtime listens on loopback and needs no production credentials.
 
 For a focused run, pass a test file.
 
 ```bash
 bun test test/tier2-boundaries/proxy-media.test.ts
+bun test test/tier2-boundaries/github-cards.test.ts
 bun test test/tier2-boundaries/public-indexes.test.ts
 bun test test/tier2-boundaries/cross-feature-auth-regression.test.ts
 bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```
+
+The size check also verifies hashed assets referenced by built scripts and styles, including CSS loaded on demand. Inspect any missing dependency reported by the check and rebuild.
 
 ## Browser checks
 
 - Test the admin, reader and guest views locally. Check sign-out, browser history and member-only paragraphs.
 - Publish a post, moment and album with test data. Change upload destinations and check each media library. Verify discussion permissions, replies, likes, pins and deletion.
 - At desktop and mobile sizes, check menus, the color slider, music playback, Live2D and album previews.
+- Follow the profile picture to About and check the categories after going back. Preview post and moment images and open an album in the middle. Navigate between images, close the viewer and follow another link. Check for asset load errors.
 - On a slow connection, start a local track and visit moments, albums and the archive. Go back and forward. The current text should stay readable until the next page arrives. Verify that playback continues, the mascot stays visible and the active link matches the URL. After several rapid clicks, the progress bar should disappear when the last visit finishes.
 - Open `/rss.xml`, `/atom.xml` and `/sitemap-index.xml`. Verify their domain, parse the XML and check that restricted text stays out of public exports.
 

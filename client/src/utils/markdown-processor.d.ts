@@ -25,3 +25,7 @@ export declare const siteMarkdownProcessor: {
 		shared?: Record<string, unknown>,
 	): Promise<SiteMarkdownRenderer>;
 };
+
+export declare function createSiteMarkdownProcessor(
+	ownerImages?: Array<{width: number; src: string}>,
+): typeof siteMarkdownProcessor;

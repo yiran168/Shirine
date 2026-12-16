@@ -64,6 +64,7 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 		photoCount: album.photoCount ?? album.count ?? pictures.length,
 		photos: isLocked ? [] : pictures.map(picture => ({
 			id: String(picture.id), src: picture.src || picture.url || "",
+			thumbnail: picture.thumbnail || undefined,
 			alt: picture.alt || picture.title || album.title,
 			title: picture.title || "", description: picture.description || "",
 			tags: Array.isArray(picture.tags) ? picture.tags : [],

@@ -11,7 +11,7 @@ import { Icon } from "astro-icon/components";
 	onclick="window.__shirineFab?.scrollToTop() ?? window.scrollTo({ top: 0, behavior: 'smooth' })"
 >
 	<FAB client:load variant="primary" ariaLabel={i18n(I18nKey.backToTop)}>
-		<Icon name="material-symbols:keyboard-arrow-up-rounded" class="text-2xl" />
+		<Icon is:inline name="material-symbols:keyboard-arrow-up-rounded" class="text-2xl" />
 	</FAB>
 </div>
 

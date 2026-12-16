@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from "@iconify/svelte";
+import { keepTappable } from "@utils/mascot-avoidance";
 import { onMount } from "svelte";
 import type { ResolvedMusicOptions } from "@/config/musicConfig";
 import type { MusicRuntime, MusicSnapshot } from "@/types/musicConfig";
@@ -27,7 +28,12 @@ let snapshot = $state.raw<MusicSnapshot>({
 
 let showControls = $state(false);
 let playButton: HTMLButtonElement;
+let panel: HTMLDivElement | undefined = $state();
 const controlsId = $props.id();
+
+$effect(() => {
+	if (showControls && panel) return keepTappable(panel).destroy;
+});
 
 const playing = $derived(snapshot.status === "playing");
 const canPause = $derived(playing || snapshot.pendingPlay);
@@ -88,6 +94,7 @@ onMount(() => {
 	<!-- 主悬浮音乐控制按钮（含播放状态、跳动动效） -->
 	<button
 		type="button"
+		use:keepTappable
 		bind:this={playButton}
 		onclick={togglePlay}
 		class="floating-music-btn w-11 h-11 sm:w-12 sm:h-12 rounded-full shadow-lg border border-[var(--outline-variant)]/30 flex items-center justify-center transition-all duration-300 relative overflow-hidden group active:scale-95 {playing ? 'bg-primary text-on-primary shadow-primary/30' : 'bg-[var(--surface-container-high)] text-[var(--on-surface)] hover:bg-[var(--surface-container-highest)]'}"
@@ -110,7 +117,7 @@ onMount(() => {
 			<Icon icon="material-symbols:music-note-rounded" class="text-2xl transition-transform group-hover:scale-110" />
 		{/if}
 	</button>
-	<div id={controlsId} class="music-expanded" class:music-expanded--open={showControls} inert={!showControls}>
+	<div bind:this={panel} id={controlsId} class="music-expanded" class:music-expanded--open={showControls} inert={!showControls}>
 		<div class="music-info-pill" role="group" aria-label="歌曲信息和切歌控制">
 			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onclick={prevTrack} aria-label="上一首" title="上一首">
 				<Icon icon="material-symbols:skip-previous-rounded" class="text-xl" />

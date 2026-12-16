@@ -78,11 +78,11 @@ const closeDuration = Number((config as any).closeDuration ?? 86400);
 									class="announcement-btn inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[var(--btn-regular-bg)] text-[var(--primary)] hover:bg-[var(--btn-regular-bg-hover)] active:bg-[var(--btn-regular-bg-active)] active:scale-95 transition-all shadow-sm"
 								>
 									{item.brandIcon && (
-										<Icon name={item.brandIcon} class="text-sm opacity-90" />
+										<Icon is:inline name={item.brandIcon} class="text-sm opacity-90" />
 									)}
 									<span>{item.text}</span>
 									{isExternal && !item.brandIcon && (
-										<Icon
+										<Icon is:inline
 											name="material-symbols:arrow-outward-rounded"
 											class="text-sm opacity-80"
 										/>
@@ -100,7 +100,7 @@ const closeDuration = Number((config as any).closeDuration ?? 86400);
 							aria-label={i18n(I18nKey.announcementClose)}
 							title={i18n(I18nKey.announcementClose)}
 						>
-							<Icon name="material-symbols:close-rounded" class="text-base" />
+							<Icon is:inline name="material-symbols:close-rounded" class="text-base" />
 						</button>
 					)}
 				</div>

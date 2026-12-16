@@ -1,4 +1,4 @@
-import type { MascotBounds } from "./mascot-position";
+import { type MascotBounds, mascotToolbarTop, toolbarHeight } from "./mascot-position";
 
 /** Limit intersection tracking to the visible character and the adjacent toolbar. */
 export function mascotRootMargin(
@@ -6,8 +6,9 @@ export function mascotRootMargin(
 ) {
 	const left = Math.max(0, Math.min(body.x, toolbarLeft) - 6);
 	const right = Math.max(0, viewport.width - Math.max(body.x + body.width, toolbarLeft + 50) - 6);
-	const top = Math.max(0, body.y - 6);
-	const bottom = Math.max(0, viewport.height - body.y - Math.max(132, body.height) - 6);
+	const toolbarTop = mascotToolbarTop(body.y, body.height, viewport.height);
+	const top = Math.max(0, Math.min(body.y, toolbarTop) - 6);
+	const bottom = Math.max(0, viewport.height - Math.max(body.y + body.height, toolbarTop + toolbarHeight) - 6);
 	return [-top, -right, -bottom, -left].map(n => Math.round(n) + "px").join(" ");
 }
 
@@ -31,7 +32,16 @@ export function keepTappable(node: HTMLElement) {
  * observe actual controls. Watching the whole scrolling pane would keep the
  * mascot hidden even over whitespace. No geometry reads are needed on scroll. */
 export function keepControlsTappable(root: HTMLElement) {
-	const selector = "button, input, textarea, select, summary, audio[controls], label:has(input[type=file]), a[href], [role=button], [draggable=true]";
+	return watchTargets(root, "button, input, textarea, select, summary, audio[controls], label:has(input[type=file]), a[href], [role=button], [draggable=true]");
+}
+
+// The content column persists while Swup replaces <main>. Group images by
+// gallery and text by article so long posts do not need a target per paragraph.
+export function keepReadingClear(root: HTMLElement) {
+	return watchTargets(root, ".custom-md, .album-gallery, .moment-card__gallery, .moment-viewer, .album-card__link, .m3-blog-postcard__title");
+}
+
+function watchTargets(root: HTMLElement, selector: string) {
 	const controls = new Map<HTMLElement, ReturnType<typeof keepTappable>>();
 	function visit(node: Node, add: boolean) {
 		if (!(node instanceof HTMLElement)) return;

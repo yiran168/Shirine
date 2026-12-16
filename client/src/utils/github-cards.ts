@@ -1,3 +1,5 @@
+import { isGithubRepository } from "./github-card.mjs";
+
 type GithubRepository = {
 	description: string | null;
 	forks_count: number;
@@ -72,7 +74,7 @@ function renderRepository(
 			"[data-github-language]",
 		].some((selector) => !select<HTMLElement>(card, selector)?.hidden);
 
-	const avatar = select<HTMLImageElement>(card, "[data-github-avatar]");
+	const avatar = select<HTMLImageElement>(card, "[data-github-avatar]:not([data-github-local-avatar])");
 	if (avatar) {
 		if (repository.owner?.avatar_url) {
 			avatar.addEventListener(
@@ -96,7 +98,7 @@ function hideDynamicDetails(card: HTMLElement): void {
 	for (const selector of [
 		"[data-github-description]",
 		"[data-github-info]",
-		"[data-github-avatar]",
+		"[data-github-avatar]:not([data-github-local-avatar])",
 	]) {
 		const element = select<HTMLElement>(card, selector);
 		if (element) element.hidden = true;
@@ -133,7 +135,7 @@ async function fetchRepository(
 async function hydrateCard(card: HTMLElement): Promise<void> {
 	if (card.dataset.githubState === "loading") return;
 	const repo = card.dataset.githubRepo;
-	if (!repo) return;
+	if (!repo || !isGithubRepository(repo)) return;
 
 	const controller = new AbortController();
 	let timedOut = false;
@@ -180,5 +182,16 @@ export function initGithubCards(root: ParentNode = document): void {
 			: []),
 		...root.querySelectorAll<HTMLElement>("[data-github-card]"),
 	];
+	// An article unlocked in-place has no server-rendered CSS for its private body.
+	const stylesheet = 'style[data-swup-optional="github-card"]';
+	if (cards.length && !document.querySelector(stylesheet)) {
+		void import("../styles/markdown/github-card.css?inline").then(({ default: css }) => {
+			if (!cards.some(card => card.isConnected) || document.querySelector(stylesheet)) return;
+			const style = document.createElement("style");
+			style.dataset.swupOptional = "github-card";
+			style.textContent = css;
+			document.head.append(style);
+		}).catch(() => { /* The repository links remain usable without optional CSS. */ });
+	}
 	for (const card of cards) void hydrateCard(card);
 }

@@ -19,6 +19,10 @@ type MarkdownSyntaxSnapshot = {
 const stylesheetPacks =
 	markdownManifest.stylesheetPacks as readonly MarkdownStylesheetPack[];
 
+export function dynamicMarkdownSyntaxes(html: string): MarkdownSyntaxSnapshot {
+	return { schema: 1, syntaxes: html.includes("data-github-card") ? ["github-card"] : [] };
+}
+
 /**
  * Every stylesheet a pack can reference, inlined by the bundler.
  *

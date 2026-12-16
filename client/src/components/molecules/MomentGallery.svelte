@@ -63,12 +63,16 @@ async function collapseViewer() {
 }
 
 function openLightbox(i: number) {
+	const trigger = document.activeElement;
+	const source = viewerEl ?? gridEl;
 	void openFancyboxGallery(
 		images.map((image) => ({
 			src: image.src,
+			thumbSrc: image.thumbnailSrc,
 			caption: image.alt || undefined,
 		})),
 		i,
+		trigger instanceof HTMLElement && source?.contains(trigger) ? trigger : source,
 	);
 }
 

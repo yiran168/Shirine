@@ -52,7 +52,7 @@ const tocHeadings = headings.map((h) => ({
 	<!-- 头部栏 -->
 	<div class="m3-floating-toc-panel__header">
 		<div class="flex items-center gap-2">
-			<Icon name="material-symbols:format-list-bulleted-rounded" class="text-xl text-[var(--primary)]" />
+			<Icon is:inline name="material-symbols:format-list-bulleted-rounded" class="text-xl text-[var(--primary)]" />
 			<h3 class="text-sm font-bold text-[var(--on-surface)] m-0">
 				{i18n(I18nKey.tableOfContents)}
 			</h3>
@@ -63,7 +63,7 @@ const tocHeadings = headings.map((h) => ({
 			class="m3-floating-toc-close m3-state-layer"
 			aria-label={i18n(I18nKey.close)}
 		>
-			<Icon name="material-symbols:close-rounded" class="text-lg" />
+			<Icon is:inline name="material-symbols:close-rounded" class="text-lg" />
 		</button>
 	</div>
 

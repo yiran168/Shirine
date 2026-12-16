@@ -2,8 +2,6 @@ import { FANCYBOX_SELECTORS } from "./fancybox-config";
 
 const RUNTIME_BOUND_KEY = "fancyboxRuntimeBound";
 
-let cleanupFancybox: (() => void) | undefined;
-
 function hasMatch(root: ParentNode, selector: string): boolean {
 	if (root instanceof Element && root.matches(selector)) return true;
 	return root.querySelector(selector) !== null;
@@ -26,21 +24,11 @@ export async function initFancyboxRuntime(
 
 	try {
 		const runtime = await import("./fancybox-handler");
-		cleanupFancybox = runtime.cleanupFancybox;
+		if (!root.isConnected) return;
 		await runtime.initFancybox();
 	} catch (error) {
 		console.error("Failed to initialize Fancybox runtime", error);
 	}
-}
-
-function bindSwupCleanup(): void {
-	const bind = () => {
-		if (!window.swup?.hooks) return;
-		window.swup.hooks.on("visit:start", () => cleanupFancybox?.());
-	};
-
-	if (window.swup?.hooks) bind();
-	else document.addEventListener("swup:enable", bind, { once: true });
 }
 
 /**
@@ -53,7 +41,6 @@ export function bindFancyboxRuntime(): void {
 	document.documentElement.dataset[RUNTIME_BOUND_KEY] = "true";
 
 	void initFancyboxRuntime();
-	bindSwupCleanup();
 	document.addEventListener("swup:content:replace", () => {
 		queueMicrotask(() => {
 			const container = document.getElementById("swup-container");

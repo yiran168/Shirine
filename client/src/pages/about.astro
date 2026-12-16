@@ -7,7 +7,7 @@ import Markdown from "@components/content/Markdown.astro";
 import I18nKey from "../i18n/i18nKey";
 import { i18n } from "../i18n/translation";
 import MainGridLayout from "../layouts/MainGridLayout.astro";
-import { getMarkdownStylesheetAssets } from "@utils/markdown-assets";
+import { dynamicMarkdownSyntaxes, getMarkdownStylesheetAssets } from "@utils/markdown-assets";
 import { fetchApi } from "@utils/content-utils";
 import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
 import { Icon } from "astro-icon/components";
@@ -25,7 +25,9 @@ try {
 const aboutPost = await getEntry("spec", "about");
 let Content: any = null;
 let markdownStylesheetAssets: any[] = [];
-if (!dynamicAboutContent && aboutPost) {
+if (dynamicAboutContent) {
+	markdownStylesheetAssets = await getMarkdownStylesheetAssets(dynamicMarkdownSyntaxes(dynamicAboutContent));
+} else if (aboutPost) {
 	const rendered = await render(aboutPost);
 	Content = rendered.Content;
 	markdownStylesheetAssets = await getMarkdownStylesheetAssets(
@@ -38,7 +40,9 @@ if (!dynamicAboutContent && aboutPost) {
     <div class="flex w-full rounded-[var(--radius-large)] overflow-hidden relative min-h-32">
         <Card color="var(--card-bg)" radius="l" class="z-10 px-9 py-6 relative w-full">
             {dynamicAboutContent ? (
-                <div class="custom-md-content prose dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed mt-2" set:html={dynamicAboutContent} />
+                <Markdown class="custom-md-content text-[var(--on-surface)] leading-relaxed mt-2">
+                    <Fragment set:html={dynamicAboutContent} />
+                </Markdown>
             ) : (
                 <Markdown class="mt-2">
                     {Content && <Content />}
@@ -63,7 +67,7 @@ if (!dynamicAboutContent && aboutPost) {
                     href={url("/friends/?apply=1")}
                     class="self-start sm:self-center px-6 py-2.5 rounded-full bg-[var(--primary)] text-[var(--on-primary)] font-semibold text-xs shadow hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 shrink-0"
                 >
-                    <Icon name="material-symbols:add-link-rounded" class="text-base" />
+                    <Icon is:inline name="material-symbols:add-link-rounded" class="text-base" />
                     <span>立即申请友链</span>
                 </a>
             </div>

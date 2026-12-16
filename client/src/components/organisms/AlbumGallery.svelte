@@ -51,11 +51,14 @@ function rememberNaturalRatio(photo: AlbumPhoto, event: Event) {
 	measuredRatios[photo.id] = image.naturalWidth / image.naturalHeight;
 }
 
-function openPhoto(event: MouseEvent, photo: AlbumPhoto) {
+function openPhoto(event: MouseEvent, index: number) {
 	event.preventDefault();
 	event.stopPropagation();
-	const fullSrc = photo.src ? url(photo.src) : "";
-	void openFancyboxGallery([{ src: fullSrc }]);
+	void openFancyboxGallery(visiblePhotos.map(photo => ({
+		src: photo.src ? url(photo.src) : "",
+		thumbSrc: photo.thumbnail ? url(photo.thumbnail) : undefined,
+		caption: photo.title || photo.description || photo.alt,
+	})), index, event.currentTarget as HTMLButtonElement);
 }
 
 function ratio(photo: AlbumPhoto): string {
@@ -65,31 +68,32 @@ function ratio(photo: AlbumPhoto): string {
 </script>
 
 {#if visiblePhotos.length > 0}
-			<div
-				class="album-gallery album-gallery--{layout}"
-				style={`--album-columns: ${columns}`}
-				role="list"
-				aria-label={i18n(I18nKey.imageViewer)}
-			>
+	<div
+		class="album-gallery album-gallery--{layout}"
+		style={`--album-columns: ${columns}`}
+		role="group"
+		aria-label={i18n(I18nKey.imageViewer)}
+	>
 		{#each visiblePhotos as photo, index (photo.id)}
 			<button
 				type="button"
-					class="album-gallery__item"
-					style={`--album-photo-ratio: ${ratio(photo)}`}
-					aria-label={`${i18n(I18nKey.openImage)} ${index + 1}: ${photo.alt}`}
-						onclick={(event) => openPhoto(event, photo)}
-				>
-					<img
+				class="album-gallery__item"
+				style={`--album-photo-ratio: ${ratio(photo)}`}
+				aria-label={`${i18n(I18nKey.openImage)} ${index + 1}: ${photo.alt}`}
+				aria-haspopup="dialog"
+				onclick={(event) => openPhoto(event, index)}
+			>
+				<img
 					src={url(photo.thumbnail || photo.src)}
-						alt={photo.alt}
-						width={photo.width}
-						height={photo.height}
-						loading="lazy"
+					alt={photo.alt}
+					width={photo.width}
+					height={photo.height}
+					loading="lazy"
 					decoding="async"
 					referrerpolicy="no-referrer"
 					onload={(event) => rememberNaturalRatio(photo, event)}
-					/>
-				</button>
+				/>
+			</button>
 		{/each}
 	</div>
 {:else}

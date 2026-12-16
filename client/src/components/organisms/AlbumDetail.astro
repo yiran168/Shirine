@@ -35,7 +35,7 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 				referrerpolicy="no-referrer"
 			/>}
 			<a class="album-detail__back" href={url("/albums/")}>
-				<Icon name="material-symbols:arrow-back-rounded" aria-hidden="true" />
+				<Icon is:inline name="material-symbols:arrow-back-rounded" aria-hidden="true" />
 				<span>{i18n(I18nKey.albumsBack)}</span>
 			</a>
 			<div class="album-detail__hero-content">
@@ -54,17 +54,17 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 				</div>
 				<div class="album-detail__meta">
 					<span>
-						<Icon name="material-symbols:calendar-today-rounded" aria-hidden="true" />
+						<Icon is:inline name="material-symbols:calendar-today-rounded" aria-hidden="true" />
 						<span>{resolvedAlbum.date}</span>
 					</span>
 					{resolvedAlbum.location && (
 						<span>
-							<Icon name="material-symbols:location-on-rounded" aria-hidden="true" />
+							<Icon is:inline name="material-symbols:location-on-rounded" aria-hidden="true" />
 							<span>{resolvedAlbum.location}</span>
 						</span>
 					)}
 					<span>
-						<Icon name="material-symbols:photo-library-outline-rounded" aria-hidden="true" />
+						<Icon is:inline name="material-symbols:photo-library-outline-rounded" aria-hidden="true" />
 						<span>{resolvedAlbum.photoCount ?? resolvedAlbum.photos.length} {i18n(I18nKey.albumsPhotos)}</span>
 					</span>
 				</div>

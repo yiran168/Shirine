@@ -9,12 +9,8 @@ const defaultModel = !config?.live2dModel || config.live2dModel === "/pio/models
   <!-- Inert until the parser has passed the blocking stylesheets. This keeps
        the speculative scanner from fetching model data ahead of the page. -->
   <template data-mascot-hints>
-    <link rel="preload" href="/pio/l2d-widget.min.js" as="script" fetchpriority="low" />
     {defaultModel && <>
-      <link rel="preload" href="/pio/models/NOIR/noir.model3.json" as="fetch" crossorigin="anonymous" fetchpriority="low" />
-      <link rel="preload" href="/pio/models/NOIR/noir.physics3.json" as="fetch" crossorigin="anonymous" fetchpriority="low" />
-      <link rel="preload" href="/pio/models/NOIR/noir.moc3" data-packed={__SHIRINE_PACKED_MASCOT__} as="fetch" crossorigin="anonymous" fetchpriority="low" />
-      <link rel="preload" href="/pio/models/NOIR/noir.2048/texture_00.webp" as="image" crossorigin="anonymous" fetchpriority="low" />
+      <link rel="preload" href="/pio/models/NOIR/noir-preview.webp" as="image" fetchpriority="low" />
     </>}
   </template>
   <script is:inline data-mascot-mode={mode}>
@@ -27,10 +23,6 @@ const defaultModel = !config?.live2dModel || config.live2dModel === "/pio/models
         if (sessionStorage.getItem("shirine_mascot_visible_" + script.dataset.mascotMode) === "false") return;
       } catch {}
       if (hints?.matches("template[data-mascot-hints]")) {
-        const model = hints.content.querySelector("[data-packed]");
-        if (model?.dataset.packed && typeof DecompressionStream === "function" && crypto.subtle) {
-          model.href = model.dataset.packed;
-        }
         hints.replaceWith(hints.content);
       }
       frame.src = frame.dataset.mascotSrc;

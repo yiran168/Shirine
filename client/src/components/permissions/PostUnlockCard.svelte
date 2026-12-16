@@ -21,6 +21,7 @@
     isPurchased?: boolean;
     isAuthenticated?: boolean;
     itemType?: "post" | "album";
+    commentsEnabled?: boolean;
     lockReason?: string;
     passwordHint?: string;
     layout?: AlbumLayout;
@@ -29,7 +30,7 @@
 
   let {
     postId, permissionType, requiredPoints = 0, userPoints = 0,
-    isPurchased = false, isAuthenticated = false,
+    isPurchased = false, isAuthenticated = false, commentsEnabled = true,
     itemType = "post", lockReason, passwordHint, layout = "masonry", columns = 3,
   }: Props = $props();
 
@@ -55,7 +56,7 @@
     authStore.user?.role === "admin" || authStore.user?.role === "superadmin"
   );
   const unlocked = $derived(unlockedContent !== null || unlockedPhotos !== null);
-  const hasThread = $derived(Number.isSafeInteger(Number(postId)) && Number(postId) > 0);
+  const hasThread = $derived(commentsEnabled && Number.isSafeInteger(Number(postId)) && Number(postId) > 0);
 
   // Re-read access on login. A points purchase and a password grant can both
   // be required, so success alone never establishes access to the discussion.

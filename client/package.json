@@ -9,7 +9,7 @@
     "dev": "astro dev --host 127.0.0.1 --port 4321",
     "start": "bun run dev",
     "prebuild": "bun run ../scripts/generate-icons.ts",
-    "build": "astro build",
+    "build": "astro build --force",
     "preview": "astro preview",
     "deploy": "wrangler pages deploy dist --project-name=shirine"
   },

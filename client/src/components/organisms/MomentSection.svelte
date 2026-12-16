@@ -17,7 +17,7 @@ import PageHeader from "@components/molecules/PageHeader.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import type { MomentItem } from "@utils/content-utils";
-import { initFancybox } from "@utils/fancybox-handler";
+import { initFancyboxRuntime } from "@utils/fancybox-runtime";
 import { onMount } from "svelte";
 import Discussion from "@components/organisms/comment/Discussion.svelte";
 
@@ -115,7 +115,7 @@ onMount(() => {
 	selectedTag = params.get("tag") || "";
 	initialized = true;
 	// 图片灯箱：client:only 岛挂载晚于全局 init，此处确保 [data-fancybox] 已绑定
-	initFancybox();
+	void initFancyboxRuntime();
 	return () => phaseTimers.forEach(clearTimeout);
 });
 </script>

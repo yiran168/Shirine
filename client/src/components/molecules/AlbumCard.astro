@@ -26,16 +26,16 @@ const albumUrl = url(albumPath(album));
 				referrerpolicy="no-referrer"
 			/>}
 				<div class="album-card__cover-fallback" aria-hidden="true">
-					<Icon name="material-symbols:image-outline-rounded" />
+					<Icon is:inline name="material-symbols:image-outline-rounded" />
 				</div>
 				<div class="album-card__badges">
 					<span class="album-card__count">
-						<Icon name="material-symbols:photo-library-outline-rounded" aria-hidden="true" />
+						<Icon is:inline name="material-symbols:photo-library-outline-rounded" aria-hidden="true" />
 						{album.photoCount}
 					</span>
 					{album.protected && (
 						<span class="album-card__protected" title={i18n(I18nKey.albumPasswordTitle)}>
-							<Icon name="material-symbols:lock-rounded" aria-hidden="true" />
+							<Icon is:inline name="material-symbols:lock-rounded" aria-hidden="true" />
 							<span class="sr-only">{i18n(I18nKey.albumPasswordTitle)}</span>
 						</span>
 					)}
@@ -44,7 +44,7 @@ const albumUrl = url(albumPath(album));
 		<div class="album-card__body">
 				<div class="album-card__title-row">
 					<h2>{album.title}</h2>
-					<Icon name="material-symbols:arrow-forward-rounded" class="album-card__arrow" aria-hidden="true" />
+					<Icon is:inline name="material-symbols:arrow-forward-rounded" class="album-card__arrow" aria-hidden="true" />
 				</div>
 			{album.description && <p class="album-card__description">{album.description}</p>}
 			<div class="album-card__meta">

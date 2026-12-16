@@ -8,10 +8,10 @@ import {
 	type FancyboxConfig,
 	getDefaultFancyboxConfig,
 } from "./fancybox-config";
+import { showSnackbar } from "./snackbar";
 
-// Fancybox 模块类型
-// biome-ignore lint/suspicious/noExplicitAny: Fancybox 模块动态加载，无精确类型
-type FancyboxModule = any;
+type FancyboxModule = typeof import("@fancyapps/ui").Fancybox;
+type GalleryPhoto = { src: string; caption?: string; thumbSrc?: string };
 
 /**
  * Fancybox 处理器类
@@ -22,6 +22,9 @@ export class FancyboxHandler {
 	private boundSelectors: string[] = [];
 	private initialized = false;
 	private initPromise: Promise<void> | null = null;
+	private generation = 0;
+	private openRequest = 0;
+	constructor(private readonly loadModule = () => import("./fancybox-module")) {}
 
 	/**
 	 * 初始化 Fancybox
@@ -33,25 +36,45 @@ export class FancyboxHandler {
 			return;
 		}
 
-		this.initPromise ??= this.doInit();
-		await this.initPromise;
+		const pending = this.initPromise ??= this.doInit(this.generation);
+		try {
+			await pending;
+		} finally {
+			if (this.initPromise === pending) this.initPromise = null;
+		}
 	}
 
-	private async doInit(): Promise<void> {
+	private async doInit(generation: number): Promise<void> {
 		if (!this.Fancybox) {
 			await this.loadFancybox();
 		}
 
-		// 避免重复绑定
-		if (this.boundSelectors.length > 0) {
-			return;
-		}
-
+		if (generation !== this.generation || !this.checkForImages()) return;
+		// An unlocked fragment can add a grid to an already bound article.
 		this.syncImageGridLinkTargets();
+		this.enableArticleKeyboard();
+		if (this.boundSelectors.length > 0) return;
 		this.bindSelectors();
 		this.initialized = true;
 		// 供测试与外部脚本等待绑定就绪的稳定契约（cleanup 时移除）
 		document.documentElement.dataset.fancyboxReady = "true";
+	}
+
+	private enableArticleKeyboard(): void {
+		const label = document.getElementById("swup-container")?.dataset.openImage;
+		const images = document.querySelectorAll<HTMLImageElement>(FANCYBOX_SELECTORS.articleImages);
+		images.forEach((image, index) => {
+			if (image.hasAttribute("tabindex") || image.hasAttribute("role")) return;
+			image.tabIndex = 0;
+			image.setAttribute("role", "button");
+			image.setAttribute("aria-haspopup", "dialog");
+			if (label) image.setAttribute("aria-label", [label, image.alt || index + 1].join(" "));
+			image.addEventListener("keydown", event => {
+				if (event.key !== "Enter" && event.key !== " ") return;
+				event.preventDefault();
+				if (!event.repeat) image.click();
+			});
+		});
 	}
 
 	/**
@@ -88,16 +111,27 @@ export class FancyboxHandler {
 	 * 与委托绑定互不影响；未加载过模块时先按需加载。
 	 */
 	async showGallery(
-		items: { src: string; caption?: string }[],
+		items: GalleryPhoto[],
 		startIndex = 0,
+		triggerEl?: HTMLElement,
 	): Promise<void> {
+		if (!items[startIndex]?.src) return;
+		const request = ++this.openRequest;
 		if (!this.Fancybox) {
 			await this.loadFancybox();
 		}
+		if (request !== this.openRequest || triggerEl?.isConnected === false ||
+			!this.Fancybox || this.Fancybox.getInstance()) return;
 		const config = getDefaultFancyboxConfig();
-		this.Fancybox.show(items, {
-			...config,
-			Carousel: { ...config.Carousel, startIndex },
+		// An unbounded strip of full-resolution images is expensive for remote
+		// and private albums. Only use thumbnails when the feed supplies them.
+		const hasThumbnails = items.every(item => item.thumbSrc && item.thumbSrc !== item.src);
+		this.Fancybox.show(items.map(item => ({ ...item, type: "image" })), {
+			...config, startIndex, triggerEl,
+			Carousel: {
+				...config.Carousel, Lazyload: { preload: 1 },
+				Thumbs: hasThumbnails ? config.Carousel?.Thumbs : false,
+			},
 		});
 	}
 
@@ -105,10 +139,8 @@ export class FancyboxHandler {
 	 * 按需加载 Fancybox 模块和样式
 	 */
 	private async loadFancybox(): Promise<void> {
-		const mod = await import("@fancyapps/ui");
+		const mod = await this.loadModule();
 		this.Fancybox = mod.Fancybox;
-		await import("@fancyapps/ui/dist/fancybox/fancybox.css");
-		await import("../styles/fancybox-custom.css");
 	}
 
 	/**
@@ -165,16 +197,19 @@ export class FancyboxHandler {
 	 * 在页面切换前调用
 	 */
 	cleanup(): void {
+		this.generation++;
+		this.openRequest++;
+		this.initPromise = null;
+		this.initialized = false;
 		if (!this.Fancybox) {
 			return;
 		}
 
+		this.Fancybox.getInstance()?.destroy();
 		for (const selector of this.boundSelectors) {
 			this.Fancybox.unbind(selector);
 		}
 		this.boundSelectors = [];
-		// 解绑后允许下次 init 重新绑定；同时清除就绪契约，避免跨页假就绪
-		this.initPromise = null;
 		delete document.documentElement.dataset.fancyboxReady;
 	}
 
@@ -184,8 +219,6 @@ export class FancyboxHandler {
 	destroy(): void {
 		this.cleanup();
 		this.Fancybox = null;
-		this.initialized = false;
-		this.initPromise = null;
 	}
 
 	/**
@@ -205,6 +238,10 @@ let globalFancyboxHandler: FancyboxHandler | null = null;
 export function getFancyboxHandler(): FancyboxHandler {
 	if (!globalFancyboxHandler) {
 		globalFancyboxHandler = new FancyboxHandler();
+		if (typeof document !== "undefined") {
+			// Keep the current gallery usable during a slow or cancelled navigation.
+			document.addEventListener("swup:content:replace", cleanupFancybox);
+		}
 	}
 	return globalFancyboxHandler;
 }
@@ -230,8 +267,18 @@ export function cleanupFancybox(): void {
  * 以编程方式打开灯箱轮播（便捷函数）
  */
 export async function openFancyboxGallery(
-	items: { src: string; caption?: string }[],
+	items: GalleryPhoto[],
 	startIndex = 0,
+	triggerEl?: HTMLElement,
 ): Promise<void> {
-	await getFancyboxHandler().showGallery(items, startIndex);
+	try {
+		await getFancyboxHandler().showGallery(items, startIndex, triggerEl);
+	} catch (error) {
+		// Keep the original page intact if the optional viewer is unavailable.
+		console.error("Failed to load the image viewer", error);
+		const labels = document.querySelector<HTMLElement>("[data-asset-recovery]")?.dataset;
+		if (labels?.message && !document.getElementById("shirine-asset-notice")) {
+			showSnackbar(labels.message);
+		}
+	}
 }

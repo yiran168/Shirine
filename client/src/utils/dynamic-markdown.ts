@@ -1,11 +1,31 @@
 import MarkdownIt from "markdown-it";
 import sanitizeHtml from "sanitize-html";
+import { githubCardHtml, isGithubRepository } from "./github-card.mjs";
+
+declare const __SHIRINE_OWNER_IMAGES__: { width: number; src: string }[];
+const ownerImages = typeof __SHIRINE_OWNER_IMAGES__ === "undefined" ? [] : __SHIRINE_OWNER_IMAGES__;
 
 const md = new MarkdownIt({
 	html: true,
 	linkify: true,
 	typographer: true,
 });
+
+// Recognize a complete directive block only. Code fences and inline examples
+// are handled by Markdown itself and must never cause a request to GitHub.
+md.block.ruler.before("paragraph", "github_card", (state: any, start: number, _end: number, silent: boolean) => {
+	if (state.sCount[start] - state.blkIndent >= 4) return false;
+	const line = state.src.slice(state.bMarks[start] + state.tShift[start], state.eMarks[start]);
+	const repo = /^::github\{\s*repo\s*=\s*(["'])([^"']+)\1\s*\}\s*$/.exec(line)?.[2];
+	if (!isGithubRepository(repo)) return false;
+	if (silent) return true;
+	const token = state.push("github_card", "", 0);
+	token.map = [start, start + 1];
+	token.meta = repo;
+	state.line = start + 1;
+	return true;
+}, { alt: ["paragraph"] });
+md.renderer.rules.github_card = (tokens: any[], index: number) => githubCardHtml(tokens[index].meta, ownerImages) + "\n";
 
 md.renderer.rules.heading_open = (tokens: any[], idx: number, options: any, _env: any, self: any) => {
 	const nextToken = tokens[idx + 1];
@@ -124,7 +144,7 @@ export function renderDynamicMarkdown(content: string): string {
 		allowedAttributes: {
 			...sanitizeHtml.defaults.allowedAttributes,
 			"*": ["class", "id", "style", "title", "aria-*", "data-*"],
-			img: ["src", "alt", "width", "height", "loading"],
+			img: ["src", "alt", "width", "height", "loading", "hidden", { name: "referrerpolicy", values: ["no-referrer"] }],
 			iframe: [
 				"src",
 				"width",

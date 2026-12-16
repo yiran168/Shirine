@@ -111,21 +111,21 @@ const titleLabel =
 					aria-hidden="true"
 					title={encrypted ? `${pinnedLabel}, ${encryptedLabel}` : pinnedLabel}
 				>
-					<Icon name="material-symbols:keep-rounded" />
+					<Icon is:inline name="material-symbols:keep-rounded" />
 					{encrypted && (
 						<span class="m3-blog-postcard__pin-lock">
-							<Icon name="material-symbols:lock-rounded" />
+							<Icon is:inline name="material-symbols:lock-rounded" />
 						</span>
 					)}
 				</span>
 			)}
 			{encrypted && !pinned && (
 				<span class="m3-blog-postcard__encrypted" aria-hidden="true" title={encryptedLabel}>
-					<Icon name="material-symbols:lock-rounded" />
+					<Icon is:inline name="material-symbols:lock-rounded" />
 				</span>
 			)}
 			{title}
-			<Icon class="m3-blog-postcard__arrow" name="material-symbols:chevron-right-rounded" />
+			<Icon is:inline class="m3-blog-postcard__arrow" name="material-symbols:chevron-right-rounded" />
 		</a>
 		{published && (
 			<PostMeta
@@ -176,12 +176,12 @@ const titleLabel =
 			</picture>
 			<span class="m3-blog-postcard__cover-mask" aria-hidden="true"></span>
 			<span class="m3-blog-postcard__cover-arrow" aria-hidden="true">
-				<Icon name="material-symbols:chevron-right-rounded" />
+				<Icon is:inline name="material-symbols:chevron-right-rounded" />
 			</span>
 		</a>
 	) : (
 		<a class="m3-blog-postcard__enter" href={href} aria-label={title}>
-			<Icon name="material-symbols:chevron-right-rounded" />
+			<Icon is:inline name="material-symbols:chevron-right-rounded" />
 		</a>
 	)}
 </article>

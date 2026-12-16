@@ -15,7 +15,7 @@ import { musicConfig as staticMusicConfig, resolveMusicOptions } from "@/config/
  * 右下角悬浮控制流有机体：统领全站 FAB 导航项、响应式设备适配与 Swup 生命周期。
  * 评论按钮可跳转至原生讨论区或已配置的第三方评论区。
  */
-import { commentConfig, fabConfig, resolveCommentOptions } from "@/config";
+import { fabConfig } from "@/config";
 import { BANNER_HEIGHT } from "@/constants/constants";
 import type { SidebarPage } from "@/types/sidebarConfig";
 
@@ -41,8 +41,8 @@ const commentItem = enabledItems.find((i) => i.type === "comment");
 const homeItem = enabledItems.find((i) => i.type === "home");
 const topItem = enabledItems.find((i) => i.type === "top");
 
-const isCommentSystemEnabled = Boolean(hasComments || resolveCommentOptions(commentConfig));
-const isCommentActiveOnPage = isCommentSystemEnabled && (hasComments ?? false);
+// Swup keeps this toolbar when the visitor goes from the home page to a post.
+const isCommentActiveOnPage = hasComments ?? false;
 const isHomeItemVisible = homeItem
 	? isWidgetVisibleOnPage(homeItem.pages, page) &&
 		(!homeItem.onlySubPages || page !== "home")
@@ -83,13 +83,13 @@ const isHomeItemVisible = homeItem
 				size={fabConfig.size}
 				class={!isWidgetVisibleOnPage(tocItem.pages, page) ? "is-page-hidden" : ""}
 			>
-				<Icon name="material-symbols:format-list-bulleted-rounded" class="text-xl" />
+				<Icon is:inline name="material-symbols:format-list-bulleted-rounded" class="text-xl" />
 			</FloatingActionButton>
 		</div>
 	)}
 
 	<!-- 2. 直达评论区：仅当站点已启用评论系统时渲染 -->
-	{commentItem && isCommentSystemEnabled && (
+	{commentItem && (
 		<FloatingActionButton
 			id="fab-comment-btn"
 			type="comment"
@@ -101,7 +101,7 @@ const isHomeItemVisible = homeItem
 			class={(!isWidgetVisibleOnPage(commentItem.pages, page) || !isCommentActiveOnPage) ? "is-page-hidden" : ""}
 			onclick="window.__shirineFab?.scrollToComment()"
 		>
-			<Icon name="material-symbols:chat-bubble-outline-rounded" class="text-xl" />
+			<Icon is:inline name="material-symbols:chat-bubble-outline-rounded" class="text-xl" />
 		</FloatingActionButton>
 	)}
 
@@ -118,7 +118,7 @@ const isHomeItemVisible = homeItem
 			class={!isHomeItemVisible ? "is-page-hidden" : ""}
 			onclick="window.__shirineFab?.navigateToHome()"
 		>
-			<Icon name="material-symbols:home-outline-rounded" class="text-xl" />
+			<Icon is:inline name="material-symbols:home-outline-rounded" class="text-xl" />
 		</FloatingActionButton>
 	)}
 
@@ -142,7 +142,7 @@ const isHomeItemVisible = homeItem
 			class:list={["is-hidden", { "is-page-hidden": !isWidgetVisibleOnPage(topItem.pages, page) }]}
 			onclick="window.__shirineFab?.scrollToTop()"
 		>
-			<Icon name="material-symbols:keyboard-arrow-up-rounded" class="text-2xl" />
+			<Icon is:inline name="material-symbols:keyboard-arrow-up-rounded" class="text-2xl" />
 		</FloatingActionButton>
 	)}
 </aside>

@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { prepareMascotRenderer } from "./mascot-renderer.mjs";
 
 const assets = fileURLToPath(new URL("./public/assets/", import.meta.url));
 const avatar = "images/demo-avatar.webp";
@@ -11,6 +12,8 @@ const avatar = "images/demo-avatar.webp";
 // Pages serves .moc3 as an uncompressed binary. Keep the original available
 // for custom integrations and browsers without native gzip decompression.
 export function packagedMascot(enabled) {
+  const renderer = "/pio/l2d-widget.min.js";
+  const script = prepareMascotRenderer(readFileSync(new URL("./public" + renderer, import.meta.url), "utf8"));
   const source = readFileSync(new URL("./public/pio/models/NOIR/noir.moc3", import.meta.url));
   const digest = createHash("sha256").update(source).digest("hex");
   const src = `/pio/packed/noir.${digest}.bin`;
@@ -19,8 +22,16 @@ export function packagedMascot(enabled) {
     integration: {
       name: "shirine-packed-mascot",
       hooks: {
+        "astro:server:setup": ({ server }) => {
+          server.middlewares.use((req, res, next) => {
+            if (req.method !== "GET" || req.url?.split("?")[0] !== renderer) return next();
+            res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+            res.end(script);
+          });
+        },
         "astro:build:done": async ({ dir, logger }) => {
           if (!enabled) return;
+          await writeFile(join(fileURLToPath(dir), renderer), script);
           const target = join(fileURLToPath(dir), src);
           const data = gzipSync(source, { level: 9 });
           await mkdir(dirname(target), { recursive: true });

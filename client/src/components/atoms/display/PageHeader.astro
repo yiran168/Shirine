@@ -22,7 +22,7 @@ const { title, subtitle = "", icon, class: className } = Astro.props;
 	<div class="page-header__title-row">
 		{icon && (
 			<span class="page-header__icon" aria-hidden="true">
-				<Icon name={icon} />
+				<Icon is:inline name={icon} />
 			</span>
 		)}
 		<h1 class="page-header__title">{title}</h1>

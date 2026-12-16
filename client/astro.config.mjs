@@ -26,7 +26,7 @@ import iconManifest from "./src/generated/icon-manifest.json" with {
 import iconCollections from "./src/generated/local-icon-collections.json" with {
 	type: "json",
 };
-import { siteMarkdownProcessor } from "./src/utils/markdown-processor.mjs";
+import { createSiteMarkdownProcessor } from "./src/utils/markdown-processor.mjs";
 
 // Iconify adds the parent of every requested alias to the bundle automatically.
 // Request it once, keeping both names available for SSR and the browser.
@@ -255,7 +255,7 @@ export default defineConfig({
 	],
 	markdown: {
 		syntaxHighlight: false,
-		processor: siteMarkdownProcessor,
+		processor: createSiteMarkdownProcessor(ownerImages.manifest),
 	},
 	vite: {
 		// Astro check and the dev server use different Vite options. Keep

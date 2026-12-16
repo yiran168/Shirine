@@ -12,6 +12,14 @@ export type FancyboxConfig = Partial<FancyboxOptions>;
 export const getDefaultFancyboxConfig = (): FancyboxConfig => ({
 	Carousel: {
 		infinite: true,
+		// Captions come from album metadata and Markdown. Treat them as text
+		// even though Fancybox accepts HTML strings by default.
+		formatCaption: (_carousel, slide) => {
+			if (!slide.caption) return "";
+			const text = document.createElement("span");
+			text.textContent = typeof slide.caption === "string" ? slide.caption : slide.caption.textContent;
+			return text;
+		},
 		Lazyload: { preload: 3 },
 		Thumbs: { showOnStart: true },
 		Toolbar: {
@@ -51,7 +59,7 @@ export const getDefaultFancyboxConfig = (): FancyboxConfig => ({
 // Fancybox 选择器
 export const FANCYBOX_SELECTORS = {
 	// 文章正文图片和封面图（排除画廊内图片，避免被整篇轮播组重复捕获）
-	articleImages: ".custom-md img:not(.image-grid img), #post-cover img",
+	articleImages: ":is(.custom-md, .custom-md-content, #post-cover) img:not(.image-grid img, a[href] img, button img, [data-github-avatar], [data-fancybox], [data-fancybox] img)",
 
 	// 画廊网格内带独立分组 ID 的链接（按 data-fancybox 值分组轮播）
 	imageGrids: ".image-grid [data-fancybox]",

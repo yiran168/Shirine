@@ -98,7 +98,7 @@ export const siteRemarkPlugins = [
 /**
  * 站点统一 Rehype 插件链（单一事实来源）
  */
-export const siteRehypePlugins = [
+const createRehypePlugins = (ownerImages) => [
 	rehypeKatex,
 	rehypeSlug,
 	rehypeCollapseGroups,
@@ -128,7 +128,7 @@ export const siteRehypePlugins = [
 					),
 				"code-tree": CodeTreeComponent,
 				steps: StepsComponent,
-				github: GithubCardComponent,
+				github: (properties, children) => GithubCardComponent(properties, children, ownerImages),
 				grid: ImageGridComponent,
 				note: (x, y) => AdmonitionComponent(x, y, "note"),
 				info: (x, y) => AdmonitionComponent(x, y, "info"),
@@ -182,7 +182,12 @@ export const siteRehypePlugins = [
  * （如动态页正文 → HTML 字符串）共用同一条 remark/rehype 插件链，
  * 避免两处配置漂移。
  */
-export const siteMarkdownProcessor = unified({
-	remarkPlugins: siteRemarkPlugins,
-	rehypePlugins: siteRehypePlugins,
-});
+export function createSiteMarkdownProcessor(ownerImages = []) {
+	return unified({
+		remarkPlugins: siteRemarkPlugins,
+		rehypePlugins: createRehypePlugins(ownerImages),
+	});
+}
+export const siteMarkdownProcessor = createSiteMarkdownProcessor(
+	typeof __SHIRINE_OWNER_IMAGES__ === "undefined" ? [] : __SHIRINE_OWNER_IMAGES__,
+);

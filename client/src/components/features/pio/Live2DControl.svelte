@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { configApi } from "../../../services/api";
-  import { clampMascotPosition } from "../../../utils/mascot-position";
-  import { mascotRootMargin, observeMascotOverlap } from "@utils/mascot-avoidance";
+  import { clampMascotPosition, guestMascotPosition, guestMascotScale, mascotToolbarTop, scaledMascotBounds } from "@utils/mascot-position";
+  import { keepReadingClear, keepTappable, mascotRootMargin, observeMascotOverlap } from "@utils/mascot-avoidance";
+  import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
   import { isMascotEnabled, readMascotVisibility, saveMascotVisibility } from "../../../utils/mascot-visibility";
   import type { PublicSystemConfig } from "../../../utils/system-config";
 
@@ -10,21 +11,27 @@
   // The inline bootstrap starts the frame before hydration if this tab wants it.
   const packed = __SHIRINE_PACKED_MASCOT__;
   const host = "/pio/live2d-host.html" + (packed ? "#" + packed : "");
-  let mounted = false;
+  const builtIn = "/pio/models/NOIR/noir.model3.json";
+  let mounted = $state(false);
   let enabled = $state(isMascotEnabled(initialConfig, mode));
   let visible = $state(true);
   let started = $state(isMascotEnabled(initialConfig, mode));
   let loaded = $state(false);
   let failed = $state(false);
   let frame: HTMLIFrameElement | undefined = $state();
-  let model = $state(initialConfig?.live2dModel || "/pio/models/NOIR/noir.model3.json");
+  let model = $state(initialConfig?.live2dModel || builtIn);
+  let previewFailed = $state(false);
+  const preview = $derived(mounted && visible && model === builtIn && !previewFailed && !failed && !loaded);
   let lang = $state("zh_CN");
   let quotes: string[] = [];
-  let height = $state(400);
-  let bounds = $state({ x: 60, y: 150, width: 160, height: 210 });
+  let height = $state(360);
+  // The preview was rendered from the built-in model on the same 280 × 360 canvas.
+  let measured = $state({ x: 68, y: 138, width: 156, height: 156 });
   let x = $state(0);
   let y = $state(44);
   let viewport = $state({ width: 1280, height: 800 });
+  const scale = $derived(mode === "admin" ? 1 : guestMascotScale(viewport));
+  const bounds = $derived(scaledMascotBounds(measured, scale));
   let speech = $state("");
   let speechVisible = $state(false);
   let speechHeight = $state(52);
@@ -32,16 +39,21 @@
   let stopDrag = () => {};
   let dragging = $state(false);
   let overlapping = $state(false);
+  let summoned = $state(false);
+  let summonTimer: ReturnType<typeof setTimeout>;
+  const yielding = $derived(overlapping && !summoned && !dragging);
+  const shown = $derived(visible && !yielding);
   const width = 280;
   const positionKey = $derived(mode === "admin" ? "shirine_live2d_admin_pos" : "shirine_live2d_pos");
   let manuallyPositioned = false;
   // Keep the character above page content, below navigation and account dialogs.
   const layer = $derived(mode === "admin" ? 25 : 45);
   const characterTop = $derived(viewport.height - y - height + bounds.y);
+  const actionsTop = $derived(mascotToolbarTop(characterTop, bounds.height, viewport.height) - characterTop + bounds.y);
   const actionsLeft = $derived(x + bounds.x + bounds.width + 50 <= viewport.width
     ? bounds.x + bounds.width : bounds.x - 50);
   $effect(() => {
-    if (!enabled || !visible || !loaded || dragging) return;
+    if (!enabled || !visible || (!loaded && !preview) || dragging) return;
     const margin = mascotRootMargin({ ...bounds, x: x + bounds.x, y: characterTop }, x + actionsLeft, viewport);
     return observeMascotOverlap(margin, value => { overlapping = value; });
   });
@@ -78,27 +90,47 @@
   function clampPosition() {
     viewport = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
     // Wait for the model's measured silhouette before clamping a restored position.
-    if (!loaded) return;
-    if (mode === "admin" && !manuallyPositioned) {
+    if (!loaded && model !== builtIn) return;
+    if (!manuallyPositioned && mode === "admin") {
       // A left-aligned character covers the dashboard's last navigation items.
       x = viewport.width - bounds.x - bounds.width - 18;
       y = bounds.y + bounds.height - height + 12;
+    } else if (!manuallyPositioned) {
+      const contentTop = document.getElementById("main-layout")?.offsetTop ?? 0;
+      const gutter = document.getElementById("main-grid")?.getBoundingClientRect().left ?? 0;
+      ({ x, y } = guestMascotPosition(bounds, height, viewport, contentTop, gutter));
     }
     ({ x, y } = clampMascotPosition({ x, y }, bounds, height, viewport));
   }
   function persist() {
     saveMascotVisibility(mode, visible);
   }
+  function endSummon() {
+    clearTimeout(summonTimer);
+    summoned = false;
+  }
+  // A long article may fill the entire screen. The corner button must still
+  // let the visitor reach the character and drag it somewhere else.
+  function summon() {
+    endSummon();
+    summoned = true;
+    summonTimer = setTimeout(endSummon, 8000);
+  }
   async function toggle() {
+    if (visible && yielding) {
+      summon();
+      return;
+    }
     if (failed) {
       failed = false; loaded = false; visible = true; started = true;
       await tick(); init(true);
     } else {
       visible = !visible;
       if (visible) {
+        summon();
         started = true; await tick();
         if (loaded) send("l2d-wake"); else init();
-      }
+      } else endSummon();
     }
     persist();
   }
@@ -109,6 +141,11 @@
   }
   function savePosition() {
     try { localStorage.setItem(positionKey, JSON.stringify({ x, y })); } catch {}
+  }
+  function modelPoint(clientX: number, clientY: number) {
+    const rect = frame?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    return { x: (clientX - rect.left) * width / rect.width, y: (clientY - rect.top) * height / rect.height };
   }
   function drag(event: PointerEvent) {
     if (event.button !== 0) return;
@@ -131,8 +168,8 @@
       if (e.pointerId !== event.pointerId) return;
       stopDrag();
       if (moved) savePosition(); else if (e.type === "pointerup") {
-        const rect = frame?.getBoundingClientRect();
-        if (rect) send("l2d-tap", { x: e.clientX - rect.left, y: e.clientY - rect.top });
+        const point = modelPoint(e.clientX, e.clientY);
+        if (point) send("l2d-tap", point);
         talk();
       }
     };
@@ -161,11 +198,40 @@
       if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) { manuallyPositioned = true; x = pos.x; y = pos.y; }
     } catch {}
     lang = (document.documentElement.dataset.uiLang || document.documentElement.lang).replace("-", "_");
+    // These controls persist outside Swup's content container. Observe only the
+    // actual targets so a tall sidebar never hides the character permanently.
+    const controls = mode === "guest"
+      ? Array.from(document.querySelectorAll<HTMLElement>("[data-mascot-avoid]"), keepTappable)
+      : [];
+    const column = mode === "guest" ? document.getElementById("main-content-column") : null;
+    const reading = column && keepReadingClear(column);
+    const layout = mode === "guest" ? document.getElementById("main-layout") : null;
+    let placementFrame = 0;
+    const reposition = () => {
+      if (!layout || placementFrame || manuallyPositioned) return;
+      placementFrame = requestAnimationFrame(() => {
+        placementFrame = 0;
+        if (!manuallyPositioned) clampPosition();
+      });
+    };
+    const layoutReady = (event: TransitionEvent) => {
+      if (event.target === layout && event.propertyName === "top") reposition();
+    };
+    layout?.addEventListener("transitionend", layoutReady);
+    document.addEventListener("swup:page:view", reposition);
+    document.addEventListener("swup:content:replace", endSummon);
+    window.addEventListener(WALLPAPER_MODE_CHANGE_EVENT, reposition);
     clampPosition();
     const applyConfig = async (conf: PublicSystemConfig) => {
       if (!alive) return;
       enabled = isMascotEnabled(conf, mode);
-      model = conf.live2dModel || model;
+      const next = conf.live2dModel || builtIn;
+      if (model !== next || !enabled) {
+        loaded = false;
+        failed = false;
+        previewFailed = false;
+        model = next;
+      }
       const configuredQuotes = conf.live2dQuotes;
       // Hydrated props may be Svelte proxies; postMessage needs a plain array.
       quotes = Array.isArray(configuredQuotes) ? Array.from(configuredQuotes, String) : typeof configuredQuotes === "string" ? configuredQuotes.split("\n").filter(Boolean) : [];
@@ -184,8 +250,8 @@
       if (pointerFrame) return;
       pointerFrame = requestAnimationFrame(() => {
         pointerFrame = 0;
-        const rect = frame?.getBoundingClientRect();
-        if (rect && visible) send("l2d-pointer", { x: pointerX - rect.left, y: pointerY - rect.top });
+        const point = modelPoint(pointerX, pointerY);
+        if (point && visible) send("l2d-pointer", point);
       });
     };
     const pointerExit = () => { cancelAnimationFrame(pointerFrame); pointerFrame = 0; send("l2d-pointer", { exit: true }); };
@@ -194,7 +260,7 @@
       if (e.data?.type === "l2d-ready") init();
       if (e.data?.type === "l2d-bounds") {
         const b = e.data.bounds;
-        if ([b?.x, b?.y, b?.width, b?.height].every(Number.isFinite) && b.width > 0 && b.height > 0) { bounds = b; clampPosition(); }
+        if ([b?.x, b?.y, b?.width, b?.height].every(Number.isFinite) && b.width > 0 && b.height > 0) { measured = b; clampPosition(); }
       }
       if (e.data?.type === "l2d-loaded") { loaded = true; failed = false; height = Math.min(600, Number(e.data.contentHeight) || 400); clampPosition(); }
       if (e.data?.type === "l2d-speech" && typeof e.data.text === "string") {
@@ -221,7 +287,15 @@
       alive = false;
       stopDrag();
       clearTimeout(speechTimer);
+      endSummon();
+      reading?.destroy();
+      document.removeEventListener("swup:content:replace", endSummon);
       cancelAnimationFrame(pointerFrame);
+      cancelAnimationFrame(placementFrame);
+      layout?.removeEventListener("transitionend", layoutReady);
+      document.removeEventListener("swup:page:view", reposition);
+      window.removeEventListener(WALLPAPER_MODE_CHANGE_EVENT, reposition);
+      for (const control of controls) control.destroy();
       window.removeEventListener("pointermove", pointer);
       document.documentElement.removeEventListener("pointerleave", pointerExit);
       window.removeEventListener("blur", pointerExit);
@@ -235,29 +309,35 @@
 
 {#if enabled}
   <button type="button" class="mascot-toggle" onclick={toggle} style:z-index={layer + 1}
-    aria-expanded={visible} aria-controls="shirine-mascot" aria-label={failed ? labels.retry : visible ? labels.hide : labels.show}
-    title={failed ? labels.retry : visible ? labels.hide : labels.show}>
+    aria-expanded={shown} aria-controls="shirine-mascot" aria-label={failed ? labels.retry : shown ? labels.hide : labels.show}
+    title={failed ? labels.retry : shown ? labels.hide : labels.show}>
     <span aria-hidden="true">✦</span>
   </button>
   {#if started}
-    <div id="shirine-mascot" class="mascot" class:mascot-hidden={!visible} class:yielding={overlapping}
-      inert={overlapping || !visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
-      <iframe bind:this={frame} data-mascot-src={host} loading="eager" onload={() => init()} title="Shirine Live2D" tabindex="-1"
+    <div id="shirine-mascot" class="mascot" class:mascot-hidden={!visible} class:yielding={yielding}
+      inert={!shown} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!shown}>
+      <iframe bind:this={frame} data-mascot-src={host} data-packed={model === builtIn ? packed : undefined} loading="eager" onload={() => init()} title="Shirine Live2D" tabindex="-1"
+        style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"}
         style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>
-      {#if !loaded}<p role="status">{failed ? labels.retry : labels.loading}</p>{/if}
+      {#if preview}
+        <img class="mascot-preview" src="/pio/models/NOIR/noir-preview.webp" alt={labels.loading}
+          width="280" height="360" onerror={() => { previewFailed = true; }}
+          style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"} />
+      {:else if !loaded}
+        <p role="status">{failed ? labels.retry : labels.loading}</p>
+      {/if}
       {#if loaded}
         <div class="mascot-body" role="img" aria-label={labels.move} title={labels.move}
           tabindex={visible ? 0 : -1} onpointerdown={drag} onkeydown={moveWithKeyboard}
           style:left={bounds.x + "px"} style:top={bounds.y + "px"} style:width={bounds.width + "px"} style:height={bounds.height + "px"}></div>
-        <div class="mascot-actions" style:left={actionsLeft + "px"}
-          style:top={Math.max(bounds.y, Math.min(bounds.y + bounds.height / 2 - 66, viewport.height - 132 - (viewport.height - y - height))) + "px"}>
+        <div class="mascot-actions" style:left={actionsLeft + "px"} style:top={actionsTop + "px"}>
           <button type="button" class="m3-state-layer" tabindex={visible ? 0 : -1} onclick={talk} aria-label={labels.talk} title={labels.talk}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8l-5 4V4a1 1 0 0 1 1-1Z" /></svg></button>
           <button type="button" class="m3-state-layer" tabindex={visible ? 0 : -1} onclick={scrollToTop} aria-label={labels.top} title={labels.top}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14M12 20V8m-6 6 6-6 6 6" /></svg></button>
           <button type="button" class="m3-state-layer" tabindex={visible ? 0 : -1} onclick={toggle} aria-label={labels.hide} title={labels.hide}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
         </div>
       {/if}
     </div>
-    {#if speech && visible && loaded && !overlapping}
+    {#if speech && shown && loaded}
       <div class="mascot-speech" class:speech-visible={speechVisible} role="status"
         style:z-index={layer + 1}
         bind:clientHeight={speechHeight} style:left={speechLeft + "px"} style:top={speechTop + "px"} style:width={speechWidth + "px"}>{speech}</div>
@@ -276,6 +356,7 @@
   .mascot.yielding :is(.mascot-body, .mascot-actions) { pointer-events: none; }
   .mascot.yielding .mascot-actions { visibility: hidden; opacity: 0; }
   iframe { border: 0; display: block; pointer-events: none; }
+  .mascot-preview { position: absolute; inset: 0; width: 280px; height: 360px; max-width: none; pointer-events: none; }
   p { position: absolute; bottom: 10px; padding: 8px; border-radius: 12px; background: var(--surface-container-high); color: var(--on-surface); font-size: 12px; }
   .mascot-body { position: absolute; pointer-events: auto; touch-action: none; cursor: grab; border: 0; outline: none !important; box-shadow: none !important; }
   .mascot-body:active { cursor: grabbing; }

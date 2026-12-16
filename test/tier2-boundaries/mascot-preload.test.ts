@@ -7,6 +7,7 @@ import { gzipSync } from "node:zlib";
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
 const loader = host.match(/<script>([\s\S]*?)<\/script>/)![1];
+const hintsScript = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
 const bootstrap = preload.match(/<script is:inline data-mascot-mode=\{mode\}>([\s\S]*?)<\/script>/)![1];
 const origin = "https://shirine.example";
 const original = "/pio/models/NOIR/noir.moc3";
@@ -65,31 +66,48 @@ test("custom models, unsupported browsers and explicit fetch options use the ren
   }
 });
 
-function start(mode: "guest" | "admin", dismissed: string, supported = true) {
+function start(mode: "guest" | "admin", dismissed: string) {
   let inserted = false;
-  const model = { dataset: { packed }, href: original };
   const frame = { dataset: { mascotSrc: "/pio/live2d-host.html#" + packed }, src: "", hasAttribute: () => false };
   const hints = {
     matches: () => true,
-    content: { querySelector: () => model },
+    content: {},
     replaceWith: () => { inserted = true; },
   };
   runInNewContext(bootstrap, {
-    crypto, DecompressionStream: supported ? DecompressionStream : undefined,
     document: {
       querySelector: () => frame,
       currentScript: { previousElementSibling: hints, dataset: { mascotMode: mode } },
     },
     sessionStorage: { getItem: (key: string) => key === "shirine_mascot_visible_" + dismissed ? "false" : null },
   });
-  return { inserted, src: frame.src, hint: model.href };
+  return { inserted, src: frame.src };
 }
 
 test("the inactive surface does not preload and does not suppress the other surface", () => {
   for (const surface of ["guest", "admin"] as const) {
     const other = surface === "guest" ? "admin" : "guest";
-    expect(start(surface, surface)).toEqual({ inserted: false, src: "", hint: original });
-    expect(start(surface, other)).toEqual({ inserted: true, src: "/pio/live2d-host.html#" + packed, hint: packed });
-    expect(start(surface, other, false).hint).toBe(original);
+    expect(start(surface, surface)).toEqual({ inserted: false, src: "" });
+    expect(start(surface, other)).toEqual({ inserted: true, src: "/pio/live2d-host.html#" + packed });
+  }
+});
+
+test("the model frame alone preloads its assets and skips all default resources on custom models", () => {
+  expect(preload).toContain("noir-preview.webp");
+  expect(preload).not.toContain("l2d-widget.min.js");
+  expect(preload).not.toContain("texture_00.webp");
+  for (const builtIn of [true, false]) for (const supported of [true, false]) {
+    const hints: { href: string; as: string }[] = [];
+    runInNewContext(hintsScript, {
+      window: { frameElement: { hasAttribute: () => builtIn, dataset: { packed } } },
+      crypto, location: { hash: "#" + packed },
+      DecompressionStream: supported ? DecompressionStream : undefined,
+      document: { createElement: () => ({}), head: { append: (link: any) => hints.push(link) } },
+    });
+    expect(hints).toHaveLength(builtIn ? 4 : 0);
+    if (builtIn) {
+      expect(hints.filter(item => item.as === "image")).toHaveLength(1);
+      expect(hints.map(item => item.href)).toContain(supported ? packed : original);
+    }
   }
 });

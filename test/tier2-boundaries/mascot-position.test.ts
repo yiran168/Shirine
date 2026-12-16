@@ -1,5 +1,56 @@
 import { expect, test } from "bun:test";
-import { clampMascotPosition } from "../../client/src/utils/mascot-position";
+import { clampMascotPosition, guestMascotPosition, guestMascotScale, mascotToolbarTop, scaledMascotBounds, toolbarHeight } from "../../client/src/utils/mascot-position";
+import { mascotRootMargin } from "../../client/src/utils/mascot-avoidance";
+
+const model = { x: 66, y: 138, width: 158, height: 156 };
+
+test("first visit leaves the profile, categories and first post clickable, even with the toolbar open", () => {
+  for (const [width, height, contentTop] of [
+    [1425, 960, 608], [1351, 768, 483], [1009, 768, 483], [375, 844, 577], [305, 568, 384],
+  ]) {
+    const view = { width, height };
+    const bounds = scaledMascotBounds(model, guestMascotScale(view));
+    const pos = guestMascotPosition(bounds, 360, view, contentTop, 0);
+    const left = pos.x + bounds.x;
+    const top = height - pos.y - 360 + bounds.y;
+    expect(left).toBeCloseTo(12);
+    expect(left + bounds.width + 50).toBeLessThan(width);
+    expect(top + bounds.height).toBeCloseTo(contentTop - 12);
+    const buttons = mascotToolbarTop(top, bounds.height, height);
+    expect(buttons).toBeGreaterThan(65);
+    expect(buttons + 3 * 44).toBeLessThanOrEqual(contentTop - 10);
+    const margin = mascotRootMargin({ ...bounds, x: left, y: top }, left + bounds.width, view);
+    const [above,,below] = margin.split(" ").map(s => -parseInt(s));
+    expect(above).toBeLessThan(Math.min(top, buttons));
+    expect(height - below).toBeLessThan(contentTop);
+  }
+});
+
+test("a wide gutter or a compact page uses the bottom corner and leaves the toggle clear", () => {
+  for (const [width, height, contentTop, gutter] of [[2310, 1024, 645, 387], [375, 812, 77, 0], [553, 320, 0, 0]]) {
+    const view = { width, height };
+    const b = scaledMascotBounds(model, guestMascotScale(view));
+    const p = guestMascotPosition(b, 360, view, contentTop, gutter);
+    expect(p.x + b.x).toBeCloseTo(12);
+    expect(360 + p.y - b.y - b.height).toBeCloseTo(52);
+    expect(mascotToolbarTop(height - 52 - b.height, b.height, height) + toolbarHeight).toBeLessThanOrEqual(height - 52);
+  }
+});
+
+test("scaling keeps the saved centre and the full-size toolbar inside the viewport at every corner", () => {
+  const view = { width: 320, height: 568 };
+  const b = scaledMascotBounds(model, guestMascotScale(view));
+  expect(b.width).toBeLessThan(110);
+  expect(b.x + b.width / 2).toBeCloseTo(model.x + model.width / 2);
+  expect(b.y + b.height / 2).toBeCloseTo(model.y + model.height / 2);
+  for (const x of [-500, 500]) for (const y of [-900, 900]) {
+    const p = clampMascotPosition({ x, y }, b, 360, view);
+    const top = view.height - p.y - 360 + b.y;
+    expect(p.x + b.x).toBeCloseTo(x < 0 ? 0 : view.width - b.width);
+    expect(top).toBeCloseTo(y > 0 ? 0 : view.height - b.height);
+    expect(mascotToolbarTop(top, b.height, view.height)).toBeCloseTo(y > 0 ? 0 : view.height - 132);
+  }
+});
 
 test("transparent Live2D padding does not prevent reaching any viewport corner", () => {
   const bounds = { x: 68, y: 138, width: 156, height: 156 };
