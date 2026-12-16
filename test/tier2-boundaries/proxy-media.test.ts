@@ -115,6 +115,28 @@ test("repeated markdown media and prefix-sharing keys sign and save without leak
   expect(canonicalizeMediaInput(result).content).toBe(content.replace(base, "/api/blob"));
 });
 
+test("local media rewrites leave unrelated URLs and non-media fields intact", async () => {
+  const origins = ["https://blog.example.org"];
+  const signed = await signedMediaUrl("folder/name (1).webp", env.env);
+  const local = origins[0] + signed.replace("&", "&amp;");
+  const other = [
+    "https://other.example.org" + signed, "https://blog.example.org:8080" + signed,
+    "//cdn.example.org" + signed, "https://blog.example.org/pages" + signed,
+    "https://blog.example.org/search?next=" + signed,
+  ];
+  const saved = canonicalizeMediaInput({
+    content: `![photo](${local})`, photos: [local, ...other], nickname: local, password: local,
+  }, origins);
+  const clean = signed.split("?")[0];
+  expect(saved).toEqual({
+    content: `![photo](${clean})`, photos: [clean, ...other], nickname: local, password: local,
+  });
+  const view = await protectMediaUrls({ photos: saved.photos, password: local }, [], env.env, false, origins) as any;
+  expect(view.photos[0]).toStartWith(clean + "?expires=");
+  expect(view.photos.slice(1)).toEqual(other);
+  expect(view.password).toBe(local);
+});
+
 test("only a signed same-origin media refresh succeeds and malformed requests fail safely", async () => {
   const link = await signedMediaUrl("图片/one #1?.webp", env.env);
   const refresh = (url: string, site = "same-origin") => env.requestJson("/api/media/refresh?url=" + encodeURIComponent(url), {
@@ -162,6 +184,52 @@ test("private managed and custom legacy R2 URLs both get same-origin links and A
   }
   const guestConfig = JSON.stringify((await env.requestJson("/api/config/site")).data);
   for (const base of origins) expect(guestConfig).not.toContain(base);
+});
+
+test("published absolute media links keep working after a pasted signature expires", async () => {
+  env.env.PUBLIC_R2_URL = "";
+  env.env.ALLOWED_ORIGINS = "https://blog.example.org, https://old.example.org";
+  const key = "uploads/海 #1?.webp";
+  const path = (await signedMediaUrl(key, env.env)).split("?")[0];
+  const old = "?expires=1&signature=" + "a".repeat(64);
+  const external = "https://outside.example.org" + path + old;
+  const other = "https://blog.example.org/article?next=" + path + old;
+  const post = await env.createPost({
+    image: "http://localhost" + path + old,
+    content: `![one](https://blog.example.org${path}${old}) ![two](https://old.example.org${path.replace("/api/", "/api/upload/")}) ![remote](${external}) [link](${other})`,
+  });
+  await env.storage.put(key, new Uint8Array([1, 2, 3]));
+  const { data } = (await env.requestJson("/api/posts/" + post.slug)).data;
+  expect(data.image).toStartWith(path + "?expires=");
+  expect(await verifyMediaSignature(key, new URL(data.image, "http://localhost"), env.env)).toBe(true);
+  expect(data.content).toBe(`![one](${data.image}) ![two](${data.image}) ![remote](${external}) [link](${other})`);
+  expect((await env.request(data.image)).status).toBe(200);
+});
+
+test("pasted comment images store local paths, preserve external URLs and retain album permissions", async () => {
+  env.env.PUBLIC_R2_URL = "";
+  env.env.ALLOWED_ORIGINS = "https://blog.example.org";
+  const post = await env.createPost({ image: "/api/blob/public.webp" });
+  await env.createAlbum({ permissionType: "login_required", photos: [{ url: "/api/blob/private.webp" }] });
+  for (const key of ["public.webp", "private.webp"]) await env.storage.put(key, new Uint8Array([1]));
+  const old = "?expires=1&signature=" + "b".repeat(64);
+  const external = "https://outside.example.org/api/blob/external.webp" + old;
+  const images = ["https://blog.example.org/api/blob/public.webp" + old,
+    "https://blog.example.org/api/upload/blob/private.webp" + old, external];
+  const thread = "/api/discussions/post:" + post.id;
+  const saved = await env.requestJson(thread, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Reader", content: "Pictures", images }),
+  });
+  expect(saved.status).toBe(201);
+  const row = await env.d1.prepare("SELECT images FROM discussion_comments WHERE id=?").bind(saved.data.id).first();
+  expect(JSON.parse(String(row?.images))).toEqual(["/api/blob/public.webp", "/api/blob/private.webp", external]);
+  const [visible, restricted, remote] = (await env.requestJson(thread)).data.data[0].images;
+  expect(remote).toBe(external);
+  expect((await env.request(visible)).status).toBe(200);
+  expect((await env.request(restricted)).status).toBe(401);
+  const user = await env.createUser();
+  expect((await env.request(restricted, { headers: { Cookie: user.cookie } })).status).toBe(200);
 });
 
 test("server faults return a safe message without database values", async () => {

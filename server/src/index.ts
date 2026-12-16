@@ -19,7 +19,7 @@ import { configRouter } from "./routes/config";
 import { adminRouter } from "./routes/admin";
 import { uploadRouter } from "./routes/upload";
 import { mediaOrigins } from "./core/r2-config";
-import { protectMediaUrls, canonicalizeMediaInput, verifyMediaSignature, signedMediaUrl } from "./core/media-access";
+import { protectMediaUrls, canonicalizeMediaInput, mediaProxyOrigins, verifyMediaSignature, signedMediaUrl } from "./core/media-access";
 import { musicRouter } from "./routes/music";
 import { discussionsRouter } from "./routes/discussions";
 import { storageRouter } from "./routes/storage";
@@ -104,7 +104,7 @@ app.use("/api/*", async (c, next) => {
 app.use("/api/*", async (c, next) => {
   if (["POST", "PUT", "PATCH"].includes(c.req.method) && c.req.header("Content-Type")?.includes("application/json")) {
     const readJson = c.req.json.bind(c.req);
-    c.req.json = async () => canonicalizeMediaInput(await readJson());
+    c.req.json = async () => canonicalizeMediaInput(await readJson(), mediaProxyOrigins(c.env, c.req.url));
   }
   await next();
   // An uploaded JSON file is an opaque stream. Rewriting it could both corrupt
@@ -122,7 +122,7 @@ app.use("/api/*", async (c, next) => {
   let data: unknown = JSON.parse(body);
   if (filterMembers) data = filterPostPayload(data, Boolean(user));
   if (signMedia) {
-    data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, admin);
+    data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, admin, mediaProxyOrigins(c.env, c.req.url));
   }
   const headers = new Headers(c.res.headers);
   headers.delete("Content-Length");

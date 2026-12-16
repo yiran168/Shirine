@@ -7,7 +7,7 @@ Shirine 使用 Astro 7 和 Svelte 5 渲染页面，由 Cloudflare Pages 提供�
 | 你想做什么 | 对应指南 |
 | --- | --- |
 | 第一次部署 | [部署步骤](./deploy) · [环境变量](../env) |
-| 更新已有博客 | [升级与迁移](./migration) |
+| 更新已有博客 | [更新日志](./changelog) · [升级与迁移](./migration) |
 | 在电脑上试用 | [本地开发](./development) · [测试](./testing) |
 | 发文章、动态和相册 | [管理后台](./admin) · [阅读权限与积分](./permissions) |
 | 选择上传位置或管理评论 | [评论、登录专属片段和多存储桶](./comments-storage) |

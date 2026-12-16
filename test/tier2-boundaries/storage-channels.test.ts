@@ -240,8 +240,18 @@ test("S3 uploads, catalog, private proxy reads and deletes preserve R2 compatibi
   const before = calls.length;
   expect((await env.request(result.data.url)).status).toBe(403);
   expect(calls.length).toBe(before);
-  await env.createPost({ content: `![photo](${result.data.url})` });
-  expect((await env.request(result.data.url)).status).toBe(200);
+  // Paste the full library URL into a real post, then read it from a second site origin.
+  const local = "/api/blob/" + result.data.key;
+  const published = await env.requestJson("https://blog.example.org/api/posts", write({
+    title: "Photo from S3", slug: "photo-from-s3", content: `![photo](https://blog.example.org${result.data.url})`,
+  }, admin.cookie, "POST"));
+  expect(published.status).toBe(201);
+  const stored = await env.d1.prepare("SELECT content FROM posts WHERE id=?").bind(published.data.data.id).first();
+  expect(stored?.content).toBe(`![photo](${local})`);
+  const page = await env.requestJson("https://another.example.org/api/posts/slug/photo-from-s3");
+  const url = page.data.data.content.match(/^!\[photo\]\(([^)]+)\)$/)?.[1];
+  expect(url).toStartWith(local + "?expires=");
+  expect((await env.request(url)).status).toBe(200);
   await env.storage.put("uploads/old.png", png, { httpMetadata: { contentType: "image/png" } });
   expect(
     (await env.requestMedia("/api/blob/uploads/old.png", { headers: { Cookie: admin.cookie } })).status,

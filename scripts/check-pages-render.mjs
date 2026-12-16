@@ -18,9 +18,11 @@ const packed = "/pio/packed/" + archives[0];
 const blocked = { type: "fetcher", handler: () => new Response(null, { status: 404 }) };
 let enabled = true;
 const calls = new Map();
+const contentOrigins = new Set();
 
 function api(request) {
-  const path = new URL(request.url).pathname;
+  const { pathname: path, origin } = new URL(request.url);
+  if (path.startsWith("/api/posts/slug/") || path === "/api/albums/qa") contentOrigins.add(origin);
   calls.set(path, (calls.get(path) || 0) + 1);
   if (request.method !== "GET") return new Response(null, { status: 405 });
   if (path === "/api/qa-stream") {
@@ -195,6 +197,12 @@ try {
     assert.equal(html.includes("discussion-album:42"), member, "discussion must follow album access");
   }
   console.log("Member and guest album permissions verified");
+  assert.deepEqual([...contentOrigins], ["https://shirine.example"], "SSR must recognize copied same-site media URLs");
+  contentOrigins.clear();
+  const alternate = await runtime.dispatchFetch("https://alternate.example/posts/qa-enabled/");
+  assert.equal(alternate.status, 200);
+  assert.deepEqual([...contentOrigins], ["https://alternate.example"], "Use each page's origin on a second hostname");
+  console.log("Request-specific content origins verified");
   for (const [query, cookie, locale, weekday] of [
     ["en", "zh_CN", "en", "Mon"], ["zh-TW", "ja", "zh_TW", "週一"],
     ["not_a_locale", "ja", "ja", "月"], ["", "zh_CN", "zh_CN", "周一"],

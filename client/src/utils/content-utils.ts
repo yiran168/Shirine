@@ -64,7 +64,10 @@ export async function fetchApi(
 	const serviceBinding = (globalThis as any).__SHIRINE_SERVICE_BINDING__;
 	if (serviceBinding && typeof serviceBinding.fetch === "function") {
 		try {
-			const targetUrl = `https://shirine-internal/api${cleanPath}`;
+			// Keep the page origin, as the browser API proxy does. The Worker
+			// uses it to recognize absolute media links copied from this site.
+			const origin = request ? new URL(request.url).origin : "https://shirine-internal";
+			const targetUrl = `${origin}/api${cleanPath}`;
 			const headers = new Headers(init?.headers);
 			if (request) {
 				const cookie = request.headers.get("cookie");

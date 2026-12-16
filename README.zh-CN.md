@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://yiran168.github.io/Shirine/guide/">使用文档</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://yiran168.github.io/Shirine/guide/">使用文档</a> · <a href="https://yiran168.github.io/Shirine/guide/changelog.html">更新日志</a>
 </p>
 
 Shirine 是一个使用 Astro 7 和 Svelte 5 构建的个人博客，运行在 Cloudflare Pages、Workers、D1 和私有对象存储上。在 `/admin/` 写作和发布，刷新前台即可阅读。

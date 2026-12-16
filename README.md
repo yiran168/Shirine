@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://yiran168.github.io/Shirine/en/guide/">Documentation</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://yiran168.github.io/Shirine/en/guide/">Documentation</a> · <a href="https://yiran168.github.io/Shirine/en/guide/changelog.html">Changelog</a>
 </p>
 
 Shirine is a personal blog built with Astro 7 and Svelte 5 on Cloudflare Pages, Workers, D1 and private object storage. Write in the browser, publish from `/admin/` and refresh the site to read the new post.

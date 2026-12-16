@@ -1,6 +1,6 @@
 import { or, sql, type SQLWrapper } from "drizzle-orm";
 import type { Env } from "../types";
-import { encodeMediaKey } from "./media-access";
+import { encodeMediaKey, MEDIA_LINKS, mediaKeyFromUrl, mediaProxyOrigins } from "./media-access";
 import { mediaOrigins } from "./r2-config";
 
 // A substring (or a SQL LIKE wildcard) is not evidence that an object was
@@ -16,21 +16,11 @@ export function objectCandidates(column: SQLWrapper, key: string) {
 
 function matchesObject(value: string | null | undefined, key: string, storageBases: string[], proxyOrigins: string[]): boolean {
   if (!value) return false;
-  const urls = value.match(/(?:https?:\/\/[^\s"'<>()[\]\\]+|\/api\/(?:upload\/)?blob\/[^\s"'<>()[\]\\]+)/g) || [];
-  return urls.some(source => {
-    try {
-      const base = storageBases.find(base => source.startsWith(base + "/"));
-      if (base) return decodeURIComponent(source.slice(base.length + 1).split(/[?#]/)[0]) === key;
-      const url = new URL(source, proxyOrigins[0]);
-      if (!source.startsWith("/api/") && !proxyOrigins.includes(url.origin)) return false;
-      if (!/^\/api\/(?:upload\/)?blob\//.test(url.pathname)) return false;
-      return decodeURIComponent(url.pathname.replace(/^\/api\/(?:upload\/)?blob\//, "")) === key;
-    } catch { return false; }
-  });
+  return value.match(MEDIA_LINKS)?.some(source => mediaKeyFromUrl(source, storageBases, proxyOrigins) === key) ?? false;
 }
 
 export async function mediaMatcher(env: Env, requestUrl: string) {
   const bases = await mediaOrigins(env);
-  const origins = [new URL(requestUrl).origin, ...(env.ALLOWED_ORIGINS || "").split(",").map(origin => origin.trim()).filter(Boolean)];
+  const origins = mediaProxyOrigins(env, requestUrl);
   return (value: string | null | undefined, key: string) => matchesObject(value, key, bases, origins);
 }

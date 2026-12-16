@@ -1,34 +1,40 @@
 # Changelog
 
-### v1.0.0 2026-09-24 Official Release
+Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
-#### Full-Stack Architecture Evolution
+## 2026-12-16 Mobile sign-in, reading and images
 
-- **Astro 5 + Cloudflare Ecosystem**:
-  - Frontend built with Astro 5 SSR and Svelte 5 islands, delivered globally via Cloudflare Pages.
-  - Backend engineered with Cloudflare Workers + Hono + Drizzle ORM, with fast edge cold starts and bundle size strictly under 25MB.
-  - Relational persistence in Cloudflare D1 distributed SQLite database, and media assets in Cloudflare R2 bucket.
+- The sign-in and registration tabs stay in view. On short screens and with the keyboard open, scroll the form to reach verification and submit it.
+- If you tap several photos while an album is loading, the viewer opens the last one you chose. The next, previous and close buttons are easier to reach on phones.
+- When you paste a full URL for a local image into a post or comment, Shirine saves a relative path. It also renews expired signatures for local media in older posts and preserves query parameters on external links. [See how image permissions work](./comments-storage).
+- Reduced loading work for the [Live2D companion](./live2d) and page navigation. Fixed disappearing navigation icons. GitHub cards for the site's repository now use the owner's avatar on the About page and in articles.
 
-#### Key Features & Enhancements
+## 2026-12-15 Editing, uploads and access
 
-- **Material 3 Expressive (M3E) Design System**:
-  - Full adherence to Google M3E design tokens, fluid container layouts, and responsive state layers.
-  - HCT dynamic color palette generator deriving compliant tonal palettes from single hue inputs (0-360°).
-  - Brand-new Chibi Genshin Impact Furina hydro-themed seamless looping loading SVG animation.
-- **3-Tier Content Permissions & Points Engine**:
-  - Public, Login Required, and Points Required access tiers with frosted glass locking cards and celebratory confetti particles.
-  - Daily check-in system supporting fixed rewards and randomized reward ranges with streak tracking.
-- **50 Unique Anime WebP Avatars**:
-  - 50 uniquely crafted anime avatars and high-definition thumbnails with intuitive grid switcher modal.
-- **Sandboxed Pio Live2D Companion**:
-  - Enhanced iframe sandbox preventing stylesheet pollution, featuring floating summon controls and persistent multilingual dialogues.
-- **Dynamic Multi-Source Music Player**:
-  - Native support for local presets, custom R2 audio streams, and Meting remote playlists (NetEase, QQ Music, Kugou).
-  - Instant duration loading with `preload="metadata"` and automatic runtime synchronization.
-- **Integrated AI Writing Assistant**:
-  - Real-time streaming generation with collapsible thinking/reasoning chain inspection and graceful timeout recovery.
-- **Admin Markdown Handbook & Sticky TOC Jump Navigation**:
-  - Comprehensive Markdown reference manual with copyable templates and sticky right-hand quick jump navigation.
-- **Frictionless Security & 4-Language i18n**:
-  - Seamless Cloudflare Turnstile anti-bot integration.
-  - Full localization in English, Simplified Chinese, Traditional Chinese, and Japanese across all components.
+- The [admin panel](./admin) warns before discarding unsaved changes. Review references before deleting a media file and retry only failed uploads in a batch.
+- [Purchases made with points](./permissions) persist independently of password checks. Re-entering a password for content you already purchased does not cost more points.
+- The current page stays readable while the next one loads. When you follow multiple links quickly, the last selection wins. Music can keep playing across pages.
+- The admin login form keeps [Turnstile](./turnstile) and the submit button within reach on smaller screens. Verification prompts follow the interface language.
+
+## 2026-12-14 Albums, playback and profile cards
+
+- Fixed a mix-up between numeric slugs and database IDs. Photos and controls update after unlocking an album. Returning to a previous page after signing out triggers an access check.
+- The sidebar player and floating playback control share the current track and playback state. Improved image previews and added a Feishu link to the profile card.
+
+## 2026-12-13 Comments, member sections and multiple buckets
+
+- Posts, moments and albums now have collapsed comment sections. Readers can reply, like comments, choose from 30 emoji and include up to three images. Site owners can set a policy per item, pin comments and remove them.
+- Select part of a post in the editor to make it visible only to signed-in readers. The rest of the post can stay public.
+- Choose R2 or an enabled S3-compatible bucket in the media library or at upload time. Changing the default leaves existing files in place. [Set up comments and storage](./comments-storage).
+- The default hue is now 240. The color picker displays the active hue.
+
+## 2026-10-01 to 2026-10-04 Accounts and appearance
+
+- Added [11 OAuth providers](./oauth), [email verification and SMTP](./email) and [optional phone registration](./sms). When enabled, Turnstile applies to both sign-in and registration, including third-party accounts.
+- Drag the companion directly and choose one of three glass effects or disable them in system settings. Updated the floating music controls and made uploads from different editors visible in the media library.
+
+## v1.0.0 2026-09-24 Official Release
+
+- The first release used Astro and Svelte with Cloudflare Pages, Workers, D1 and R2 for dynamic posts, albums and media management.
+- It included a Markdown reference, an AI writing assistant, daily check-ins, reading permissions, 50 preset avatars, music, a Live2D companion and four interface languages.
+- Late September fixes covered post rendering, photos after unlocking an album and loading some playlists.

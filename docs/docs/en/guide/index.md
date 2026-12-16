@@ -7,7 +7,7 @@ Shirine uses Astro 7 and Svelte 5 on Cloudflare Pages. A Worker handles sign-in,
 | Goal | Guide |
 | --- | --- |
 | Launch a site | [Deploy](./deploy) · [Environment variables](../env) |
-| Update an existing site | [Migration](./migration) |
+| Update an existing site | [Changelog](./changelog) · [Migration](./migration) |
 | Try it on your computer | [Development](./development) · [Testing](./testing) |
 | Publish and manage content | [Admin panel](./admin) · [Accounts and points](./permissions) |
 | Set permissions and choose an upload destination | [Comments, member sections and storage](./comments-storage) |

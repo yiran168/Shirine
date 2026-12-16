@@ -4,7 +4,11 @@ Native comments on database posts, moments and albums are collapsed by default. 
 
 Choose public commenting, signed-in commenting or comments off when creating a post, moment or album. The initial policy and the content are saved together. To change a published item's policy, use the editor or the Comments admin tab and save the comment setting. The Comments tab also supports pinning and deletion. Deletion removes text, images and identity while retaining a placeholder for replies. All reads and writes enforce the parent content's draft, login, points and password restrictions. Turnstile applies to submissions when enabled. Anonymous likes use a server-hashed IP identifier. Authenticated likes use the account ID.
 
-In the post editor, select text and use the member-only button, or write standalone markers:
+You can paste a full image URL from this site. Shirine saves a relative media path and signs it when a reader opens the page. This also renews expired signatures on local media in older posts. The original post or album access rules still apply.
+
+The browser loads external images directly with a `no-referrer` policy. Shirine cannot renew temporary links issued by another site. For images you own, upload them to the media library first and use the resulting site URL.
+
+In the post editor, select text and use the member-only button. You can also put the markers on separate lines.
 
 ```markdown
 Public text
