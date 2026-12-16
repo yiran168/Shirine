@@ -17,10 +17,31 @@ assert.equal(archives.length, 1, "Expected one version of the built-in mascot pa
 const packed = "/pio/packed/" + archives[0];
 const blocked = { type: "fetcher", handler: () => new Response(null, { status: 404 }) };
 let enabled = true;
+const calls = new Map();
 
 function api(request) {
   const path = new URL(request.url).pathname;
+  calls.set(path, (calls.get(path) || 0) + 1);
   if (request.method !== "GET") return new Response(null, { status: 405 });
+  if (path === "/api/qa-stream") {
+    const bytes = new Uint8Array([0, 255, 7, 12]);
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 2));
+        controller.enqueue(bytes.subarray(2));
+        controller.close();
+      },
+    }), { status: 206, headers: { "Content-Type": "application/octet-stream", "Content-Range": "bytes 0-3/8" } });
+  }
+  if (path === "/api/albums/qa") {
+    const member = request.headers.get("cookie") === "qa=reader";
+    return Response.json({ success: true, data: {
+      id: 42, slug: "qa", title: "Shirine", permissionType: "points", requiredPoints: 10,
+      isUnlocked: member, isAuthenticated: member, isPurchased: member,
+      createdAt: "2026-11-12T00:00:00Z", photoCount: 1,
+      photos: member ? [{ id: 9, src: "/images/qa-private-photo.webp", title: "Member photo" }] : [],
+    } });
+  }
   if (path === "/api/config/system") {
     return Response.json({ success: true, data: { live2dGuestEnabled: enabled, live2dAdminEnabled: enabled } });
   }
@@ -30,7 +51,7 @@ function api(request) {
     const locked = slug === "qa-locked";
     return Response.json({ success: true, data: {
       id: 1, slug, title: "Shirine", published: true, createdAt: "2026-11-12T00:00:00Z",
-      content: locked ? "" : 'Preview\n\n::github{repo="yiran168/Shirine"}',
+      content: locked ? "" : '## Preview heading\n\n::github{repo="yiran168/Shirine"}',
       isUnlocked: !locked, permissionType: locked ? "password" : "public",
       commentEnabled: slug !== "qa-disabled",
     } });
@@ -119,6 +140,85 @@ try {
       console.log(route, "HTML verified,", html.length, "characters, mascot", visible ? "enabled" : "disabled");
     }
   }
+  enabled = true;
+  for (const route of ["/", "/moments/", "/archive/", "/about/", "/posts/qa-enabled/",
+    "/posts/qa-locked/", "/posts/qa-disabled/", "/albums/qa/"]) {
+    const url = "https://shirine.example" + route;
+    const direct = await runtime.dispatchFetch(url);
+    assert.equal(direct.status, 200, route);
+    const full = await direct.text();
+    assert.ok(full.includes('id="navbar"') && full.includes('id="fab-comment-btn"'), route + " needs a full shell");
+    const calendarBar = full.match(/<header\b[^>]*class="m3-calendar__bar\b[^>]*>([\s\S]*?)<\/header>/)?.[1];
+    if (calendarBar) {
+      assert.equal(calendarBar.match(/<svg\b/g)?.length, 2, route + " calendar buttons need both offline icons");
+      assert.ok((calendarBar.match(/<path\b/g)?.length || 0) >= 2, route + " calendar icons have no paths");
+    }
+    calls.clear();
+    const response = await runtime.dispatchFetch(url, { headers: { "X-Requested-With": "swup" } });
+    assert.equal(response.status, 200, route);
+    assert.match(response.headers.get("vary") || "", /X-Requested-With/i);
+    assert.match(response.headers.get("vary") || "", /\bCookie\b/i);
+    assert.match(response.headers.get("cache-control") || "", /private, no-store/);
+    const html = await response.text();
+    for (const selector of [/<main\b/g, /\bid="toc"/g, /\bid="config-carrier"/g]) {
+      assert.equal(html.match(selector)?.length, 1, route + " expected one navigation target " + selector);
+    }
+    assert.doesNotMatch(html, /id="(?:navbar|fab-comment-btn|shirine-mascot|sidebar|sidebar-secondary)"/);
+    assert.doesNotMatch(html, /<use\b[^>]*href="#ai:/, route + " visit relies on stale symbol definitions");
+    if (route === "/posts/qa-enabled/") {
+      const heading = html.match(/<h2\b[^>]*\bid="([^"]+)"[^>]*>Preview heading/)?.[1];
+      assert.ok(heading && html.includes('href="#' + heading + '"'), "Article navigation lost its TOC target");
+    }
+    assert.ok(html.length < full.length, route + " should skip the persistent shell");
+    assert.equal(html.match(/<title>.*?<\/title>/)?.[0], full.match(/<title>.*?<\/title>/)?.[0]);
+    for (const marker of ['id="comments"', 'id="discussion-post:1"', 'data-has-comments="true"',
+      'data-github-local-avatar', 'data-swup-optional="github-card"', "Preview heading", "data-protected-content="]) {
+      assert.equal(html.includes(marker), full.includes(marker), route + " lost " + marker);
+    }
+    assert.equal(calls.get("/api/pages") || 0, 0, route + " loaded the navigation again");
+    assert.ok((calls.get("/api/posts") || 0) <= 1, route + " fetched the same index twice");
+    assert.equal(calls.get("/api/config/site"), 1, route + " must resolve settings once");
+    if (route === "/albums/qa/") {
+      assert.equal(calls.get("/api/moments") || 0, 0);
+      assert.equal(calls.get("/api/config/system") || 0, 0);
+      assert.doesNotMatch(html, /qa-private-photo|discussion-album:42/);
+    }
+    console.log(route, "Swup verified,", html.length, "vs", full.length, "characters");
+  }
+  for (const member of [true, false, true, false]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/albums/qa/", {
+      headers: { "X-Requested-With": "swup", cookie: member ? "qa=reader" : "qa=guest" },
+    });
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.equal(html.includes("qa-private-photo.webp"), member, "album access must stay request-specific");
+    assert.equal(html.includes("discussion-album:42"), member, "discussion must follow album access");
+  }
+  console.log("Member and guest album permissions verified");
+  for (const [query, cookie, locale, weekday] of [
+    ["en", "zh_CN", "en", "Mon"], ["zh-TW", "ja", "zh_TW", "週一"],
+    ["not_a_locale", "ja", "ja", "月"], ["", "zh_CN", "zh_CN", "周一"],
+  ]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/?lang=" + query, {
+      headers: { cookie: "shirine_lang=" + cookie, "X-Requested-With": "XMLHttpRequest" },
+    });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes('data-ui-lang="' + locale + '"') && html.includes('id="navbar"'), locale);
+    if (html.includes("m3-calendar__weekdays")) {
+      const weekdays = html.match(/<div class="m3-calendar__weekdays\b[^>]*>([\s\S]*?)<\/div>/)?.[1];
+      assert.ok(weekdays?.includes(">" + weekday + "<"), locale + " calendar weekday mismatch");
+    }
+    const setCookie = response.headers.get("set-cookie") || "";
+    if (locale === cookie) assert.doesNotMatch(setCookie, /shirine_lang=/);
+    else assert.ok(setCookie.includes("shirine_lang=" + locale), "language preference not saved");
+  }
+  console.log("Calendar locales, language cookies and normal XMLHttpRequest navigation verified");
+  const media = await runtime.dispatchFetch("https://shirine.example/api/qa-stream", { headers: { Range: "bytes=0-3" } });
+  assert.equal(media.status, 206);
+  assert.equal(media.headers.get("content-range"), "bytes 0-3/8");
+  assert.deepEqual([...new Uint8Array(await media.arrayBuffer())], [0, 255, 7, 12]);
+  console.log("API range response verified");
 } finally {
   await runtime.dispose();
 }

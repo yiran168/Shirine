@@ -1,8 +1,8 @@
 ---
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { getCurrentLang, i18n } from "@i18n/translation";
 import { getCalendarData } from "@utils/calendar-data";
-import { siteConfig } from "@/config/siteConfig";
+import { formatInstantDateInSiteTimeZone } from "@utils/content-date";
 import type { CalendarWidget } from "@/types/sidebarConfig";
 /**
  * 月度文章历侧栏 widget（数据驱动）。
@@ -24,10 +24,11 @@ const style = Astro.props.style;
 
 const startOfWeek = Astro.props.widget?.startOfWeek ?? "mon";
 
-// siteConfig.lang 形如 zh_CN / en：替换为 BCP47 供 Intl 使用
-const locale = siteConfig.lang.replace("_", "-");
+// Keep the visitor's interface language and the site's calendar day across hydration.
+const locale = getCurrentLang().replace("_", "-");
+const today = formatInstantDateInSiteTimeZone(new Date());
 
-const { postsByDate, activeMonths } = await getCalendarData(Astro.request);
+const { postsByDate } = await getCalendarData(Astro.request);
 ---
 
 <WidgetLayout name={i18n(I18nKey.calendar)} id="calendar" class={className} style={style}>
@@ -36,7 +37,10 @@ const { postsByDate, activeMonths } = await getCalendarData(Astro.request);
 		{locale}
 		{startOfWeek}
 		{postsByDate}
-		{activeMonths}
+		{today}
+		emptyLabel={i18n(I18nKey.calendarEmpty)}
+		postLabel={i18n(I18nKey.postCount)}
+		postsLabel={i18n(I18nKey.postsCount)}
 		backTodayLabel={i18n(I18nKey.calendarBackToday)}
 		prevMonthLabel={i18n(I18nKey.calendarPrevMonth)}
 		nextMonthLabel={i18n(I18nKey.calendarNextMonth)}

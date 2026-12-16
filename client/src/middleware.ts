@@ -1,4 +1,5 @@
 import { defineMiddleware } from "astro:middleware";
+import { normalizeUiLanguage } from "./i18n/translation";
 import { withRequestLanguage } from "./utils/request-language";
 import { getDynamicSiteConfig } from "./utils/dynamic-config";
 
@@ -18,16 +19,16 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (context.url.pathname.startsWith("/api/") ||
       /^\/(?:robots\.txt|sitemap-(?:index|\d+)\.xml)$/.test(context.url.pathname)) return next();
 
-  const cookieLang = context.cookies.get("shirine_lang")?.value;
-  const queryLang = context.url.searchParams.get("lang");
+  const cookieLang = normalizeUiLanguage(context.cookies.get("shirine_lang")?.value);
+  const queryLang = normalizeUiLanguage(context.url.searchParams.get("lang"));
   let lang = queryLang || cookieLang;
-  try {
-    const { site } = await getDynamicSiteConfig(context.request);
-    if (!lang) {
-      lang = site?.lang || "zh_CN";
+  if (!lang) {
+    try {
+      const { site } = await getDynamicSiteConfig(context.request);
+      lang = normalizeUiLanguage(site?.lang) || "zh_CN";
+    } catch {
+      lang = "zh_CN";
     }
-  } catch {
-    if (!lang) lang = "zh_CN";
   }
 
   if (queryLang && queryLang !== cookieLang) {
@@ -42,13 +43,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   context.locals.lang = lang;
   return withRequestLanguage(lang, async () => {
-  const response = await next();
-  if (response.headers.get("Content-Type")?.includes("text/html")) {
-    // HTML embeds permission state and can change immediately after publishing
-    // or unlocking. Static assets retain their independent cache policy.
-    response.headers.set("Cache-Control", "private, no-store");
-    response.headers.append("Vary", "Cookie");
-  }
-  return response;
+    const response = await next();
+    if (response.headers.get("Content-Type")?.includes("text/html")) {
+      // HTML embeds permission state and can change immediately after publishing
+      // or unlocking. Static assets retain their independent cache policy.
+      response.headers.set("Cache-Control", "private, no-store");
+      response.headers.append("Vary", "Cookie");
+      response.headers.append("Vary", "X-Requested-With");
+    }
+    return response;
   });
 });

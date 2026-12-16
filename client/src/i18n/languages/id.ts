@@ -202,6 +202,7 @@ export const id: Translation = {
 	[Key.calendarBackToday]: "Kembali ke hari ini",
 	[Key.calendarPrevMonth]: "Bulan sebelumnya",
 	[Key.calendarNextMonth]: "Bulan berikutnya",
+	[Key.calendarEmpty]: "Tidak ada postingan pada {date}",
 
 	[Key.mermaidControls]: "Kontrol diagram",
 	[Key.mermaidZoomIn]: "Perbesar",

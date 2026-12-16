@@ -20,6 +20,10 @@ bun test
 
 页面渲染检查使用项目锁定的 Wrangler 和本地 Worker 运行时。它读取 `client/wrangler.toml`，用模拟接口打开首页、动态、相册、归档、关于、博文和管理后台，校验 HTML、站内切换所需的容器、图标与看板娘的启用和关闭状态。博文检查覆盖开启评论、关闭评论及正文未解锁三种情况，还会核对 GitHub 仓库卡片的显示。运行时只监听本机，测试无需正式站凭据。
 
+直接打开链接或刷新时，页面应包含完整导航和侧栏。站内切换时，Swup 发送 `X-Requested-With: swup`，读取页面头部、`main`、`#toc` 和 `#config-carrier`，原有播放器和看板娘保留在浏览器中。调整切换区域时，请同步更新 `client/astro.config.mjs`、主布局和渲染检查。脚本还会交替使用会员与访客身份读取相册、核对四种语言的日历，并验证媒体分段请求能返回正确的字节。
+
+本地渲染耗时包含模拟接口和运行时开销。排查线上资源超限时，请记录发生时间、路径和响应的 `CF-Ray`，再对照 [Cloudflare 的错误说明](https://developers.cloudflare.com/workers/observability/errors/) 和对应部署的 CPU、内存指标。请勿在公开问题中粘贴 Cookie 或带签名的媒体地址。
+
 只排查某个模块时可以指定测试文件。
 
 ```bash

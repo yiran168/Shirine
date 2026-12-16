@@ -199,6 +199,7 @@ export const ja: Translation = {
 	[Key.calendarBackToday]: "今日に戻る",
 	[Key.calendarPrevMonth]: "前の月",
 	[Key.calendarNextMonth]: "次の月",
+	[Key.calendarEmpty]: "{date} の投稿はありません",
 
 	[Key.mermaidControls]: "図のコントロール",
 	[Key.mermaidZoomIn]: "拡大",

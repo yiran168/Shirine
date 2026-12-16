@@ -192,6 +192,7 @@ export const zh_CN: Translation = {
 	[Key.calendarBackToday]: "回到今天",
 	[Key.calendarPrevMonth]: "上一月",
 	[Key.calendarNextMonth]: "下一月",
+	[Key.calendarEmpty]: "{date} 暂无文章发布",
 
 	[Key.mermaidControls]: "图表控件",
 	[Key.mermaidZoomIn]: "放大",

@@ -191,6 +191,7 @@ export const th: Translation = {
 	[Key.calendarBackToday]: "กลับไปวันนี้",
 	[Key.calendarPrevMonth]: "เดือนก่อน",
 	[Key.calendarNextMonth]: "เดือนถัดไป",
+	[Key.calendarEmpty]: "ไม่มีโพสต์ในวันที่ {date}",
 
 	[Key.mermaidControls]: "ตัวควบคุมแผนภาพ",
 	[Key.mermaidZoomIn]: "ขยาย",

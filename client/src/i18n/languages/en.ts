@@ -200,6 +200,7 @@ export const en: Translation = {
 	[Key.calendarBackToday]: "Back to today",
 	[Key.calendarPrevMonth]: "Previous month",
 	[Key.calendarNextMonth]: "Next month",
+	[Key.calendarEmpty]: "No posts on {date}",
 
 	[Key.mermaidControls]: "Diagram controls",
 	[Key.mermaidZoomIn]: "Zoom in",

@@ -201,6 +201,7 @@ export const vi: Translation = {
 	[Key.calendarBackToday]: "Về hôm nay",
 	[Key.calendarPrevMonth]: "Tháng trước",
 	[Key.calendarNextMonth]: "Tháng sau",
+	[Key.calendarEmpty]: "Không có bài viết vào ngày {date}",
 
 	[Key.mermaidControls]: "Điều khiển sơ đồ",
 	[Key.mermaidZoomIn]: "Phóng to",

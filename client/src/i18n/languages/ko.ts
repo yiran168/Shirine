@@ -198,6 +198,7 @@ export const ko: Translation = {
 	[Key.calendarBackToday]: "오늘로 돌아가기",
 	[Key.calendarPrevMonth]: "이전 달",
 	[Key.calendarNextMonth]: "다음 달",
+	[Key.calendarEmpty]: "{date}에 게시된 글이 없습니다",
 
 	[Key.mermaidControls]: "다이어그램 컨트롤",
 	[Key.mermaidZoomIn]: "확대",

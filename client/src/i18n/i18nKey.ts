@@ -191,6 +191,7 @@ enum I18nKey {
 	calendarBackToday = "calendarBackToday",
 	calendarPrevMonth = "calendarPrevMonth",
 	calendarNextMonth = "calendarNextMonth",
+	calendarEmpty = "calendarEmpty",
 
 	mermaidControls = "mermaidControls",
 	mermaidZoomIn = "mermaidZoomIn",

@@ -1,6 +1,7 @@
 ---
 import BannerStage from "@components/organisms/BannerStage.astro";
 import CategoryBar from "@components/organisms/CategoryBar.astro";
+import SidebarTOC from "@components/molecules/SidebarTOC.astro";
 import ContextMenu from "@components/organisms/ContextMenu.svelte";
 import FloatingControls from "@components/organisms/FloatingControls.astro";
 import Footer from "@components/organisms/Footer.astro";
@@ -58,9 +59,12 @@ const {
 	hasComments,
 } = Astro.props;
 
+// Swup retains the outer layout. Only main, #toc, #config-carrier and the
+// page head are read from a visit response (see astro.config.mjs).
+const isVisit = Astro.request.headers.get("X-Requested-With") === "swup";
 const [{ site }, navigationPages] = await Promise.all([
 	getDynamicSiteConfig(Astro.request),
-	getNavigationPages(Astro.request),
+	isVisit ? [] : getNavigationPages(Astro.request),
 ]);
 
 // 响应式侧栏配置（数据驱动布局）
@@ -72,10 +76,11 @@ const secondarySidebarClasses =
 const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 ---
 
-<Layout title={title} banner={banner} ogImage={ogImage} description={description} lang={lang} setOGTypeArticle={setOGTypeArticle} page={page}>
+<Layout title={title} banner={banner} ogImage={ogImage} description={description} lang={lang} setOGTypeArticle={setOGTypeArticle} page={page} {isVisit}>
 
 <!-- Navbar -->
 <slot slot="head" name="head"></slot>
+{!isVisit && <>
 <header id="top-row" class="z-50 pointer-events-none relative transition-all duration-700 max-w-[var(--page-width)] px-0 md:px-4 mx-auto" class:list={[""]}>
     <div id="navbar-wrapper" class="pointer-events-auto sticky top-0 transition-all">
         <TopAppBar pages={navigationPages} />
@@ -84,21 +89,26 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 
 <!-- Banner -->
 <BannerStage page={page} title={title} description={description} date={bannerDate} />
+</>}
 
 <!-- Main content -->
 <div id="main-layout" class="absolute w-full z-40 pointer-events-none">
     <!-- The pointer-events-none here prevent blocking the click event of the TOC -->
     <div class="relative max-w-[var(--page-width)] mx-auto pointer-events-auto">
 		<div id="main-grid" class:list={["transition duration-[var(--m3e-duration-long)] w-full left-0 right-0 grid grid-rows-[auto_1fr_auto] lg:grid-rows-[auto] mx-auto gap-4 px-2 md:px-4", gridClasses]}>
-			<SideBar class:list={[sidebarClasses, "relative z-40 pointer-events-auto"]} currentPage={page} headings={headings}></SideBar>
-			{isDualColumn(sidebarResponsive) && (
+			{isVisit ? (
+				<SidebarTOC headings={headings} />
+			) : (
+				<SideBar class:list={[sidebarClasses, "relative z-40 pointer-events-auto"]} currentPage={page} headings={headings}></SideBar>
+			)}
+			{!isVisit && isDualColumn(sidebarResponsive) && (
 				<SideBar id="sidebar-secondary" column="secondary" class:list={[secondarySidebarClasses, "relative z-40 pointer-events-auto"]} currentPage={page} headings={headings}></SideBar>
 			)}
 
             <!-- 主内容列：分类导航栏静态渲染（位于 Swup 容器外），
                  页面切换时保持固定不重渲染；仅内容区随导航替换 -->
             <div id="main-content-column" class={mainContentClasses}>
-                <CategoryBar currentPostCategory={postCategory}></CategoryBar>
+                {!isVisit && <CategoryBar currentPostCategory={postCategory} />}
                 <main
                     id="swup-container"
                     data-current-post-category={postCategory || ""}
@@ -120,18 +130,18 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
                 </main>
             </div>
 
-            <div class="footer col-span-2 onload-animation block lg:hidden">
+            {!isVisit && <div class="footer col-span-2 onload-animation block lg:hidden">
                 <Footer></Footer>
-            </div>
+            </div>}
         </div>
 
-        <FloatingControls page={page} headings={headings} hasComments={hasComments} />
-        <RouteProgress client:load />
+        {!isVisit && <FloatingControls page={page} headings={headings} hasComments={hasComments} />}
+        {!isVisit && <RouteProgress client:load />}
     </div>
 </div>
 
-<SiteNavigationDrawer client:load pages={navigationPages} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />
-{contextMenuConfig.enable && (
+{!isVisit && <SiteNavigationDrawer client:load pages={navigationPages} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />}
+{!isVisit && contextMenuConfig.enable && (
 	<ContextMenu
 		actions={contextMenuConfig.actions}
 		pages={contextMenuConfig.pages}

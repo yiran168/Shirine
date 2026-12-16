@@ -20,7 +20,6 @@ import {
 } from "@/config";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
-const [{ site: siteConfig, profile: profileConfig }, publicSystemConfig] = await Promise.all([getDynamicSiteConfig(Astro.request), getPublicSystemConfig(Astro.request)]);
 import type { SidebarPage } from "@/types/sidebarConfig";
 import {
 	AUTO_MODE,
@@ -41,6 +40,7 @@ import "../styles/font-faces.css";
 import textureStyles from "../styles/textures.css?raw";
 
 interface Props {
+	isVisit?: boolean;
 	title?: string;
 	banner?: string;
 	ogImage?: string;
@@ -50,8 +50,12 @@ interface Props {
 	page?: SidebarPage;
 }
 
-const { title, banner, ogImage, description, lang, setOGTypeArticle, page } =
+const { title, banner, ogImage, description, lang, setOGTypeArticle, page, isVisit = false } =
 	Astro.props;
+const [{ site: siteConfig, profile: profileConfig }, publicSystemConfig] = await Promise.all([
+	getDynamicSiteConfig(Astro.request),
+	isVisit ? null : getPublicSystemConfig(Astro.request),
+]);
 
 const initialPage =
 	page ?? (pathsEqual(Astro.url.pathname, url("/")) ? "home" : undefined);
@@ -241,6 +245,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		data-banner-has-mobile={String(hasMobileBanner)}
 		data-liquid-glass={siteConfig.liquidGlassMode || "none"}
 	>
+		{!isVisit && <>
 		<!-- Route Navigation Progress Bar with Running Furina Mascot -->
 		<div
 			id="furina-top-progress-bar"
@@ -321,7 +326,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 			})();
 		</script>
 
-		<ConfigCarrier></ConfigCarrier>
 		{umamiOptions && <UmamiRuntime />}
 		{textureEnabled && (
 			<div
@@ -331,10 +335,14 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 			></div>
 		)}
 		<Snackbar client:only="svelte"></Snackbar>
+		</>}
+		<ConfigCarrier></ConfigCarrier>
 		<slot />
-		<Live2DControl client:load mode="guest" initialConfig={publicSystemConfig} />
-		<Live2DPreload config={publicSystemConfig} />
-		<AccountDialogs client:only="svelte" />
+		{!isVisit && <>
+			<Live2DControl client:load mode="guest" initialConfig={publicSystemConfig} />
+			<Live2DPreload config={publicSystemConfig} />
+			<AccountDialogs client:only="svelte" />
+		</>}
 
 <style lang="stylus" is:global>
 @import "../styles/variables.styl"

@@ -1,4 +1,4 @@
-import { siteConfig } from "@/config/siteConfig";
+import { siteConfig } from "../config/siteConfig.ts";
 
 export type PublicationMetadata = {
 	pinned?: boolean;
@@ -17,6 +17,7 @@ type DateParts = {
 	day: string;
 	hour: string;
 	minute: string;
+	second: string;
 	month: string;
 	year: string;
 };
@@ -27,37 +28,48 @@ function assertValidDate(date: Date, label: string): void {
 	}
 }
 
-export function isValidTimeZone(timeZone: string): boolean {
-	try {
-		new Intl.DateTimeFormat("en-CA", { timeZone }).format();
-		return true;
-	} catch {
-		return false;
-	}
-}
+// Configuration normally uses one zone. Keep the last formatter only, so
+// checking a post index cannot accumulate one ICU object for every entry.
+let activeZone: { name: string; formatter: Intl.DateTimeFormat } | undefined;
 
-function getDateParts(date: Date, timeZone: string): DateParts {
-	assertValidDate(date, "Date");
-	if (!isValidTimeZone(timeZone)) {
-		throw new Error(`Invalid IANA time zone: ${timeZone}`);
-	}
-
-	const parts = new Intl.DateTimeFormat("en-CA", {
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+	if (activeZone && activeZone.name === timeZone) return activeZone.formatter;
+	const formatter = new Intl.DateTimeFormat("en-CA", {
 		timeZone,
 		year: "numeric",
 		month: "2-digit",
 		day: "2-digit",
 		hour: "2-digit",
 		minute: "2-digit",
+		second: "2-digit",
 		hourCycle: "h23",
-	}).formatToParts(date);
+	});
+	activeZone = { name: timeZone, formatter };
+	return formatter;
+}
+
+export function isValidTimeZone(timeZone: string): boolean {
+	try {
+		dateFormatter(timeZone);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function getDateParts(date: Date, timeZone: string): DateParts {
+	assertValidDate(date, "Date");
+	if (!isValidTimeZone(timeZone)) {
+		throw new Error(`Invalid IANA time zone: ${timeZone}`);
+	}
+	const parts = dateFormatter(timeZone).formatToParts(date);
 	const values = Object.fromEntries(
 		parts
 			.filter(({ type }) => type !== "literal")
 			.map(({ type, value }) => [type, value]),
 	) as Partial<DateParts>;
 
-	if (!values.year || !values.month || !values.day || !values.hour || !values.minute) {
+	if (!values.year || !values.month || !values.day || !values.hour || !values.minute || !values.second) {
 		throw new Error("Unable to extract date parts for the configured time zone.");
 	}
 

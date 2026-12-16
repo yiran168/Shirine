@@ -201,6 +201,7 @@ export const tr: Translation = {
 	[Key.calendarBackToday]: "Bugüne dön",
 	[Key.calendarPrevMonth]: "Önceki ay",
 	[Key.calendarNextMonth]: "Sonraki ay",
+	[Key.calendarEmpty]: "{date} tarihinde gönderi yok",
 
 	[Key.mermaidControls]: "Diyagram denetimleri",
 	[Key.mermaidZoomIn]: "Yakınlaştır",

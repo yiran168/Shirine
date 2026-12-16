@@ -7,6 +7,7 @@ export function removeFileExtension(id: string): string {
 
 import { permalinkConfig } from "../config/permalinkConfig.ts";
 import { siteConfig } from "../config/siteConfig.ts";
+import { getDateParts } from "./content-date.ts";
 
 export interface PermalinkDateParts {
 	year: string;
@@ -16,9 +17,6 @@ export interface PermalinkDateParts {
 	minute: string;
 	second: string;
 }
-
-// 缓存按发布时间升序排列的文章 ID -> 序号映射
-let postIdMap: Map<string, number> | null = null;
 
 export interface PostLikeForIdMap {
 	id: string;
@@ -44,12 +42,11 @@ export function comparePublishedDatesAscending(
 }
 
 /**
- * 获取文章的数字序号 ID（基于不可变 ID 或内容标识符的确定性哈希）
+ * The ID belongs to this entry. Never inherit a previous request's
+ * database ID for a local post that happens to share its slug.
  */
-export function getPostNumericId(postId: string): number {
-	if (postIdMap && postIdMap.has(postId)) {
-		return postIdMap.get(postId)!;
-	}
+export function getPostNumericId(postId: string, dbId?: number): number {
+	if (dbId !== undefined && Number.isSafeInteger(dbId) && dbId > 0) return dbId;
 	// Deterministic FNV-1a hash of postId to ensure permanent, immutable numeric IDs
 	let hash = 2166136261;
 	for (let i = 0; i < postId.length; i++) {
@@ -57,30 +54,6 @@ export function getPostNumericId(postId: string): number {
 		hash = Math.imul(hash, 16777619);
 	}
 	return (Math.abs(hash) % 100000) + 1;
-}
-
-/**
- * 初始化文章 ID 序号映射
- * 优先使用数据库真实不可变 ID，若无则使用确定性哈希，避免因发布更早文章导致后续 ID 全部漂移
- */
-export function initPostIdMap(
-	posts: Array<PostLikeForIdMap>,
-): Map<string, number> {
-	const map = new Map<string, number>();
-	posts.forEach((post) => {
-		const dbId = (post.data as any)?.dbId;
-		map.set(post.id, typeof dbId === "number" && dbId > 0 ? dbId : getPostNumericId(post.id));
-	});
-
-	postIdMap = map;
-	return postIdMap;
-}
-
-/**
- * 清除文章 ID 映射缓存（供测试或热重载）
- */
-export function clearPostIdMap(): void {
-	postIdMap = null;
 }
 
 /**
@@ -112,32 +85,7 @@ export function getPostDateParts(
 	}
 
 	try {
-		const parts = new Intl.DateTimeFormat("en-CA", {
-			timeZone,
-			year: "numeric",
-			month: "2-digit",
-			day: "2-digit",
-			hour: "2-digit",
-			minute: "2-digit",
-			second: "2-digit",
-			hourCycle: "h23",
-		}).formatToParts(instant);
-
-		const values: Record<string, string> = {};
-		for (const part of parts) {
-			if (part.type !== "literal") {
-				values[part.type] = part.value;
-			}
-		}
-
-		return {
-			year: values.year || String(instant.getFullYear()),
-			month: values.month || String(instant.getMonth() + 1).padStart(2, "0"),
-			day: values.day || String(instant.getDate()).padStart(2, "0"),
-			hour: values.hour || "00",
-			minute: values.minute || "00",
-			second: values.second || "00",
-		};
+		return getDateParts(instant, timeZone);
 	} catch {
 		return {
 			year: String(instant.getFullYear()),
@@ -218,7 +166,7 @@ export function generatePermalinkSlug(post: PostLikeForPermalink): string {
 	const category = post.data.category
 		? String(post.data.category).trim()
 		: "uncategorized";
-	const numericId = post.data.dbId ?? getPostNumericId(postId);
+	const numericId = getPostNumericId(postId, post.data.dbId);
 
 	const slug = format
 		.replace(/%year%/g, dateParts.year)

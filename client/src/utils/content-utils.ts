@@ -11,7 +11,7 @@ import {
 } from "@utils/content-date";
 import { siteMarkdownProcessor } from "@utils/markdown-processor";
 import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
-import { generatePermalinkSlug, initPostIdMap, removeFileExtension } from "@utils/permalink-utils";
+import { generatePermalinkSlug, removeFileExtension } from "@utils/permalink-utils";
 import { permalinkConfig } from "@/config/permalinkConfig";
 import { getCategoryUrl, getPostUrl, url } from "@utils/url-utils";
 import type { FriendItem } from "../data/friends";
@@ -146,7 +146,6 @@ export async function getPostForPage(request: Request, slug: string, route: "slu
 	// a static copy at the same URL in a deployed database-backed site.
 	if (!dynamicDetail && (needsLiveContent() || response?.status === 404 && import.meta.env.PROD)) return null;
 
-	initPostIdMap(local);
 	const localEntry = local.find(cand => {
 		if (cand.id === slug || removeFileExtension(cand.id) === slug) return true;
 		let alias = cand.data.alias?.replace(/^\/+|\/+$/g, "");
@@ -266,23 +265,27 @@ async function getRawSortedPostsUncached(request: Request | undefined, includeBo
 		});
 	}
 	for (const post of posts) validatePublicationMetadata(post);
-	const sorted = posts.sort(comparePublicationEntries);
-	initPostIdMap(sorted);
-	return sorted;
+	return posts.sort(comparePublicationEntries);
 }
 
-export async function getSortedPosts(request?: Request): Promise<CollectionEntry<"posts">[]> {
+export function getSortedPosts(request?: Request): Promise<CollectionEntry<"posts">[]> {
+	return contentCache.get(request, "linked-posts", () => linkSortedPosts(request));
+}
+
+async function linkSortedPosts(request?: Request): Promise<PostEntry[]> {
 	const sorted = await getRawSortedPosts(request, !request);
+	if (sorted.length < 2) return sorted;
+	const urls = sorted.map(getPostUrl);
 
 	for (let i = 1; i < sorted.length; i++) {
 		sorted[i].data.nextSlug = sorted[i - 1].id;
 		sorted[i].data.nextTitle = sorted[i - 1].data.title;
-		sorted[i].data.nextUrl = getPostUrl(sorted[i - 1]);
+		sorted[i].data.nextUrl = urls[i - 1];
 	}
 	for (let i = 0; i < sorted.length - 1; i++) {
 		sorted[i].data.prevSlug = sorted[i + 1].id;
 		sorted[i].data.prevTitle = sorted[i + 1].data.title;
-		sorted[i].data.prevUrl = getPostUrl(sorted[i + 1]);
+		sorted[i].data.prevUrl = urls[i + 1];
 	}
 
 	return sorted;
@@ -294,7 +297,11 @@ export type PostForList = {
 	url?: string;
 };
 
-export async function getSortedPostsList(request?: Request): Promise<PostForList[]> {
+export function getSortedPostsList(request?: Request): Promise<PostForList[]> {
+	return contentCache.get(request, "posts-list", () => buildPostsList(request));
+}
+
+async function buildPostsList(request?: Request): Promise<PostForList[]> {
 	const sortedFullPosts = await getRawSortedPosts(request);
 
 	// delete post.body, attach pre-calculated URL

@@ -11,13 +11,15 @@ import type { CalendarPost } from "@utils/calendar-data";
 import { collapse, reveal } from "@utils/motion";
 
 interface Props {
-	/** BCP47 locale（由 siteConfig.lang 换算，Intl 用） */
+	/** BCP47 locale for the current visitor */
 	locale: string;
 	startOfWeek: "mon" | "sun";
 	/** dateKey（YYYY-MM-DD）→ 当日文章 */
 	postsByDate: Record<string, CalendarPost[]>;
-	/** 有文章月份列表（升序 YYYY-MM），跳月导航用 */
-	activeMonths: string[];
+	today: string;
+	emptyLabel: string;
+	postLabel: string;
+	postsLabel: string;
 	backTodayLabel: string;
 	prevMonthLabel: string;
 	nextMonthLabel: string;
@@ -27,31 +29,31 @@ let {
 	locale,
 	startOfWeek = "mon",
 	postsByDate,
-	activeMonths = [],
+	today,
+	emptyLabel,
+	postLabel,
+	postsLabel,
 	backTodayLabel,
 	prevMonthLabel,
 	nextMonthLabel,
 }: Props = $props();
 
-const today = new Date();
-let year = $state(today.getFullYear());
-let month = $state(today.getMonth());
+// An initial snapshot avoids changing months between SSR and hydration.
+const [initialYear, initialMonth] = $state.snapshot(today).split("-").map(Number);
+let year = $state(initialYear);
+let month = $state(initialMonth - 1);
 let selectedDate = $state<string | null>(null);
 
-const monthTitle = $derived(
-	new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(
-		new Date(year, month, 1),
-	),
-);
+const monthFormatter = $derived(new Intl.DateTimeFormat(locale, { calendar: "gregory", year: "numeric", month: "long" }));
+const weekdayFormatter = $derived(new Intl.DateTimeFormat(locale, { weekday: "short" }));
+const monthTitle = $derived(monthFormatter.format(new Date(year, month, 1)));
 
 // 周名：2021-01-03 是周日，由此锚定一周 7 天（Intl weekday short）
 const weekStartOffset = $derived(startOfWeek === "mon" ? 1 : 0);
 const weekdays = $derived(
 	Array.from({ length: 7 }, (_, i) => {
 		const day = (i + weekStartOffset) % 7;
-		return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(
-			new Date(2021, 0, 3 + day),
-		);
+		return weekdayFormatter.format(new Date(2021, 0, 3 + day));
 	}),
 );
 
@@ -86,28 +88,21 @@ const selectedPosts = $derived(
 const listOpen = $derived(selectedDate !== null);
 
 const isCurrentMonth = $derived(
-	year === today.getFullYear() && month === today.getMonth(),
+	year === initialYear && month === initialMonth - 1,
 );
 
 function isTodayCell(cell: DayCell): boolean {
-	return (
-		cell.key === dateKey(today.getFullYear(), today.getMonth(), today.getDate())
-	);
+	return cell.key === today;
 }
 
-const currentMonthKey = $derived(`${year}-${pad(month + 1)}`);
-
-const emptyMessage = $derived.by(() => {
-	if (!selectedDate) return "";
-	if (locale.startsWith("en")) return `${selectedDate}: No posts published`;
-	if (locale.startsWith("ja")) return `${selectedDate} 投稿はありません`;
-	if (locale.includes("TW") || locale.includes("HK") || locale.includes("Hant")) return `${selectedDate} 暫無文章發布`;
-	return `${selectedDate} 暂无文章发布`;
-});
+function dayLabel(cell: DayCell): string {
+	const count = cell.posts.length;
+	return count ? `${cell.key}, ${count} ${count === 1 ? postLabel : postsLabel}` : cell.key;
+}
 
 // 自由月度导航：支持任意月份浏览与日期查看
-const canPrev = $derived(year > 1970);
-const canNext = $derived(year < 2100);
+const canPrev = $derived(year > 1970 || month > 0);
+const canNext = $derived(year < 2100 || month < 11);
 
 function shiftMonth(delta: number) {
 	const next = new Date(year, month + delta, 1);
@@ -117,8 +112,8 @@ function shiftMonth(delta: number) {
 }
 
 function backToToday() {
-	year = today.getFullYear();
-	month = today.getMonth();
+	year = initialYear;
+	month = initialMonth - 1;
 	selectedDate = null;
 }
 
@@ -175,7 +170,8 @@ function toggleDay(cell: DayCell) {
 						type="button"
 						class={`m3-calendar__day${cell.posts.length > 0 ? " m3-calendar__day--has-posts" : ""}${isTodayCell(cell) ? " m3-calendar__day--today" : ""}${cell.key === selectedDate ? " m3-calendar__day--selected" : ""}`}
 						aria-current={isTodayCell(cell) ? "date" : undefined}
-						aria-label={`${cell.key}${cell.posts.length > 0 ? `，${cell.posts.length} 篇文章` : ""}`}
+						aria-label={dayLabel(cell)}
+						aria-pressed={cell.key === selectedDate}
 						onclick={() => toggleDay(cell)}
 					>
 						{cell.day}
@@ -191,13 +187,13 @@ function toggleDay(cell: DayCell) {
 				{#each selectedPosts as post}
 					<li class="m3-calendar__post">
 						<a href={post.url}>{post.title}</a>
-						<span class="m3-calendar__post-date">{post.date.slice(5)}</span>
+						<span class="m3-calendar__post-date">{selectedDate?.slice(5)}</span>
 					</li>
 				{/each}
 			</ul>
 		{:else if selectedDate}
 			<div class="m3-calendar__empty text-xs text-center py-2 text-[var(--on-surface-variant)] opacity-70">
-				{emptyMessage}
+				{emptyLabel.replace("{date}", selectedDate)}
 			</div>
 		{/if}
 	</div>

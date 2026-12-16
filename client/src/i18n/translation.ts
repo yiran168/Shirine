@@ -68,6 +68,15 @@ export function getCurrentLang(): string {
 	return serverLanguage?.() || activeRuntimeLang || siteConfig.lang || "zh_CN";
 }
 
+/** Accept only supported UI locales before using a request value in Intl or cookies. */
+export function normalizeUiLanguage(lang?: string | null): string | undefined {
+	if (!lang || typeof lang !== "string") return undefined;
+	const key = lang.toLowerCase().replace("-", "_");
+	if (!Object.hasOwn(map, key)) return undefined;
+	const [language, region] = key.split("_");
+	return region ? `${language}_${region.toUpperCase()}` : language;
+}
+
 export function getTranslation(lang: string): Translation {
 	const key = lang.toLowerCase().replace("-", "_");
 	return Object.hasOwn(map, key) ? map[key] : defaultTranslation;

@@ -158,6 +158,7 @@ export default defineConfig({
 	base: siteConfig.base ?? "/",
 	output: "server",
 	adapter: cloudflare({
+		workerEntryPoint: { path: "./src/worker-entry.ts" },
 		platformProxy: {
 			enabled: !(isDevCommand && process.env.SHIRINE_LOCAL_API === "1"),
 		},

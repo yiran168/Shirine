@@ -20,6 +20,10 @@ The source audit inventories the tree and checks supported script syntax. It als
 
 The rendering check runs the bundled Worker locally with the pinned Wrangler runtime and `client/wrangler.toml`. It uses a mock API to render the home page, moments, albums, archive, about page, posts and admin panel. It checks the HTML, navigation containers, icons and both mascot settings. Post checks cover comments on and off, locked content and GitHub repository cards. The runtime listens on loopback and needs no production credentials.
 
+Direct visits and refreshes should return the full navigation and sidebars. During internal navigation, Swup sends `X-Requested-With: swup` and reads the head, `main`, `#toc` and `#config-carrier`. The browser keeps the existing music player and mascot. When changing these containers, update `client/astro.config.mjs`, the main layout and the rendering check together. The check also alternates between a member and a guest on a private album, checks four calendar languages and verifies the bytes returned by a media range request.
+
+Local rendering times include the mock API and runtime overhead. To investigate a production resource error, record the time, route and `CF-Ray` response header. Compare them with [Cloudflare’s error reference](https://developers.cloudflare.com/workers/observability/errors/) and CPU and memory data for that deployment. Keep cookies and signed media URLs out of public reports.
+
 For a focused run, pass a test file.
 
 ```bash
