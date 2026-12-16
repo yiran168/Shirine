@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-39bea76504d6.0407b538fb.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-39bea76504d6.aba2a691df.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.b260d366a8.js"></script>
+<script defer src="/Shirine/static/js/index.48807aaf20.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -49,6 +49,7 @@
 <li>Publish a post, moment and album with test data. Change upload destinations and check each media library. Verify discussion permissions, replies, likes, pins and deletion.</li>
 <li>At desktop and mobile sizes, check menus, the color slider, music playback, Live2D and album previews.</li>
 <li>Follow the profile picture to About and check the categories after going back. Preview post and moment images and open an album in the middle. Navigate between images, close the viewer and follow another link. Check for asset load errors.</li>
+<li>On a slow connection, choose two thumbnails before an album or moment finishes loading. Only the last selection should open. Press Esc, click elsewhere or navigate away while waiting and check that the previous selection stays closed. At 320 pixels wide, swipe through the toolbar and check that whole icons fit and Close remains accessible. Switch languages and verify the tooltips and accessible names.</li>
 <li>On a slow connection, start a local track and visit moments, albums and the archive. Go back and forward. The current text should stay readable until the next page arrives. Verify that playback continues, the mascot stays visible and the active link matches the URL. After several rapid clicks, the progress bar should disappear when the last visit finishes.</li>
 <li>Open <code>/rss.xml</code>, <code>/atom.xml</code> and <code>/sitemap-index.xml</code>. Verify their domain, parse the XML and check that restricted text stays out of public exports.</li>
 </ul>

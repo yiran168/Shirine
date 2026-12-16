@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.39e3f08127.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.92b6170bf6.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.b260d366a8.js"></script>
+<script defer src="/Shirine/static/js/index.48807aaf20.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -49,6 +49,7 @@
 <li>发布测试博文、动态和相册。切换上传目标，在媒体库按存储位置核对记录，并检查评论权限、回复、点赞、置顶和删除。</li>
 <li>分别用桌面和移动视口检查菜单、调色盘、音乐播放状态、看板娘和相册预览。</li>
 <li>点击站长头像进入介绍页，返回首页后检查分类栏。预览文章图片与动态图片，再从相册中间一张打开大图，检查左右切换、关闭和站内跳转。确认没有资源加载失败提示。</li>
+<li>限速后在相册或动态刚显示缩略图时点选两张，确认只打开最后一张。等待时按 Esc、点别处或跳转，确认不会弹出旧图片。在 320 像素宽度下左右滑动图片工具栏，确认每个图标完整可点、关闭键始终可用。切换界面语言后检查按钮提示与读屏名称。</li>
 <li>在慢速网络下播放一首本地曲目，依次切换动态、相册和归档，再使用后退和前进。等待响应时应能继续阅读当前内容，切换后播放器进度连续、看板娘保持显示、导航高亮与地址一致。快速连续点击时，进度条应在最后一次跳转完成后收起。</li>
 <li>打开 <code>/rss.xml</code>、<code>/atom.xml</code> 和 <code>/sitemap-index.xml</code>。核对域名和 XML，并确认登录专属正文未出现在公开输出。</li>
 </ul>
