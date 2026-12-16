@@ -31,6 +31,7 @@ bun test test/tier2-boundaries/proxy-media.test.ts
 bun test test/tier2-boundaries/github-cards.test.ts
 bun test test/tier2-boundaries/public-indexes.test.ts
 bun test test/tier2-boundaries/cross-feature-auth-regression.test.ts
+bun test test/tier2-boundaries/auth-viewport.test.ts
 bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```
 
@@ -38,6 +39,8 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 
 ## 浏览器回归
 
+- 在 320 像素宽的手机上打开注册，依次聚焦邮箱、昵称和验证码。弹出键盘、横屏和滚到表单底部时，确认输入框与关闭按钮可见。切换到登录应回到顶部，关闭弹窗后焦点应回到原入口。
+- 在本地用 [Turnstile 测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) 分别模拟成功与失败。验证通过前，发码、登录、注册和第三方入口应不可用。发码后完成新一轮验证，再提交六位验证码。测试失败重试、后台登录页切换语言及展开评论区。请勿把测试密钥用于正式站。
 - 使用本地测试账号验证管理员、普通用户和访客三种身份。检查退出后的页面、后退导航以及登录专属段落。
 - 发布测试博文、动态和相册。切换上传目标，在媒体库按存储位置核对记录，并检查评论权限、回复、点赞、置顶和删除。
 - 分别用桌面和移动视口检查菜单、调色盘、音乐播放状态、看板娘和相册预览。

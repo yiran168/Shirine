@@ -31,6 +31,7 @@ bun test test/tier2-boundaries/proxy-media.test.ts
 bun test test/tier2-boundaries/github-cards.test.ts
 bun test test/tier2-boundaries/public-indexes.test.ts
 bun test test/tier2-boundaries/cross-feature-auth-regression.test.ts
+bun test test/tier2-boundaries/auth-viewport.test.ts
 bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```
 
@@ -38,6 +39,8 @@ The size check also verifies hashed assets referenced by built scripts and style
 
 ## Browser checks
 
+- Open registration at 320 CSS pixels wide. Focus the email, nickname and verification code fields with the keyboard open. Rotate the screen and scroll to the last field. The focused field and Close should remain reachable. Switching to sign-in should return to the top, and closing the dialog should restore focus to its opener.
+- Use [Turnstile test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) locally to simulate success and failure. Check that sending codes, signing in, registering and starting OAuth stay disabled until verification succeeds. After requesting a code, complete the new challenge and submit the six digits. Retry a failed challenge, switch languages on the admin sign-in page and expand a comment form. Keep test keys off the live site.
 - Test the admin, reader and guest views locally. Check sign-out, browser history and member-only paragraphs.
 - Publish a post, moment and album with test data. Change upload destinations and check each media library. Verify discussion permissions, replies, likes, pins and deletion.
 - At desktop and mobile sizes, check menus, the color slider, music playback, Live2D and album previews.

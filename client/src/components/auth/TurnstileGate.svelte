@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { getUserMenuText } from "@i18n/userMenu";
   import { getCurrentLang } from "@i18n/translation";
   import { configApi } from "../../services/api";
@@ -15,6 +15,8 @@
   let alive = false;
   let generation = 0;
   const t = $derived(getUserMenuText(lang));
+  const language = $derived(lang.startsWith("en") ? "en" : lang.startsWith("ja") ? "ja"
+    : /TW|HK|Hant/i.test(lang) ? "zh-tw" : "zh-cn");
   let sizeObserver: ResizeObserver | undefined;
   function remove() { sizeObserver?.disconnect(); sizeObserver = undefined; if (widget !== undefined) { client?.remove(widget); widget = undefined; } }
   async function initialize() {
@@ -36,6 +38,7 @@
       const compact = container.clientWidth < 300;
       widget = client.render(container, {
         sitekey: config.turnstileSiteKey, theme: "auto", size: compact ? "compact" : "flexible",
+        language,
         callback: (value: string) => { if (alive && attempt === generation) { token = value; ready = true; error = ""; } },
         "expired-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; } },
         "error-callback": () => { if (alive && attempt === generation) { token = ""; ready = false; error = "captchaError"; } },
@@ -51,7 +54,14 @@
     void resetKey;
     if (widget !== undefined) { token = ""; ready = false; error = ""; client?.reset(widget); }
   });
-  onMount(() => { alive = true; void initialize(); return () => { alive = false; generation++; remove(); token = ""; ready = false; }; });
+  // Turnstile reads the locale only when rendering. Invalidate the previous
+  // challenge before recreating it when the admin switches the UI language.
+  $effect(() => {
+    void language;
+    alive = true;
+    untrack(() => { void initialize(); });
+    return () => { alive = false; generation++; remove(); token = ""; ready = false; };
+  });
 </script>
 
 <div class="turnstile-gate">
@@ -60,8 +70,12 @@
   {#if error}<p role="alert">{t[error]}</p><button type="button" onclick={initialize}>{t.retry}</button>{/if}
 </div>
 <style>
-  .turnstile-gate { width: 100%; text-align: center; font-size: 12px; color: var(--on-surface-variant); }
-  .turnstile-container { min-height: 65px; width: 100%; }
+  .turnstile-gate { width: 100%; min-width: 0; position: relative; container-type: inline-size; text-align: center; font-size: 12px; color: var(--on-surface-variant); }
+  .turnstile-container { min-height: 65px; width: 100%; line-height: 0; }
+  @container (width < 300px) {
+    .turnstile-container { min-height: 140px; }
+  }
+  .turnstile-container + [role="status"] { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; pointer-events: none; }
   p { margin-block: 8px; }
   [role="alert"] { color: var(--error); }
   button { min-height: 44px; padding: 8px 12px; border-radius: 10px; color: var(--primary); cursor: pointer; }
