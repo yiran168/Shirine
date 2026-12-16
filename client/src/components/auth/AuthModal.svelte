@@ -156,9 +156,6 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
-      </div>
-
-      <div class="auth-scroll" bind:this={scrollPanel}>
         <!-- Tab Switcher -->
         <div class="auth-tabs flex rounded-2xl bg-black/5 dark:bg-white/5 p-1 border border-black/10 dark:border-white/10">
           <button
@@ -180,7 +177,9 @@
             {t.signUp}
           </button>
         </div>
+      </div>
 
+      <div class="auth-scroll" bind:this={scrollPanel}>
         {#if errorMsg}
           <div role="alert" class="mb-4 p-3 rounded-xl bg-error/10 border border-error/20 text-error text-xs font-medium">
             {errorMsg}
@@ -318,8 +317,9 @@
     flex: none;
     position: relative;
     text-align: center;
-    padding: var(--pad) 52px var(--gap);
+    padding: var(--pad) var(--pad) var(--gap);
   }
+  .auth-heading h2, .auth-heading p { padding-inline: 36px; }
   .auth-scroll {
     min-height: 0;
     overflow-y: auto;
@@ -329,22 +329,35 @@
     padding: 3px var(--pad) var(--pad);
     scroll-padding-block: 12px;
   }
-  .auth-tabs { margin-bottom: var(--gap); }
+  .auth-tabs { margin-top: var(--gap); }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
   form :global(.turnstile-gate:empty) { display: none; }
   form :global(input) { min-height: 44px; min-width: 0; }
   form :global(button) { min-height: 44px; }
   @media (max-width: 767px) {
-    form :global(input) { font-size: 16px; }
+    .auth-tabs button, form label { font-size: max(12px, .75rem); line-height: 1.25; }
+    form :global(input) { font-size: max(16px, 1rem); }
+    form button[type="submit"] { font-size: max(14px, .875rem); }
   }
   @media (max-width: 440px), (max-height: 640px) {
     dialog.auth-dialog { --edge: 8px; }
     .auth-card { --pad: 14px; --gap: 12px; }
   }
-  @container (max-height: 600px) {
+  @container (max-height: 660px) {
     .auth-card { --pad: 14px; --gap: 10px; }
-    .auth-heading { padding-block: 10px; min-height: 48px; }
+    .auth-heading { padding-block: 10px 6px; }
     .auth-heading p { display: none; }
     .auth-heading [data-dialog-close] { top: 2px; right: 4px; }
+  }
+  /* Let the tabs double as the heading when vertical space is scarce.
+     Keep all controls at least 44px tall, even with a compact challenge. */
+  @container (max-height: 640px) {
+    .auth-card { --gap: 8px; }
+    .auth-heading { padding: 8px 58px 1px 12px; }
+    .auth-heading h2 { display: none; }
+    .auth-tabs { margin-top: 0; padding: 2px; }
+    .auth-heading [data-dialog-close] { top: 11px; right: 8px; }
+    .auth-scroll { padding-bottom: 10px; }
+    form label { margin-bottom: 3px; }
   }
 </style>
