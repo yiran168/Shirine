@@ -73,6 +73,7 @@ try {
         // Symbol references can outlive their definitions when a visitor changes pages.
         assert.doesNotMatch(html, /<use\b[^>]*href="#ai:/, route + " needs self-contained icons");
         assert.equal(html.match(/id="fab-comment-btn"/g)?.length, 1, route + " missing persistent comment control");
+        assert.equal(html.match(/data-gallery-hydration/g)?.length, 1, route + " missing early gallery click handling");
         if (route === "/about/" || (route.startsWith("/posts/qa-") && route !== "/posts/qa-locked/")) {
           const ownerCard = html.match(/<a\b[^>]*data-github-repo="yiran168\/Shirine"[^>]*>[\s\S]*?<\/a>/i)?.[0];
           if (ownerCard || route !== "/about/") {

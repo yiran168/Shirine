@@ -1,0 +1,79 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const script = readFileSync(new URL("../../client/src/utils/gallery-hydration.js", import.meta.url), "utf8");
+
+function gallery() {
+  let ssr = true;
+  const window = new EventTarget();
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  const island = Object.assign(new EventTarget(), {
+    contains: () => true,
+    hasAttribute: (key: string) => ssr && key === "ssr",
+  });
+  const timers = new Set<() => void>();
+  const context = {
+    document, window, AbortController,
+    setTimeout: (fn: () => void) => { timers.add(fn); return fn; },
+    clearTimeout: (fn: () => void) => timers.delete(fn),
+  };
+  runInNewContext(script, context);
+  runInNewContext(script, context);
+  const calls: number[] = [];
+  const buttons = [0, 1, 2].map(index => ({
+    isConnected: true, busy: false, disabled: false,
+    closest: () => ssr ? island : null,
+    matches: () => true,
+    setAttribute(key: string) { if (key === "aria-busy") this.busy = true; },
+    removeAttribute(key: string) { if (key === "aria-busy") this.busy = false; },
+    click: () => calls.push(index),
+  }));
+  const click = (index: number) => {
+    Object.assign(document, { closest: () => buttons[index] });
+    const event = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
+    document.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const hydrate = () => { ssr = false; island.dispatchEvent(new Event("astro:hydrate")); };
+  return { document, window, island, buttons, timers, calls, click, hydrate };
+}
+
+test("only the latest pre-hydration gallery click is replayed, once, on its own button", () => {
+  const g = gallery();
+  expect(g.click(0)).toBe(true);
+  expect(g.buttons[0].busy).toBe(true);
+  expect(g.click(2)).toBe(true);
+  expect(g.buttons.map(b => b.busy)).toEqual([false, false, true]);
+  g.hydrate();
+  g.hydrate();
+  expect(g.calls).toEqual([2]);
+  expect(g.timers.size).toBe(0);
+  expect(g.buttons[2].busy).toBe(false);
+  expect(g.click(1)).toBe(false);
+});
+
+test("a delayed grid cannot steal focus after dismissal, failure, navigation or removal", () => {
+  type Grid = ReturnType<typeof gallery>;
+  for (const cancel of [
+    (g: Grid) => g.click(-1),
+    (g: Grid) => g.document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" })),
+    (g: Grid) => g.document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Tab" })),
+    (g: Grid) => g.document.dispatchEvent(new Event("swup:visit:start")),
+    (g: Grid) => g.document.dispatchEvent(new Event("swup:content:replace")),
+    (g: Grid) => g.window.dispatchEvent(new Event("pagehide")),
+    (g: Grid) => g.island.dispatchEvent(new Event("astro:hydration-error")),
+    (g: Grid) => { g.buttons[1].isConnected = false; },
+    (g: Grid) => { g.buttons[1].disabled = true; },
+    (g: Grid) => { g.document.hidden = true; },
+    (g: Grid) => { for (const timer of g.timers) timer(); },
+  ]) {
+    const g = gallery();
+    g.click(1);
+    cancel(g);
+    g.hydrate();
+    expect(g.calls).toEqual([]);
+    expect(g.timers.size).toBe(0);
+    expect(g.buttons[1].busy).toBe(false);
+  }
+});

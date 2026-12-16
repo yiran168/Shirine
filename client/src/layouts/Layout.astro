@@ -8,6 +8,7 @@ import AssetRecovery from "@components/system/AssetRecovery.astro";
 import ConfigCarrier from "@components/system/ConfigCarrier.astro";
 import UmamiRuntime from "@components/system/UmamiRuntime.astro";
 import { resolveAsset } from "@utils/asset-utils";
+import galleryHydration from "@utils/gallery-hydration.js?raw";
 import { ownerImage } from "@utils/profile-image";
 import { pathsEqual, toAbsoluteUrl, url } from "@utils/url-utils";
 import {
@@ -117,6 +118,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 	<head>
 		<meta charset="UTF-8" />
 		<AssetRecovery lang={uiLang} />
+		<script is:inline data-gallery-hydration set:html={galleryHydration}></script>
 		<style is:inline>@layer properties, theme, base, components, utilities;</style>
 
 		{runtimeApiUrl && (

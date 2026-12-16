@@ -2,7 +2,7 @@
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
-import { openFancyboxGallery } from "@utils/fancybox-handler";
+import { openFancyboxGallery } from "@utils/fancybox-runtime";
 import { url } from "@utils/url-utils";
 import type { AlbumLayout, AlbumPhoto } from "@/types/album";
 

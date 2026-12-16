@@ -81,10 +81,12 @@
 	.fancybox__container .f-carousel__toolbar {
 		grid-template-columns: auto minmax(0, 1fr) auto;
 		padding: 0.25rem;
+		column-gap: 4px;
 	}
 
 	/* Keep the counter and close button fixed, with one swipeable row of image tools. */
 	.fancybox__container .f-carousel__toolbar__column.is-middle {
+		container: gallery-tools / inline-size;
 		min-width: 0;
 		flex-wrap: nowrap;
 		justify-content: safe center;
@@ -92,6 +94,37 @@
 		overscroll-behavior-inline: contain;
 		scrollbar-width: none;
 		touch-action: pan-x;
+		scroll-snap-type: x mandatory;
+	}
+
+	/* Reserve whole touch targets regardless of the counter length and
+	   thumbnail toggle. Snap to full icons after dragging the toolbar. */
+	.fancybox__container .is-middle .f-button {
+		--gallery-tool-size: 100%;
+		flex: 0 0 var(--gallery-tool-size);
+		scroll-snap-align: start;
+	}
+
+	@container gallery-tools (min-width: 88px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: 50%; }
+	}
+	@container gallery-tools (min-width: 132px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: calc(100% / 3); }
+	}
+	@container gallery-tools (min-width: 176px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: 25%; }
+	}
+	@container gallery-tools (min-width: 220px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: 20%; }
+	}
+	@container gallery-tools (min-width: 264px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: calc(100% / 6); }
+	}
+	@container gallery-tools (min-width: 308px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: calc(100% / 7); }
+	}
+	@container gallery-tools (min-width: 352px) {
+		.fancybox__container .is-middle .f-button { --gallery-tool-size: clamp(44px, 12.5%, 52px); }
 	}
 
 	@media (hover: hover) and (pointer: fine) {

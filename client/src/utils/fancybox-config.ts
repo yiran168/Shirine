@@ -4,12 +4,44 @@
  */
 
 import type { FancyboxOptions } from "@fancyapps/ui";
+import Key from "../i18n/i18nKey";
+import { getCurrentLang, getTranslation } from "../i18n/translation";
 
 // Fancybox 配置类型
 export type FancyboxConfig = Partial<FancyboxOptions>;
 
+// Look up the interface language when opening the viewer. The article may
+// have a different language and some pages are replaced without a reload.
+export function viewerLabels(lang = getCurrentLang()) {
+	const t = getTranslation(lang);
+	return {
+		CLOSE: t[Key.close],
+		MODAL: t[Key.imageCloseHelp],
+		PREV: t[Key.previousImage],
+		NEXT: t[Key.nextImage],
+		GOTO: t[Key.imageGoTo],
+		ZOOM_IN: t[Key.imageZoomIn],
+		ZOOM_OUT: t[Key.imageZoomOut],
+		TOGGLE_FULL: t[Key.imageZoomToggle],
+		TOGGLE_1TO1: t[Key.imageZoomToggle],
+		ITERATE_ZOOM: t[Key.imageZoomToggle],
+		ROTATE_CCW: t[Key.imageRotateLeft],
+		ROTATE_CW: t[Key.imageRotateRight],
+		FLIP_X: t[Key.imageFlipX],
+		FLIP_Y: t[Key.imageFlipY],
+		RESET: t[Key.reset],
+		TOGGLE_FS: t[Key.imageFullscreen],
+		TOGGLE_FULLSCREEN: t[Key.imageFullscreen],
+		TOGGLE_THUMBS: t[Key.imageThumbnails],
+		TOGGLE_AUTOPLAY: t[Key.imageSlideshow],
+		IMAGE_ERROR: t[Key.imageLoadError],
+		ERROR: t[Key.imageLoadError],
+	};
+}
+
 // 默认 Fancybox 配置
 export const getDefaultFancyboxConfig = (): FancyboxConfig => ({
+	l10n: viewerLabels(),
 	Carousel: {
 		infinite: true,
 		// Captions come from album metadata and Markdown. Treat them as text

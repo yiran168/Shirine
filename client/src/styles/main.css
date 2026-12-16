@@ -222,6 +222,36 @@ dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
     }
 }
 
+/* A thumbnail may be visible before its interactive component finishes loading. */
+:is(.album-gallery__item, .moment-card__tile, .moment-viewer__stage-btn)[aria-busy="true"] {
+    cursor: progress;
+}
+
+:is(.album-gallery__item, .moment-card__tile, .moment-viewer__stage-btn)[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 28px;
+    height: 28px;
+    border: 3px solid var(--surface);
+    border-top-color: var(--primary);
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--on-surface) 35%, transparent);
+    animation: gallery-wait 850ms linear infinite;
+    pointer-events: none;
+}
+
+@keyframes gallery-wait {
+    to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(.album-gallery__item, .moment-card__tile, .moment-viewer__stage-btn)[aria-busy="true"]::after {
+        animation: none;
+    }
+}
+
 html.motion-reduced *,
 html.motion-reduced *::before,
 html.motion-reduced *::after {

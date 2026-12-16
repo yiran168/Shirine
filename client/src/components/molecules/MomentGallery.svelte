@@ -12,7 +12,7 @@ import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import type { MomentImage } from "@utils/content-utils";
-import { openFancyboxGallery } from "@utils/fancybox-handler";
+import { openFancyboxGallery } from "@utils/fancybox-runtime";
 import { prefersReducedMotion } from "@utils/motion";
 import { tick } from "svelte";
 

@@ -38,6 +38,7 @@ The size check also verifies hashed assets referenced by built scripts and style
 - Publish a post, moment and album with test data. Change upload destinations and check each media library. Verify discussion permissions, replies, likes, pins and deletion.
 - At desktop and mobile sizes, check menus, the color slider, music playback, Live2D and album previews.
 - Follow the profile picture to About and check the categories after going back. Preview post and moment images and open an album in the middle. Navigate between images, close the viewer and follow another link. Check for asset load errors.
+- On a slow connection, choose two thumbnails before an album or moment finishes loading. Only the last selection should open. Press Esc, click elsewhere or navigate away while waiting and check that the previous selection stays closed. At 320 pixels wide, swipe through the toolbar and check that whole icons fit and Close remains accessible. Switch languages and verify the tooltips and accessible names.
 - On a slow connection, start a local track and visit moments, albums and the archive. Go back and forward. The current text should stay readable until the next page arrives. Verify that playback continues, the mascot stays visible and the active link matches the URL. After several rapid clicks, the progress bar should disappear when the last visit finishes.
 - Open `/rss.xml`, `/atom.xml` and `/sitemap-index.xml`. Verify their domain, parse the XML and check that restricted text stays out of public exports.
 

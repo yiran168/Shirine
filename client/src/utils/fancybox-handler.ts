@@ -8,10 +8,9 @@ import {
 	type FancyboxConfig,
 	getDefaultFancyboxConfig,
 } from "./fancybox-config";
-import { showSnackbar } from "./snackbar";
 
 type FancyboxModule = typeof import("@fancyapps/ui").Fancybox;
-type GalleryPhoto = { src: string; caption?: string; thumbSrc?: string };
+export type GalleryPhoto = { src: string; caption?: string; thumbSrc?: string };
 
 /**
  * Fancybox 处理器类
@@ -114,13 +113,14 @@ export class FancyboxHandler {
 		items: GalleryPhoto[],
 		startIndex = 0,
 		triggerEl?: HTMLElement,
+		signal?: AbortSignal,
 	): Promise<void> {
-		if (!items[startIndex]?.src) return;
+		if (signal?.aborted || !items[startIndex]?.src) return;
 		const request = ++this.openRequest;
 		if (!this.Fancybox) {
 			await this.loadFancybox();
 		}
-		if (request !== this.openRequest || triggerEl?.isConnected === false ||
+		if (signal?.aborted || request !== this.openRequest || triggerEl?.isConnected === false ||
 			!this.Fancybox || this.Fancybox.getInstance()) return;
 		const config = getDefaultFancyboxConfig();
 		// An unbounded strip of full-resolution images is expensive for remote
@@ -260,25 +260,5 @@ export async function initFancybox(): Promise<void> {
 export function cleanupFancybox(): void {
 	if (globalFancyboxHandler) {
 		globalFancyboxHandler.cleanup();
-	}
-}
-
-/**
- * 以编程方式打开灯箱轮播（便捷函数）
- */
-export async function openFancyboxGallery(
-	items: GalleryPhoto[],
-	startIndex = 0,
-	triggerEl?: HTMLElement,
-): Promise<void> {
-	try {
-		await getFancyboxHandler().showGallery(items, startIndex, triggerEl);
-	} catch (error) {
-		// Keep the original page intact if the optional viewer is unavailable.
-		console.error("Failed to load the image viewer", error);
-		const labels = document.querySelector<HTMLElement>("[data-asset-recovery]")?.dataset;
-		if (labels?.message && !document.getElementById("shirine-asset-notice")) {
-			showSnackbar(labels.message);
-		}
 	}
 }
