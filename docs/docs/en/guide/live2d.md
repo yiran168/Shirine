@@ -13,7 +13,9 @@ Enable the character separately for the public blog and the admin panel under sy
 
 The character renders inside a same-origin iframe. On Cloudflare Pages, it opens `/pio/live2d-host` directly to avoid a redirect. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
 
-The built-in character displays a transparent frame from its canvas, `noir-preview.webp`, while the interactive model loads. Set a separate descriptor URL for custom models to skip this preview. Refreshing a page with the character hidden or disabled skips the downloads.
+Drag the built-in character as soon as the transparent preview, `noir-preview.webp`, appears. If it covers the image URL field in a comment, drag it aside. You can keep dragging as the model takes over and the three controls appear. Custom models become draggable once loaded. Refreshing a page with the character hidden or disabled skips the downloads.
+
+If the model fails to load or stops responding during startup, select the circular arrow next to the character to retry. If the preview is missing, the arrow appears next to the star in the lower-left corner. Retrying reloads only the character and preserves your comment draft. The star still hides and restores the character.
 
 If the character does not appear, check the setting for the current page, the restore button and the model requests in the browser. `Live2DPreload.astro` starts the frame. The frame preloads its own assets and falls back to the original model if verification of the compressed file fails. `Live2DControl.svelte` handles visibility, speech and dragging.
 

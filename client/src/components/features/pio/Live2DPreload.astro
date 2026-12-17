@@ -1,16 +1,16 @@
 ---
 import type { PublicSystemConfig } from "@utils/system-config";
-import { isMascotEnabled } from "@utils/mascot-visibility";
+import { defaultMascotModel, isMascotEnabled } from "@utils/mascot-visibility";
 const { config, mode = "guest" } = Astro.props as { config: PublicSystemConfig | null; mode?: "guest" | "admin" };
 const enabled = isMascotEnabled(config, mode);
-const defaultModel = !config?.live2dModel || config.live2dModel === "/pio/models/NOIR/noir.model3.json";
+const defaultModel = !config?.live2dModel || config.live2dModel === defaultMascotModel;
 ---
 {enabled && <>
   <!-- Inert until the parser has passed the blocking stylesheets. This keeps
        the speculative scanner from fetching model data ahead of the page. -->
   <template data-mascot-hints>
     {defaultModel && <>
-      <link rel="preload" href="/pio/models/NOIR/noir-preview.webp" as="image" fetchpriority="low" />
+      <link rel="preload" href="/pio/models/NOIR/noir-preview.webp" as="image" fetchpriority="high" />
     </>}
   </template>
   <script is:inline data-mascot-mode={mode}>

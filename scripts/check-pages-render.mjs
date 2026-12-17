@@ -145,6 +145,10 @@ try {
       if (visible) {
         const stylesheet = html.indexOf('rel="stylesheet"');
         assert.ok(stylesheet >= 0 && stylesheet < html.indexOf(marker), route + " loads mascot before styles");
+        const previewHints = html.match(/<link\b(?=[^>]*\bnoir-preview\.webp)[^>]*>/g) ?? [];
+        assert.equal(previewHints.length, 1, route + " must hint the preview only once");
+        assert.match(previewHints[0], /fetchpriority="high"/, route + " needs an early draggable preview");
+        assert.ok(!html.includes('class="mascot-body '), route + " cannot intercept input before the artwork loads");
         assert.ok(html.includes('data-mascot-src="/pio/live2d-host#' + packed + '"'), route + " must use the direct Pages host and matching model");
         assert.ok(html.includes('data-packed="' + packed + '"'), route + " mismatched preload");
       }

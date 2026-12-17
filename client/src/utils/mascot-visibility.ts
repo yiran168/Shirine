@@ -1,6 +1,18 @@
 import type { PublicSystemConfig } from "./system-config";
 
 export type MascotMode = "guest" | "admin";
+export const defaultMascotModel = "/pio/models/NOIR/noir.model3.json";
+export type PreviewState = "pending" | "ready" | "error";
+
+/** Keep a decoded preview draggable through slow or failed renderer loads.
+ * A hidden character or an empty canvas must never intercept the page. */
+export function mascotPresentation(
+  visible: boolean, model: string, loaded: boolean, image: PreviewState,
+) {
+  const preview = visible && model === defaultMascotModel && !loaded && image !== "error";
+  const canDrag = visible && (loaded || (preview && image === "ready"));
+  return { preview, canDrag };
+}
 
 export function isMascotEnabled(config: PublicSystemConfig | null, mode: MascotMode): boolean {
   return !!config && (mode === "admin" ? config.live2dAdminEnabled : config.live2dGuestEnabled) !== false;

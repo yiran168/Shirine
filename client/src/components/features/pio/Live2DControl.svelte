@@ -6,7 +6,10 @@
     mascotScale, mascotSpeechTop, mascotToolbarTop, scaledMascotBounds,
   } from "@utils/mascot-position";
   import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
-  import { isMascotEnabled, readMascotVisibility, saveMascotVisibility } from "../../../utils/mascot-visibility";
+  import {
+    defaultMascotModel as builtIn, isMascotEnabled, mascotPresentation, readMascotVisibility,
+    saveMascotVisibility, type PreviewState,
+  } from "@utils/mascot-visibility";
   import type { PublicSystemConfig } from "../../../utils/system-config";
 
   let { mode = "guest", initialConfig = null }: { mode?: "guest" | "admin"; initialConfig?: PublicSystemConfig | null } = $props();
@@ -15,7 +18,6 @@
   // Pages redirects the .html URL before starting the frame. Vite serves the file directly.
   const framePath = import.meta.env.DEV ? "/pio/live2d-host.html" : "/pio/live2d-host";
   const host = framePath + (packed ? "#" + packed : "");
-  const builtIn = "/pio/models/NOIR/noir.model3.json";
   let mounted = $state(false);
   let enabled = $state(isMascotEnabled(initialConfig, mode));
   let visible = $state(true);
@@ -23,9 +25,10 @@
   let loaded = $state(false);
   let failed = $state(false);
   let frame: HTMLIFrameElement | undefined = $state();
+  let frameVersion = $state(0);
   let model = $state(initialConfig?.live2dModel || builtIn);
-  let previewFailed = $state(false);
-  const preview = $derived(mounted && visible && model === builtIn && !previewFailed && !failed && !loaded);
+  let previewState = $state<PreviewState>("pending");
+  const { preview, canDrag } = $derived(mascotPresentation(mounted && visible, model, loaded, previewState));
   let lang = $state("zh_CN");
   let quotes: string[] = [];
   let height = $state(360);
@@ -64,19 +67,37 @@
   function send(type: string, extra: Record<string, unknown> = {}) {
     frame?.contentWindow?.postMessage({ type, ...extra }, window.location.origin);
   }
-  function init(force = false) {
+  function init() {
     if (!mounted || !enabled || !visible || !frame) return;
     // A user can reveal a previously dismissed model, or enable one after the
     // initial page response. The frame's load event will finish initialization.
     if (!frame.hasAttribute("src")) { frame.src = host; return; }
     send("l2d-init", {
-      force, lang, quotes,
+      lang, quotes,
       config: {
         model: { path: model }, position: "bottom-left", size: { width, height: 360 },
         transitionDuration: 180, transitionType: "fade", _hideAbout: true,
         menus: { items: [] },
       },
     });
+  }
+  // A failed frame navigation may never send a ready or error message. Offer
+  // manual recovery while keeping any visible preview draggable. A late model
+  // can still finish normally without starting another download.
+  $effect(() => {
+    if (!mounted || !enabled || !visible || !started || loaded || failed) return;
+    const version = frameVersion;
+    const timer = window.setTimeout(() => { if (version === frameVersion && !loaded) failed = true; }, 18000);
+    return () => window.clearTimeout(timer);
+  });
+  async function retry() {
+    if (!enabled || !visible || !failed) return;
+    failed = false;
+    if (previewState === "error") previewState = "pending";
+    // Recreate only the iframe. Its renderer script may itself have failed.
+    frameVersion++;
+    await tick();
+    init();
   }
   function clampPosition() {
     viewport = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
@@ -93,20 +114,21 @@
   }
   // Only the two explicit controls may change this tab's visibility choice.
   async function toggle() {
-    visible = failed || !visible;
+    visible = !visible;
     saveMascotVisibility(mode, visible);
     if (!visible) {
       stopDrag();
+      previewState = "pending";
       clearTimeout(speechTimer);
       speechVisible = false;
       return;
     }
-    const force = failed;
-    failed = false;
     started = true;
     await tick();
     if (!visible || !enabled) return;
-    if (loaded) send("l2d-wake"); else init(force);
+    if (loaded) send("l2d-wake");
+    else if (failed) await retry();
+    else init();
   }
   function talk() { send("l2d-talk"); }
   function scrollToTop() {
@@ -122,7 +144,7 @@
     return { x: (clientX - rect.left) * width / rect.width, y: (clientY - rect.top) * height / rect.height };
   }
   function drag(event: PointerEvent) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     stopDrag();
     const target = event.currentTarget as HTMLElement;
@@ -130,6 +152,7 @@
     target.setPointerCapture(event.pointerId);
     const startX = event.clientX, startY = event.clientY;
     const originX = x, originY = y;
+    const interactive = loaded;
     let moved = false;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== event.pointerId) return;
@@ -140,7 +163,7 @@
     const finish = (e: PointerEvent) => {
       if (e.pointerId !== event.pointerId) return;
       stopDrag();
-      if (moved) savePosition(); else if (e.type === "pointerup") {
+      if (moved) savePosition(); else if (interactive && loaded && e.type === "pointerup") {
         const point = modelPoint(e.clientX, e.clientY);
         if (point) send("l2d-tap", point);
         talk();
@@ -157,7 +180,7 @@
     window.addEventListener("pointercancel", finish, true);
   }
   function moveWithKeyboard(event: KeyboardEvent) {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); send("l2d-talk"); }
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (loaded) talk(); return; }
     const moves: Record<string, number[]> = { ArrowLeft: [-10,0], ArrowRight: [10,0], ArrowUp: [0,10], ArrowDown: [0,-10] };
     if (moves[event.key]) { event.preventDefault(); manuallyPositioned = true; x += moves[event.key][0]; y += moves[event.key][1]; clampPosition(); savePosition(); }
   }
@@ -191,9 +214,11 @@
       enabled = isMascotEnabled(conf, mode);
       const next = conf.live2dModel || builtIn;
       if (model !== next || !enabled) {
+        stopDrag();
         loaded = false;
         failed = false;
-        previewFailed = false;
+        previewState = "pending";
+        if (next !== model) frameVersion++;
         model = next;
       }
       const configuredQuotes = conf.live2dQuotes;
@@ -232,7 +257,7 @@
         clearTimeout(speechTimer);
         speechTimer = setTimeout(() => { speechVisible = false; }, 3500);
       }
-      if (e.data?.type === "l2d-error") { failed = true; loaded = false; }
+      if (e.data?.type === "l2d-error" && !loaded) failed = true;
       if (e.data?.type === "l2d-drag") { manuallyPositioned = true; x += Number(e.data.dx) || 0; y -= Number(e.data.dy) || 0; clampPosition(); }
       if (e.data?.type === "l2d-action" && e.data.action === "scrollToTop") window.scrollTo({ top: 0, behavior: "smooth" });
     };
@@ -268,27 +293,40 @@
 
 {#if enabled}
   <button type="button" class="mascot-toggle" onclick={toggle} style:z-index={layer + 1}
-    aria-expanded={visible} aria-controls="shirine-mascot" aria-label={failed && visible ? labels.retry : visible ? labels.hide : labels.show}
-    title={failed && visible ? labels.retry : visible ? labels.hide : labels.show}>
+    aria-expanded={visible} aria-controls="shirine-mascot" aria-label={visible ? labels.hide : labels.show}
+    title={visible ? labels.hide : labels.show}>
     <span aria-hidden="true">✦</span>
   </button>
   {#if started}
     <div id="shirine-mascot" class="mascot" class:mascot-hidden={!visible}
       inert={!visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
-      <iframe bind:this={frame} data-mascot-src={host} data-packed={model === builtIn ? packed : undefined} loading="eager" onload={() => init()} title="Shirine Live2D" tabindex="-1"
-        style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"}
-        style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>
+      {#key frameVersion}
+        <iframe bind:this={frame} data-mascot-src={host} data-packed={model === builtIn ? packed : undefined} loading="eager" onload={init} title="Shirine Live2D" tabindex="-1"
+          style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"}
+          style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>
+      {/key}
       {#if preview}
         <img class="mascot-preview" src="/pio/models/NOIR/noir-preview.webp" alt={labels.loading}
-          width="280" height="360" onerror={() => { previewFailed = true; }}
+          width="280" height="360" fetchpriority="high"
+          onload={() => { previewState = "ready"; }} onerror={() => { previewState = "error"; }}
           style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"} />
-      {:else if !loaded}
-        <p role="status">{failed ? labels.retry : labels.loading}</p>
+      {:else if !loaded && !failed}
+        <p role="status">{labels.loading}</p>
       {/if}
-      {#if loaded}
+      <!-- Keep the same pointer capture across the switch from preview to canvas.
+           An empty or failed image must never intercept the form underneath. -->
+      {#if canDrag}
         <div class="mascot-body" role="img" aria-label={labels.move} title={labels.move}
           tabindex={visible ? 0 : -1} onpointerdown={drag} onkeydown={moveWithKeyboard}
           style:left={bounds.x + "px"} style:top={bounds.y + "px"} style:width={bounds.width + "px"} style:height={bounds.height + "px"}></div>
+      {/if}
+      {#if failed && visible}
+        <button type="button" class="mascot-retry" onclick={retry} aria-label={labels.retry} title={labels.retry}
+          style:left={canDrag ? x + actionsLeft + 3 + "px" : undefined}
+          style:top={canDrag ? Math.max(0, Math.min(viewport.height - 44, characterTop + (bounds.height - 44) / 2)) + "px" : undefined}>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6" /></svg>
+        </button>
+      {:else if loaded}
         <div class="mascot-actions" style:left={actionsLeft + "px"} style:top={actionsTop + "px"}>
           <button type="button" class="m3-state-layer" tabindex={visible ? 0 : -1} onclick={talk} aria-label={labels.talk} title={labels.talk}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H8l-5 4V4a1 1 0 0 1 1-1Z" /></svg></button>
           <button type="button" class="m3-state-layer" tabindex={visible ? 0 : -1} onclick={scrollToTop} aria-label={labels.top} title={labels.top}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14M12 20V8m-6 6 6-6 6 6" /></svg></button>
@@ -319,9 +357,10 @@
   .mascot-hidden .mascot-body { pointer-events: none; }
   .mascot-actions { position: absolute; width: 50px; padding-inline: 3px; display: flex; flex-direction: column; pointer-events: auto; opacity: 0; visibility: hidden; transition: opacity 300ms ease, visibility 0s 300ms; }
   .mascot:hover .mascot-actions, .mascot:focus-within .mascot-actions { opacity: .9; visibility: visible; transition-delay: 0s; }
-  .mascot-actions button { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; color: var(--on-surface); background: color-mix(in oklab, var(--surface-container-high) 60%, transparent); cursor: pointer; font-size: 20px; }
+  .mascot-retry { position: fixed; left: 46px; bottom: env(safe-area-inset-bottom, 0px); pointer-events: auto; }
+  .mascot-actions button, .mascot-retry { width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; color: var(--on-surface); background: color-mix(in oklab, var(--surface-container-high) 60%, transparent); cursor: pointer; font-size: 20px; }
   .mascot-actions button:last-child { background: transparent; opacity: .6; }
-  .mascot-actions svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .mascot-actions svg, .mascot-retry svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .mascot-hidden .mascot-actions { visibility: hidden; pointer-events: none; opacity: 0; }
   .mascot-speech { position: fixed; z-index: 90; pointer-events: none; padding: 8px 12px; box-sizing: border-box; border-radius: 12px; background: var(--inverse-surface, #292934); color: var(--inverse-on-surface, #fff); font-size: 12px; line-height: 1.5; text-align: center; overflow-wrap: anywhere; opacity: 0; visibility: hidden; transition: opacity 300ms ease, visibility 0s 300ms; }
   .speech-visible { opacity: 1; visibility: visible; transition-delay: 0s; }

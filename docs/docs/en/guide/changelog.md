@@ -5,6 +5,7 @@ Dates use Beijing time (UTC+8). Before updating a site, [review the migration gu
 ## 2026-12-18 Live2D visibility
 
 - The [Live2D character](./live2d) stays visible when you scroll, open comments or use forms on the site and in the admin panel. You can drag it out of the way or hide it with the star in the lower-left corner. Restoring it keeps it visible until you hide it.
+- Drag the default character as soon as its preview appears. If the model fails to load, use the circular arrow to retry without losing your comment draft.
 - On small screens the admin panel scales the character down and leaves room to scroll the sign-in form. Speech bubbles leave room for all three control icons.
 
 ## 2026-12-17 Entry animation and replies

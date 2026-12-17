@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { readMascotVisibility, saveMascotVisibility, isMascotEnabled } from "../../client/src/utils/mascot-visibility";
+import {
+  defaultMascotModel, isMascotEnabled, mascotPresentation, readMascotVisibility, saveMascotVisibility,
+} from "../../client/src/utils/mascot-visibility";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 afterEach(() => {
@@ -50,4 +52,22 @@ test("server bootstrap respects independent admin and front-end enable switches"
   const config = { live2dGuestEnabled: false, live2dAdminEnabled: true };
   expect(isMascotEnabled(config, "guest")).toBe(false);
   expect(isMascotEnabled(config, "admin")).toBe(true);
+});
+
+test("the same drag target can stay active when the default preview gives way to the canvas", () => {
+  const view = mascotPresentation;
+  expect(view(true, defaultMascotModel, false, "pending")).toEqual({ preview: true, canDrag: false });
+  expect(view(true, defaultMascotModel, false, "ready")).toEqual({ preview: true, canDrag: true });
+  expect(view(true, defaultMascotModel, true, "ready")).toEqual({ preview: false, canDrag: true });
+  expect(view(true, defaultMascotModel, false, "error")).toEqual({ preview: false, canDrag: false });
+  expect(view(true, defaultMascotModel, true, "error")).toEqual({ preview: false, canDrag: true });
+});
+
+test("dismissed characters and custom models never capture input through a stale preview", () => {
+  for (const state of ["pending", "ready", "error"] as const) {
+    for (const loaded of [true, false]) {
+      expect(mascotPresentation(false, defaultMascotModel, loaded, state)).toEqual({ preview: false, canDrag: false });
+      expect(mascotPresentation(true, "/custom/model.json", loaded, state)).toEqual({ preview: false, canDrag: loaded });
+    }
+  }
 });
