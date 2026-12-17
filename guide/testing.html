@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.f410a45504.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.86c54b2c19.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.866dbb3344.js"></script>
+<script defer src="/Shirine/static/js/index.104b499bca.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -48,15 +48,39 @@
 <p>发布前的体积检查还会扫描构建后脚本和样式引用的带哈希文件，包括动态导入时才加载的样式。如果报告缺少资源，先按报错中的文件名检查对应模块，再重新构建。</p>
 <h2 class="rp-toc-include" id="浏览器回归"><a href="#浏览器回归" class="rp-header-anchor rp-link" aria-hidden="true">#</a>浏览器回归</h2>
 <ul>
-<li>在 320 像素宽的手机上打开注册，依次聚焦邮箱、昵称和验证码。弹出键盘、横屏和滚到表单底部时，确认输入框与关闭按钮可见。切换到登录应回到顶部，关闭弹窗后焦点应回到原入口。</li>
-<li>在本地用 <a href="https://developers.cloudflare.com/turnstile/troubleshooting/testing/" target="_blank" rel="noopener noreferrer" class="rp-link">Turnstile 测试密钥</a> 分别模拟成功与失败。验证通过前，发码、登录、注册和第三方入口应不可用。发码后完成新一轮验证，再提交六位验证码。测试失败重试、后台登录页切换语言及展开评论区。请勿把测试密钥用于正式站。</li>
-<li>使用本地测试账号验证管理员、普通用户和访客三种身份。检查退出后的页面、后退导航以及登录专属段落。</li>
-<li>发布测试博文、动态和相册。切换上传目标，在媒体库按存储位置核对记录，并检查评论权限、回复、点赞、置顶和删除。</li>
-<li>分别用桌面和移动视口检查菜单、调色盘、音乐播放状态、看板娘和相册预览。</li>
-<li>点击站长头像进入介绍页，返回首页后检查分类栏。预览文章图片与动态图片，再从相册中间一张打开大图，检查左右切换、关闭和站内跳转。确认没有资源加载失败提示。</li>
-<li>限速后在相册或动态刚显示缩略图时点选两张，确认只打开最后一张。等待时按 Esc、点别处或跳转，确认不会弹出旧图片。在 320 像素宽度下左右滑动图片工具栏，确认每个图标完整可点、关闭键始终可用。切换界面语言后检查按钮提示与读屏名称。</li>
-<li>在慢速网络下播放一首本地曲目，依次切换动态、相册和归档，再使用后退和前进。等待响应时应能继续阅读当前内容，切换后播放器进度连续、看板娘保持显示、导航高亮与地址一致。快速连续点击时，进度条应在最后一次跳转完成后收起。</li>
-<li>打开 <code>/rss.xml</code>、<code>/atom.xml</code> 和 <code>/sitemap-index.xml</code>。核对域名和 XML，并确认登录专属正文未出现在公开输出。</li>
+<li>
+<p>分别在亮色、暗色、手机横屏和竖屏打开首页和后台，检查芙宁娜动画是否在内容就绪后淡出。用触摸、按键和滚轮跳过，切换到站内其他页面应只显示顶部进度条。系统或站内开启减少动态效果后，重新打开页面应跳过动画。</p>
+</li>
+<li>
+<p>在本地测试站置顶 20 条评论，从第二页选择回复并通过本站弹窗登录。检查输入框是否显示正确的回复对象，提交后能否看到刚发的回复。取消登录再单独登录，表单应恢复为普通评论。</p>
+</li>
+<li>
+<p>在 320 像素宽的手机上打开注册，依次聚焦邮箱、昵称和验证码。弹出键盘、横屏和滚到表单底部时，确认输入框与关闭按钮可见。切换到登录应回到顶部，关闭弹窗后焦点应回到原入口。</p>
+</li>
+<li>
+<p>在本地用 <a href="https://developers.cloudflare.com/turnstile/troubleshooting/testing/" target="_blank" rel="noopener noreferrer" class="rp-link">Turnstile 测试密钥</a> 分别模拟成功与失败。验证通过前，发码、登录、注册和第三方入口应不可用。发码后完成新一轮验证，再提交六位验证码。测试失败重试、后台登录页切换语言及展开评论区。请勿把测试密钥用于正式站。</p>
+</li>
+<li>
+<p>使用本地测试账号验证管理员、普通用户和访客三种身份。检查退出后的页面、后退导航以及登录专属段落。</p>
+</li>
+<li>
+<p>发布测试博文、动态和相册。切换上传目标，在媒体库按存储位置核对记录，并检查评论权限、回复、点赞、置顶和删除。</p>
+</li>
+<li>
+<p>分别用桌面和移动视口检查菜单、调色盘、音乐播放状态、看板娘和相册预览。</p>
+</li>
+<li>
+<p>点击站长头像进入介绍页，返回首页后检查分类栏。预览文章图片与动态图片，再从相册中间一张打开大图，检查左右切换、关闭和站内跳转。确认没有资源加载失败提示。</p>
+</li>
+<li>
+<p>限速后在相册或动态刚显示缩略图时点选两张，确认只打开最后一张。等待时按 Esc、点别处或跳转，确认不会弹出旧图片。在 320 像素宽度下左右滑动图片工具栏，确认每个图标完整可点、关闭键始终可用。切换界面语言后检查按钮提示与读屏名称。</p>
+</li>
+<li>
+<p>在慢速网络下播放一首本地曲目，依次切换动态、相册和归档，再使用后退和前进。等待响应时应能继续阅读当前内容，切换后播放器进度连续、看板娘保持显示、导航高亮与地址一致。快速连续点击时，进度条应在最后一次跳转完成后收起。</p>
+</li>
+<li>
+<p>打开 <code>/rss.xml</code>、<code>/atom.xml</code> 和 <code>/sitemap-index.xml</code>。核对域名和 XML，并确认登录专属正文未出现在公开输出。</p>
+</li>
 </ul>
 <p>模拟服务可以验证协议和应用逻辑。第三方授权、短信和邮件送达、实际对象存储与在线音乐可用性还需各平台的测试账号或测试资源。</p><!--/$--></div><footer class="rp-doc-footer"><div class="rp-doc-footer__edit"></div><div class="rp-doc-footer__divider"></div><div class="rp-prev-next-page"><a href="/Shirine/guide/rss.html" class="rp-prev-next-page__item rp-prev-next-page__prev rp-link"><span class="rp-prev-next-page__item__desc">上一页</span><span class="rp-prev-next-page__item__title"><svg width="1em" height="1em" viewBox="0 0 32 32" class="rp-prev-next-page__icon rp-prev-next-page__rotate_180"><path fill="currentColor" d="M22 16 12 26l-1.4-1.4 8.6-8.6-8.6-8.6L12 6z"></path></svg><span>RSS、Atom 与站点地图</span></span></a><a href="/Shirine/guide/contribution.html" class="rp-prev-next-page__item rp-prev-next-page__next rp-link"><span class="rp-prev-next-page__item__desc">下一页</span><span class="rp-prev-next-page__item__title"><span>参与开发</span><svg width="1em" height="1em" viewBox="0 0 32 32" class="rp-prev-next-page__icon"><path fill="currentColor" d="M22 16 12 26l-1.4-1.4 8.6-8.6-8.6-8.6L12 6z"></path></svg></span></a></div></footer></main></div><aside class="rp-doc-layout__outline rp-scrollbar"><div class="rp-outline"><div class="rp-outline__title">大纲<svg width="14" height="14" class="rp-progress-circle"><circle cx="7" cy="7" r="6" stroke-linecap="round" fill="none" stroke="var(--rp-c-divider-light)" stroke-width="2"></circle><circle cx="7" cy="7" r="6" stroke-linecap="round" fill="none" stroke="var(--rp-c-brand)" stroke-width="2" stroke-dasharray="37.69911184307752" stroke-dashoffset="37.69911184307752" transform="rotate(-90 7 7)" style="transition:stroke-dashoffset 0.3s"></circle></svg></div><nav class="rp-outline__toc rp-scrollbar"><a href="#运行检查" class="rp-toc-item rp-link" title="运行检查" style="padding-left:0" data-depth="0"><span class="rp-toc-item__text rp-doc">运行检查</span></a><a href="#浏览器回归" class="rp-toc-item rp-link" title="浏览器回归" style="padding-left:0" data-depth="0"><span class="rp-toc-item__text rp-doc">浏览器回归</span></a></nav><div class="rp-outline__divider"></div><div class="rp-outline__bottom"></div></div></aside></div></div>
     <div id="__rspress_modal_container"></div>
