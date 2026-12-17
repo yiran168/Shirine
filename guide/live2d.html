@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-53d18a7081cd.e9e83f860f.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-53d18a7081cd.02a10a6a0f.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.7f31a380d8.js"></script>
+<script defer src="/Shirine/static/js/index.82044f5ceb.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/live2d.html">
@@ -28,7 +28,7 @@
 <hr/>
 <h2 class="rp-toc-include" id="一渲染方式"><a href="#一渲染方式" class="rp-header-anchor rp-link" aria-hidden="true">#</a>一、渲染方式</h2>
 <p>传统博客在全局引入 Live2D 看板娘时，经常遇到脚本污染、全局 CSS 冲突（如 Tailwind 类名覆盖）、页面无刷新跳转导致动画重复初始化等棘手问题。</p>
-<p>Shirine 在同源 iframe 中运行 <code>client/public/pio/live2d-host.html</code>。宿主页面负责模型和 Canvas 渲染，<code>Live2DControl.svelte</code> 管理拖动、气泡、显隐和功能图标。请仅使用可信的渲染脚本。</p>
+<p>Shirine 在同源 iframe 中运行 <code>client/public/pio/live2d-host.html</code>。Cloudflare Pages 直接访问 <code>/pio/live2d-host</code>，省去一次重定向。本地开发服务器使用 <code>/pio/live2d-host.html</code>。宿主页面负责模型和 Canvas 渲染，<code>Live2DControl.svelte</code> 管理拖动、气泡、显隐和功能图标。请仅使用可信的渲染脚本。</p>
 <hr/>
 <h2 class="rp-toc-include" id="二双端独立控制与访客悬浮按钮"><a href="#二双端独立控制与访客悬浮按钮" class="rp-header-anchor rp-link" aria-hidden="true">#</a>二、双端独立控制与访客悬浮按钮</h2>
 <ol>
