@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-39bea76504d6.3c85f24603.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-39bea76504d6.9717135e8d.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.104b499bca.js"></script>
+<script defer src="/Shirine/static/js/index.7f31a380d8.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -50,6 +50,9 @@
 <ul>
 <li>
 <p>Open the home page and admin panel in both themes, including phone landscape and portrait. Confirm the animation fades when content is ready. Test skipping it with a tap, key or scroll. In-site navigation should show only the top progress bar. Check both the system and site settings for reduced motion.</p>
+</li>
+<li>
+<p>Delay the admin script locally and skip the animation or wait two seconds. Verify that you can reload in the same language or return to the site. Resume the script and confirm the sign-in screen replaces the loading message. With JavaScript disabled, the return link should still work.</p>
 </li>
 <li>
 <p>Pin 20 comments on a test site. Reply on the next page and sign in through the dialog. Check the reply target, submit and confirm the new reply is visible. Cancelling sign-in and signing in separately should open a regular comment form.</p>

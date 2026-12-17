@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.f9145920a3.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.b1e7901071.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.104b499bca.js"></script>
+<script defer src="/Shirine/static/js/index.7f31a380d8.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/changelog.html">
@@ -28,6 +28,7 @@
 <h2 class="rp-toc-include" id="2026-12-17-进站动画和评论回复"><a href="#2026-12-17-进站动画和评论回复" class="rp-header-anchor rp-link" aria-hidden="true">#</a>2026-12-17 进站动画和评论回复</h2>
 <ul>
 <li>前台和后台首次打开时显示新版芙宁娜动图。页面就绪后自动淡出，触摸、滚动或按键都能跳过。站内切换页面保留顶部进度条，系统或站内开启减少动态效果时跳过动画。</li>
+<li>如果动画退出后管理后台仍在加载，可以继续等待、重载当前语言的后台，或返回前台。浏览器禁用 JavaScript 时会显示启用提示。</li>
 <li>在要求登录的评论区点「回复」，通过本站弹窗登录后会回到原评论并聚焦输入框。如果原评论已删除，会提示重新选择。取消登录会清除这次选择。</li>
 <li>发言后直接定位到新评论所在的页，置顶评论占满第一页时也能看到自己的发言。<a href="/Shirine/guide/api.html" class="rp-link">评论接口说明</a></li>
 </ul>
