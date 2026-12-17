@@ -114,8 +114,19 @@ const label = getUserMenuText(lang).loadingPanel;
     // Keep the page usable if script execution is disabled or boot is interrupted.
     const events = new AbortController();
     const signal = events.signal;
+    const admin = entry.dataset.shirineEntry === "admin";
     let observer;
-    const remove = () => {
+    const remove = event => {
+      if (admin && event?.type === "pointerdown" && !entry.hasAttribute("data-ready")) {
+        // Touch browsers can retarget the final click to a link that only
+        // appeared after pointerdown. A new press or keyboard activation is intentional.
+        const skip = click => {
+          if (click.detail && click.target.closest?.("[data-admin-pending] a")) click.preventDefault();
+        };
+        window.addEventListener("click", skip, { capture: true, once: true });
+        window.addEventListener("pointerdown", () => window.removeEventListener("click", skip, true),
+          { capture: true, once: true });
+      }
       clearTimeout(timeout);
       observer?.disconnect();
       events.abort();
@@ -134,7 +145,7 @@ const label = getUserMenuText(lang).loadingPanel;
       window.addEventListener(type, remove, { capture: true, passive: true, signal });
     }
     entry.hidden = false;
-    if (entry.dataset.shirineEntry === "admin") {
+    if (admin) {
       // The dashboard is a client-only island. Its first main is the login,
       // initial setup, or the workspace. Don't wait for every asset to load.
       const check = () => { if (document.querySelector("main[data-admin-scroll]")) ready(); };

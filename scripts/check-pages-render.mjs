@@ -93,6 +93,7 @@ try {
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
       assert.ok(html.includes("data-asset-recovery"), route + " lacks the asset recovery script");
       const kind = mode === "admin" ? "admin" : "site";
+      assert.equal(html.includes("<section data-admin-pending"), mode === "admin", route + " wrong admin fallback");
       assert.equal(html.match(/data-shirine-entry="/g)?.length, 1, route + " needs one entry animation");
       assert.ok(html.includes('data-shirine-entry="' + kind + '"'), route + " wrong entry mode");
       const drawing = html.match(/<svg\b[^>]*class="shirine-tide"[^>]*>[\s\S]*?<\/svg>/)?.[0];
@@ -232,6 +233,16 @@ try {
     else assert.ok(setCookie.includes("shirine_lang=" + locale), "language preference not saved");
   }
   console.log("Calendar locales, language cookies and normal XMLHttpRequest navigation verified");
+  for (const [lang, back] of [["zh_CN", "返回前台"], ["zh_TW", "返回前台"], ["en", "Back to Site"], ["ja", "サイトに戻る"]]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/admin/?lang=" + lang);
+    assert.equal(response.status, 200);
+    const pending = (await response.text()).match(/<section data-admin-pending\b[^>]*>[\s\S]*?<\/section>/)?.[0];
+    assert.ok(pending?.includes(back) && pending.includes('href="/"'), lang + " missing return link");
+    assert.ok(pending.includes('href="/admin/?lang=' + lang + '"'), lang + " retry must preserve the language");
+    assert.ok(pending.includes("<noscript>") && pending.includes("JavaScript"), lang + " missing no-script help");
+    assert.doesNotMatch(pending, /<(?:form|input)\b/, lang + " fallback must not collect credentials");
+  }
+  console.log("Admin slow-load and no-script fallback links verified in all four languages");
   const media = await runtime.dispatchFetch("https://shirine.example/api/qa-stream", { headers: { Range: "bytes=0-3" } });
   assert.equal(media.status, 206);
   assert.equal(media.headers.get("content-range"), "bytes 0-3/8");

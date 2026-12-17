@@ -1,0 +1,34 @@
+---
+import { getAdminText, type AdminLang } from "@i18n/adminI18n";
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import { getUserMenuText } from "@i18n/userMenu";
+import { url } from "@utils/url-utils";
+
+const { lang } = Astro.props as { lang: AdminLang };
+const admin = getAdminText(lang);
+---
+
+<!-- This slot stays usable while the client-only dashboard downloads. The
+     Svelte renderer replaces it at mount, without a second timer or form. -->
+<section data-admin-pending class="fixed inset-0 z-[9998] grid overflow-y-auto bg-[var(--surface-container-lowest)] p-4 text-[var(--on-surface)]">
+  <div class="m-auto w-full max-w-sm rounded-3xl border border-[var(--outline-variant)]/40 bg-[var(--surface)] p-5 text-center shadow-sm">
+    <h1 class="text-lg font-semibold">Shirine · {admin.adminConsole}</h1>
+    <p role="status" class="mt-2 text-sm text-[var(--on-surface-variant)]">{getUserMenuText(lang).loadingPanel}</p>
+    <noscript><p class="mt-2 text-sm">{admin.scriptRequired}</p></noscript>
+    <div class="mt-5 flex flex-wrap justify-center gap-2 text-sm font-medium">
+      <a href={url("/admin/") + "?lang=" + lang} class="inline-flex min-h-11 items-center rounded-full bg-[var(--primary)] px-4 text-[var(--on-primary)]">
+        {i18n(I18nKey.reloadPage, lang)}
+      </a>
+      <a href={url("/")} class="inline-flex min-h-11 items-center rounded-full border border-[var(--outline-variant)] px-4 text-primary">
+        {admin.backToSite}
+      </a>
+    </div>
+  </div>
+</section>
+
+<style is:inline>
+  /* Keep the fallback out of the tab order until the splash is gone. */
+  body:has(.shirine-entry:not([hidden])) [data-admin-pending] { visibility: hidden }
+  @media (scripting: none) { [data-admin-pending] [role="status"] { display: none } }
+</style>

@@ -40,6 +40,7 @@ The size check also verifies hashed assets referenced by built scripts and style
 ## Browser checks
 
 - Open the home page and admin panel in both themes, including phone landscape and portrait. Confirm the animation fades when content is ready. Test skipping it with a tap, key or scroll. In-site navigation should show only the top progress bar. Check both the system and site settings for reduced motion.
+- Delay the admin script locally and skip the animation or wait two seconds. Verify that you can reload in the same language or return to the site. Resume the script and confirm the sign-in screen replaces the loading message. With JavaScript disabled, the return link should still work.
 - Pin 20 comments on a test site. Reply on the next page and sign in through the dialog. Check the reply target, submit and confirm the new reply is visible. Cancelling sign-in and signing in separately should open a regular comment form.
 
 - Open registration at 320 CSS pixels wide. Focus the email, nickname and verification code fields with the keyboard open. Rotate the screen and scroll to the last field. The focused field and Close should remain reachable. Switching to sign-in should return to the top, and closing the dialog should restore focus to its opener.

@@ -2,6 +2,7 @@
 export const prerender = false;
 
 import AdminDashboard from "@components/admin/AdminDashboard.svelte";
+import AdminPending from "@components/admin/AdminPending.astro";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
 import EntryLoader from "@components/system/EntryLoader.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
@@ -45,7 +46,9 @@ const htmlLang = currentAdminLang.replace("_", "-");
 	</head>
 	<body data-no-swup class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
 		<EntryLoader lang={currentAdminLang} admin />
-		<AdminDashboard client:only="svelte" />
+		<AdminDashboard client:only="svelte">
+			<AdminPending slot="fallback" lang={currentAdminLang} />
+		</AdminDashboard>
 		<Live2DControl client:load mode="admin" initialConfig={publicSystemConfig} />
 		<Live2DPreload config={publicSystemConfig} mode="admin" />
 	</body>
