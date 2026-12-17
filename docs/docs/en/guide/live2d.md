@@ -6,8 +6,8 @@ Enable the character separately for the public blog and the admin panel under sy
 - Drag the character directly. The blog and the admin panel remember separate positions.
 - The three icon buttons show a message, scroll to the top and hide the character.
 - On your first visit, the character uses the left margin or the lower left of the banner when space allows. On small screens the character shrinks while the buttons keep their full touch targets.
-- The character fades and lets clicks through when it overlaps text, gallery photos, post titles, the author avatar, social links, categories or music controls. Tap the lower-left button to bring it back for eight seconds and drag it to a new spot. If there is room there, it stays visible.
-- On small screens the character steps aside while the comment editor is expanded.
+- The character stays visible on the blog and admin panel when you scroll, open comments, play music or fill in a form. If it covers content, drag it to another spot or hide it using the star in the lower-left corner or the close icon beside the character. When you bring it back, it stays visible until you hide it again.
+- The admin panel places the character in the lower-right corner by default. On small screens the character shrinks and the three buttons keep their full touch targets.
 
 ## Assets and troubleshooting
 

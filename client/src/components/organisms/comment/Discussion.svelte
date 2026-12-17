@@ -4,7 +4,6 @@
   import { getDiscussionText } from "@i18n/discussion";
   import { getUserMenuText } from "@i18n/userMenu";
   import { innerWidth } from "svelte/reactivity/window";
-  import { keepTappable } from "@utils/mascot-avoidance";
   import { request } from "@/services/api";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { authStore } from "@/stores/auth";
@@ -68,7 +67,7 @@
   // confirm that it still belongs to this thread and accepts replies.
   let replyAfterLogin: number | undefined;
 
-  // An expanded editor needs the entire viewport, including the keyboard.
+  // Put the page shortcuts away while a mobile discussion is in view.
   $effect(() => {
     if (!open || !discussion || typeof IntersectionObserver === "undefined" || (innerWidth.current ?? 0) > 900) return;
     const observer = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; });
@@ -225,7 +224,7 @@
 
 <details id={`discussion-${target}`} class="discussion" class:in-view={inView} bind:this={discussion} bind:open
   ontoggle={event => { if (event.currentTarget.open && !loaded && !busy) void load(1); }}>
-  <summary use:keepTappable class="m3-state-layer">
+  <summary class="m3-state-layer">
     <span aria-hidden="true">💬</span> {ui.comments}{loaded && policy !== "off" ? ` (${total})` : ""}
     <span class="hint">{open ? t.collapse : t.expand}</span>
   </summary>
@@ -382,13 +381,9 @@
   [role="alert"] { color: var(--error); }
   @media (max-width: 900px) {
     input, textarea { font-size: 16px; }
-    :global(body:has(details.discussion[open].in-view) :is(#floating-controls, #shirine-mascot, .mascot-speech, .mascot-toggle)) {
+    :global(body:has(details.discussion[open].in-view) #floating-controls) {
       visibility: hidden;
       opacity: 0;
-      pointer-events: none;
-    }
-    :global(body:has(details.discussion[open].in-view) #shirine-mascot *) {
-      visibility: hidden;
       pointer-events: none;
     }
   }

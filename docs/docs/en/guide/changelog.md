@@ -2,6 +2,11 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-18 Live2D visibility
+
+- The [Live2D character](./live2d) stays visible when you scroll, open comments or use forms on the site and in the admin panel. You can drag it out of the way or hide it with the star in the lower-left corner. Restoring it keeps it visible until you hide it.
+- On small screens the admin panel scales the character down and leaves room to scroll the sign-in form. Speech bubbles leave room for all three control icons.
+
 ## 2026-12-17 Entry animation and replies
 
 - When you open the site or admin panel, Furina and two little companions from the owner's portrait peek out of the waves. All three share one embedded image, saving an extra request. The animation fades when the page is ready. Tap, scroll or press a key to skip it. In-site navigation keeps the top progress bar. The animation respects both system and site preferences for reduced motion.

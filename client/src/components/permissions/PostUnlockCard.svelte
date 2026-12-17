@@ -7,7 +7,6 @@
   import { onDestroy } from "svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { initPostDecryption } from "@utils/post-decryption";
-  import { keepTappable } from "@utils/mascot-avoidance";
   import AlbumGallery from "../organisms/AlbumGallery.svelte";
   import Discussion from "../organisms/comment/Discussion.svelte";
   import MemberContentAccess from "../auth/MemberContentAccess.svelte";
@@ -161,7 +160,7 @@
   </div>
   {#if hasMemberBlock}<MemberContentAccess {authenticated} />{/if}
 {:else}
-  <div use:keepTappable class="unlock-card my-8 p-8 rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-surface/40 to-surface/80 backdrop-blur-xl shadow-xl flex flex-col items-center text-center max-w-xl mx-auto transition-all">
+  <div class="unlock-card my-8 p-8 rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-surface/40 to-surface/80 backdrop-blur-xl shadow-xl flex flex-col items-center text-center max-w-xl mx-auto transition-all">
     {#if isAdmin}
       <div class="w-16 h-16 rounded-2xl bg-primary/15 text-primary flex items-center justify-center mb-4 ring-1 ring-primary/30 shadow-inner animate-pulse">
         <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { authStore } from "@/stores/auth";
-  import { keepTappable } from "@utils/mascot-avoidance";
   import { onMount } from "svelte";
   import { getPermissionText } from "@i18n/permission";
   import { getCurrentLang } from "@i18n/translation";
@@ -25,7 +24,7 @@
 </script>
 
 {#if !authenticated}
-  <aside use:keepTappable>
+  <aside>
     🔒 {t.memberFragment}
     <button type="button" onclick={() => authStore.user ? window.location.reload() : authStore.openAuthModal("login")}>
       {authStore.user ? t.reloadFragment : t.signInFragment}

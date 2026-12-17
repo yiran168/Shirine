@@ -4,7 +4,6 @@ import ProgressIndicator from "@components/atoms/feedback/ProgressIndicator.svel
 import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
 import Icon from "@iconify/svelte";
 import { collapse } from "@utils/motion";
-import { keepTappable } from "@utils/mascot-avoidance";
 import { onMount } from "svelte";
 import { type ResolvedMusicOptions } from "@/config/musicConfig";
 import type {
@@ -199,7 +198,7 @@ function setVolume(event: Event): void {
 }
 </script>
 
-	<div class="music-player" data-music-player use:keepTappable>
+	<div class="music-player" data-music-player>
 		<div class="music-player__track">
 			<div class={`music-player__cover${playing ? " music-player__cover--playing" : ""}`}>
 				{#if snapshot.currentTrack?.cover && !coverFailed}

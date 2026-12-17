@@ -15,7 +15,6 @@
   import { requireUploadStorage, storageChoices } from "../../services/storage";
   import MediaRemoval from "./MediaRemoval.svelte";
   import { albumPath } from "@utils/album-path";
-  import { keepControlsTappable, keepTappable } from "@utils/mascot-avoidance";
   import StorageSettings from "./StorageSettings.svelte";
   import StoragePicker from "./StoragePicker.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
@@ -2791,7 +2790,7 @@
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
             {at.setupDescription}
           </p>
-          <form use:keepTappable onsubmit={(e) => { e.preventDefault(); handleSetupAdmin(); }} class="space-y-4 text-left">
+          <form onsubmit={(e) => { e.preventDefault(); handleSetupAdmin(); }} class="space-y-4 text-left">
             <div>
               <label for="setup-account" class="text-xs font-medium block mb-1.5">{at.setupUsername}</label>
               <input
@@ -2880,7 +2879,7 @@
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
             {at.adminOnly}
           </p>
-          <form use:keepTappable onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
+          <form onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
             <div>
               <label for="admin-account" class="text-xs font-medium block mb-1.5">{accountText.loginName}</label>
               <input
@@ -2923,7 +2922,7 @@
     </main>
   {:else}
     <!-- Main Admin Layout -->
-    <div use:keepControlsTappable class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+    <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
       <!-- Sidebar Navigation -->
       <aside class="w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
         <button
@@ -8719,6 +8718,14 @@ sequenceDiagram
     padding-bottom: max(clamp(.75rem, 3vw, 1.5rem), env(safe-area-inset-bottom));
     scroll-padding-block: 1rem;
     overflow-wrap: anywhere;
+  }
+  /* Leave enough scroll room for the last button to clear the fixed character
+     and its three touch targets when the login card fills the screen. */
+  @media (max-width: 920px) {
+    :global(body:has(#shirine-mascot[aria-hidden="false"])) .admin-access {
+      padding-bottom: max(156px, min(190px, 26vh));
+      scroll-padding-bottom: max(156px, min(190px, 26vh));
+    }
   }
   .admin-access input:focus-visible,
   #shirine-admin-lang-container button:focus-visible,
