@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-17 Entry animation and replies
+
+- A new Furina animation appears when opening the site or admin panel. It fades when the page is ready. Tap, scroll or press a key to skip it. In-site navigation keeps the top progress bar. The animation respects both system and site preferences for reduced motion.
+- Choose Reply in a thread that requires sign-in. After you sign in through the site's dialog, the editor focuses on your reply. A notice appears if the original comment was removed. Cancelling sign-in clears the selection.
+- Posting takes you to the page containing your comment, even when pinned messages fill the first page. [Comments API](./api)
+
 ## 2026-12-16 Mobile sign-in, reading and images
 
 - The sign-in and registration tabs stay in view. On short screens and with the keyboard open, scroll the form to reach verification and submit it.

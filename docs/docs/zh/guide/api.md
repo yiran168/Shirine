@@ -126,7 +126,7 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
-| `/api/discussions/:key` | `GET` | 具备内容访问权限 | 使用 `page` 分页读取评论 |
+| `/api/discussions/:key` | `GET` | 具备内容访问权限 | 每页 20 条。传入 `focus` 评论编号可定位到该评论所在页，返回的 `page` 是实际页码。若本站当前评论区中找不到该编号，则使用请求的 `page`，默认第 1 页 |
 | `/api/discussions/:key` | `POST` | 按评论设置 | 提交 `content`、`images`，回复时带上 `parentId`，访客填写 `name` |
 | `/api/discussions/:key/likes/:id` | `PUT` | 按评论设置 | 将 `liked` 设为布尔值以点赞或取消点赞 |
 | `/api/discussions/:key/policy` | `GET`、`PUT` | 管理员 | 读取或保存当前内容的 `policy` |

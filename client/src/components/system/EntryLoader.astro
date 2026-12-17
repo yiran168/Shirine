@@ -1,0 +1,148 @@
+---
+import { getUserMenuText } from "@i18n/userMenu";
+import drawing from "../../../public/assets/images/furina-loading.svg?raw";
+
+interface Props {
+  lang: string;
+  admin?: boolean;
+}
+const { lang, admin = false } = Astro.props;
+const label = getUserMenuText(lang).loadingPanel;
+---
+
+<style is:inline>
+  .shirine-entry {
+    --tide-ink: #143971;
+    --tide-caption: #426396;
+    --tide-gold: #c1934a;
+    --tide-wave: #6bbbfb;
+    position: fixed;
+    inset: 0;
+    isolation: isolate;
+    z-index: 99999;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+    background:
+      radial-gradient(ellipse at 50% 47%, #fff 3%, #f5fbff 40%, transparent 79%),
+      linear-gradient(163deg, #d0eaff, #e9f9ff 43%, #c4e6ff);
+  }
+  html.dark .shirine-entry {
+    --tide-ink: #edf9ff;
+    --tide-caption: #b5d6fb;
+    --tide-gold: #f2cf94;
+    --tide-wave: #3689ce;
+    background:
+      radial-gradient(ellipse at 50% 47%, #193d71, transparent 65%),
+      linear-gradient(160deg, #0d1635, #0a1b38 64%, #123367);
+  }
+  .shirine-entry[hidden], html.motion-reduced .shirine-entry { display: none }
+  @media (prefers-reduced-motion: reduce) { .shirine-entry { display: none } }
+  .shirine-entry[data-ready] { animation: shirine-reveal 440ms cubic-bezier(.55,0,.36,1) forwards }
+  @keyframes shirine-reveal { to { opacity: 0; visibility: hidden } }
+  .shirine-entry__shore {
+    position: absolute;
+    width: 100%;
+    height: 26%;
+    left: 0;
+    bottom: 0;
+    color: var(--tide-wave);
+  }
+  .shirine-entry__art {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    position: relative;
+    width: min(78vw, 46vh, 344px);
+    width: min(78vw, 46svh, 344px);
+    gap: clamp(6px, 1.6vh, 14px);
+    text-align: center;
+    color: var(--tide-ink);
+  }
+  .shirine-entry .shirine-tide { display: block; width: 100%; height: auto; overflow: visible }
+  .shirine-entry__name {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .52em;
+    font: 600 clamp(23px, min(8vw, 5vh), 35px)/1.1 Georgia, "Times New Roman", serif;
+    letter-spacing: .09em;
+  }
+  .shirine-entry__name::before, .shirine-entry__name::after {
+    content: "";
+    display: block;
+    width: 1.6em;
+    height: .38em;
+    background: var(--tide-gold);
+    clip-path: polygon(0 50%, 71% 43%, 84% 32%, 89% 0, 94% 32%, 100% 50%, 94% 68%, 89% 100%, 84% 68%, 71% 57%);
+  }
+  .shirine-entry__name::after { transform: scaleX(-1) }
+  .shirine-entry__label {
+    color: var(--tide-caption);
+    font: 500 clamp(12px, 1.6vh, 14px)/1.5 system-ui, sans-serif;
+    letter-spacing: .12em;
+  }
+  @media (max-height: 360px) {
+    .shirine-entry__art { width: min(65vw, 55svh); gap: 4px }
+    .shirine-entry__name { font-size: 20px }
+    .shirine-entry__label { font-size: 12px }
+  }
+</style>
+<div id={admin ? "furina-admin-loader" : "furina-global-loader"} class="shirine-entry"
+  data-shirine-entry={admin ? "admin" : "site"} role="status" aria-label={label} hidden>
+  <svg class="shirine-entry__shore" aria-hidden="true" viewBox="0 0 1440 240" preserveAspectRatio="none" fill="currentColor">
+    <path opacity=".12" d="M0 45C348 270 994 50 1440 155V240H0Z"/>
+    <path opacity=".18" d="M0 155C469 62 845 306 1440 40V240H0Z"/>
+    <path opacity=".38" fill="none" stroke="currentColor" stroke-width="1.3" d="M0 23C426 303 992 17 1440 137M0 181C439 64 896 293 1440 15"/>
+  </svg>
+  <div class="shirine-entry__art" aria-hidden="true">
+    <Fragment set:html={drawing} />
+    <span class="shirine-entry__name">Shirine</span>
+    <span class="shirine-entry__label">{label}</span>
+  </div>
+</div>
+<script is:inline>
+  (() => {
+    const entry = document.querySelector("[data-shirine-entry]");
+    if (!entry) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("motion-reduced")) {
+      entry.remove();
+      return;
+    }
+    // Keep the page usable if script execution is disabled or boot is interrupted.
+    const events = new AbortController();
+    const signal = events.signal;
+    let observer;
+    const remove = () => {
+      clearTimeout(timeout);
+      observer?.disconnect();
+      events.abort();
+      entry.remove();
+    };
+    const timeout = setTimeout(remove, 2000);
+    function ready() {
+      if (signal.aborted || entry.hasAttribute("data-ready")) return;
+      observer?.disconnect();
+      entry.setAttribute("data-ready", "");
+      entry.addEventListener("animationend", event => {
+        if (event.target === entry) remove();
+      }, { signal });
+    }
+    for (const type of ["pointerdown", "keydown", "wheel", "pagehide"]) {
+      window.addEventListener(type, remove, { capture: true, passive: true, signal });
+    }
+    entry.hidden = false;
+    if (entry.dataset.shirineEntry === "admin") {
+      // The dashboard is a client-only island. Its first main is the login,
+      // initial setup, or the workspace. Don't wait for every asset to load.
+      const check = () => { if (document.querySelector("main[data-admin-scroll]")) ready(); };
+      observer = new MutationObserver(check);
+      observer.observe(document.body, { childList: true, subtree: true });
+      check();
+    } else if (document.readyState === "loading") {
+      document.addEventListener("readystatechange", ready, { once: true, signal });
+    } else ready();
+  })();
+</script>

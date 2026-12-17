@@ -3,10 +3,10 @@ export const prerender = false;
 
 import AdminDashboard from "@components/admin/AdminDashboard.svelte";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
+import EntryLoader from "@components/system/EntryLoader.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getAdminText } from "@i18n/adminI18n";
 import { normalizePermissionLang } from "@i18n/permission";
-import { getUserMenuText } from "@i18n/userMenu";
 import { getPublicSystemConfig } from "@utils/system-config";
 const publicSystemConfig = await getPublicSystemConfig(Astro.request);
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
@@ -27,7 +27,6 @@ const htmlLang = currentAdminLang.replace("_", "-");
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<title>Shirine {getAdminText(currentAdminLang).adminConsole}</title>
 		<link rel="icon" href={url("/logo/icon.webp")} />
-		<link rel="preload" href={url("/assets/images/furina-loading.svg")} as="image" type="image/svg+xml" fetchpriority="high" />
 		<script is:inline>
 			function readPreference(key) { try { const fallback = window[Symbol.for('shirine.browser.preferences')]; return fallback?.has(key) ? fallback.get(key) : localStorage.getItem(key); } catch { return null; } }
 			const theme = readPreference('theme') || 'auto';
@@ -41,64 +40,14 @@ const htmlLang = currentAdminLang.replace("_", "-");
 			const parsedHue = storedHue === null || storedHue.trim() === '' ? NaN : Number(storedHue);
 			const hue = !legacyHue && Number.isFinite(parsedHue) && parsedHue >= 0 && parsedHue <= 360 ? parsedHue : 240;
 			document.documentElement.style.setProperty('--hue', hue);
+			if (readPreference('mc-motion') === 'reduced') document.documentElement.classList.add('motion-reduced');
 		</script>
 	</head>
 	<body data-no-swup class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
-		<!-- Global Furina Anime Loading Screen for Admin Console -->
-		<style is:inline>
-			#furina-admin-loader {
-				animation: furina-admin-loader-auto-fade 0.25s ease-out 0.4s forwards;
-			}
-			@keyframes furina-admin-loader-auto-fade {
-				0% { opacity: 1; }
-				99% { opacity: 0; pointer-events: none; }
-				100% { opacity: 0; pointer-events: none; visibility: hidden; }
-			}
-		</style>
-		<div
-			id="furina-admin-loader"
-			class="fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-[var(--surface-container-lowest,#f8fafc)]/90 backdrop-blur-xl transition-all duration-300 ease-out select-none"
-			aria-label={getUserMenuText(currentAdminLang).loadingPanel}
-			role="status"
-		>
-			<div class="relative flex flex-col items-center justify-center max-w-[280px] sm:max-w-[340px] md:max-w-[380px] w-full px-4">
-				<img
-					src={url("/assets/images/furina-loading.svg")}
-					alt=""
-					width="380"
-					height="380"
-					loading="eager"
-					fetchpriority="high"
-					decoding="async"
-					class="w-full h-auto drop-shadow-xl pointer-events-none"
-				/>
-			</div>
-		</div>
+		<EntryLoader lang={currentAdminLang} admin />
 		<AdminDashboard client:only="svelte" />
 		<Live2DControl client:load mode="admin" initialConfig={publicSystemConfig} />
 		<Live2DPreload config={publicSystemConfig} mode="admin" />
-		<script is:inline>
-			const adminLoader = document.getElementById('furina-admin-loader');
-			if (adminLoader) {
-				let dismissed = false;
-				const dismiss = () => {
-					if (dismissed) return;
-					dismissed = true;
-					adminLoader.classList.add('opacity-0', 'pointer-events-none');
-					setTimeout(() => {
-						adminLoader.style.display = 'none';
-						try { adminLoader.remove(); } catch {}
-					}, 200);
-				};
-				if (document.readyState === 'complete' || document.readyState === 'interactive') {
-					dismiss();
-				} else {
-					window.addEventListener('DOMContentLoaded', dismiss, { once: true });
-					window.addEventListener('load', dismiss, { once: true });
-				}
-				setTimeout(dismiss, 500);
-			}
-		</script>
 	</body>
 </html>
 

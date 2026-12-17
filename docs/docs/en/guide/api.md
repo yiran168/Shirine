@@ -37,7 +37,7 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/discussions/:key` | List messages by page |
+| `GET /api/discussions/:key` | List 20 comments per page. Pass a comment ID as `focus` to locate its page. The response includes the actual `page`. If the comment is absent from this thread, the requested page is used, defaulting to page 1. |
 | `POST /api/discussions/:key` | Post text and optional images. Set `parentId` for a reply. Guests provide a name. |
 | `PUT /api/discussions/:key/likes/:id` | Set the boolean `liked` state |
 | `GET` or `PUT /api/discussions/:key/policy` | Read or change the policy as an administrator |

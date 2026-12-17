@@ -92,6 +92,15 @@ try {
       const html = await response.text();
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
       assert.ok(html.includes("data-asset-recovery"), route + " lacks the asset recovery script");
+      const kind = mode === "admin" ? "admin" : "site";
+      assert.equal(html.match(/data-shirine-entry="/g)?.length, 1, route + " needs one entry animation");
+      assert.ok(html.includes('data-shirine-entry="' + kind + '"'), route + " wrong entry mode");
+      const drawing = html.match(/<svg\b[^>]*class="shirine-tide"[^>]*>[\s\S]*?<\/svg>/)?.[0];
+      assert.ok(drawing, route + " missing inline entry drawing");
+      for (const [, id] of drawing.matchAll(/<use\b[^>]*href="#([^"]+)"/g)) {
+        assert.ok(drawing.includes('id="' + id + '"'), route + " missing entry drawing fragment " + id);
+      }
+      assert.doesNotMatch(html, /(?:src|href)="[^"]*furina-loading\.svg/, route + " requires a separate entry image request");
       if (mode === "guest") {
         // Symbol references can outlive their definitions when a visitor changes pages.
         assert.doesNotMatch(html, /<use\b[^>]*href="#ai:/, route + " needs self-contained icons");
@@ -166,6 +175,7 @@ try {
       assert.equal(html.match(selector)?.length, 1, route + " expected one navigation target " + selector);
     }
     assert.doesNotMatch(html, /id="(?:navbar|fab-comment-btn|shirine-mascot|sidebar|sidebar-secondary)"/);
+    assert.doesNotMatch(html, /data-shirine-entry=|class="shirine-tide"/, route + " should skip the entry animation on navigation");
     assert.doesNotMatch(html, /<use\b[^>]*href="#ai:/, route + " visit relies on stale symbol definitions");
     if (route === "/posts/qa-enabled/") {
       const heading = html.match(/<h2\b[^>]*\bid="([^"]+)"[^>]*>Preview heading/)?.[1];

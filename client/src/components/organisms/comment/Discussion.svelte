@@ -64,6 +64,9 @@
   let discussion: HTMLDetailsElement;
   let inView = $state(false);
   let revision = 0;
+  // Remember only the chosen ID during this sign-in dialog. The server must
+  // confirm that it still belongs to this thread and accepts replies.
+  let replyAfterLogin: number | undefined;
 
   // An expanded editor needs the entire viewport, including the keyboard.
   $effect(() => {
@@ -87,7 +90,13 @@
       // Modal, drawer and points events do not require new requests. A change of
       // account invalidates hidden panels too, including responses still in flight.
       const currentId = authStore.user?.id;
-      if (previousId === currentId) return;
+      if (previousId === currentId) {
+        if (!authStore.authModalOpen) replyAfterLogin = undefined;
+        return;
+      }
+      const resumeId = previousId == null && currentId != null && open ? replyAfterLogin : undefined;
+      replyAfterLogin = undefined;
+      const resumePage = resumeId ? page : 1;
       previousId = currentId;
       revision++;
       comments = [];
@@ -100,16 +109,16 @@
       error = "";
       name = "";
       clearDraft();
-      if (open) void load(1);
+      if (open) void load(resumePage, resumeId ? { kind: "reply", id: resumeId } : undefined);
     });
     return () => { revision++; unsubscribe(); };
   });
 
-  async function load(next = page) {
+  async function load(next = page, focus?: { kind: "reply" | "posted"; id: number }) {
     const attempt = ++revision;
     operation = "load";
     error = "";
-    const result = await request<Comment[]>(`${endpoint}?page=${next}`);
+    const result = await request<Comment[]>(`${endpoint}?page=${next}${focus ? "&focus=" + focus.id : ""}`);
     if (attempt !== revision) return;
     operation = null;
     if (!result.success) {
@@ -121,9 +130,23 @@
     comments = result.data ?? [];
     policy = result.policy;
     total = result.total;
-    page = next;
+    page = result.page ?? next;
     authenticated = !!result.authenticated;
     loaded = true;
+    if (!focus || !open || policy === "off") return;
+    const selected = comments.find(comment => comment.id === focus.id);
+    if (!selected || selected.deleted) {
+      error = t.changed;
+      return;
+    }
+    if (focus.kind === "reply" && authenticated) reply = selected;
+    await tick();
+    if (attempt !== revision || !open || !discussion?.isConnected) return;
+    if (focus.kind === "reply") {
+      if (reply?.id === focus.id) input?.focus();
+    } else {
+      discussion.querySelector<HTMLElement>("#comment-" + focus.id)?.scrollIntoView({ block: "center", behavior: "instant" });
+    }
   }
 
   async function submit(event: SubmitEvent) {
@@ -151,12 +174,7 @@
     clearDraft();
     sent = true;
     if (!open) { loaded = false; return; }
-    await load(1);
-    await tick();
-    if (!open || !sent || !discussion?.isConnected) return;
-    // Bring the new comment into view even when replying from below a long thread.
-    const posted = discussion.querySelector<HTMLElement>("#comment-" + Number(result.id));
-    (posted || discussion).scrollIntoView({ block: "nearest", behavior: "instant" });
+    await load(1, { kind: "posted", id: Number(result.id) });
   }
 
   function insertEmoji(emoji: string) {
@@ -175,7 +193,10 @@
   }
 
   function startReply(comment: Comment) {
-    if (requiresLogin) return signIn();
+    if (requiresLogin) {
+      replyAfterLogin = comment.id;
+      return signIn();
+    }
     reply = comment;
     sent = false;
     input?.focus();

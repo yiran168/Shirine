@@ -286,15 +286,3 @@ article .prose,
     -webkit-backdrop-filter: none !important;
 }
 
-/* Furina Initial Entry Progress Animation */
-@keyframes furina-progress-slide {
-    0% { transform: translateX(-100%); }
-    50% { transform: translateX(0%); }
-    100% { transform: translateX(100%); }
-}
-
-.animate-furina-progress {
-    width: 60%;
-    animation: furina-progress-slide 1.5s ease-in-out infinite;
-}
-

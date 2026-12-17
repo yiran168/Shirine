@@ -5,6 +5,7 @@ import { getPublicSystemConfig } from "@utils/system-config";
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
 import AccountDialogs from "@components/auth/AccountDialogs.svelte";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
+import EntryLoader from "@components/system/EntryLoader.astro";
 import ConfigCarrier from "@components/system/ConfigCarrier.astro";
 import UmamiRuntime from "@components/system/UmamiRuntime.astro";
 import { resolveAsset } from "@utils/asset-utils";
@@ -231,7 +232,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		}}></style>
 
 		<slot name="head"></slot>
-		<link rel="preload" href={url("/assets/images/furina-loading.svg")} as="image" type="image/svg+xml" fetchpriority="high" />
 		<link rel="alternate" type="application/rss+xml" title={siteConfig.title} href={new URL(url("rss.xml"), Astro.url)}/>
 		<link rel="alternate" type="application/atom+xml" title={siteConfig.title} href={new URL(url("atom.xml"), Astro.url)}/>
 	</head>
@@ -246,6 +246,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		data-liquid-glass={siteConfig.liquidGlassMode || "none"}
 	>
 		{!isVisit && <>
+		<EntryLoader lang={uiLang} />
 		<!-- Route Navigation Progress Bar with Running Furina Mascot -->
 		<div
 			id="furina-top-progress-bar"
@@ -261,70 +262,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 				</div>
 			</div>
 		</div>
-
-		<!-- Global Furina Anime Loading Screen (512x512 Seamless Loop, placed at top of body for immediate first paint) -->
-		<style is:inline>
-			#furina-global-loader {
-				animation: furina-loader-auto-fade 0.25s ease-out 0.3s forwards;
-			}
-			@keyframes furina-loader-auto-fade {
-				0% { opacity: 1; }
-				99% { opacity: 0; pointer-events: none; }
-				100% { opacity: 0; pointer-events: none; visibility: hidden; }
-			}
-		</style>
-		<div
-			id="furina-global-loader"
-			class="fixed inset-0 z-[99999] flex flex-col items-center justify-center bg-[var(--surface-container-lowest,#f8fafc)]/90 backdrop-blur-xl transition-all duration-300 ease-out select-none"
-			aria-label="页面加载中..."
-			role="status"
-		>
-			<div class="relative flex flex-col items-center justify-center max-w-[280px] sm:max-w-[340px] md:max-w-[380px] w-full px-4 gap-4">
-				<img
-					src={url("/assets/images/furina-loading.svg")}
-					alt="Shirine Loading..."
-					width="380"
-					height="380"
-					loading="eager"
-					fetchpriority="high"
-					decoding="async"
-					class="w-full h-auto drop-shadow-xl pointer-events-none animate-pulse"
-				/>
-				<!-- Running motion along progress bar for initial entry -->
-				<div class="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden relative">
-					<div class="h-full bg-gradient-to-r from-sky-400 via-primary to-indigo-500 rounded-full animate-furina-progress shadow-[0_0_8px_rgba(56,189,248,0.8)]"></div>
-				</div>
-			</div>
-		</div>
-		<script is:inline>
-			(function() {
-				const loader = document.getElementById('furina-global-loader');
-				if (!loader) return;
-				let dismissed = false;
-				function dismiss() {
-					if (dismissed) return;
-					dismissed = true;
-					loader.style.transition = 'opacity 0.2s ease-out';
-					loader.style.opacity = '0';
-					loader.style.pointerEvents = 'none';
-					setTimeout(function() {
-						loader.style.display = 'none';
-						try { loader.remove(); } catch {}
-					}, 200);
-				}
-				if (document.readyState === 'complete' || document.readyState === 'interactive') {
-					dismiss();
-				} else {
-					document.addEventListener('DOMContentLoaded', dismiss, { once: true });
-					window.addEventListener('load', dismiss, { once: true });
-					setTimeout(dismiss, 300);
-				}
-				loader.addEventListener('click', dismiss, { once: true });
-				window.addEventListener('keydown', function(e) { if (e.key === 'Escape') dismiss(); }, { once: true });
-				// Absolute unconditional fail-safe timeout
-				setTimeout(dismiss, 450);
-			})();
-		</script>
 
 		{umamiOptions && <UmamiRuntime />}
 		{textureEnabled && (
@@ -423,27 +360,6 @@ document.addEventListener("click", async (event) => {
 	void copyPageLink();
 });
 
-function dismissFurinaLoader() {
-	const loader = document.getElementById('furina-global-loader');
-	if (!loader) return;
-	loader.style.transition = 'opacity 0.2s ease-out';
-	loader.style.opacity = '0';
-	loader.style.pointerEvents = 'none';
-	setTimeout(() => {
-		loader.style.display = 'none';
-		try { loader.remove(); } catch {}
-	}, 200);
-}
-
-dismissFurinaLoader();
-if (document.readyState === 'complete' || document.readyState === 'interactive') {
-	dismissFurinaLoader();
-} else {
-	window.addEventListener('DOMContentLoaded', () => dismissFurinaLoader());
-	window.addEventListener('load', () => dismissFurinaLoader());
-	setTimeout(() => dismissFurinaLoader(), 450);
-}
-
 const setup = () => {
 	const swup = window.swup;
 	if (!swup || window.__shirineNavigationBound) return;
@@ -468,7 +384,6 @@ const setup = () => {
 	swup.hooks.on('fetch:timeout', progress.finish);
 	swup.hooks.on('page:view', () => {
 		document.body.dataset.liquidGlass = document.getElementById('config-carrier')?.dataset.liquidGlass || 'none';
-		dismissFurinaLoader();
 		if (document.querySelector('[data-no-swup-cache]')) {
 			swup.cache?.delete?.(window.location.href);
 			swup.cache?.delete?.(window.location.pathname);

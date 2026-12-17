@@ -68,6 +68,42 @@ test("comment input is bounded, image URLs safe and Turnstile is enforced",async
  expect((await env.requestJson(path,write(message))).status).toBe(403);
 });
 
+test("comment focus finds the page after pinning, even with equal timestamps, and stays within its thread", async () => {
+  const admin = await env.createSuperadmin();
+  const first = await env.createPost();
+  const other = await env.createPost();
+  const key = "post:" + first.id;
+  const path = "/api/discussions/" + key;
+  const foreign = await env.requestJson("/api/discussions/post:" + other.id, write(message));
+  const early = await env.requestJson(path, write(message));
+  await env.d1.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n<20)
+    INSERT INTO discussion_comments(thread_key,guest_name,content,pinned,created_at)
+    SELECT ?, 'Reader', CAST(n AS TEXT), 1, 100 FROM rows`).bind(key).run();
+  const newest = await env.requestJson(path, write({ ...message, parentId: early.data.id }));
+  expect(newest.status).toBe(201);
+  const locate = async (id: number | string, fallback = 1) =>
+    (await env.requestJson(`${path}?page=${fallback}&focus=${id}`)).data;
+  const front = (await env.requestJson(path)).data;
+  expect(front.data).toHaveLength(20);
+  expect(front.data.every((c: any) => c.pinned)).toBe(true);
+  const page = await locate(newest.data.id);
+  expect(page.page).toBe(2);
+  expect(page.total).toBe(22);
+  expect(page.data.map((c: any) => c.id)).toEqual([newest.data.id, early.data.id]);
+  expect((await locate(front.data[19].id, 2)).page).toBe(1);
+  for (const id of [foreign.data.id, "0", "123-other", 9999]) {
+    expect((await locate(id, 2)).page).toBe(2);
+  }
+  const pin = "/api/discussions/moderation/" + newest.data.id;
+  expect((await env.requestJson(pin, write({ pinned: true }, admin.cookie, "PUT"))).status).toBe(200);
+  const moved = await locate(newest.data.id, 2);
+  expect(moved.page).toBe(1);
+  expect(moved.data[0].id).toBe(newest.data.id);
+  expect((await locate(front.data[19].id)).page).toBe(2);
+  await env.requestJson(path + "/policy", write({ policy: "off" }, admin.cookie, "PUT"));
+  expect(await locate(newest.data.id)).toMatchObject({ policy: "off", total: 0, data: [] });
+});
+
 test("moderation returns titles, policies and accurate last-page state without disclosing data to readers", async () => {
   const admin = await env.createSuperadmin();
   const reader = await env.createUser();

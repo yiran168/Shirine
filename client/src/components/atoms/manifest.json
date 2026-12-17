@@ -311,7 +311,7 @@
 			"tier": "B",
 			"source": "原创",
 			"landed": false,
-			"note": "可复用的加载提示。前后台首屏直接预加载同一份 SVG。"
+			"note": "可复用的加载提示。前后台首屏由 EntryLoader 内嵌同一份 SVG。"
 		},
 		{
 			"name": "LinkPreviewLoading",

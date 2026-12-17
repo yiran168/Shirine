@@ -157,13 +157,23 @@ discussionsRouter.get("/:key", async c => {
   const base = { success: true, policy: t.policy, page, authenticated: !!c.get("user") };
   if (t.policy === "off" && !isAdmin(c)) return c.json({ ...base, data: [], total: 0 });
 
-  const count = await c.env.DB.prepare("SELECT count(*) AS n FROM discussion_comments WHERE thread_key=?")
-    .bind(t.key).first<{ n: number }>();
+  // Only a jump to a particular comment needs its position. Use the same
+  // ordering as the list, including the ID tie-breaker for simultaneous posts.
+  const focus = positiveId(c.req.query("focus"));
+  const summary = focus
+    ? c.env.DB.prepare(`SELECT count(*) AS n,
+        sum((c.pinned,c.created_at,c.id) > (f.pinned,f.created_at,f.id)) AS ahead
+        FROM discussion_comments c
+        LEFT JOIN discussion_comments f ON f.thread_key=c.thread_key AND f.id=?
+        WHERE c.thread_key=?`).bind(focus, t.key)
+    : c.env.DB.prepare("SELECT count(*) AS n FROM discussion_comments WHERE thread_key=?").bind(t.key);
+  const count = await summary.first<{ n: number; ahead?: number | null }>();
   const total = count?.n ?? 0;
   if (!total) return c.json({ ...base, data: [], total });
+  if (count?.ahead != null) base.page = Math.floor(count.ahead / PAGE_SIZE) + 1;
   const result = await c.env.DB.prepare(`SELECT ${commentFields} ${commentJoins} WHERE c.thread_key=?
     ORDER BY c.pinned DESC,c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`)
-    .bind(await actor(c), t.key, PAGE_SIZE, (page - 1) * PAGE_SIZE).all<CommentRow>();
+    .bind(await actor(c), t.key, PAGE_SIZE, (base.page - 1) * PAGE_SIZE).all<CommentRow>();
   return c.json({ ...base, data: result.results.map(serialize), total });
 });
 

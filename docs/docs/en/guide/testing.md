@@ -39,6 +39,9 @@ The size check also verifies hashed assets referenced by built scripts and style
 
 ## Browser checks
 
+- Open the home page and admin panel in both themes, including phone landscape and portrait. Confirm the animation fades when content is ready. Test skipping it with a tap, key or scroll. In-site navigation should show only the top progress bar. Check both the system and site settings for reduced motion.
+- Pin 20 comments on a test site. Reply on the next page and sign in through the dialog. Check the reply target, submit and confirm the new reply is visible. Cancelling sign-in and signing in separately should open a regular comment form.
+
 - Open registration at 320 CSS pixels wide. Focus the email, nickname and verification code fields with the keyboard open. Rotate the screen and scroll to the last field. The focused field and Close should remain reachable. Switching to sign-in should return to the top, and closing the dialog should restore focus to its opener.
 - Use [Turnstile test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) locally to simulate success and failure. Check that sending codes, signing in, registering and starting OAuth stay disabled until verification succeeds. After requesting a code, complete the new challenge and submit the six digits. Retry a failed challenge, switch languages on the admin sign-in page and expand a comment form. Keep test keys off the live site.
 - Test the admin, reader and guest views locally. Check sign-out, browser history and member-only paragraphs.
