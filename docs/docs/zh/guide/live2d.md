@@ -8,7 +8,7 @@ Shirine 集成了基于 **Pio 看板娘组件**的二次元交互系统。
 
 传统博客在全局引入 Live2D 看板娘时，经常遇到脚本污染、全局 CSS 冲突（如 Tailwind 类名覆盖）、页面无刷新跳转导致动画重复初始化等棘手问题。
 
-Shirine 在同源 iframe 中运行 `client/public/pio/live2d-host.html`。宿主页面负责模型和 Canvas 渲染，`Live2DControl.svelte` 管理拖动、气泡、显隐和功能图标。请仅使用可信的渲染脚本。
+Shirine 在同源 iframe 中运行 `client/public/pio/live2d-host.html`。Cloudflare Pages 直接访问 `/pio/live2d-host`，省去一次重定向。本地开发服务器使用 `/pio/live2d-host.html`。宿主页面负责模型和 Canvas 渲染，`Live2DControl.svelte` 管理拖动、气泡、显隐和功能图标。请仅使用可信的渲染脚本。
 
 ---
 

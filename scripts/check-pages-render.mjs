@@ -146,7 +146,7 @@ try {
       if (visible) {
         const stylesheet = html.indexOf('rel="stylesheet"');
         assert.ok(stylesheet >= 0 && stylesheet < html.indexOf(marker), route + " loads mascot before styles");
-        assert.ok(html.includes("live2d-host.html#" + packed), route + " mismatched model URL");
+        assert.ok(html.includes('data-mascot-src="/pio/live2d-host#' + packed + '"'), route + " must use the direct Pages host and matching model");
         assert.ok(html.includes('data-packed="' + packed + '"'), route + " mismatched preload");
       }
       console.log(route, "HTML verified,", html.length, "characters, mascot", visible ? "enabled" : "disabled");

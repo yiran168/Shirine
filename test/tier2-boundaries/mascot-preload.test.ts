@@ -68,7 +68,7 @@ test("custom models, unsupported browsers and explicit fetch options use the ren
 
 function start(mode: "guest" | "admin", dismissed: string) {
   let inserted = false;
-  const frame = { dataset: { mascotSrc: "/pio/live2d-host.html#" + packed }, src: "", hasAttribute: () => false };
+  const frame = { dataset: { mascotSrc: "/pio/live2d-host#" + packed }, src: "", hasAttribute: () => false };
   const hints = {
     matches: () => true,
     content: {},
@@ -88,7 +88,7 @@ test("the inactive surface does not preload and does not suppress the other surf
   for (const surface of ["guest", "admin"] as const) {
     const other = surface === "guest" ? "admin" : "guest";
     expect(start(surface, surface)).toEqual({ inserted: false, src: "" });
-    expect(start(surface, other)).toEqual({ inserted: true, src: "/pio/live2d-host.html#" + packed });
+    expect(start(surface, other)).toEqual({ inserted: true, src: "/pio/live2d-host#" + packed });
   }
 });
 

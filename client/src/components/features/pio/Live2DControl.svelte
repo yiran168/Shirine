@@ -10,7 +10,9 @@
   let { mode = "guest", initialConfig = null }: { mode?: "guest" | "admin"; initialConfig?: PublicSystemConfig | null } = $props();
   // The inline bootstrap starts the frame before hydration if this tab wants it.
   const packed = __SHIRINE_PACKED_MASCOT__;
-  const host = "/pio/live2d-host.html" + (packed ? "#" + packed : "");
+  // Pages redirects the .html URL before starting the frame. Vite serves the file directly.
+  const framePath = import.meta.env.DEV ? "/pio/live2d-host.html" : "/pio/live2d-host";
+  const host = framePath + (packed ? "#" + packed : "");
   const builtIn = "/pio/models/NOIR/noir.model3.json";
   let mounted = $state(false);
   let enabled = $state(isMascotEnabled(initialConfig, mode));

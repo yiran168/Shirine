@@ -11,7 +11,7 @@ Enable the character separately for the public blog and the admin panel under sy
 
 ## Assets and troubleshooting
 
-The character renders inside a same-origin iframe at `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
+The character renders inside a same-origin iframe. On Cloudflare Pages, it opens `/pio/live2d-host` directly to avoid a redirect. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
 
 The built-in character displays a transparent frame from its canvas, `noir-preview.webp`, while the interactive model loads. Set a separate descriptor URL for custom models to skip this preview. Refreshing a page with the character hidden or disabled skips the downloads.
 

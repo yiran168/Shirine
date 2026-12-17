@@ -10,7 +10,7 @@
 /assets/images/furina-loading.svg
   Cache-Control: public, max-age=86400
 
-/pio/live2d-host.html
+/pio/live2d-host
   Cache-Control: public, max-age=300
 
 /pio/l2d-widget.min.js
