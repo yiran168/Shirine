@@ -12,6 +12,7 @@ const client = join(import.meta.dirname, "..", "client");
 const dist = join(client, "dist");
 const config = unstable_readConfig({ config: join(client, "wrangler.toml") });
 const worker = readFileSync(join(dist, "_worker.js", "index.js"), "utf8");
+const entryArt = readFileSync(join(dist, "assets/images/furina-loading.svg"), "utf8").replaceAll("\r", "").trim();
 const archives = readdirSync(join(dist, "pio", "packed")).filter(name => /^noir\.[a-f0-9]{64}\.bin$/.test(name));
 assert.equal(archives.length, 1, "Expected one version of the built-in mascot package");
 const packed = "/pio/packed/" + archives[0];
@@ -98,9 +99,7 @@ try {
       assert.ok(html.includes('data-shirine-entry="' + kind + '"'), route + " wrong entry mode");
       const drawing = html.match(/<svg\b[^>]*class="shirine-tide"[^>]*>[\s\S]*?<\/svg>/)?.[0];
       assert.ok(drawing, route + " missing inline entry drawing");
-      for (const [, id] of drawing.matchAll(/<use\b[^>]*href="#([^"]+)"/g)) {
-        assert.ok(drawing.includes('id="' + id + '"'), route + " missing entry drawing fragment " + id);
-      }
+      assert.ok(drawing.replaceAll("\r", "").trim() === entryArt, route + " should embed the complete entry artwork");
       assert.doesNotMatch(html, /(?:src|href)="[^"]*furina-loading\.svg/, route + " requires a separate entry image request");
       if (mode === "guest") {
         // Symbol references can outlive their definitions when a visitor changes pages.

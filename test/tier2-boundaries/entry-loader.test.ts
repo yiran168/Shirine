@@ -1,9 +1,25 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import sharp from "../../client/node_modules/sharp/dist/index.mjs";
 
 const component = readFileSync(new URL("../../client/src/components/system/EntryLoader.astro", import.meta.url), "utf8");
 const script = component.match(/<script is:inline>([\s\S]+?)<\/script>/)![1];
+
+test("the entry illustration has one decodable portrait and needs no external assets", async () => {
+  const art = readFileSync(new URL("../../client/public/assets/images/furina-loading.svg", import.meta.url), "utf8");
+  const refs = [...art.matchAll(/\bhref="([^"]+)"|url\(([^)]+)\)/g)].map(match => match[1] ?? match[2]);
+  const images = refs.filter(ref => !ref.startsWith("#"));
+  expect(images.length).toBe(1);
+  const data = images[0].match(/^data:image\/webp;base64,([a-zA-Z0-9+/=]+)$/)?.[1];
+  expect(Boolean(data)).toBe(true);
+  const { info } = await sharp(Buffer.from(data!, "base64")).raw().toBuffer({ resolveWithObject: true });
+  expect(info.width).toBe(info.height);
+  expect(info.channels).toBe(4);
+  const ids = new Set([...art.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+  expect(refs.filter(ref => ref.startsWith("#") && !ids.has(ref.slice(1)))).toEqual([]);
+  expect(art.includes("prefers-reduced-motion")).toBe(true);
+});
 
 function openEntry(mode = "admin", reduced = false) {
   const attributes = new Set<string>();

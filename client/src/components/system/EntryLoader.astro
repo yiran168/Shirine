@@ -12,10 +12,11 @@ const label = getUserMenuText(lang).loadingPanel;
 
 <style is:inline>
   .shirine-entry {
-    --tide-ink: #143971;
-    --tide-caption: #426396;
-    --tide-gold: #c1934a;
-    --tide-wave: #6bbbfb;
+    --tide-ink: #3064a5;
+    --tide-caption: #51749f;
+    --tide-wave: #fff;
+    --tide-foam: #81cafa;
+    --tide-glow: #f9fcff;
     position: fixed;
     inset: 0;
     isolation: isolate;
@@ -26,26 +27,43 @@ const label = getUserMenuText(lang).loadingPanel;
     pointer-events: none;
     user-select: none;
     background:
-      radial-gradient(ellipse at 50% 47%, #fff 3%, #f5fbff 40%, transparent 79%),
-      linear-gradient(163deg, #d0eaff, #e9f9ff 43%, #c4e6ff);
+      radial-gradient(ellipse closest-side at 50% 51%, #fff 0%, #ffffffa8 54%, transparent 100%),
+      radial-gradient(ellipse at 15% 10%, #d4f9ff, transparent 49%),
+      radial-gradient(ellipse at 87% 85%, #ffdeef, transparent 51%),
+      linear-gradient(153deg, #e9edff, #e4f6ff 60%, #d2f3ff);
   }
   html.dark .shirine-entry {
-    --tide-ink: #edf9ff;
-    --tide-caption: #b5d6fb;
-    --tide-gold: #f2cf94;
-    --tide-wave: #3689ce;
+    --tide-ink: #e8f5ff;
+    --tide-caption: #b6dafa;
+    --tide-wave: #5a8fbf;
+    --tide-foam: #7acaff;
+    --tide-glow: #90d6ff;
     background:
-      radial-gradient(ellipse at 50% 47%, #193d71, transparent 65%),
-      linear-gradient(160deg, #0d1635, #0a1b38 64%, #123367);
+      radial-gradient(ellipse closest-side at 50% 46%, #325d9a, transparent 96%),
+      radial-gradient(ellipse at 17% 0, #1a406d, transparent 56%),
+      radial-gradient(ellipse at 86% 87%, #302655, transparent 57%),
+      linear-gradient(156deg, #0e1736 0%, #0f2551 66%, #193862);
   }
   .shirine-entry[hidden], html.motion-reduced .shirine-entry { display: none }
   @media (prefers-reduced-motion: reduce) { .shirine-entry { display: none } }
   .shirine-entry[data-ready] { animation: shirine-reveal 440ms cubic-bezier(.55,0,.36,1) forwards }
   @keyframes shirine-reveal { to { opacity: 0; visibility: hidden } }
+  .shirine-entry__sky {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 13% 30%, var(--tide-wave) 0 2px, transparent 3px),
+      radial-gradient(circle at 64% 12%, var(--tide-wave) 0 3px, transparent 4px),
+      radial-gradient(circle at 78% 74%, var(--tide-wave) 0 2px, transparent 3px),
+      radial-gradient(circle at 24% 86%, var(--tide-wave) 0 4px, transparent 5px);
+    background-size: 167px 192px, 243px 233px, 279px 271px, 360px 330px;
+    opacity: .53;
+    mask-image: radial-gradient(ellipse at center, transparent 5%, #000 70%);
+  }
   .shirine-entry__shore {
     position: absolute;
     width: 100%;
-    height: 26%;
+    height: min(27%, 260px);
     left: 0;
     bottom: 0;
     color: var(--tide-wave);
@@ -55,51 +73,62 @@ const label = getUserMenuText(lang).loadingPanel;
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
     position: relative;
-    width: min(78vw, 46vh, 344px);
-    width: min(78vw, 46svh, 344px);
-    gap: clamp(6px, 1.6vh, 14px);
+    width: min(90vw, 52vh, 386px);
+    width: min(90vw, 52svh, 386px);
     text-align: center;
     color: var(--tide-ink);
   }
   .shirine-entry .shirine-tide { display: block; width: 100%; height: auto; overflow: visible }
   .shirine-entry__name {
+    display: block;
+    margin-top: 2px;
+    width: clamp(127px, 48%, 178px);
+    height: auto;
+    overflow: visible;
+    filter: drop-shadow(0 3px 0 color-mix(in srgb, var(--tide-glow) 45%, transparent));
+  }
+  .shirine-entry__label {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: .52em;
-    font: 600 clamp(23px, min(8vw, 5vh), 35px)/1.1 Georgia, "Times New Roman", serif;
-    letter-spacing: .09em;
-  }
-  .shirine-entry__name::before, .shirine-entry__name::after {
-    content: "";
-    display: block;
-    width: 1.6em;
-    height: .38em;
-    background: var(--tide-gold);
-    clip-path: polygon(0 50%, 71% 43%, 84% 32%, 89% 0, 94% 32%, 100% 50%, 94% 68%, 89% 100%, 84% 68%, 71% 57%);
-  }
-  .shirine-entry__name::after { transform: scaleX(-1) }
-  .shirine-entry__label {
+    gap: .62em;
+    margin-top: clamp(7px, 1.6vh, 13px);
     color: var(--tide-caption);
-    font: 500 clamp(12px, 1.6vh, 14px)/1.5 system-ui, sans-serif;
-    letter-spacing: .12em;
+    font: 600 clamp(12px, 1.55vh, 14px)/1.5 ui-rounded, "Microsoft YaHei", system-ui, sans-serif;
+    letter-spacing: .1em;
   }
+  .shirine-entry__label::before, .shirine-entry__label::after {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--tide-foam);
+    box-shadow: -10px 0 0 1px #ffb7ce, -21px 0 0 -1px var(--tide-foam);
+  }
+  .shirine-entry__label::after { transform: scaleX(-1) }
   @media (max-height: 360px) {
-    .shirine-entry__art { width: min(65vw, 55svh); gap: 4px }
-    .shirine-entry__name { font-size: 20px }
-    .shirine-entry__label { font-size: 12px }
+    .shirine-entry__art { width: min(65vw, 60svh) }
+    .shirine-entry__name { width: 116px }
+    .shirine-entry__label { margin-top: 5px }
   }
 </style>
 <div id={admin ? "furina-admin-loader" : "furina-global-loader"} class="shirine-entry"
   data-shirine-entry={admin ? "admin" : "site"} role="status" aria-label={label} hidden>
+  <div class="shirine-entry__sky" aria-hidden="true"></div>
   <svg class="shirine-entry__shore" aria-hidden="true" viewBox="0 0 1440 240" preserveAspectRatio="none" fill="currentColor">
-    <path opacity=".12" d="M0 45C348 270 994 50 1440 155V240H0Z"/>
-    <path opacity=".18" d="M0 155C469 62 845 306 1440 40V240H0Z"/>
-    <path opacity=".38" fill="none" stroke="currentColor" stroke-width="1.3" d="M0 23C426 303 992 17 1440 137M0 181C439 64 896 293 1440 15"/>
+    <path opacity=".26" d="M0 9C242 13 506 272 900 104C1102 13 1253 16 1440 97V240H0Z"/>
+    <path opacity=".35" d="M0 133Q275 34 580 130T1152 132Q1345 67 1440 29V240H0Z"/>
+    <path opacity=".7" fill="none" stroke="currentColor" stroke-width="1.8" d="M0 94Q275 14 580 121T1152 123Q1345 58 1440 20"/>
   </svg>
   <div class="shirine-entry__art" aria-hidden="true">
     <Fragment set:html={drawing} />
-    <span class="shirine-entry__name">Shirine</span>
+    <svg class="shirine-entry__name" viewBox="0 0 237 62" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="8">
+      <title>Shirine</title>
+      <path d="M39 15C34 6 10 8 9 20C8 31 40 26 40 41C40 54 15 59 6 45"/>
+      <path d="M54 8V51M54 39C56 23 78 17 78 36V51M94 28V51M110 27V51M110 39Q114 22 129 27M143 28V51"/>
+      <path d="M160 27V51M160 39C162 22 184 20 184 36V51M199 40Q231 39 225 30C218 19 198 27 199 40C200 54 218 56 227 48"/>
+      <path fill="#ff85ad" stroke="none" d="M94 19C72 7 91-1 94 7C98-1 116 7 94 19Z"/>
+      <path fill="#ffbf54" stroke="none" d="M143 1Q145 9 154 11Q145 13 143 21Q141 13 132 11Q141 9 143 1Z"/>
+    </svg>
     <span class="shirine-entry__label">{label}</span>
   </div>
 </div>

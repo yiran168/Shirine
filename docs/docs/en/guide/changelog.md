@@ -4,7 +4,7 @@ Dates use Beijing time (UTC+8). Before updating a site, [review the migration gu
 
 ## 2026-12-17 Entry animation and replies
 
-- A new Furina animation appears when opening the site or admin panel. It fades when the page is ready. Tap, scroll or press a key to skip it. In-site navigation keeps the top progress bar. The animation respects both system and site preferences for reduced motion.
+- When you open the site or admin panel, Furina and two little companions from the owner's portrait peek out of the waves. All three share one embedded image, saving an extra request. The animation fades when the page is ready. Tap, scroll or press a key to skip it. In-site navigation keeps the top progress bar. The animation respects both system and site preferences for reduced motion.
 - If the admin panel is still loading after the animation ends, you can wait, reload in the same language or return to the site. A notice explains when JavaScript is disabled.
 - The site and admin panel now open the [Live2D frame](./live2d) directly on Cloudflare Pages, saving one redirect.
 - Choose Reply in a thread that requires sign-in. After you sign in through the site's dialog, the editor focuses on your reply. A notice appears if the original comment was removed. Cancelling sign-in clears the selection.
