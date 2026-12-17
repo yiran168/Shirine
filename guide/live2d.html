@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-53d18a7081cd.02a10a6a0f.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-53d18a7081cd.398c6ff5e3.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9f76be4649.js"></script>
+<script defer src="/Shirine/static/js/index.42254e7a66.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/live2d.html">
@@ -45,8 +45,9 @@
 点击左下角的半透明按钮即可收起或唤回看板娘。主动收起只在当前标签页生效。直接拖动人物即可调整位置，前台和后台分别记住位置。</p>
 </li>
 <li>
-<p><strong>自动避让</strong>
-首次打开博客时，看板娘优先放在页面左侧留白处。如果留白不足，且横幅有足够空间，人物会贴近横幅的左下角。手机上人物会缩小，三个功能键仍保留原来的触控尺寸。滚动时遇到正文、相册照片、文章标题、站长头像、社交链接、分类栏或音乐控件，看板娘会暂时淡出，让你可以直接点击这些内容。此时点左下角按钮可唤回人物，方便你拖动。8 秒后自动恢复避让。手机上展开评论时，看板娘会暂时让出编辑区域。</p>
+<p><strong>常驻显示</strong>
+启用后，看板娘在前台和后台保持显示。滚动页面、展开评论、阅读文章、操作播放器和填写表单都不会让人物变淡或消失。手动唤回后也没有倒计时。如果挡住了内容，可以拖动人物，或用左下角的星形按钮、人物旁的关闭图标手动收起。</p>
+<p>首次打开博客时，看板娘优先放在左侧留白处，空间不足时会利用横幅左下角。后台默认放在右下角。小屏上会缩小人物，三个功能键仍保留原来的触控尺寸。</p>
 </li>
 </ol>
 <hr/>
