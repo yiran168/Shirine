@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.2e5dc49eca.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.6c249088ca.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.29a519dd87.js"></script>
+<script defer src="/Shirine/static/js/index.6d8ba6c4cc.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -38,6 +38,8 @@
 <p>页面渲染检查使用项目锁定的 Wrangler 和本地 Worker 运行时。它读取 <code>client/wrangler.toml</code>，用模拟接口打开首页、动态、相册、归档、关于、博文和管理后台，校验 HTML、站内切换所需的容器、图标与看板娘的启用和关闭状态。博文检查覆盖开启评论、关闭评论及正文未解锁三种情况，还会核对 GitHub 仓库卡片的显示。运行时只监听本机，测试无需正式站凭据。</p>
 <p>直接打开链接或刷新时，页面应包含完整导航和侧栏。站内切换时，Swup 发送 <code>X-Requested-With: swup</code>，读取页面头部、<code>main</code>、<code>#toc</code> 和 <code>#config-carrier</code>，原有播放器和看板娘保留在浏览器中。调整切换区域时，请同步更新 <code>client/astro.config.mjs</code>、主布局和渲染检查。脚本还会交替使用会员与访客身份读取相册、核对四种语言的日历，并验证媒体分段请求能返回正确的字节。</p>
 <p>本地渲染耗时包含模拟接口和运行时开销。排查线上资源超限时，请记录发生时间、路径和响应的 <code>CF-Ray</code>，再对照 <a href="https://developers.cloudflare.com/workers/observability/errors/" target="_blank" rel="noopener noreferrer" class="rp-link">Cloudflare 的错误说明</a> 和对应部署的 CPU、内存指标。请勿在公开问题中粘贴 Cookie 或带签名的媒体地址。</p>
+<p>渲染检查也会读取打包后的样式，确认三档液态玻璃都保留了模糊规则。它会在同一个 Worker 上交替使用两份模拟配置和文章列表，核对名片链接、分类、标签、日历、字数和玻璃设置是否跟随当前请求。</p>
+<p>检查移动导航时，可在本地延迟加载 <code>SiteNavigationDrawer</code> 脚本。第一次点击应在加载后打开菜单，再次点击、点别处或按 Esc 应取消。桌面端可在 1280 像素宽度下切换到日语和英语，检查「更多」和搜索按钮均可独立点击。用键盘打开搜索框，按 Esc 后焦点应回到搜索按钮。</p>
 <p>只排查某个模块时可以指定测试文件。</p>
 <div class="rp-codeblock language-bash"><div class="rp-codeblock__content"><div class="rp-codeblock__content__scroll-container rp-scrollbar rp-scrollbar--always"><pre class="shiki css-variables" style="background-color:var(--shiki-background);color:var(--shiki-foreground)" tabindex="0" data-lang="bash"><code><span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/proxy-media.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/github-cards.test.ts</span></span>
