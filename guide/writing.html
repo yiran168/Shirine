@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-ea15f6c6d100.bab00c89bd.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-ea15f6c6d100.ce4d6752d9.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.e119492a2a.js"></script>
+<script defer src="/Shirine/static/js/index.95d7d6ecdf.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/writing.html">
@@ -41,7 +41,8 @@
 </ul>
 <h2 class="rp-toc-include" id="发动态"><a href="#发动态" class="rp-header-anchor rp-link" aria-hidden="true">#</a>发动态</h2>
 <p>新建和编辑动态共用一套工具。写好内容后可加心情、位置、标签和配图。可直接拖动图片排序，也可使用前移、后移按钮。每张图下方可填写独立的图片说明，排序和暂存都会保留它。粘贴外部图片地址后，点「添加」并确认缩略图已经出现。</p>
-<p>在编辑区按 <code>Ctrl/⌘ + S</code> 暂存，按 <code>Ctrl/⌘ + Enter</code> 按当前草稿或发布选项提交。读者可用动态上的分享按钮复制或分享指向该条动态的链接。</p>
+<p>按 <code>Ctrl/⌘ + S</code> 暂存。光标在动态正文中时，按 <code>Ctrl/⌘ + Enter</code> 会按照当前的草稿或发布选项提交。这个快捷键在图片说明、位置、标签和 AI 弹窗中不会发布动态。读者可用动态上的分享按钮复制或分享指向该条动态的链接。</p>
+<p>新动态写到一半可以切换后台栏目。开启自动暂存时，离开「动态日记」会触发保存，正在上传的图片完成后也会加入暂存稿。关闭自动暂存后，输入仅保留在当前页面，刷新或退出前请手动暂存。遇到另一个窗口先保存的情况，返回「动态日记」核对差异，备份本地内容后再合并。</p>
 <h2 class="rp-toc-include" id="暂存草稿和历史版本"><a href="#暂存草稿和历史版本" class="rp-header-anchor rp-link" aria-hidden="true">#</a>暂存、草稿和历史版本</h2>
 
 

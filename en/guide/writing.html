@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-f3f987bd691e.7a5f45a0e3.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-f3f987bd691e.4aa743c774.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.e119492a2a.js"></script>
+<script defer src="/Shirine/static/js/index.95d7d6ecdf.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/writing.html">
@@ -41,7 +41,8 @@
 </ul>
 <h2 class="rp-toc-include" id="publish-a-moment"><a href="#publish-a-moment" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Publish a moment</h2>
 <p>The same composer handles new and existing moments. Add a mood, location, tags or photos. Drag photos or use the move buttons to reorder them. Each photo has its own optional caption, preserved when reordering or saving a draft. After pasting an image URL, add it and check the thumbnail.</p>
-<p>Press <code>Ctrl/⌘ + S</code> to save a working copy. Press <code>Ctrl/⌘ + Enter</code> to submit using the current draft or publish setting. A reader can share a link to a specific moment from its card.</p>
+<p>Press <code>Ctrl/⌘ + S</code> to save a working copy. With the cursor in the moment body, press <code>Ctrl/⌘ + Enter</code> to submit using the current draft or publish setting. The shortcut does not publish from captions, location, tags or the AI dialog. Readers can share a link to a specific moment from its card.</p>
+<p>Switching dashboard tabs keeps a new moment open in memory. With autosave on, leaving Moments triggers a save and pending uploads join the working copy when they finish. With autosave off, save manually before refreshing or signing out. If another window saved first, return to Moments and back up local edits before merging.</p>
 <h2 class="rp-toc-include" id="working-copies-drafts-and-revisions"><a href="#working-copies-drafts-and-revisions" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Working copies, drafts and revisions</h2>
 
 
