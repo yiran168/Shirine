@@ -1,7 +1,10 @@
+import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { editToken, updateWithRevision } from "../core/editor";
+import { indexPublicText, searchPosts } from "../core/post-search";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
 import { requireAuth, requireAdmin } from "../core/middleware";
@@ -47,21 +50,9 @@ postsRouter.get("/", async (c) => {
       // Tags stored as JSON array string, e.g. ["Astro", "Cloudflare"]
       conditions.push(sql`instr(${schema.posts.tags}, ${JSON.stringify(tag)}) > 0`);
     }
-    if (search && search.trim()) {
-      const q = search.trim();
-      // A hidden summary must not be discoverable through a search result count.
-      const visibleSummary = isAdmin ? undefined : and(
-        sql`(${schema.posts.hideHomeContent} = 0 OR
-          (${schema.posts.permissionType} <> 'password' AND ${schema.posts.encrypted} = 0
-          AND coalesce(${schema.posts.password}, '') = ''))`,
-        user ? undefined : sql`lower(${schema.posts.description}) NOT LIKE '%:::%login%'`,
-      );
-      conditions.push(
-        or(
-          sql`instr(lower(${schema.posts.title}), lower(${q})) > 0`,
-          and(visibleSummary, sql`instr(lower(${schema.posts.description}), lower(${q})) > 0`)
-        )
-      );
+    if (search?.trim()) {
+      if (search.length > 120) return c.json({ success: false, error: "搜索关键词请限制在 120 个字符以内" }, 400);
+      conditions.push(await searchPosts(db, search, !!isAdmin, !!user));
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -110,13 +101,7 @@ postsRouter.get("/", async (c) => {
       const { allGatesSatisfied: isUnlocked, lockReason } = access;
       const isPurchased = post.permissionType === "points_required" && unlockedPostIds.has(post.id);
 
-      let parsedTags: string[] = [];
-      try {
-        parsedTags = JSON.parse(post.tags || "[]");
-      } catch {
-        parsedTags = [];
-      }
-
+      const parsedTags = storedTags(post.tags);
       const content = "content" in post ? post.content : "";
       const words = "wordCount" in post ? post.wordCount : content.replace(/\s+/g, "").length;
 
@@ -380,16 +365,11 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
     const isPurchased = Boolean(user && !isAdmin && user.id !== post.uid &&
       post.permissionType === "points_required" && access.purchasePassed);
 
-    let parsedTags: string[] = [];
-    try {
-      parsedTags = JSON.parse(post.tags || "[]");
-    } catch {
-      parsedTags = [];
-    }
-
+    const parsedTags = storedTags(post.tags);
     const hasPassword = postRequiresPassword(post);
 
     const postDetail: PostDetailDto = {
+      editToken: isAdmin ? await editToken(post) : undefined,
       id: post.id,
       slug: post.slug,
       alias: post.alias,
@@ -695,13 +675,25 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
   }
 });
 
+function validPostFields(input: unknown): input is Record<string, any> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const body = input as Record<string, unknown>;
+  if (["title", "content"].some(k => k in body && (typeof body[k] !== "string" || !body[k].trim()))) return false;
+  if (["description", "image", "category"].some(k => k in body && typeof body[k] !== "string")) return false;
+  if ("tags" in body && !Array.isArray(body.tags)) return false;
+  if (["slug", "alias", "permalink"].some(k => body[k] != null && typeof body[k] !== "string")) return false;
+  return ["draft", "pinned", "commentEnabled", "encrypted", "hideHomeContent"]
+    .every(k => !(k in body) || typeof body[k] === "boolean" || body[k] === 0 || body[k] === 1);
+}
+const invalidFields = { success: false, error: "请检查文章标题、正文及其他字段格式" };
+
 // Admin: Create Post
 postsRouter.post("/", requireAdmin, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
-    const body = await c.req.json();
-
+    const body = await c.req.json().catch(() => null);
+    if (!validPostFields(body)) return c.json(invalidFields, 400);
     const {
       title,
       content,
@@ -727,7 +719,7 @@ postsRouter.post("/", requireAdmin, async (c) => {
     if (!title || typeof title !== "string" || !title.trim()) {
       return c.json({ success: false, error: "Title is required" }, 400);
     }
-    if (!content || typeof content !== "string") {
+    if (typeof content !== "string" || !content.trim()) {
       return c.json({ success: false, error: "Content is required" }, 400);
     }
 
@@ -748,7 +740,8 @@ postsRouter.post("/", requireAdmin, async (c) => {
     } else {
       finalSlug = finalSlug
         .replace(/[^\w\u4e00-\u9fa5\-]+/g, "-")
-        .replace(/^-|-$/g, "");
+        .replace(/^-+|-+$/g, "");
+      if (!finalSlug) return c.json(invalidFields, 400);
     }
 
     // Check slug uniqueness
@@ -780,7 +773,7 @@ postsRouter.post("/", requireAdmin, async (c) => {
       description: description?.trim() || "",
       image: image?.trim() || "",
       category: category?.trim() || "",
-      tags: JSON.stringify(Array.isArray(tags) ? tags : []),
+      tags: JSON.stringify(contentTags(tags)),
       pinned: pinned ? 1 : 0,
       draft: draft ? 1 : 0,
       commentEnabled: (commentPolicy === undefined ? commentEnabled : commentPolicy !== "off") ? 1 : 0,
@@ -796,11 +789,12 @@ postsRouter.post("/", requireAdmin, async (c) => {
 
     const createPost = async () => {
       const insert = db.insert(schema.posts).values(valuesToInsert);
-      if (commentPolicy === undefined) return insert.returning();
       const query = insert.toSQL();
       const [created] = await c.env.DB.batch([
         c.env.DB.prepare(query.sql).bind(...query.params),
-        initialDiscussion(c.env.DB, "post", commentPolicy),
+        ...(commentPolicy === undefined ? [] : [initialDiscussion(c.env.DB, "post", commentPolicy)]),
+        ...(!valuesToInsert.draft && !valuesToInsert.encrypted && valuesToInsert.permissionType === "public"
+          ? [indexPublicText(c.env.DB, finalSlug, content)] : []),
       ]);
       return [await db.query.posts.findFirst({ where: eq(schema.posts.id, created.meta.last_row_id) })];
     };
@@ -817,11 +811,8 @@ postsRouter.post("/", requireAdmin, async (c) => {
       }
     }
 
-    return c.json({
-      success: true,
-      data: inserted[0],
-      post: inserted[0],
-    }, 201);
+    const result = { ...inserted[0], password: undefined };
+    return c.json({ success: true, data: result, post: result }, 201);
   } catch (err: any) {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "A post with this slug already exists" }, 409);
@@ -839,8 +830,8 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
       return c.json({ success: false, error: "Invalid post ID" }, 400);
     }
 
-    const body = await c.req.json();
-
+    const body = await c.req.json().catch(() => null);
+    if (!validPostFields(body)) return c.json(invalidFields, 400);
     const existing = await db.query.posts.findFirst({
       where: eq(schema.posts.id, id),
     });
@@ -848,13 +839,17 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
       return c.json({ success: false, error: "Post not found" }, 404);
     }
 
+    const conflict = { success: false, code: "POST_CONFLICT", error: "文章已在其他窗口修改，请备份当前文稿后重新打开，避免覆盖新版" };
+    if (body.editToken !== undefined && body.editToken !== await editToken(existing)) return c.json(conflict, 409);
+
     const updates: Partial<typeof schema.posts.$inferInsert> = {
       updatedAt: new Date(),
     };
 
     if (body.title !== undefined) updates.title = body.title.trim();
-    if (body.slug !== undefined && body.slug.trim()) {
-      updates.slug = body.slug.trim().replace(/[^\w\u4e00-\u9fa5\-]+/g, "-");
+    if (body.slug?.trim()) {
+      updates.slug = body.slug.trim().replace(/[^\w\u4e00-\u9fa5\-]+/g, "-").replace(/^-+|-+$/g, "");
+      if (!updates.slug) return c.json(invalidFields, 400);
     }
     if (body.alias !== undefined) updates.alias = body.alias?.trim() || null;
     if (body.permalink !== undefined) updates.permalink = body.permalink?.trim() || null;
@@ -864,7 +859,7 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
     if (body.image !== undefined) updates.image = body.image;
     if (body.category !== undefined) updates.category = body.category;
     if (body.tags !== undefined) {
-      updates.tags = JSON.stringify(Array.isArray(body.tags) ? body.tags : []);
+      updates.tags = JSON.stringify(contentTags(body.tags));
     }
     if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
     if (body.draft !== undefined) updates.draft = body.draft ? 1 : 0;
@@ -910,20 +905,7 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
       updates.passwordVersion = (existing.passwordVersion || 1) + 1;
     }
 
-    const savePost = async () => {
-      const update = db.update(schema.posts).set(updates).where(eq(schema.posts.id, id));
-      if (body.commentEnabled === undefined) return update.returning();
-
-      // Clients with just the old boolean must preserve a login-only discussion.
-      const statement = update.toSQL();
-      await c.env.DB.batch([
-        c.env.DB.prepare(statement.sql).bind(...statement.params),
-        c.env.DB.prepare(`UPDATE discussion_threads SET policy =
-          CASE WHEN ? = 0 THEN 'off' WHEN policy = 'off' THEN 'public' ELSE policy END
-          WHERE post_id = ?`).bind(updates.commentEnabled, id),
-      ]);
-      return [await db.query.posts.findFirst({ where: eq(schema.posts.id, id) })];
-    };
+    const savePost = () => updateWithRevision(c.env.DB, db, existing, updates);
     let updated;
     try {
       updated = await savePost();
@@ -937,11 +919,9 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
       }
     }
 
-    return c.json({
-      success: true,
-      data: updated[0],
-      post: updated[0],
-    });
+    if (!updated) return c.json(conflict, 409);
+    const result = { ...updated, password: undefined };
+    return c.json({ success: true, data: result, post: result });
   } catch (err: any) {
     if (err.message?.includes("UNIQUE")) {
       return c.json({ success: false, error: "A post with this slug already exists" }, 409);

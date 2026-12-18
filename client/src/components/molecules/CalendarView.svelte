@@ -29,6 +29,7 @@ function labelsFor(locale: string) {
  * 原语，reduced-motion 自动瞬切）。
  */
 import IconButton from "@components/atoms/action/IconButton.svelte";
+import { untrack } from "svelte";
 import type { CalendarPost } from "@utils/calendar-data";
 import { collapse, reveal } from "@utils/motion";
 
@@ -61,7 +62,7 @@ let {
 }: Props = $props();
 
 // An initial snapshot avoids changing months between SSR and hydration.
-const [initialYear, initialMonth] = $state.snapshot(today).split("-").map(Number);
+const [initialYear, initialMonth] = untrack(() => today).split("-").map(Number);
 let year = $state(initialYear);
 let month = $state(initialMonth - 1);
 let selectedDate = $state<string | null>(null);

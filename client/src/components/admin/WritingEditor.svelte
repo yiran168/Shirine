@@ -1,0 +1,718 @@
+<script lang="ts">
+  import { onDestroy, tick, untrack } from "svelte";
+  import type { Editor } from "@tiptap/core";
+  import Icon from "@components/atoms/display/Icon.svelte";
+  import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
+  import { getAdminText } from "@i18n/adminI18n";
+  import { memberContent, hasMemberContent, publicSelection } from "../../../../shared/member-content";
+  import { formatSelection, tools, type Tool } from "@utils/editor-tools";
+  import { editorStats } from "@utils/editor-markdown";
+  import { videoDirective, videoFromInput } from "@utils/video-directive";
+  import { stableEditorMedia } from "@utils/media-library";
+  import { specialSyntax, type Surface, type Suggestion, type Task, type TopicFields } from "@utils/writing-assistant";
+  import StoragePicker from "./StoragePicker.svelte";
+  import ImageLibrary from "./ImageLibrary.svelte";
+  import WritingAssistant from "./WritingAssistant.svelte";
+
+  let {
+    lang, surface, content = $bindable(), mediaStorage = $bindable(), changeMediaStorage,
+    upload, onattach, title = "", privatePost = false, onmetadata, metadataKey = "", undoMetadata,
+    onfocusmode, focusMode = false, busy = false, id, placeholder,
+  }: {
+    lang: string; surface: Exclude<Surface, "comment">; content: string; mediaStorage: string;
+    changeMediaStorage: () => void;
+    upload: (files: File[], destination: string) => Promise<string[]>;
+    onattach?: (urls: string[]) => void;
+    title?: string; privatePost?: boolean; onmetadata?: (value: Partial<TopicFields>) => void;
+    metadataKey?: string; undoMetadata?: () => void;
+    onfocusmode?: () => void; focusMode?: boolean; busy?: boolean;
+    id: string; placeholder?: string;
+  } = $props();
+  const ui = $derived(getAdminText(lang));
+  const tr = $derived(ui.writing);
+  const cp = $derived(ui.composer);
+  const compact = $derived(surface === "moment");
+  const hint = $derived(placeholder ?? (compact ? cp.moment : cp.shortcut));
+  let stats = $state.raw<ReturnType<typeof editorStats>>({ chars: 0, minutes: 1, headings: [] });
+  const headings = $derived(stats.headings);
+  $effect(() => {
+    const source = content;
+    const timer = setTimeout(() => { stats = editorStats(source); }, 180);
+    return () => clearTimeout(timer);
+  });
+  let preserveSource = $state.raw<string | null>(null);
+  const allowedRich = $derived(content !== preserveSource && content.length < 200000 && !specialSyntax(content));
+  const toolIcons: Record<Tool, string> = {
+    h2: "material-symbols:format-h2-rounded", h3: "material-symbols:format-h3-rounded",
+    bold: "material-symbols:format-bold-rounded", italic: "material-symbols:format-italic-rounded",
+    strike: "material-symbols:format-strikethrough-rounded", quote: "material-symbols:format-quote-rounded",
+    list: "material-symbols:format-list-bulleted-rounded", numbered: "material-symbols:format-list-numbered-rounded",
+    link: "material-symbols:add-link-rounded", inline: "material-symbols:code-rounded", code: "material-symbols:code-blocks-rounded",
+    table: "material-symbols:table-chart-outline-rounded", divider: "material-symbols:horizontal-rule-rounded",
+    video: "material-symbols:smart-display-outline-rounded", formula: "material-symbols:functions-rounded",
+    login: "material-symbols:lock-outline-rounded",
+  };
+  const available = $derived(tools.filter(key => key !== "login" || surface === "post"));
+  const hotkeys: Partial<Record<Tool, string>> = { bold: "Ctrl+B", italic: "Ctrl+I", link: "Ctrl+K" };
+  type Mode = "visual" | "source" | "split" | "preview";
+  const modes = ["visual", "source", "split", "preview"] as const;
+  let mode = $state<Mode>(untrack(() => allowedRich ? "visual" : "source"));
+  let host = $state<HTMLDivElement>()!;
+  let input = $state<HTMLTextAreaElement>();
+  let previewPane = $state<HTMLDivElement>();
+  let follow = $state(true);
+  let skipOffset = -1;
+  let rich = $state.raw<Editor>();
+  let engine = $state.raw<typeof import("@utils/rich-editor")>();
+  let fault = $state("");
+  let mounts = $state(0);
+  let library = $state(false);
+  let slash = $state(false);
+  let slashStart = 0;
+  let slashQuery = $state("");
+  const commands = $derived(available.filter(k => (tr[k] + " " + k).toLowerCase().includes(slashQuery.toLowerCase())));
+  let slashIndex = $state(0);
+  let expanded = $state(false);
+  let more = $state(false);
+  let linkPanel = $state(false);
+  let videoPanel = $state(false);
+  let href = $state("");
+  let preview = $state("");
+  let selectionLength = $state(0);
+  let sending = $state(false);
+  let stopped = false;
+  let lastRich = "";
+  let visualStart = "";
+  let timer: ReturnType<typeof setTimeout>;
+  let history = $state.raw<string[]>([]);
+  let future = $state.raw<string[]>([]);
+  let previousAI = $state.raw<{ before: string; after: string; metadata: string; updateMeta: boolean }>();
+  type AIContext = { source: string; original: string; start: number; end: number; selected: boolean; task?: Task; metadata: string };
+  let ai = $state.raw<AIContext>();
+  const isVisual = $derived(mode === "visual");
+  const inTable = $derived.by(() => { mounts; return !!rich?.isActive("table"); });
+  const canUndo = $derived.by(() => { mounts; return isVisual ? rich?.can().undo() || history.length : history.length; });
+  const canRedo = $derived.by(() => { mounts; return isVisual ? rich?.can().redo() || future.length : future.length; });
+
+  function isActive(key: Tool) {
+    if (!mounts || !isVisual || !rich) return false;
+    if (key === "h2" || key === "h3") return rich.isActive("heading", { level: key === "h2" ? 2 : 3 });
+    const names: Partial<Record<Tool, string>> = { list: "bulletList", numbered: "orderedList", quote: "blockquote", code: "codeBlock", inline: "code" };
+    return rich.isActive(names[key] || key);
+  }
+  $effect(() => {
+    if (!isVisual) return;
+    let disposed = false;
+    let refreshQueued = false;
+    void import("@utils/rich-editor").then(module => {
+      if (disposed) return;
+      engine = module;
+      visualStart = lastRich = content;
+      rich = module.createRichEditor(host, content, {
+        placeholder: hint, label: tr.body,
+        update: text => {
+          lastRich = text;
+          content = text;
+          if (slash) syncSlash();
+          if (hasMemberContent(text)) mode = "source";
+        },
+        refresh: () => {
+          // A blur transaction can be dispatched while Svelte removes the
+          // editor DOM. Don't mutate reactive state during that teardown.
+          if (disposed || refreshQueued) return;
+          refreshQueued = true;
+          queueMicrotask(() => {
+            refreshQueued = false;
+            if (disposed || !isVisual || !rich || rich.isDestroyed) return;
+            mounts++;
+            selectionLength = rich.state.selection.to - rich.state.selection.from;
+          });
+        },
+        pasteSource: pasteInSource,
+        files: files => !compact && files.length === 1 && /\.(?:md|markdown|txt)$/i.test(files[0].name) ? void importText(files[0]) : void accept(files),
+        slash: e => {
+          if (slash && shortcut(e)) return true;
+          if (e.key === "/" && rich?.state.selection.empty && rich.state.selection.$from.parent.isTextblock &&
+            !rich.state.selection.$from.parent.textContent && !rich.isActive("codeBlock")) {
+            startSlash(rich.state.selection.from); return false;
+          }
+          if (rich && (e.ctrlKey || e.metaKey) && !e.altKey && ["z","y"].includes(e.key.toLowerCase())) {
+            const redo = e.shiftKey || e.key.toLowerCase() === "y";
+            if (redo ? !rich.can().redo() && future.length : !rich.can().undo() && history.length) {
+              undo(redo); return true;
+            }
+          }
+          if (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey)) { showLink(); return true; }
+          return false;
+        },
+      });
+      if (!rich || !module.equivalentMarkdown(content, rich.getMarkdown())) {
+        preserveSource = content;
+        mode = "source";
+      }
+      mounts++;
+    }).catch(() => {
+      if (!disposed) { mode = "source"; fault = cp.failed; }
+    });
+    return () => {
+      disposed = true;
+      const instance = untrack(() => rich);
+      rich = undefined;
+      instance?.destroy();
+    };
+  });
+  $effect(() => {
+    const text = content;
+    if (isVisual && rich && lastRich !== text) {
+      slash = false;
+      if (!allowedRich) { mode = "source"; return; }
+      lastRich = text;
+      try {
+        const parsed = text.trim() ? engine?.checkedDocument(rich, text) : null;
+        if (!text.trim()) rich.commands.clearContent(false);
+        else if (!parsed || !rich.commands.setContent(parsed, { emitUpdate: false }) ||
+          !engine?.equivalentMarkdown(text, rich.getMarkdown())) {
+          preserveSource = text; mode = "source";
+        }
+      }
+      catch { mode = "source"; fault = cp.failed; }
+    }
+  });
+  $effect(() => {
+    if (mode !== "split" && mode !== "preview") return;
+    const text = content;
+    const update = () => preview = surface === "post" ? memberContent(text, true) : text;
+    if (mode === "preview") update();
+    else {
+      const wait = setTimeout(update, 160);
+      return () => clearTimeout(wait);
+    }
+  });
+  onDestroy(() => { stopped = true; clearTimeout(timer); });
+  function setMode(next: Mode) {
+    if (next === "visual" && !allowedRich) return;
+    if (isVisual && next !== mode && rich && content !== visualStart) snapshot(visualStart);
+    fault = ""; mode = next; slash = linkPanel = videoPanel = false; selectionLength = 0;
+    skipOffset = -1;
+    typing = false;
+  }
+  function snapshot(text: string) {
+    if (text === history[history.length - 1]) return;
+    history = [...history.slice(-Math.max(1, Math.min(39, Math.floor(1_500_000 / (1 + text.length))))), text];
+    if (history.length > 40) history = history.slice(-40);
+    future = [];
+  }
+  let typing = false;
+  function beforeInput(event: InputEvent) {
+    if (!typing || event.inputType === "insertFromPaste") snapshot(content);
+    typing = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => typing = false, 600);
+  }
+  function undo(redo = false) {
+    if (isVisual && rich && (redo ? rich.can().redo() : rich.can().undo())) {
+      return engine?.richCommand(rich, redo ? "redo" : "undo");
+    }
+    const stack = redo ? future : history;
+    if (!stack.length) return;
+    const next = stack.at(-1)!;
+    if (isVisual) mode = "source";
+    if (redo) { history = [...history, content]; future = future.slice(0, -1); }
+    else { future = [...future, content]; history = history.slice(0, -1); }
+    typing = false;
+    content = next;
+    input?.focus();
+  }
+  async function select(start: number, end = start) {
+    await tick();
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(start, end);
+    selectionLength = end - start;
+  }
+  function showLink(video = false) {
+    videoPanel = video;
+    fault = "";
+    href = video ? "" : rich?.getAttributes("link")?.href || "https://";
+    slash = false;
+    linkPanel = true;
+    void tick().then(() => document.getElementById(id + "-url")?.focus());
+  }
+  async function link() {
+    const value = href.trim();
+    if (videoPanel) {
+      const video = videoFromInput(value);
+      if (!video) { fault = tr.badVideo; return; }
+      await format("video", videoDirective(video));
+      return;
+    }
+    if (value && (!/^(?:https?:\/\/[^/]+|mailto:.+|\/(?!\/)|#)/i.test(value) || /[\s\\<>"\x00-\x1f]/.test(value))) {
+      fault = tr.badLink; return;
+    }
+    if (rich) engine?.richCommand(rich, "link", stableEditorMedia(value));
+    fault = "";
+    linkPanel = false;
+  }
+  function pasteInSource(text: string) {
+    if (!rich || !engine) return;
+    const range = engine.markdownSelection(rich);
+    if (!range) { setMode("source"); fault = tr.unsafe; return; }
+    setMode("source");
+    snapshot(content);
+    const insert = specialSyntax(text) && range.source ? "\n\n" + text + "\n\n" : text;
+    content = range.source.slice(0, range.start) + insert + range.source.slice(range.end);
+    void select(range.start + insert.length);
+  }
+  async function format(key: Tool, directive = "") {
+    slash = linkPanel = false;
+    fault = "";
+    if (key === "video" && !directive) return showLink(true);
+    let start = input?.selectionStart ?? content.length;
+    let end = input?.selectionEnd ?? start;
+    let original = content;
+    if (isVisual && rich && engine) {
+      if (key === "link") return showLink();
+      if (key !== "login" && key !== "video" && key !== "formula") { engine.richCommand(rich, key); return; }
+      const selection = engine.markdownSelection(rich);
+      if (!selection) { setMode("source"); fault = tr.unsafe; return; }
+      ({ start, end, source: original } = selection);
+      setMode("source");
+    }
+    if (key === "video") start = end;
+    const formatted = formatSelection(original, start, end, key, directive || (key === "login" ? tr.member : "…"));
+    if (!formatted) { fault = tr.unsafe; return; }
+    snapshot(content);
+    content = formatted.content;
+    if (key === "video") await select(formatted.end + 2);
+    else await select(formatted.start, formatted.end);
+  }
+  function startSlash(start: number) {
+    slashStart = start;
+    slashQuery = "";
+    slashIndex = 0;
+    slash = true;
+  }
+  function syncSlash() {
+    if (!slash) return;
+    let typed = "";
+    if (rich) {
+      const { from, empty } = rich.state.selection;
+      if (from > slashStart && empty) typed = rich.state.doc.textBetween(slashStart, from, "\n");
+    } else if (input) typed = input.value.slice(slashStart, input.selectionStart);
+    slashQuery = typed.slice(1);
+    slashIndex = 0;
+    if (!typed.startsWith("/") || !commands.length || /\s/.test(slashQuery)) slash = false;
+  }
+  function runCommand(key: Tool) {
+    if (!slash) return;
+    slash = false;
+    const end = slashStart + slashQuery.length + 1;
+    if (rich) {
+      if (rich.state.doc.textBetween(slashStart, end) !== "/" + slashQuery) return;
+      rich.commands.deleteRange({ from: slashStart, to: end });
+    } else if (input) {
+      if (content.slice(slashStart, end) !== "/" + slashQuery) return;
+      content = input.value = content.slice(0, slashStart) + content.slice(end);
+      input.setSelectionRange(slashStart, slashStart);
+    }
+    void format(key);
+  }
+  function shortcut(e: KeyboardEvent) {
+    if (e.isComposing) return false;
+    if (e.key === "Escape") { slash = false; return true; }
+    if (e.key === "Enter" && commands[slashIndex]) { runCommand(commands[slashIndex]); return true; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      slashIndex = (slashIndex + commands.length + (e.key === "ArrowDown" ? 1 : -1)) % commands.length;
+      document.getElementById(id + "-option-" + slashIndex)?.scrollIntoView({ block: "nearest" });
+      return true;
+    }
+    if (e.ctrlKey || e.metaKey || ["Tab", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) slash = false;
+    return false;
+  }
+  function keyboard(e: KeyboardEvent) {
+    if (!input || e.isComposing) return;
+    if (slash && shortcut(e)) { e.preventDefault(); return; }
+    if (e.key === "/" && input.selectionStart === input.selectionEnd &&
+      !content.slice(0, input.selectionStart).split("\n").at(-1)?.trim()) {
+      startSlash(input.selectionStart); return;
+    }
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === "z" || key === "y") { e.preventDefault(); undo(key === "y" || e.shiftKey); return; }
+    const command = ({ b: "bold", i: "italic", k: "link" } as const)[key as "b" | "i" | "k"];
+    if (command) { e.preventDefault(); void format(command); }
+  }
+  function scrollPreview() {
+    if (mode !== "split" || !input || !previewPane || !follow) return;
+    const skip = Math.abs(input.scrollTop - skipOffset) < 1;
+    skipOffset = -1;
+    if (skip) return;
+    const distance = input.scrollHeight - input.clientHeight;
+    if (distance > 0) previewPane.scrollTop = input.scrollTop / distance * (previewPane.scrollHeight - previewPane.clientHeight);
+  }
+
+  function jumpInPreview(index: number) {
+    const node = previewPane?.querySelectorAll<HTMLElement>("h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]")[index];
+    if (!node || !previewPane) return;
+    previewPane.scrollTop += node.getBoundingClientRect().top - previewPane.getBoundingClientRect().top - 14;
+  }
+
+  function goTo(index: number) {
+    const heading = headings[index];
+    if (!heading) return;
+    if (mode === "preview") return jumpInPreview(index);
+    if (rich && isVisual) {
+      const nodes = host.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6");
+      const node = nodes[index];
+      if (node) {
+        rich.commands.setTextSelection(rich.view.posAtDOM(node, 0));
+        rich.commands.focus();
+        node.scrollIntoView({ block: "center" });
+      }
+    } else {
+      void select(heading.start).then(() => {
+        if (!input) return;
+        // A single Markdown line can wrap many times on a small screen. Match
+        // the actual textarea width and font only when a heading is chosen.
+        const measure = document.createElement("textarea");
+        const style = getComputedStyle(input);
+        measure.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;height:0;min-height:0;overflow:hidden;border:0;box-sizing:border-box;";
+        measure.style.width = input.clientWidth + "px";
+        measure.style.padding = style.padding;
+        measure.style.font = style.font;
+        measure.style.lineHeight = style.lineHeight;
+        measure.style.letterSpacing = style.letterSpacing;
+        measure.style.overflowWrap = style.overflowWrap;
+        measure.style.tabSize = style.tabSize;
+        measure.value = input.value.slice(0, heading.start);
+        document.body.append(measure);
+        const height = measure.scrollHeight;
+        measure.remove();
+        input.scrollTop = Math.max(0, height - parseFloat(style.paddingBlockEnd) - (parseFloat(style.lineHeight) || 24) * 2);
+        if (mode === "split") {
+          skipOffset = input.scrollTop;
+          jumpInPreview(index);
+        }
+      });
+    }
+  }
+  export async function accept(files: File[]) {
+    if (sending || busy || !files.length) return;
+    if (files.length > 8 || files.some(f => !/^image\/(png|jpeg|gif|webp|avif)$/.test(f.type))) {
+      fault = tr.invalid; return;
+    }
+    const before = content;
+    const selectedMode = mode;
+    const at = rich?.state.selection.to ?? input?.selectionEnd ?? before.length;
+    sending = true; fault = "";
+    try {
+      const urls = await upload(files, mediaStorage);
+      if (!urls.length || stopped) return;
+      if (!onattach && (before !== content || selectedMode !== mode)) { fault = tr.stale; return; }
+      await insertImages(urls, at);
+    } catch (e) { fault = e instanceof Error ? e.message : tr.error; }
+    finally { sending = false; }
+  }
+  async function insertImages(urls: string[], at = rich?.state.selection.to ?? input?.selectionEnd ?? content.length) {
+    if (onattach) return onattach(urls);
+    if (rich) {
+      rich.chain().focus().insertContentAt(at, urls.map(src => ({ type: "image", attrs: { src, alt: tr.image } }))).run();
+    } else {
+      const image = "\n" + urls.map(url => "![" + tr.image + "](" + url + ")").join("\n") + "\n";
+      snapshot(content);
+      content = content.slice(0, at) + image + content.slice(at);
+      await select(at + image.length);
+    }
+  }
+  export async function importText(file: File) {
+    if (!file || busy || sending) return;
+    const before = content;
+    try {
+      if (!/\.(?:md|markdown|txt)$/i.test(file.name) || !file.size || file.size > 1_000_000) throw new Error();
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()).replace(/\r\n?/g, "\n");
+      if (!text.trim() || text.includes("\0")) throw new Error();
+      if (stopped || busy || content !== before) { fault = tr.stale; return; }
+      if (before && !confirm(ui.library.replace)) return;
+      setMode("source");
+      snapshot(before);
+      content = stableEditorMedia(text);
+      await select(0);
+    } catch { fault = ui.library.invalidFile; }
+  }
+  function receive(e: ClipboardEvent | DragEvent) {
+    const transfer = "clipboardData" in e ? e.clipboardData : e.dataTransfer;
+    if (input && "clipboardData" in e) {
+      const plain = transfer?.getData("text/plain") || "";
+      const clean = stableEditorMedia(plain);
+      if (plain !== clean) {
+        e.preventDefault();
+        snapshot(content);
+        const at = input.selectionStart;
+        content = content.slice(0, at) + clean + content.slice(input.selectionEnd);
+        void select(at + clean.length);
+        return;
+      }
+    }
+    if (!transfer?.files.length || ("clipboardData" in e && transfer.getData("text/plain"))) return;
+    e.preventDefault();
+    if (!compact && transfer.files.length === 1 && /\.(?:md|markdown|txt)$/i.test(transfer.files[0].name)) void importText(transfer.files[0]);
+    else void accept([...transfer.files]);
+  }
+  export function openAI(task?: Task) {
+    const from = rich?.state.selection.from ?? input?.selectionStart ?? content.length;
+    const to = rich?.state.selection.to ?? input?.selectionEnd ?? from;
+    const selected = from !== to;
+    const original = content;
+    const source = selected ? (rich ? engine?.selectedMarkdown(rich) || "" : publicSelection(original, from, to)) : original;
+    if (source === null) { fault = ui.assistant.protectedSelection; return; }
+    fault = "";
+    ai = { start: from, end: to, original, source, selected, task, metadata: metadataKey };
+  }
+  function applyAI({ text, mode: action, fields }: Suggestion) {
+    if (!ai || content !== ai.original || metadataKey !== ai.metadata || !text.trim()) return false;
+    const before = content;
+    let updateMeta = false;
+    if (action === "title" || action === "summary" || action === "tags") {
+      onmetadata?.({ [action === "summary" ? "description" : action]: text });
+      updateMeta = true;
+    } else {
+      if (action === "append") content = before ? before + "\n\n" + text : text;
+      else if (action === "replaceAll") content = text;
+      else if (rich && isVisual) {
+        const start = action === "replace" ? ai.start : ai.end;
+        if (!engine?.insertSuggestion(rich, start, ai.end, text)) return false;
+      } else {
+        const at = action === "replace" ? ai.start : ai.end;
+        content = content.slice(0, at) + text + content.slice(ai.end);
+        void select(at + text.length);
+      }
+      if (fields && onmetadata) { onmetadata(fields); updateMeta = true; }
+    }
+    const after = content;
+    if (before !== after && (!isVisual || action === "replaceAll" || action === "append")) snapshot(before);
+    void tick().then(() => previousAI = { before, after, metadata: metadataKey, updateMeta });
+    return true;
+  }
+  function revertAI() {
+    if (!previousAI || content !== previousAI.after || metadataKey !== previousAI.metadata) return;
+    content = previousAI.before;
+    if (previousAI.updateMeta) undoMetadata?.();
+    previousAI = undefined;
+  }
+</script>
+
+<div class="writing" class:compact class:focus={focusMode}>
+  <div class="heading">
+    <div class="modes">
+      {#each modes as item}
+        <button type="button" class="m3-state-layer" class:chosen={item === mode} aria-pressed={item === mode}
+          disabled={item === "visual" && !allowedRich} onclick={() => setMode(item)}>{item === "split" ? tr.split : cp[item]}</button>
+      {/each}
+    </div>
+    <div class="actions">
+      {#if mode === "split"}
+        <button type="button" class="m3-state-layer" class:chosen={follow} aria-pressed={follow}
+          aria-label={ui.editorView.follow} title={ui.editorView.follow}
+          onclick={() => { follow = !follow; skipOffset = -1; scrollPreview(); }}>
+          <Icon icon="material-symbols:link-rounded" width="20"/>
+        </button>
+      {/if}
+      {#if headings.length && !compact}
+        <button type="button" class="m3-state-layer" class:chosen={expanded} aria-pressed={expanded}
+          onclick={() => expanded = !expanded} title={tr.outline}>
+          <Icon icon="material-symbols:list-rounded" width="20"/>{tr.outline}
+        </button>
+      {/if}
+      <button type="button" class="assistant m3-state-layer" onclick={() => openAI()} title={tr.ai}>
+        <Icon icon="material-symbols:auto-awesome-rounded" width="18"/>{tr.ai}
+      </button>
+      {#if onfocusmode}
+        <button type="button" class="m3-state-layer" aria-label={focusMode ? tr.exit : tr.focus} title={focusMode ? tr.exit : tr.focus} onclick={onfocusmode}>
+          <Icon icon={focusMode ? "material-symbols:fullscreen-exit-rounded" : "material-symbols:fullscreen-rounded"} width="22" />
+        </button>
+      {/if}
+    </div>
+  </div>
+  {#if !allowedRich && !isVisual}
+    <p class="note">{preserveSource === content ? tr.preserved : cp.advanced}</p>
+  {/if}
+  {#if mode !== "preview"}
+    <div class="bar" class:more>
+      <button type="button" class="m3-state-layer" disabled={!canUndo} title={tr.undo} aria-label={tr.undo} onclick={() => undo()}>
+        <Icon icon="material-symbols:undo-rounded" width="20"/>
+      </button>
+      <button type="button" class="m3-state-layer" disabled={!canRedo} title={tr.redo} aria-label={tr.redo} onclick={() => undo(true)}>
+        <Icon icon="material-symbols:redo-rounded" width="20"/>
+      </button>
+      <i></i>
+      {#each available as key, index}
+        <button type="button" class="m3-state-layer" class:chosen={isActive(key)} class:secondary={index >= 7}
+          aria-label={tr[key]} title={tr[key] + (hotkeys[key] ? " · " + hotkeys[key] : "")}
+          onmousedown={e => e.preventDefault()} onclick={() => format(key)}>
+          <Icon icon={toolIcons[key]} width="20"/>
+        </button>
+      {/each}
+      <button type="button" aria-expanded={more} class="m3-state-layer expand" aria-label={cp.more} onclick={() => more = !more}>
+        <Icon icon="material-symbols:more-horiz-rounded" width="21"/>
+      </button>
+      <label class="upload m3-state-layer" title={compact ? cp.attach : tr.image}>
+        <Icon icon="material-symbols:add-photo-alternate-outline-rounded" width="21"/>
+        <span>{compact ? cp.attach : tr.image}</span>
+        <input type="file" multiple class="sr-only" disabled={sending || busy}
+          accept="image/png,image/jpeg,image/gif,image/webp,image/avif"
+          onchange={event => { const files = [...(event.currentTarget.files || [])]; event.currentTarget.value = ""; void accept(files); }}/>
+      </label>
+      <button type="button" class="library m3-state-layer" aria-label={ui.library.title} title={ui.library.title}
+        disabled={sending || busy || (isVisual && !rich)} onclick={() => { slash = false; library = true; }}>
+        <Icon icon="material-symbols:photo-library-outline-rounded" width="20" />
+      </button>
+    </div>
+    {#if inTable && rich}
+      <div class="bar">
+        {#each ["row","column","removeTable"] as cmd, i}
+          <button type="button" class="m3-state-layer" onclick={() => rich && engine?.richCommand(rich, cmd as "row" | "column" | "removeTable")}>
+            {[cp.addRow, cp.addColumn, cp.removeTable][i]}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    {#if linkPanel}
+      <form class="link" onsubmit={e => { e.preventDefault(); link(); }}>
+        <input id={id+"-url"} bind:value={href} aria-label={videoPanel ? tr.videoUrl : cp.link}
+          placeholder={videoPanel ? tr.videoUrl : cp.link} oninput={() => fault = ""}
+          onkeydown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); linkPanel = false; fault = ""; } }} />
+        <button type="submit" class="chosen">{cp.add}</button>
+        {#if !videoPanel}<button type="button" onclick={() => {href = ""; void link();}}>{cp.remove}</button>{/if}
+        <button type="button" onclick={() => {linkPanel = false; fault = "";}}>{ui.cancel}</button>
+      </form>
+    {/if}
+  {/if}
+  {#if fault}<p role="alert">{fault}</p>{/if}
+  {#if previousAI && previousAI.after === content && previousAI.metadata === metadataKey}
+    <button type="button" class="chosen" onclick={revertAI}>{ui.assistant.undo}</button>
+  {/if}
+  <div class="canvas" class:split={mode === "split"}>
+    {#if expanded && !compact && headings.length}
+      <nav aria-label={tr.outline}>
+        {#each headings as item, index}
+          <button type="button" style:padding-inline-start={Math.min(item.depth, 4)*.6 + "rem"} onclick={() => goTo(index)}>{item.title}</button>
+        {/each}
+      </nav>
+    {/if}
+    {#if slash}
+      <div class="commands">
+        <small>{ui.library.commands} · /{slashQuery}</small>
+        {#each commands as key, index}
+          <button type="button" class="m3-state-layer" id={id + "-option-" + index} class:chosen={index === slashIndex}
+            onmousedown={e => e.preventDefault()} onclick={() => runCommand(key)}><Icon icon={toolIcons[key]} width="19"/>{tr[key]}</button>
+        {/each}
+      </div>
+    {/if}
+    {#if isVisual}
+      <div class="rich custom-md" id={id + "-visual"} bind:this={host}></div>
+    {:else if mode !== "preview"}
+      <textarea {id} bind:this={input} aria-label={tr.body} bind:value={content} placeholder={hint}
+        onselect={e => selectionLength = e.currentTarget.selectionEnd - e.currentTarget.selectionStart}
+        onbeforeinput={beforeInput} oninput={syncSlash} onkeydown={keyboard} onpaste={receive} onscroll={scrollPreview}
+        ondragover={e => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} ondrop={receive}
+        rows={compact ? 5 : 20} spellcheck="false"></textarea>
+    {/if}
+    {#if mode === "preview" || mode === "split"}
+      <div class="preview prose dark:prose-invert max-w-none custom-md" bind:this={previewPane}>
+        {#if preview}
+          <MarkdownContent content={preview} onRendered={scrollPreview} />
+        {:else}<p class="note">{tr.none}</p>{/if}
+      </div>
+    {/if}
+  </div>
+  <div class="meta">
+    <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label={tr.destination} uploadOnly />
+    <span>
+      {#if sending}{cp.inserting} · {/if}
+      {#if selectionLength}{cp.selection} {selectionLength} · {/if}
+      {stats.chars} {tr.chars}{#if !compact} · {stats.minutes} {tr.read}{/if}
+    </span>
+  </div>
+</div>
+{#if library}
+  <ImageLibrary {lang} storage={mediaStorage} oninsert={urls => void insertImages(urls)} onclose={() => library = false}/>
+{/if}
+{#if ai}
+  <WritingAssistant {lang} {surface} source={ai.source} selected={ai.selected} {title} initial={ai.task}
+    privatePost={privatePost || hasMemberContent(content)} onapply={applyAI} onclose={() => ai = undefined}/>
+{/if}
+
+<style>
+  .writing { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: .83rem; color: var(--on-surface); }
+  .heading, .bar, .meta, .modes, .actions, .link, button, .upload { display: flex; align-items: center; gap: .38rem; flex-wrap: wrap; }
+  .heading, .meta { justify-content: space-between; gap: .65rem; padding-block: .55rem; }
+  .modes { padding: .2rem; background: var(--surface-container-low); border-radius: 1.25rem; gap: .1rem; }
+  .modes button { padding: .45rem .82rem; font-weight: 550; }
+  .modes button.chosen { background: var(--surface); color: var(--primary); box-shadow: 0 1px 4px rgb(0 0 0 / .1); }
+  .actions button { padding-inline: .7rem; }
+  .assistant { color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, transparent); }
+  button, .upload { min-height: 2.2rem; min-width: 2.2rem; padding: .35rem; border-radius: 1.1rem; justify-content: center; cursor: pointer; transition: background 120ms; }
+  button:disabled { opacity: .42; cursor: default; }
+  .chosen { color: var(--on-primary-container); background: var(--primary-container); }
+  button:focus-visible, .upload:focus-within, .link input:focus { outline: 2px solid var(--primary); outline-offset: 1px; }
+  .bar { gap: .1rem; padding: .25rem; background: var(--surface-container-low); border-radius: 1rem; border: 1px solid color-mix(in srgb, var(--outline-variant) 45%, transparent); }
+  .bar button, .upload { border-radius: .7rem; }
+  .library { color: var(--primary); }
+  .commands small { padding: .25rem .65rem; color: var(--on-surface-variant); }
+  .upload { padding-inline: .65rem; margin-left: auto; color: var(--primary); font-weight: 600; }
+  .bar i { height: 1.15rem; width: 1px; margin: 0 .25rem; background: var(--outline-variant); }
+  .bar .expand { display: none; }
+  .link { padding: .5rem 0; }
+  .link input { flex: 1; min-width: 0; border-radius: .8rem; padding: .65rem; background: var(--surface-container); }
+  .link button { padding-inline: .9rem; }
+  .canvas { display: flex; position: relative; min-width: 0; gap: 1rem; flex: 1; margin-top: .6rem; }
+  textarea, .rich, .preview { min-width: 0; flex: 1 1 0; height: clamp(310px, 48dvh, 53rem); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; color: var(--on-surface); }
+  textarea { resize: vertical; line-height: 1.8; padding: 1rem; font: .95rem/1.8 ui-monospace, monospace; background: var(--surface-container-low); border: 1px solid var(--outline-variant); border-radius: 1rem; outline: none; }
+  textarea:focus { border-color: var(--primary); }
+  .preview, .rich :global(.tiptap) { padding: 1rem; font-size: 1rem; line-height: 1.85; }
+  .rich :global(.tiptap) { min-height: 100%; outline: none; }
+  .rich :global(.tiptap p.is-editor-empty:first-child::before) { float: left; height: 0; color: var(--on-surface-variant); opacity: .7; content: attr(data-placeholder); pointer-events: none; }
+  .rich :global(.tiptap > :first-child) { margin-top: 0; }
+  .rich :global(.tiptap > :last-child) { margin-bottom: 0; }
+  .rich :global(.tiptap table) { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .rich :global(.tiptap :is(th,td)) { border: 1px solid var(--outline-variant); min-width: 3rem; padding: .4rem; }
+  .rich :global(.tiptap :is(th,.selectedCell)) { background: var(--surface-container); }
+  .rich :global(.tiptap h2) { font-weight: 700; font-size: 1.55rem; }
+  .rich :global(.tiptap h3) { font-weight: 600; font-size: 1.26rem; }
+  .rich :global(.tiptap pre) { background: var(--surface-container); padding: 1rem; border-radius: 1rem; overflow: auto; }
+  .rich :global(.tiptap img), .preview :global(img) { max-width: 100%; height: auto; max-height: 24rem; object-fit: contain; border-radius: 1rem; }
+  .rich :global(.ProseMirror-selectednode) { outline: 2px solid var(--primary); }
+  .rich :global(.tiptap ul) { list-style: disc; padding-left: 1.5rem; }
+  .rich :global(.tiptap ol) { list-style: decimal; padding-left: 1.5rem; }
+  .rich :global(.tiptap blockquote) { margin-block: .75rem; border-inline-start: 3px solid var(--primary); padding-inline-start: 1rem; }
+  .rich :global(.tiptap a) { color: var(--primary); text-decoration: underline; }
+  .meta, .note { color: var(--on-surface-variant); font-size: .8rem; }
+  .meta { gap: .25rem; }
+  .note, [role="alert"] { padding: .35rem .5rem; }
+  [role="alert"] { color: var(--error); }
+  .commands, nav { display: flex; flex-direction: column; padding: .5rem; background: var(--surface-container-low); border-radius: 1rem; font-size: .8rem; overflow: auto; max-height: 46dvh; width: min(12rem, 25%); }
+  .commands { position: absolute; z-index: 3; left: .65rem; top: .65rem; box-shadow: 0 10px 34px rgb(0 0 0 / .15); background: var(--surface); width: min(15rem, 95%); max-height: min(65%,18rem); }
+  nav button, .commands button { justify-content: start; padding-inline: .65rem; text-align: left; flex: none; overflow-wrap: anywhere; }
+  .compact :is(.rich, .preview, textarea) { height: clamp(10rem, 22dvh, 18rem); }
+  .focus :is(.rich, .preview, textarea) { height: calc(100dvh - 20rem); min-height: 14rem; }
+  @media (max-width: 1030px) {
+    .bar:not(.more) .secondary { display: none; }
+    .bar .expand { display: flex; }
+  }
+  @media (max-width: 760px) {
+    .canvas { flex-direction: column; gap: .4rem; }
+    nav { width: 100%; max-height: 9rem; }
+    textarea, .rich, .preview { font-size: 16px; flex: auto; width: 100%; min-height: 14rem; height: 43dvh; }
+    .split :is(.preview,textarea) { height: 27dvh; min-height: 10rem; }
+    .compact :is(.rich, .preview, textarea) { min-height: 8rem; }
+    .bar:not(.more) button:nth-of-type(4),
+    .bar:not(.more) button:nth-of-type(n+6):not(.expand):not(.library) { display: none; }
+    .bar i, .upload span { display: none; }
+    .bar { gap: 0; padding: .16rem; }
+    .bar button, .upload { min-height: 42px; min-width: min(42px, calc((100% - 2px)/7)); padding: .25rem; }
+    .heading { gap: .45rem; }
+    .modes { max-width: 100%; }
+    .modes button { padding: .35rem .6rem; min-height: 38px; }
+    .actions button { min-height: 40px; }
+    .meta { flex-wrap: wrap; }
+  }
+</style>

@@ -67,6 +67,7 @@ export interface PostListDto {
 }
 
 export interface PostDetailDto extends PostListDto {
+  editToken?: string;
   content: string | null;
   commentEnabled: boolean;
   encrypted: boolean;
@@ -143,6 +144,7 @@ export interface MomentImageDto {
 }
 
 export interface MomentDto {
+  editToken?: string;
   id: number;
   content: string;
   location: string;

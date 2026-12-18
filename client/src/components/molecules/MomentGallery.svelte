@@ -82,6 +82,7 @@ function go(delta: number) {
 }
 
 function handleKeydown(event: KeyboardEvent) {
+	if (event.defaultPrevented || !(event.target instanceof Node) || !viewerEl?.contains(event.target)) return;
 	switch (event.key) {
 		case "ArrowLeft":
 			event.preventDefault();
@@ -114,7 +115,8 @@ function thumbnailSrc(image: MomentImage) {
 	return image.thumbnailSrc ?? image.src;
 }
 
-function fallbackThumbnail(el: HTMLImageElement, image: MomentImage) {
+function fallbackThumbnail(el: Element, image: MomentImage) {
+	if (!(el instanceof HTMLImageElement)) return;
 	// .src is absolute, while local and signed paths in the feed are relative.
 	// Only an actual preview may fall back, never a failed or renewed original.
 	if (!image.src || el.getAttribute("src") !== thumbnailSrc(image)) return;
@@ -141,9 +143,13 @@ function tileSizes(i: number) {
 	return "(max-width: 639px) calc((100vw - 7.25rem) / 3), 200px";
 }
 
-// 打开时聚焦查看器容器（键盘立即可用）
+// Keep navigation scoped to this viewer, including its nested buttons.
 $effect(() => {
-	if (viewing) viewerEl?.focus();
+	if (!viewing || !viewerEl) return;
+	viewerEl.focus();
+	viewerEl.addEventListener("keydown", handleKeydown);
+	const element = viewerEl;
+	return () => element.removeEventListener("keydown", handleKeydown);
 });
 
 // 缩略图条：active 项滚动居中（reduced-motion 直接跳转）
@@ -164,7 +170,6 @@ $effect(() => {
 		role="group"
 		aria-roledescription={i18n(I18nKey.imageViewer)}
 		tabindex="-1"
-		onkeydown={handleKeydown}
 	>
 		<div class="moment-viewer__bar">
 			<span class="moment-viewer__counter" aria-live="polite">

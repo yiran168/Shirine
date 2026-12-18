@@ -34,7 +34,7 @@ const filteredItems = $derived(
 );
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="skills-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="skills-section block px-3 py-4 sm:px-8 sm:py-6">
 	<PageHeader
 		icon="material-symbols:workspaces-outline-rounded"
 		title={i18n(I18nKey.skills)}
@@ -60,10 +60,6 @@ const filteredItems = $derived(
 @import "../../styles/breakpoints.styl"
 
 .skills-section
-	display: block
-
-	@media (max-width: bp-sm - 1px)
-		padding: 1rem 0.75rem
 
 	&__filters
 		padding-bottom: 1rem

@@ -638,6 +638,7 @@ async function initializeMermaidDiagrams(): Promise<void> {
 }
 
 export function initMermaidDiagrams(): Promise<void> {
-	initializationPromise ??= initializeMermaidDiagrams();
+	if (initializationPromise) scheduleMermaidRender();
+	else initializationPromise = initializeMermaidDiagrams();
 	return initializationPromise;
 }

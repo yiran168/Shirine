@@ -35,8 +35,11 @@ let today = $state("");
 const weekStart = $derived(
 	(() => {
 		// 周一=1（zh）/ 周日=0（en）按 locale 周起始
-		const t = new Intl.Locale(locale);
-		const w = t.weekInfo?.firstDay ?? 1;
+		const t = new Intl.Locale(locale) as Intl.Locale & {
+			weekInfo?: { firstDay: number };
+			getWeekInfo?: () => { firstDay: number };
+		};
+		const w = t.getWeekInfo?.().firstDay ?? t.weekInfo?.firstDay ?? 1;
 		return w; // 1 = Monday, 7 = Sunday
 	})(),
 );

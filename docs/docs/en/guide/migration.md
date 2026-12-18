@@ -30,6 +30,10 @@ The deployment script reads the bucket's historical origin from the [Cloudflare 
 
 ## 3. Deploy and migrate
 
+Apply the new `schema.sql` before updating the Worker. The writing and review update adds working copies, post revisions, derived public search text and discussion moderation tables. Existing posts remain in Markdown. Revision history starts with the first edit after the upgrade. Direct comment publication remains the default. Check [writing and restore](./writing), [comment review](./comments-storage) and restricted content before reopening the site.
+
+Keep the existing `JWT_SECRET`. Save older AI credentials again in the dashboard to encrypt them. Enter a new key when switching endpoints.
+
 Push the tested revision to `main` and follow **Deploy Shirine** in GitHub Actions. The deployment resolves the D1 database, applies `server/src/db/schema.sql`, adds missing columns and runs one-time migrations. Running the schema file alone skips updates to older tables.
 
 For a manual deployment, set the environment variables above and run these commands from the repository root.

@@ -34,9 +34,10 @@ let {
 	class?: string;
 } = $props();
 
-let failed = $state(false);
-const style = `--m3e-avatar-size: ${size}px`;
-const initial = fallback || (alt.trim() ? alt.trim()[0] : "?");
+let failed = $state("");
+const style = $derived(`--m3e-avatar-size: ${size}px`);
+const initial = $derived(fallback || Array.from(alt.trim())[0] || "?");
+const imageKey = $derived(JSON.stringify([src, srcset]));
 </script>
 
 <div
@@ -45,7 +46,8 @@ const initial = fallback || (alt.trim() ? alt.trim()[0] : "?");
 	role={alt ? "img" : undefined}
 	aria-label={alt || undefined}
 >
-	{#if src && !failed}
+	{#if src && failed !== imageKey}
+		{#key imageKey}
 		<img
 			src={src}
 			{srcset}
@@ -62,10 +64,11 @@ const initial = fallback || (alt.trim() ? alt.trim()[0] : "?");
 					img.removeAttribute("srcset");
 					img.src = '/assets/images/demo-avatar.webp';
 				} else {
-					failed = true;
+					failed = imageKey;
 				}
 			}}
 		/>
+		{/key}
 	{:else}
 		<span class="m3-avatar__fallback">{initial}</span>
 	{/if}

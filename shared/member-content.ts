@@ -12,16 +12,24 @@ export function parseMemberContent(
   source: string,
   authenticated: boolean,
   placeholder = true,
+  onVisibleLine?: (start: number, end: number) => void,
 ): MemberBlockResult {
-  if (!source.includes(":::")) return { content: source, hasMemberContent: false };
+  if (!source.includes(":::")) {
+    onVisibleLine?.(0, source.length);
+    return { content: source, hasMemberContent: false };
+  }
 
   const output: string[] = [];
   const containers: { member: boolean; width: number }[] = [];
   let hasMemberContent = false;
   let fence = "";
   let fenceLength = 0;
+  let offset = 0;
 
   for (const line of source.split(/\r\n?|\n/)) {
+    const start = offset;
+    const end = start + line.length;
+    offset = end + (source.startsWith("\r\n", end) ? 2 : 1);
     const code = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (fence || code) {
       if (code) {
@@ -33,7 +41,10 @@ export function parseMemberContent(
           fence = "";
         }
       }
-      if (!containers.length || authenticated) output.push(line);
+      if (!containers.length || authenticated) {
+        output.push(line);
+        onVisibleLine?.(start, end);
+      }
       continue;
     }
 
@@ -55,9 +66,24 @@ export function parseMemberContent(
         if (containers.pop()!.member) continue;
       }
     }
-    if (!containers.length || authenticated) output.push(line);
+    if (!containers.length || authenticated) {
+      output.push(line);
+      onVisibleLine?.(start, end);
+    }
   }
   return { content: hasMemberContent ? output.join("\n") : source, hasMemberContent };
+}
+
+/** Only the complete document can tell whether a selection begins or ends
+ * inside a member container. Never guess from the selected substring. */
+export function publicSelection(source: string, from: number, to: number): string | null {
+  if (from < 0 || to > source.length || from >= to) return null;
+  let cursor = from;
+  parseMemberContent(source, false, false, (start, end) => {
+    if (cursor >= to || cursor < start || cursor > end) return;
+    cursor = end + (source.startsWith("\r\n", end) ? 2 : 1);
+  });
+  return cursor >= to ? source.slice(from, to) : null;
 }
 
 export function memberContent(source: string, authenticated: boolean, placeholder = true): string {

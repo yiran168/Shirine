@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import type { getDb } from "./index";
 import { discussionSchema } from "./discussion-schema";
 import { storageSchema } from "./storage-schema";
+import { inboxSchema } from "./inbox-schema";
+import { editorSchema } from "./editor-schema";
 
 /**
  * Ensures all required tables and columns exist in Cloudflare D1 database.
@@ -11,6 +13,8 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
   const tableStatements = [
     ...discussionSchema,
     ...storageSchema,
+    ...inboxSchema,
+    ...editorSchema,
     `CREATE TABLE IF NOT EXISTS pages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       slug TEXT NOT NULL UNIQUE,

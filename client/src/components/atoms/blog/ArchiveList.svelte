@@ -7,6 +7,7 @@
  * Svelte 实现：ArchivePanel（Svelte）与 Astro 演示页均可复用。
  */
 import Icon from "@iconify/svelte";
+import { untrack } from "svelte";
 import { collapse } from "@utils/motion";
 
 export interface ArchiveItem {
@@ -57,21 +58,24 @@ function createCollapsedState(nextGroups: ArchiveGroup[]) {
 	return next;
 }
 
-let collapsed = $state<Record<string, boolean>>(createCollapsedState(groups));
-let previousGroups = groups;
-let previousRestoredCollapsed = restoredCollapsed;
+let collapsed = $state<Record<string, boolean>>(untrack(() => createCollapsedState(groups)));
+let previousGroups = untrack(() => groups);
+let previousRestoredCollapsed = untrack(() => restoredCollapsed);
+let previousDefault = untrack(() => collapsedByDefault);
 let animatedGroupId = $state<string | null>(null);
 
 // 数据重组或持久状态恢复时直接落到终态；只有用户点击的组播放动画。
 $effect(() => {
 	if (
 		groups === previousGroups &&
-		restoredCollapsed === previousRestoredCollapsed
+		restoredCollapsed === previousRestoredCollapsed &&
+		collapsedByDefault === previousDefault
 	) {
 		return;
 	}
 	previousGroups = groups;
 	previousRestoredCollapsed = restoredCollapsed;
+	previousDefault = collapsedByDefault;
 	animatedGroupId = null;
 	collapsed = createCollapsedState(groups);
 });

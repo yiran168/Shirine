@@ -55,12 +55,12 @@ const RADIUS_TOKENS: Record<string, string> = {
 	full: "var(--shape-corner-full)",
 };
 const radiusVar = (r: string) => RADIUS_TOKENS[r] ?? r;
-const styleVars = [
+const styleVars = $derived([
 	color ? `--m3-card-bg: ${color}` : "",
 	radius ? `--m3-card-radius: ${radiusVar(radius)}` : "",
 ]
 	.filter(Boolean)
-	.join("; ");
+	.join("; "));
 </script>
 
 {#if href}

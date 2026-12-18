@@ -104,7 +104,7 @@ onMount(() => {
 
 	if (!gridEl) return;
 	setupMasonry(gridEl);
-	document.fonts?.ready.then(() => packMasonry(gridEl)).catch(() => {});
+	document.fonts?.ready.then(() => { if (gridEl?.isConnected) packMasonry(gridEl); }).catch(() => {});
 	return () => {
 		phaseTimers.forEach(clearTimeout);
 	};
@@ -114,12 +114,12 @@ $effect(() => {
 	// 依赖 filteredItems 与 phase：过滤完成回到 idle 状态后重新打包
 	filteredItems;
 	if (phase === "idle" && gridEl) {
-		requestAnimationFrame(() => packMasonry(gridEl));
+		requestAnimationFrame(() => { if (gridEl?.isConnected) packMasonry(gridEl); });
 	}
 });
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="devices-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="devices-section block px-3 py-4 sm:px-8 sm:py-6">
 	<PageHeader
 		icon="material-symbols:devices-rounded"
 		title={i18n(I18nKey.devices)}
@@ -139,7 +139,7 @@ $effect(() => {
 						variant="outlined"
 						class="!rounded-(--shape-corner-l)"
 					>
-						<Icon slot="leading" icon="material-symbols:search-rounded" aria-hidden="true" />
+						{#snippet leading()}<Icon icon="material-symbols:search-rounded" aria-hidden="true" />{/snippet}
 					</TextField>
 					{#if query}
 						<button
@@ -204,10 +204,6 @@ $effect(() => {
 @import "../../styles/breakpoints.styl"
 
 .devices-section
-	display: block
-
-	@media (max-width: bp-sm - 1px)
-		padding: 1rem 0.75rem
 
 	&__tools
 		display: flex

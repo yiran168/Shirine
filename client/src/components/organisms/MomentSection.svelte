@@ -18,7 +18,7 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import type { MomentItem } from "@utils/content-utils";
 import { initFancyboxRuntime } from "@utils/fancybox-runtime";
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import Discussion from "@components/organisms/comment/Discussion.svelte";
 
 let {
@@ -105,7 +105,7 @@ $effect(() => {
 	history.replaceState(
 		history.state,
 		"",
-		qs ? `?${qs}` : window.location.pathname,
+		(qs ? `?${qs}` : window.location.pathname) + window.location.hash,
 	);
 });
 
@@ -114,13 +114,39 @@ onMount(() => {
 	query = params.get("q") || "";
 	selectedTag = params.get("tag") || "";
 	initialized = true;
+	// An individual share or a moderation link can point beyond page one.
+	const revealLinkedMoment = async () => {
+		const hash = location.hash;
+		const thread = hash.match(/^#discussion-moment:(\d+)(?:-comment-\d+)?$/)?.[1];
+		let id = "";
+		if (hash.startsWith("#moment-")) {
+			try { id = decodeURIComponent(hash.slice(8)); } catch { return; }
+		}
+		if (!id && !thread) return;
+		const matches = (moment: MomentItem) => thread ? moment.dbId === Number(thread) : moment.id === id;
+		if (!moments.some(matches)) return;
+		if (!filtered.some(matches)) { query = ""; selectedTag = ""; }
+		await tick();
+		if (location.hash !== hash) return;
+		const index = filtered.findIndex(matches);
+		if (index >= shownCount) shownCount = Math.ceil((index + 1) / MOMENTS_PAGE_SIZE) * MOMENTS_PAGE_SIZE;
+		if (id) {
+			await tick();
+			if (location.hash === hash) document.getElementById("moment-" + id)?.scrollIntoView({ block: "start" });
+		}
+	};
+	revealLinkedMoment();
+	window.addEventListener("hashchange", revealLinkedMoment);
 	// 图片灯箱：client:only 岛挂载晚于全局 init，此处确保 [data-fancybox] 已绑定
 	void initFancyboxRuntime();
-	return () => phaseTimers.forEach(clearTimeout);
+	return () => {
+		phaseTimers.forEach(clearTimeout);
+		window.removeEventListener("hashchange", revealLinkedMoment);
+	};
 });
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="moment-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="moment-section block px-3 py-4 sm:px-8 sm:py-6">
 	<PageHeader
 		icon="material-symbols:auto-awesome-outline-rounded"
 		title={i18n(I18nKey.moments)}
@@ -139,7 +165,7 @@ onMount(() => {
 					variant="outlined"
 					class="!rounded-(--shape-corner-l)"
 				>
-					<Icon slot="leading" icon="material-symbols:search-rounded" aria-hidden="true" />
+					{#snippet leading()}<Icon icon="material-symbols:search-rounded" aria-hidden="true" />{/snippet}
 				</TextField>
 				{#if query}
 					<button
@@ -208,7 +234,6 @@ onMount(() => {
 @import "../../styles/breakpoints.styl"
 
 .moment-section
-	display: block
 
 	&__tools
 		display: flex
@@ -293,7 +318,6 @@ onMount(() => {
 			height: 2.5rem
 
 	@media (max-width: bp-sm - 1px)
-		padding: 1rem 0.75rem
 
 		&__list
 			padding-top: 1.25rem

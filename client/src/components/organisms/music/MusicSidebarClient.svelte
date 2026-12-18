@@ -4,7 +4,8 @@ import ProgressIndicator from "@components/atoms/feedback/ProgressIndicator.svel
 import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
 import Icon from "@iconify/svelte";
 import { collapse } from "@utils/motion";
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
+import { hasRemotePlaylist, initialMusicSnapshot } from "@utils/music/initial-state";
 import { type ResolvedMusicOptions } from "@/config/musicConfig";
 import type {
 	MusicErrorCode,
@@ -42,33 +43,18 @@ interface Props {
 let { options, labels }: Props = $props();
 let runtime = $state<MusicRuntime | null>(null);
 const hasInitialTracks = $derived(options.playlist.length > 0);
-const hasMeting = $derived(
-	(options.provider === "meting" || options.provider === "mixed") &&
-	Boolean(options.meting?.id),
-);
+const hasMeting = $derived(hasRemotePlaylist(options));
 
-let snapshot = $state.raw<MusicSnapshot>({
-	playlist: options.playlist,
-	currentIndex: options.playlist.length > 0 ? 0 : -1,
-	currentTrack: options.playlist[0] ?? null,
-	pendingPlay: false,
-	status: options.playlist.length === 0 && ((options.provider === "meting" || options.provider === "mixed") && Boolean(options.meting?.id)) ? "loading" : "idle",
-	currentTime: 0,
-	duration: options.playlist[0]?.duration ?? 0,
-	volume: options.defaultVolume,
-	muted: false,
-	mode: options.defaultMode,
-	error: options.playlist.length > 0 || ((options.provider === "meting" || options.provider === "mixed") && Boolean(options.meting?.id)) ? null : "empty-playlist",
-});
+let snapshot = $state.raw<MusicSnapshot>(untrack(() => initialMusicSnapshot(options)));
 let playlistOpen = $state(false);
 let playlistVisited = $state(false);
 const playlistId = "sidebar-music-playlist";
 
-const modeLabels: Record<PlaybackMode, string> = {
+const modeLabels: Record<PlaybackMode, string> = $derived({
 	sequence: labels.modeSequence,
 	"repeat-one": labels.modeRepeatOne,
 	shuffle: labels.modeShuffle,
-};
+});
 const modeIcons: Record<PlaybackMode, string> = {
 	sequence: "material-symbols:repeat-rounded",
 	"repeat-one": "material-symbols:repeat-one-rounded",

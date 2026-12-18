@@ -141,7 +141,7 @@ onMount(() => {
 	class:site-drawer--open={open}
 >
 	<div class="site-drawer__scrim" aria-hidden="true" onclick={dismiss}></div>
-	<aside
+	<div
 		id="site-navigation-drawer"
 		bind:this={drawerEl}
 		class="site-drawer__panel"
@@ -161,7 +161,7 @@ onMount(() => {
 						<button type="button" class="site-drawer__group-head" class:site-drawer__item--active={item.children.some((child) => activePrimary === child.value)} onclick={() => toggleGroup(item.value)} aria-expanded={openGroups[item.value] ?? false}>
 							{#if item.icon}<span class="site-drawer__group-icon" aria-hidden="true"><Icon icon={item.icon} /></span>{/if}
 							<span class="site-drawer__group-label">{item.label}</span>
-							<Icon class={openGroups[item.value] ? "site-drawer__group-arrow site-drawer__group-arrow--open" : "site-drawer__group-arrow"} icon="material-symbols:keyboard-arrow-down" />
+							<span class="site-drawer__group-arrow" class:site-drawer__group-arrow--open={openGroups[item.value]} aria-hidden="true"><Icon icon="material-symbols:keyboard-arrow-down" /></span>
 						</button>
 						{#if openGroups[item.value]}
 							<div class="site-drawer__group-body">
@@ -183,7 +183,7 @@ onMount(() => {
 			{/each}
 
 		</nav>
-	</aside>
+	</div>
 </div>
 
 <style lang="stylus">

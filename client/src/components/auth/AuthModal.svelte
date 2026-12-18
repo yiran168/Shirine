@@ -42,7 +42,7 @@
     return () => { active = false; };
   });
   let errorMsg = $state("");
-  let scrollPanel: HTMLDivElement;
+  let scrollPanel = $state<HTMLDivElement>()!;
 
   $effect(() => {
     // A rejected registration may be several screens below the alert.

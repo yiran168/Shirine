@@ -21,6 +21,8 @@ export async function mediaReferences(env: Env, requestUrl: string, key: string)
     WITH sources(kind, refId, title, draft, source) AS (
       SELECT 'post', id, title, draft, image || char(10) || description || char(10) || content FROM posts
       UNION ALL SELECT 'page', id, title, draft, content FROM pages
+      UNION ALL SELECT 'revision', id, title, 1, image || char(10) || description || char(10) || content FROM post_revisions
+      UNION ALL SELECT 'editorDraft', user_id || '-' || slot, '', 1, document FROM editor_drafts WHERE updated_at > unixepoch()-2592000
       UNION ALL SELECT 'album', id, title, draft, cover || char(10) || description FROM albums
       UNION ALL SELECT 'album', a.id, a.title, a.draft, p.url FROM album_photos p JOIN albums a ON a.id=p.album_id
       UNION ALL SELECT 'moment', id, '', draft, images || char(10) || content FROM moments
@@ -28,6 +30,7 @@ export async function mediaReferences(env: Env, requestUrl: string, key: string)
       UNION ALL SELECT 'avatar', id, '', 0, avatar FROM users
       UNION ALL SELECT 'site', key, '', 0, value FROM site_configs
       UNION ALL SELECT 'comment', id, '', 0, images || char(10) || content FROM discussion_comments WHERE deleted=0
+      UNION ALL SELECT 'comment', 'pending-' || id, '', 1, images || char(10) || content FROM discussion_queue
       UNION ALL SELECT 'legacyComment', id, '', 0, content FROM comments
     )
     SELECT kind, refId, substr(title, 1, 96) AS title, draft, source

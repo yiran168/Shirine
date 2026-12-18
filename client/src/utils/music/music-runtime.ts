@@ -10,6 +10,7 @@ import type {
 } from "../../types/musicConfig";
 import { MUSIC_VOLUME_STORAGE_KEY, PLAYBACK_MODES } from "./constants";
 import { fetchMetingTracks } from "./meting";
+import { hasRemotePlaylist, initialMusicState } from "./initial-state";
 import { nextTrackIndex, previousTrackIndex } from "./playlist";
 
 interface RuntimeState {
@@ -75,21 +76,8 @@ export function createMusicRuntime(
 	const customFetch =
 		dependencies.fetch ?? (typeof fetch !== "undefined" ? fetch : undefined);
 
-	const hasInitialTracks = currentPlaylist.length > 0;
-	const hasMeting =
-		(options.provider === "meting" || options.provider === "mixed") &&
-		Boolean(options.meting?.id);
-
-	let state: RuntimeState = {
-		currentIndex: hasInitialTracks ? 0 : -1,
-		status: !hasInitialTracks && hasMeting ? "loading" : "idle",
-		currentTime: 0,
-		duration: currentPlaylist[0]?.duration ?? 0,
-		volume: clampMusicVolume(options.defaultVolume),
-		muted: false,
-		mode: options.defaultMode,
-		error: hasInitialTracks || hasMeting ? null : "empty-playlist",
-	};
+	const hasMeting = hasRemotePlaylist(options);
+	let state: RuntimeState = initialMusicState(options);
 	state.volume = readStoredVolume();
 	let audio: HTMLAudioElement | null = null;
 	let mediaListeners: MediaListeners | null = null;

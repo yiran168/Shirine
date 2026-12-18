@@ -1,3 +1,5 @@
+import { initFormulas } from "./formula-runtime";
+
 type MarkdownRuntimeDescriptor = {
 	selector: string;
 	initialize: (root: ParentNode) => Promise<void>;
@@ -11,6 +13,17 @@ function hasMatch(root: ParentNode, selector: string): boolean {
 }
 
 const runtimeDescriptors: MarkdownRuntimeDescriptor[] = [
+	{
+		selector: "code[data-shirine-code]",
+		initialize: async root => {
+			const { enhanceCode } = await import("./dynamic-code");
+			enhanceCode(root);
+		},
+	},
+	{
+		selector: "[data-shirine-math]",
+		initialize: initFormulas,
+	},
 	{
 		selector: "[data-audio-reader]",
 		initialize: async (root) => {

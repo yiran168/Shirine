@@ -8,6 +8,7 @@ import { resolvePostAccess, extractPostGrant } from "./posts";
 import { albumAccess } from "./albums";
 import { verifyTurnstile } from "../core/turnstile";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
+import { commentInsert, inboxStats, moderateBatch, removeComments, replied, unanswered } from "../core/inbox";
 import { digest } from "../core/oauth-config";
 
 type App = { Bindings: Env; Variables: Variables };
@@ -81,7 +82,7 @@ const commentFields = `c.id, c.thread_key AS target, c.parent_id AS parentId, c.
   CASE WHEN c.deleted=1 THEN '' ELSE COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) END AS name,
   CASE WHEN c.deleted=1 THEN '' ELSE COALESCE(u.avatar,'') END AS avatar,
   COALESCE(u.role,'guest') AS role,
-  p.deleted AS parentDeleted,
+  p.deleted AS parentDeleted, CASE WHEN p.deleted=0 THEN substr(p.content,1,110) END AS parentExcerpt,
   CASE WHEN p.deleted=1 THEN '已删除的评论' ELSE COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
   (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) AS likes,
   EXISTS(SELECT 1 FROM discussion_likes l WHERE l.comment_id=c.id AND l.actor=?) AS liked`;
@@ -110,21 +111,103 @@ discussionsRouter.use("*", async (c, next) => {
   await next();
 });
 
+discussionsRouter.get("/moderation/summary", requireAdmin, async c => {
+  const summary = await c.env.DB.prepare(inboxStats).first();
+  return c.json({ success: true, summary });
+});
+
+discussionsRouter.put("/moderation/settings", requireAdmin, async c => {
+  const mode = (await parseBody(c))?.mode;
+  if (mode !== "direct" && mode !== "guests" && mode !== "all") return fail(c, "审核模式无效");
+  await c.env.DB.prepare("INSERT INTO discussion_review(id,mode) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode")
+    .bind(mode).run();
+  return c.json({ success: true, mode });
+});
+
+discussionsRouter.post("/moderation/batch", requireAdmin, async c => {
+  const body = await parseBody(c);
+  if (typeof body?.action !== "string" || !Array.isArray(body.ids) || !body.ids.length || body.ids.length > ADMIN_PAGE_SIZE ||
+    body.ids.some(id => !Number.isSafeInteger(id) || id < 1)) return fail(c, "请选择 1 至 30 条评论");
+  const ids = [...new Set<number>(body.ids)];
+  const statements = moderateBatch(c.env.DB, body.action, ids);
+  if (!statements) return fail(c, "无效操作");
+  const [res] = await c.env.DB.batch(statements);
+  return c.json({ success: true, affected: res.meta.changes, skipped: ids.length - res.meta.changes });
+});
+
+discussionsRouter.put("/moderation/mutes/:id", requireAdmin, async c => {
+  const id = commentId(c);
+  const days = (await parseBody(c))?.days;
+  if (!id || (days !== 0 && days !== 1 && days !== 7 && days !== 30)) return fail(c, "请选择有效的评论限制期限");
+  const db = c.env.DB;
+  if (!days) {
+    await db.prepare("DELETE FROM discussion_mutes WHERE user_id=?").bind(id).run();
+  } else {
+    const result = await db.prepare(`INSERT INTO discussion_mutes(user_id,until_at)
+      SELECT id, unixepoch()+? FROM users WHERE id=? AND role='user'
+      ON CONFLICT(user_id) DO UPDATE SET until_at=excluded.until_at`).bind(days * 86400, id).run();
+    if (!result.meta.changes) return fail(c, "只能限制普通用户评论", 400);
+  }
+  return c.json({ success: true });
+});
+
+discussionsRouter.get("/moderation/mutes", requireAdmin, async c => {
+  const page = getPage(c);
+  const rows = await c.env.DB.prepare(`SELECT u.id userId, coalesce(NULLIF(u.nickname,''),u.username) name, m.until_at mutedUntil
+    FROM discussion_mutes m JOIN users u ON u.id=m.user_id WHERE u.role='user' AND m.until_at>unixepoch()
+    ORDER BY m.until_at DESC,u.id DESC LIMIT ? OFFSET ?`).bind(ADMIN_PAGE_SIZE+1, (page-1)*ADMIN_PAGE_SIZE).all();
+  return c.json({ success: true, page, data: rows.results.slice(0, ADMIN_PAGE_SIZE), hasMore: rows.results.length>ADMIN_PAGE_SIZE });
+});
+
 discussionsRouter.get("/moderation", requireAdmin, async c => {
   const page = getPage(c);
-  // Fetch titles and policies with the page so opening 30 rows needs only one request.
-  const result = await c.env.DB.prepare(`SELECT ${commentFields}, t.policy,
-      COALESCE(post.title, album.title, substr(moment.content, 1, 64)) AS title
-    ${commentJoins}
+  const view = c.req.query("view") || "all";
+  const kind = c.req.query("kind") || "all";
+  const search = c.req.query("q")?.trim() || "";
+  if (!["all","unanswered","handled","answered","pending","published","pinned","deleted"].includes(view) ||
+    !["all","post","moment","album"].includes(kind) || search.length > 100) return fail(c, "筛选条件无效");
+  const queue = view === "pending";
+  const where: string[] = [];
+  const params: string[] = [];
+  if (view === "unanswered") where.push(unanswered);
+  if (view === "handled") where.push("c.deleted=0 AND h.comment_id IS NOT NULL");
+  if (view === "answered") where.push("c.deleted=0 AND " + replied);
+  if (view === "published") where.push("c.deleted=0");
+  if (view === "pinned") where.push("c.deleted=0 AND c.pinned=1");
+  if (view === "deleted") where.push("c.deleted=1");
+  if (kind !== "all") { where.push("c.thread_key LIKE ?"); params.push(kind + ":%"); }
+  if (search) {
+    where.push(`instr(lower(c.content || char(10) || coalesce(u.nickname,'') || char(10) || coalesce(u.username,c.guest_name)
+      || char(10) || coalesce(post.title,album.title,substr(moment.content,1,64),'') || char(10) || c.thread_key),lower(?))>0`);
+    params.push(search);
+  }
+  const queueFields = `c.id,c.thread_key AS target,c.parent_id AS parentId,c.content,c.images,c.created_at AS createdAt,
+    COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name, COALESCE(u.role,'guest') AS role,
+    COALESCE(u.avatar,'') AS avatar, p.deleted AS parentDeleted,
+    CASE WHEN p.deleted=1 THEN '' ELSE COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
+    0 AS pinned,0 AS deleted,0 AS liked,0 AS likes,0 AS handled,0 AS answered`;
+  const fields = queue ? queueFields : commentFields + ", h.comment_id IS NOT NULL AS handled, " + replied + " AS answered";
+  const joins = queue ? commentJoins.replace("FROM discussion_comments c ", "FROM discussion_queue c ")
+    : commentJoins + " LEFT JOIN discussion_handled h ON h.comment_id=c.id";
+  if (!queue) params.unshift(await actor(c));
+  const result = await c.env.DB.prepare(`SELECT ${fields}, t.policy,c.user_id AS userId,
+    CASE WHEN p.deleted=0 THEN substr(p.content,1,160) ELSE NULL END AS parentText,
+    COALESCE(post.title,album.title,substr(moment.content,1,64)) AS title,post.slug AS slug,
+    CASE WHEN u.role='user' AND m.until_at>unixepoch() THEN m.until_at END AS mutedUntil
+    ${joins}
     JOIN discussion_threads t ON t.key=c.thread_key
     LEFT JOIN posts post ON post.id=t.post_id
     LEFT JOIN albums album ON album.id=t.album_id
     LEFT JOIN moments moment ON moment.id=t.moment_id
+    LEFT JOIN discussion_mutes m ON m.user_id=c.user_id
+    ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY c.id DESC LIMIT ? OFFSET ?`)
-    .bind(await actor(c), ADMIN_PAGE_SIZE + 1, (page - 1) * ADMIN_PAGE_SIZE).all<CommentRow>();
+    .bind(...params, ADMIN_PAGE_SIZE + 1, (page - 1) * ADMIN_PAGE_SIZE).all<CommentRow & {handled:number; answered:number}>();
   return c.json({
     success: true, page,
-    data: result.results.slice(0, ADMIN_PAGE_SIZE).map(serialize),
+    data: result.results.slice(0, ADMIN_PAGE_SIZE).map(row => ({
+      ...serialize(row), handled: !!row.handled, answered: !!row.answered, pending: queue,
+    })),
     hasMore: result.results.length > ADMIN_PAGE_SIZE,
   });
 });
@@ -143,10 +226,7 @@ discussionsRouter.delete("/moderation/:id", requireAdmin, async c => {
   const id = commentId(c);
   if (!id) return fail(c, "评论编号无效");
   // Keep the reply relationship while removing the text, images and identity.
-  const [removed] = await c.env.DB.batch([
-    c.env.DB.prepare("UPDATE discussion_comments SET deleted=1,content='',images='[]',pinned=0,user_id=NULL,guest_name='' WHERE id=?").bind(id),
-    c.env.DB.prepare("DELETE FROM discussion_likes WHERE comment_id=?").bind(id),
-  ]);
+  const [removed] = await c.env.DB.batch(removeComments(c.env.DB, [id]));
   return removed.meta.changes ? c.json({ success: true }) : fail(c, "评论不存在", 404);
 });
 
@@ -160,9 +240,18 @@ discussionsRouter.get("/:key", async c => {
   // Only a jump to a particular comment needs its position. Use the same
   // ordering as the list, including the ID tie-breaker for simultaneous posts.
   const focus = positiveId(c.req.query("focus"));
+  const sort = c.req.query("sort");
+  const popular = sort === "popular";
+  const oldest = sort === "oldest";
+  const precedence = popular
+    ? "(c.pinned,(SELECT count(*) FROM discussion_likes WHERE comment_id=c.id),c.created_at,c.id) > (f.pinned,(SELECT count(*) FROM discussion_likes WHERE comment_id=f.id),f.created_at,f.id)"
+    : oldest ? "(c.pinned,-c.created_at,-c.id) > (f.pinned,-f.created_at,-f.id)"
+    : "(c.pinned,c.created_at,c.id) > (f.pinned,f.created_at,f.id)";
+  const order = popular ? "likes DESC,c.created_at DESC,c.id DESC" :
+    oldest ? "c.created_at ASC,c.id ASC" : "c.created_at DESC,c.id DESC";
   const summary = focus
     ? c.env.DB.prepare(`SELECT count(*) AS n,
-        sum((c.pinned,c.created_at,c.id) > (f.pinned,f.created_at,f.id)) AS ahead
+        sum(CASE WHEN f.id IS NULL THEN NULL ELSE ${precedence} END) AS ahead
         FROM discussion_comments c
         LEFT JOIN discussion_comments f ON f.thread_key=c.thread_key AND f.id=?
         WHERE c.thread_key=?`).bind(focus, t.key)
@@ -172,7 +261,7 @@ discussionsRouter.get("/:key", async c => {
   if (!total) return c.json({ ...base, data: [], total });
   if (count?.ahead != null) base.page = Math.floor(count.ahead / PAGE_SIZE) + 1;
   const result = await c.env.DB.prepare(`SELECT ${commentFields} ${commentJoins} WHERE c.thread_key=?
-    ORDER BY c.pinned DESC,c.created_at DESC,c.id DESC LIMIT ? OFFSET ?`)
+    ORDER BY c.pinned DESC,${order} LIMIT ? OFFSET ?`)
     .bind(await actor(c), t.key, PAGE_SIZE, (base.page - 1) * PAGE_SIZE).all<CommentRow>();
   return c.json({ ...base, data: result.results.map(serialize), total });
 });
@@ -236,8 +325,9 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!user && (!name || name.length > 40)) return fail(c, "请填写昵称，最多 40 字");
   if (content.length > 2000) return fail(c, "评论最多 2000 字");
-  if (!Array.isArray(body.images) || body.images.length > 3) return fail(c, "最多添加 3 张图片");
-  const images = body.images.map(imageUrl);
+  const { images: submittedImages = [] } = body;
+  if (!Array.isArray(submittedImages) || submittedImages.length > 3) return fail(c, "最多添加 3 张图片");
+  const images = submittedImages.map(imageUrl);
   if (images.includes(null)) return fail(c, "请使用有效的公网 HTTPS 图片地址或站内媒体地址", 400, "INVALID_IMAGE");
   if (!content && !images.length) return fail(c, "评论不能为空");
 
@@ -248,21 +338,21 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
       .bind(parentId, t.key).first();
     if (!parent) return fail(c, "回复目标不存在或已删除", 400, "DISCUSSION_CHANGED");
   }
+  if (user && !isAdmin(c)) {
+    const muted = await c.env.DB.prepare("SELECT 1 FROM discussion_mutes WHERE user_id=? AND until_at>unixepoch()").bind(user.id).first();
+    if (muted) return fail(c, "当前账号暂时无法评论", 403, "DISCUSSION_MUTED");
+  }
   const verification = await verifyTurnstile(c, typeof body.turnstileToken === "string" ? body.turnstileToken : undefined);
   if (!verification.success) return fail(c, verification.message || "请完成人机验证", 403, "VERIFICATION_REQUIRED");
 
   // Turnstile can take several seconds. Recheck the policy and parent in the write itself.
-  const [, inserted] = await c.env.DB.batch([
+  const [, inserted, queued] = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO discussion_threads(key,policy,${t.kind}_id) VALUES (?,?,?)
       ON CONFLICT(key) DO NOTHING`).bind(t.key, t.policy, t.id),
-    c.env.DB.prepare(`INSERT INTO discussion_comments(thread_key,user_id,guest_name,parent_id,content,images)
-      SELECT ?,?,?,?,?,? WHERE EXISTS(
-        SELECT 1 FROM discussion_threads WHERE key=? AND policy!='off' AND (policy!='login_required' OR ?=1)
-      ) AND (? IS NULL OR EXISTS(
-        SELECT 1 FROM discussion_comments WHERE id=? AND thread_key=? AND deleted=0
-      ))`).bind(t.key, user?.id ?? null, user ? "" : name, parentId, content, JSON.stringify(images),
-        t.key, user ? 1 : 0, parentId, parentId, t.key),
+    commentInsert(c.env.DB, t.key, user, name, parentId, content, JSON.stringify(images), false),
+    commentInsert(c.env.DB, t.key, user, name, parentId, content, JSON.stringify(images), true),
   ]);
+  if (queued.meta.changes) return c.json({ success: true, pending: true }, 202);
   if (!inserted.meta.changes) return fail(c, "评论设置或回复目标已改变，请刷新重试", 409, "DISCUSSION_CHANGED");
   return c.json({ success: true, id: inserted.meta.last_row_id }, 201);
 });

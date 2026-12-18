@@ -1,5 +1,6 @@
 enum I18nKey {
 	home = "home",
+	all = "all",
 	notFound = "notFound",
 	notFoundTitle = "notFoundTitle",
 	notFoundDescription = "notFoundDescription",

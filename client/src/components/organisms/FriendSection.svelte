@@ -1,4 +1,5 @@
 <script lang="ts">
+import { showModalDialog } from "@utils/modal-dialog";
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
 import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte";
@@ -166,7 +167,7 @@ onMount(() => {
 });
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="friend-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="friend-section px-3 py-4 sm:px-8 sm:py-6">
 	<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-2">
 		<PageHeader
 			icon="material-symbols:handshake-outline-rounded"
@@ -195,7 +196,7 @@ onMount(() => {
 					variant="outlined"
 					class="!rounded-(--shape-corner-l)"
 				>
-					<Icon slot="leading" icon="material-symbols:search-rounded" aria-hidden="true" />
+					{#snippet leading()}<Icon icon="material-symbols:search-rounded" aria-hidden="true" />{/snippet}
 				</TextField>
 				{#if query}
 					<button
@@ -247,11 +248,8 @@ onMount(() => {
 	{/if}
 
 	{#if applyModalOpen}
-		<div
-			class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-			onclick={(e) => { if (e.target === e.currentTarget) applyModalOpen = false; }}
-			role="dialog"
-		>
+		<dialog class="friend-apply" use:showModalDialog aria-label="申请友情链接" closedby="any"
+			oncancel={e => { e.preventDefault(); if (!applyLoading) applyModalOpen = false; }}>
 			<div class="bg-[var(--card-bg)] text-[var(--on-surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-lg shadow-2xl space-y-4">
 				<div class="flex items-center justify-between pb-3 border-b border-[var(--outline-variant)]/20">
 					<div class="flex items-center gap-2 font-bold text-lg">
@@ -259,7 +257,7 @@ onMount(() => {
 						<span>申请友情链接</span>
 					</div>
 					<button
-						type="button"
+						type="button" aria-label="关闭" data-dialog-close disabled={applyLoading}
 						onclick={() => (applyModalOpen = false)}
 						class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]"
 					>
@@ -287,8 +285,8 @@ onMount(() => {
 
 				<form onsubmit={(e) => { e.preventDefault(); handleApplyFriend(); }} class="space-y-3">
 					<div>
-						<label class="text-xs font-semibold block mb-1">站点名称 *</label>
-						<input
+						<label for="config-apply-name" class="text-xs font-semibold block mb-1">站点名称 *</label>
+						<input id="config-apply-name"
 							type="text"
 							bind:value={applyName}
 							placeholder="例如：Shirine Blog"
@@ -298,8 +296,8 @@ onMount(() => {
 					</div>
 
 					<div>
-						<label class="text-xs font-semibold block mb-1">站点地址 URL *</label>
-						<input
+						<label for="config-apply-url" class="text-xs font-semibold block mb-1">站点地址 URL *</label>
+						<input id="config-apply-url"
 							type="url"
 							bind:value={applyUrl}
 							placeholder="https://example.com"
@@ -309,8 +307,8 @@ onMount(() => {
 					</div>
 
 					<div>
-						<label class="text-xs font-semibold block mb-1">头像图片链接 URL *</label>
-						<input
+						<label for="config-apply-avatar" class="text-xs font-semibold block mb-1">头像图片链接 URL *</label>
+						<input id="config-apply-avatar"
 							type="url"
 							bind:value={applyAvatar}
 							placeholder="https://example.com/avatar.png"
@@ -320,8 +318,8 @@ onMount(() => {
 					</div>
 
 					<div>
-						<label class="text-xs font-semibold block mb-1">站点一句话描述 (选填)</label>
-						<input
+						<label for="config-apply-desc" class="text-xs font-semibold block mb-1">站点一句话描述 (选填)</label>
+						<input id="config-apply-desc"
 							type="text"
 							bind:value={applyDesc}
 							placeholder="例如：记录技术与生活随笔的个人博客"
@@ -347,15 +345,32 @@ onMount(() => {
 					</div>
 				</form>
 			</div>
-		</div>
+		</dialog>
 	{/if}
 </Card>
 
 <style lang="stylus">
 @import "../../styles/breakpoints.styl"
 
+.friend-apply
+	width: min(94vw, 32rem)
+	max-height: 93dvh
+	margin: auto
+	background: var(--surface)
+	color: var(--on-surface)
+	border: 0
+	padding: 0
+	border-radius: 1.5rem
+	overscroll-behavior: contain
+
+	&::backdrop
+		background: rgb(0 0 0 / 0.4)
+
+	@media (max-width: bp-sm - 1px)
+		input
+			font-size: 16px
+
 .friend-section
-	display: block
 
 	&__tools
 		display: flex
@@ -438,8 +453,6 @@ onMount(() => {
 			height: 2.5rem
 
 	@media (max-width: bp-sm - 1px)
-		padding: 1rem 0.75rem
-
 		&__list
 			padding-top: 1.25rem
 

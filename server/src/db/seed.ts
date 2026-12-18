@@ -8,6 +8,7 @@ import {
   PRESET_FRIENDS,
 } from "./seed-data";
 import { ensureD1Schema } from "./migrate";
+import { indexPublicText } from "../core/post-search";
 import { defaultSiteConfig } from "../routes/config";
 
 export const PRESET_PAGES = [
@@ -283,6 +284,9 @@ export async function seedPresetData(
         })
         .where(eq(schema.posts.id, existing.id));
       summary.posts++;
+    }
+    if (d1 && (!existing || overwrite) && !p.draft && !p.encrypted && !p.password && p.permissionType === "public") {
+      await indexPublicText(d1, p.slug, p.content).run();
     }
   }
 

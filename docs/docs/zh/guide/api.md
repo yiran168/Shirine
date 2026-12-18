@@ -132,3 +132,29 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/discussions/:key/policy` | `GET`、`PUT` | 管理员 | 读取或保存当前内容的 `policy` |
 | `/api/discussions/moderation` | `GET` | 管理员 | 分页查询全站评论 |
 | `/api/discussions/moderation/:id` | `PUT`、`DELETE` | 管理员 | 更新 `pinned` 或删除评论 |
+| `/api/discussions/moderation/summary` | `GET` | 管理员 | 获取审核模式及待办统计 |
+| `/api/discussions/moderation/settings` | `PUT` | 管理员 | `mode` 可选 `direct`、`guests`、`all` |
+| `/api/discussions/moderation/batch` | `POST` | 管理员 | 提交 1 至 30 个 `ids`，`action` 支持 `approve`、`reject`、`handled`、`reopen`、`remove` |
+| `/api/discussions/moderation/mutes` | `GET` | 管理员 | 查看当前受限账号 |
+| `/api/discussions/moderation/mutes/:id` | `PUT` | 管理员 | 按用户 ID 设置 `days`，支持 1、7、30，填 0 解除 |
+
+前台评论列表支持 `sort=latest`、`oldest`、`popular`，同一排序下可带 `focus`。提交成功返回 `201` 和评论 ID，进入审核队列返回 `202` 和 `pending: true`。后台列表支持 `kind`、`view`、`q` 和 `page`。待审核 ID 只用于通过和拒绝。
+
+## 九、写作与概览
+
+以下接口需要管理员登录。使用说明见[文章与动态写作](./writing)。
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| `GET /api/admin/stats?activity=1` | 获取统计、待办、个人暂存稿入口和 30 天活动 |
+| `GET /api/admin/editor/draft/:slot` | 本人的暂存稿。文章位置为 `new` 或文章 ID，动态位置为 `moment-new` 或 `moment-数字ID` |
+| `PUT /api/admin/editor/draft/:slot` | 提交 `document` 和 `version`。新建时版本传空字符串，后续传上次返回的版本 |
+| `DELETE /api/admin/editor/draft/:slot?version=…` | 删除指定版本的个人暂存稿 |
+| `GET /api/admin/editor/history/:id` | 获取一篇文章最近的 10 个旧版本 |
+| `GET /api/admin/editor/history/:id/:version` | 取回指定历史文稿，客户端确认后通过文章更新接口保存 |
+| `POST /api/admin/editor/search-index` | 为最多 12 篇缺少索引的公开旧文补建索引，仅返回剩余数量 `remaining`。概览会自动调用 |
+| `GET /api/admin/ai/status` | 查询模型、地址、启用状态和密钥配置状态。系统设置的 `aiEnabled` 为 `false` 时暂停新调用，保留已存密钥 |
+| `POST /api/admin/ai/models` | 查询服务商的模型列表 |
+| `POST /api/admin/ai/generate` | 提交 `prompt`、模型和生成参数。支持 JSON 结果和 `stream: true` 流式结果 |
+
+修改文章、动态时带上编辑时读取的 `editToken`。内容或暂存稿发生版本冲突会返回 `409`，保留当前输入并重新读取后合并。`GET /api/posts` 的 `search` 最长 120 个字符，可配合 `view=metadata` 搜索公开正文、标题、可见摘要、分类和标签。

@@ -1,3 +1,4 @@
+import { contentTags } from "../../../shared/content-tags";
 import { memberContent, parseMemberContent } from "../../../shared/member-content";
 import { createRequestCache } from "./request-cache";
 import type { NavigationPage } from "./nav-utils";
@@ -229,7 +230,7 @@ async function getRawSortedPostsUncached(request: Request | undefined, includeBo
 					description: memberContent(p.description || p.excerpt || "", false),
 					image: p.image || local?.data.image || "",
 					category: p.category || "",
-					tags: Array.isArray(p.tags) ? p.tags : [],
+					tags: contentTags(p.tags),
 					pinned: Boolean(p.pinned),
 					draft: Boolean(p.draft),
 					comment: Boolean(p.commentEnabled ?? true),
@@ -477,7 +478,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 						pinned: Boolean(m.pinned),
 						location: m.location || "",
 						mood: m.mood || "",
-						tags: Array.isArray(m.tags) ? m.tags : [],
+						tags: contentTags(m.tags),
 						images: Array.isArray(m.images) ? m.images.map(withMomentThumbnails) : [],
 					}));
 				}
@@ -511,7 +512,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 						pinned: entry.data.pinned,
 						location: entry.data.location,
 						mood: entry.data.mood,
-						tags: entry.data.tags,
+						tags: contentTags(entry.data.tags),
 						images: entry.data.images.map(withMomentThumbnails),
 					} satisfies MomentItem;
 				}),

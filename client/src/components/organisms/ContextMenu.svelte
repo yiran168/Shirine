@@ -198,9 +198,8 @@ $effect(() => {
 		class:context-menu--keyboard-focus={openedFromKeyboard}
 		data-context-menu
 		style={`--context-menu-x: ${x}px; --context-menu-y: ${y}px`}
-		onkeydown={onMenuKeydown}
 	>
-		<Menu bind:open label={i18n(I18nKey.more)} class="context-menu">
+		<Menu bind:open onkeydown={onMenuKeydown} label={i18n(I18nKey.more)} class="context-menu">
 			{#each visibleActions as action}
 				<button
 					class="m3-menu-item m3-state-layer"

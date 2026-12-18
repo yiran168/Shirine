@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 /**
  * M3E FABMenu — 悬浮菜单原子（M3 Expressive 2025，移植自 Compose
  * FloatingActionButtonMenu + ToggleFloatingActionButton）。
@@ -30,6 +31,7 @@ import {
 import { onMount, untrack } from "svelte";
 
 let {
+	children,
 	expanded = $bindable(false),
 	icon = "material-symbols:add",
 	iconExpanded = "material-symbols:close",
@@ -43,6 +45,7 @@ let {
 	exclusive = true,
 	class: className = "",
 }: {
+	children?: Snippet;
 	expanded?: boolean;
 	icon?: string;
 	iconExpanded?: string;
@@ -135,7 +138,7 @@ onMount(() => {
     bind:this={fabMenuEl}
 >
     <div class="m3-fab-menu__items" aria-hidden={!expanded} inert={!expanded}>
-        <slot />
+        {@render children?.()}
     </div>
     <button
         type="button"

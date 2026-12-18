@@ -47,12 +47,12 @@ let {
 	onchange?: (value: string | string[]) => void;
 } = $props();
 
-const gapPx = variant === "connected" ? 2 : 12;
+const gapPx = $derived(variant === "connected" ? 2 : 12);
 const MORE_BTN_W = 40; // 溢出「更多」按钮宽（官方 FilledIconButton 40dp）
 
 // === 溢出测量（官方 ButtonGroupMeasurePolicy） ===
 let containerEl: HTMLDivElement;
-let visibleCount = $state(items.length);
+let visibleCount = $state(untrack(() => items.length));
 let moreOpen = $state(false);
 let itemWidths = $state<number[]>([]);
 
@@ -103,6 +103,7 @@ function scheduleMeasure() {
 // items 变化：清缓存、重置为全可见后重测
 $effect(() => {
 	items;
+	gapPx;
 	untrack(() => {
 		itemWidths = [];
 		visibleCount = items.length;
@@ -157,7 +158,7 @@ function onItemPointerDown(i: number) {
 function resetWidths() {
 	if (!containerEl) return;
 	containerEl
-		.querySelectorAll(".m3-button-group__item")
+		.querySelectorAll<HTMLElement>(".m3-button-group__item")
 		.forEach((el) => (el.style.width = ""));
 }
 

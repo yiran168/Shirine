@@ -6,6 +6,17 @@ Choose public commenting, signed-in commenting or comments off when creating a p
 
 You can paste a full image URL from this site. Shirine saves a relative media path and signs it when a reader opens the page. This also renews expired signatures on local media in older posts. The original post or album access rules still apply.
 
+## Review and reply
+
+The inbox defaults to immediate publication. You can review only guests or all non-administrator comments and replies. Reading access and each item's comment policy still apply. A pending submission is only available in the admin queue. Changing the mode leaves existing submissions in the queue.
+
+1. Open pending or unanswered comments from the overview. Refreshing the overview or inbox updates the sidebar badge. When a count is visible, entering from the sidebar opens the pending queue. Filter by type or keyword, read context and load external images on demand.
+2. Approve or reject pending submissions. Approval rechecks the thread policy, parent comment and account status. Ineligible submissions remain in the queue. Select up to 30 at a time.
+3. Reply, pin, remove or mark a published message handled. Reopen it if needed. Mute a reader account for 1, 7 or 30 days, or end the mute early.
+4. The optional [AI assistant](./writing) can draft a reply. Review what will be sent to the provider and check the result before posting manually.
+
+Readers can sort by newest, oldest or popular, with pinned items first. A reply can jump to the original comment and back.
+
 The browser loads external images directly with a `no-referrer` policy. Shirine cannot renew temporary links issued by another site. For images you own, upload them to the media library first and use the resulting site URL.
 
 In the post editor, select text and use the member-only button. You can also put the markers on separate lines.
@@ -26,7 +37,7 @@ Batch uploads show the current file and progress. To retry only the failed items
 
 Copying a file link in the library gives you a stable path for the editor. Previews and published pages use temporary links. A copied path does not give visitors direct access to your storage.
 
-Choose **View usage** on a file to see the number of saved references and up to 25 examples. This includes posts, albums, moments, pages, comments, site settings, friends and user avatars. Drafts and hidden albums count. A post that uses the same file in its cover and body counts once.
+Choose **View usage** on a file to see the number of saved references and up to 25 examples. This includes posts, albums, moments, pages, comments, site settings, friends and user avatars. Drafts, unexpired working copies, post revisions and hidden albums count. A post that uses the same file in its cover and body counts once.
 
 Replace references before deleting the old file. If references remain, confirm that you understand those links will stop working. A change in usage requires a new confirmation. If the check fails, retry it. Unsaved edits, custom links and usage on other sites may be missing from the report.
 

@@ -29,8 +29,11 @@ let today = $state("");
 
 const weekStart = $derived(
 	(() => {
-		const t = new Intl.Locale(locale);
-		return t.weekInfo?.firstDay ?? 1;
+		const t = new Intl.Locale(locale) as Intl.Locale & {
+			weekInfo?: { firstDay: number };
+			getWeekInfo?: () => { firstDay: number };
+		};
+		return t.getWeekInfo?.().firstDay ?? t.weekInfo?.firstDay ?? 1;
 	})(),
 );
 

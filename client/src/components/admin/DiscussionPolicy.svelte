@@ -1,14 +1,17 @@
 <script lang="ts">
+  import { getAdminText } from "@i18n/adminI18n";
   import { request } from "@/services/api";
 
   type Policy = "public" | "login_required" | "off";
 
-  let { target, initialPolicy, onsaved }: {
+  let { target, initialPolicy, onsaved, lang = "zh_CN" }: {
+    lang?: string;
     target: string;
     initialPolicy?: Policy;
     onsaved?: (policy: Policy) => void;
   } = $props();
 
+  const tr = $derived(getAdminText(lang).inbox);
   let policy = $state<Policy>("public");
   let busy = $state(false);
   let error = $state("");
@@ -30,7 +33,7 @@
     if (attempt !== revision) return;
     busy = false;
     if (!result.success) {
-      error = result.error || "评论设置加载失败";
+      error = result.error || tr.failed;
       return;
     }
     policy = result.policy;
@@ -55,7 +58,7 @@
     if (attempt !== revision) return;
     busy = false;
     if (!result.success) {
-      error = result.error || "保存失败";
+      error = result.error || tr.failed;
       return;
     }
     saved = true;
@@ -64,21 +67,21 @@
 </script>
 
 <div class="policy">
-  <label>评论权限
+  <label>{tr.permissions}
     <select bind:value={policy} disabled={!loaded || busy} onchange={() => { saved = false; error = ""; }}>
-      <option value="public">所有访客可评论</option>
-      <option value="login_required">登录后可评论</option>
-      <option value="off">关闭评论</option>
+      <option value="public">{tr.public}</option>
+      <option value="login_required">{tr.login_required}</option>
+      <option value="off">{tr.off}</option>
     </select>
   </label>
   {#if error && !loaded}
-    <button type="button" class="m3-state-layer" onclick={() => load(target)}>重试</button>
+    <button type="button" class="m3-state-layer" onclick={() => load(target)}>{tr.refresh}</button>
   {:else}
-    <button type="button" class="m3-state-layer" disabled={!loaded || busy} onclick={save}>保存评论设置</button>
+    <button type="button" class="m3-state-layer" disabled={!loaded || busy} onclick={save}>{tr.savePolicy}</button>
   {/if}
   {#if error}<span role="alert">{error}</span>
-  {:else if busy}<span role="status">{loaded ? "保存中…" : "读取中…"}</span>
-  {:else if saved}<span role="status">评论设置已保存</span>{/if}
+  {:else if busy}<span role="status">{tr.loading}</span>
+  {:else if saved}<span role="status">{tr.policySaved}</span>{/if}
 </div>
 
 <style>

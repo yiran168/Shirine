@@ -88,6 +88,13 @@ export class MockD1PreparedStatement {
   // Internal execution for transactions
   _executeInTransaction(): D1Response<any> {
     const stmt = this.db.query(this.query);
+    // D1 batches return rows for read statements as well as write metadata.
+    if (/^\s*SELECT\b/i.test(this.query)) {
+      return {
+        success: true, results: stmt.all(...this.params),
+        meta: { changes: 0, last_row_id: 0, duration: 1 },
+      };
+    }
     const res = stmt.run(...this.params);
     return {
       success: true,

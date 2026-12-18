@@ -42,7 +42,7 @@ import {
 import { Icon } from "astro-icon/components";
 import katexStylesheet from "katex/dist/katex.css?url";
 import overlayScrollbarsStylesheet from "overlayscrollbars/overlayscrollbars.css?url";
-import { renderDynamicMarkdown, extractHeadings } from "@utils/dynamic-markdown";
+import { renderDocument } from "@utils/dynamic-markdown";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import {
 	articleConfig,
@@ -202,8 +202,9 @@ if (canAstroRender) {
 }
 
 if (!Content) {
-	dynamicHtml = renderDynamicMarkdown(entry.body || "");
-	headings = extractHeadings(entry.body || "");
+	const document = renderDocument(entry.body || "");
+	dynamicHtml = document.html;
+	headings = document.headings;
 	remarkPluginFrontmatter = {
 		words: explicitWords,
 		minutes: Math.ceil(explicitWords / 300) || 1,

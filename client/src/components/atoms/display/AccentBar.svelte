@@ -20,12 +20,12 @@ let {
 	class?: string;
 } = $props();
 
-const style = [
+const style = $derived([
 	color ? `--m3e-accent-bar-color: ${color}` : "",
 	radius ? `--m3e-accent-bar-radius: ${radius}` : "",
 ]
 	.filter(Boolean)
-	.join(";");
+	.join(";"));
 </script>
 
 <span

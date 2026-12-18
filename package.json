@@ -27,7 +27,7 @@
     "db:migrate:remote": "bun run scripts/deploy.ts --migrate",
     "test": "bun test",
     "tsc": "bun run --cwd server tsc",
-    "check": "bun run --cwd server tsc --noEmit && bun run --cwd client astro check"
+    "check": "bun run --cwd server tsc --noEmit && bun run --cwd client astro check && bun run --cwd client check:svelte"
   },
   "patchedDependencies": {
     "http-cache-semantics@4.2.0": "patches/http-cache-semantics@4.2.0.patch"

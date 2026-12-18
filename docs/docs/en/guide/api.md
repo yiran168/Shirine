@@ -43,5 +43,31 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 | `GET` or `PUT /api/discussions/:key/policy` | Read or change the policy as an administrator |
 | `GET /api/discussions/moderation` | Browse comments as an administrator |
 | `PUT` or `DELETE /api/discussions/moderation/:id` | Change `pinned` or delete a message |
+| `GET /api/discussions/moderation/summary` | Read review mode and inbox counts |
+| `PUT /api/discussions/moderation/settings` | Set `mode` to `direct`, `guests` or `all` |
+| `POST /api/discussions/moderation/batch` | Send 1 to 30 `ids` with `action` set to `approve`, `reject`, `handled`, `reopen` or `remove` |
+| `GET /api/discussions/moderation/mutes` | List active account restrictions |
+| `PUT /api/discussions/moderation/mutes/:id` | Set `days` for a user ID to 1, 7 or 30, or 0 to lift a mute |
+
+Public comments support `sort=latest`, `oldest` or `popular` with `focus`. A published submission returns `201` and an ID. A queued submission returns `202` and `pending: true`. Filter the admin list with `kind`, `view`, `q` and `page`. Use pending IDs only for approvals and rejections.
 
 [Comments and private storage](./comments-storage) covers visibility, moderation and provider setup.
+
+## Writing and dashboard
+
+The following routes require an administrator. See [Writing posts and moments](./writing).
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/admin/stats?activity=1` | Totals, inbox, private draft shortcuts and 30 days of activity |
+| `GET /api/admin/editor/draft/:slot` | Read your working copy. Use `new` or the post ID, `moment-new` or `moment-` plus a numeric moment ID |
+| `PUT /api/admin/editor/draft/:slot` | Send `document` and `version`. Use an empty version on creation and then the last returned value |
+| `DELETE /api/admin/editor/draft/:slot?version=…` | Remove that version of your working copy |
+| `GET /api/admin/editor/history/:id` | List up to 10 previous post revisions |
+| `GET /api/admin/editor/history/:id/:version` | Load a revision into the editor. Confirm and save through the post update route |
+| `POST /api/admin/editor/search-index` | Index up to 12 unindexed public posts and return the `remaining` count. The dashboard calls this automatically |
+| `GET /api/admin/ai/status` | Read model, endpoint, enabled status and key availability. Set `aiEnabled` to `false` in system settings to pause new requests while retaining the key |
+| `POST /api/admin/ai/models` | Request the provider's model list |
+| `POST /api/admin/ai/generate` | Send `prompt`, model and generation options. Supports JSON and streaming with `stream: true` |
+
+Send the current `editToken` when updating a post or moment. A version conflict on content or a working copy returns `409`. Keep local changes and merge after reloading. `GET /api/posts` allows up to 120 characters for `search`. Combine with `view=metadata` to match public body text, titles, visible descriptions, categories and tags.

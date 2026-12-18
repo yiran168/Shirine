@@ -1,5 +1,7 @@
+import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
-import { eq, desc, count } from "drizzle-orm";
+import { eq, desc, count, and, sql } from "drizzle-orm";
+import { digest } from "../core/oauth-config";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
@@ -8,6 +10,10 @@ import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import type { MomentDto, MomentImageDto } from "../types/dto";
 
 export const momentsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+const momentFields = ["content", "mood", "location", "images", "tags", "pinned", "draft"] as const;
+const momentToken = (moment: typeof schema.moments.$inferSelect) =>
+  digest(JSON.stringify([moment.id, ...momentFields.map(key => moment[key])]));
 
 function normalizeMomentImages(raw: any): MomentImageDto[] {
   if (!raw) return [];
@@ -34,6 +40,36 @@ function normalizeMomentImages(raw: any): MomentImageDto[] {
     .filter((x): x is MomentImageDto => x !== null && x.src.length > 0);
 }
 
+function validMomentFields(body: unknown): body is Record<string, any> {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false;
+  const fields = body as Record<string, unknown>;
+  if (["location", "mood"].some(key => key in fields && typeof fields[key] !== "string")) return false;
+  if (["draft", "pinned"].some(key => key in fields && typeof fields[key] !== "boolean" && fields[key] !== 0 && fields[key] !== 1)) return false;
+  if ("tags" in fields && !Array.isArray(fields.tags)) return false;
+  // Keep both the legacy stringified array and the photos alias. Never turn
+  // an invalid payload into a successful save that erases existing images.
+  for (const name of ["images", "photos"]) {
+    if (!(name in fields)) continue;
+    let list = fields[name];
+    if (typeof list === "string") {
+      try { list = JSON.parse(list); } catch { return false; }
+    }
+    if (!Array.isArray(list) || list.some(item => typeof item === "string" ? !item.trim()
+      : !item || typeof item.src !== "string" || !item.src.trim() ||
+        (item.alt != null && typeof item.alt !== "string"))) return false;
+  }
+  return true;
+}
+
+function duplicateContent(error: unknown): boolean {
+  // Drizzle can wrap the database error in a "Failed query" error.
+  for (let depth = 0; error instanceof Error && depth < 4; depth++, error = error.cause) {
+    if (error.message.includes("UNIQUE constraint failed: moments.content")) return true;
+  }
+  return false;
+}
+const duplicate = { success: false, code: "MOMENT_DUPLICATE", error: "已有相同正文的动态，请修改内容后重试" };
+
 // List moments
 momentsRouter.get("/", async (c) => {
   try {
@@ -50,27 +86,21 @@ momentsRouter.get("/", async (c) => {
       orderBy: [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)],
     });
 
-    const formatted: MomentDto[] = allMoments.map((m) => {
-      let parsedTags: string[] = [];
-      try {
-        parsedTags = JSON.parse(m.tags || "[]");
-      } catch {
-        parsedTags = [];
-      }
-
+    const formatted: MomentDto[] = await Promise.all(allMoments.map(async (m) => {
       return {
         id: m.id,
+        editToken: isAdmin ? await momentToken(m) : undefined,
         content: m.content,
         location: m.location || "",
         mood: m.mood || "",
         images: normalizeMomentImages(m.images),
-        tags: parsedTags,
+        tags: storedTags(m.tags),
         pinned: m.pinned === 1,
         draft: m.draft === 1,
         createdAt: m.createdAt,
         updatedAt: m.updatedAt,
       };
-    });
+    }));
 
     return c.json({ success: true, data: formatted });
   } catch (err: any) {
@@ -84,6 +114,7 @@ momentsRouter.post("/", requireAdmin, async (c) => {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
     const body = await c.req.json();
+    if (!validMomentFields(body)) return c.json({ success: false, error: "动态格式无效" }, 400);
     const { content, location = "", mood = "", images, photos, tags = [], pinned = false, draft = false } = body;
 
     if (!content || typeof content !== "string" || !content.trim()) {
@@ -104,7 +135,7 @@ momentsRouter.post("/", requireAdmin, async (c) => {
         location: location?.trim() || "",
         mood: mood?.trim() || "",
         images: JSON.stringify(normalizedImages),
-        tags: JSON.stringify(Array.isArray(tags) ? tags : []),
+        tags: JSON.stringify(contentTags(tags)),
         pinned: pinned ? 1 : 0,
         draft: draft ? 1 : 0,
         uid: user.id,
@@ -127,6 +158,7 @@ momentsRouter.post("/", requireAdmin, async (c) => {
       moment,
     });
   } catch (err: any) {
+    if (duplicateContent(err)) return c.json(duplicate, 409);
     return c.json({ success: false, error: "Failed to create moment" }, 500);
   }
 });
@@ -149,9 +181,15 @@ momentsRouter.put("/:id", requireAdmin, async (c) => {
 
     const body = await c.req.json();
 
+    if (!validMomentFields(body)) return c.json({ success: false, error: "动态格式无效" }, 400);
     const updates: Partial<typeof schema.moments.$inferInsert> = {
       updatedAt: new Date(),
     };
+    const conflict = { success: false, code: "MOMENT_CONFLICT", error: "动态已在其他窗口修改，请暂存后重新打开" };
+    if (body.editToken !== undefined && body.editToken !== await momentToken(existing)) return c.json(conflict, 409);
+    if (body.content !== undefined && (typeof body.content !== "string" || !body.content.trim())) {
+      return c.json({ success: false, error: "动态内容不能为空" }, 400);
+    }
     if (body.content !== undefined) updates.content = body.content.trim();
     if (body.location !== undefined) updates.location = body.location.trim();
     if (body.mood !== undefined) updates.mood = body.mood.trim();
@@ -160,7 +198,7 @@ momentsRouter.put("/:id", requireAdmin, async (c) => {
       updates.images = JSON.stringify(normalizeMomentImages(raw));
     }
     if (body.tags !== undefined) {
-      updates.tags = JSON.stringify(Array.isArray(body.tags) ? body.tags : []);
+      updates.tags = JSON.stringify(contentTags(body.tags));
     }
     if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
     if (body.draft !== undefined) updates.draft = body.draft ? 1 : 0;
@@ -168,8 +206,9 @@ momentsRouter.put("/:id", requireAdmin, async (c) => {
     const updated = await db
       .update(schema.moments)
       .set(updates)
-      .where(eq(schema.moments.id, id))
+      .where(and(eq(schema.moments.id, id), ...momentFields.map(key => sql`${schema.moments[key]} IS ${existing[key]}`)))
       .returning();
+    if (!updated[0]) return c.json(conflict, 409);
 
     return c.json({
       success: true,
@@ -177,6 +216,7 @@ momentsRouter.put("/:id", requireAdmin, async (c) => {
       moment: updated[0],
     });
   } catch (err: any) {
+    if (duplicateContent(err)) return c.json(duplicate, 409);
     return c.json({ success: false, error: "Failed to update moment" }, 500);
   }
 });

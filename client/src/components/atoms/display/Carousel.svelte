@@ -65,7 +65,7 @@ function updateActive() {
 /** 键盘：方向键 / Home / End 滚动轮播（官方 Carousel 键盘行为） */
 function onScrollerKeydown(e: KeyboardEvent) {
 	const el = containerEl;
-	if (!el) return;
+	if (!el || e.target !== el) return;
 	if (
 		e.key === "ArrowRight" ||
 		e.key === "ArrowLeft" ||
@@ -93,6 +93,20 @@ function onScrollerKeydown(e: KeyboardEvent) {
 		el.scrollTo({ left: target * step, behavior: "smooth" });
 	}
 }
+
+function scrollControls(el: HTMLDivElement) {
+	const update = () => el.tabIndex = el.scrollWidth > el.clientWidth ? 0 : -1;
+	const observer = new ResizeObserver(update);
+	observer.observe(el);
+	const contents = new MutationObserver(update);
+	contents.observe(el, { childList: true });
+	el.addEventListener("keydown", onScrollerKeydown);
+	return { destroy() {
+		el.removeEventListener("keydown", onScrollerKeydown);
+		observer.disconnect();
+		contents.disconnect();
+	} };
+}
 </script>
 
 <div
@@ -107,9 +121,8 @@ function onScrollerKeydown(e: KeyboardEvent) {
 		style="--m3-carousel-padding: {contentPadding}; --m3-carousel-gap: {itemSpacing};"
 		role="region"
 		aria-label={label}
-		tabindex="0"
+		use:scrollControls
 		onscroll={updateActive}
-		onkeydown={onScrollerKeydown}
 	>
 		{#each items as item, i (i)}
 			<div

@@ -58,7 +58,7 @@ onMount(() => {
 });
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="album-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="album-section block px-3 py-4 sm:px-8 sm:py-6">
 	<PageHeader
 		icon="material-symbols:photo-library-outline-rounded"
 		title={i18n(I18nKey.albums)}
@@ -77,7 +77,7 @@ onMount(() => {
 					variant="outlined"
 					class="!rounded-(--shape-corner-l)"
 				>
-					<Icon slot="leading" icon="material-symbols:search-rounded" aria-hidden="true" />
+					{#snippet leading()}<Icon icon="material-symbols:search-rounded" aria-hidden="true" />{/snippet}
 				</TextField>
 				{#if query}
 					<button
@@ -117,7 +117,6 @@ onMount(() => {
 
 <style lang="stylus">
 .album-section
-	display: block
 	&__tools
 		display: grid
 		gap: 0.875rem

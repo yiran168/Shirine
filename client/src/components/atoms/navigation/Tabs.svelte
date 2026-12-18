@@ -33,9 +33,10 @@ let {
 	class?: string;
 } = $props();
 
-if ((!value || !items.some((t) => t.value === value)) && items.length) {
-	value = items[0].value;
-}
+const selected = $derived(items.some(item => item.value === value) ? value : (items[0]?.value ?? ""));
+$effect(() => {
+	if (items.length && value !== selected) value = selected;
+});
 
 const hasIcon = $derived(items.some((t) => t.icon));
 
@@ -51,7 +52,7 @@ function select(v: string) {
 function measureIndicator() {
 	const root = rootEl;
 	if (!root) return;
-	const idx = items.findIndex((t) => t.value === value);
+	const idx = items.findIndex((t) => t.value === selected);
 	if (idx < 0) return;
 	const tab = root.querySelectorAll<HTMLElement>(".m3-tabs__tab")[idx];
 	if (!tab) return;
@@ -106,7 +107,7 @@ $effect(() => {
 function scrollActiveIntoView(behavior: ScrollBehavior = "smooth") {
 	const root = rootEl;
 	if (!root || !scrollable) return;
-	const idx = items.findIndex((t) => t.value === value);
+	const idx = items.findIndex((t) => t.value === selected);
 	if (idx < 0) return;
 	const tab = root.querySelectorAll<HTMLElement>(".m3-tabs__tab")[idx];
 	if (!tab) return;
@@ -154,10 +155,10 @@ function onKeydown(e: KeyboardEvent, idx: number) {
 		<button
 			type="button"
 			class="m3-tabs__tab m3-state-layer"
-			class:m3-tabs__tab--active={value === tab.value}
+			class:m3-tabs__tab--active={selected === tab.value}
 			role="tab"
-			aria-selected={value === tab.value}
-			tabindex={value === tab.value ? 0 : -1}
+			aria-selected={selected === tab.value}
+			tabindex={selected === tab.value ? 0 : -1}
 			onclick={() => select(tab.value)}
 			onkeydown={(e) => onKeydown(e, i)}
 		>

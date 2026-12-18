@@ -1,13 +1,16 @@
 <script lang="ts">
+  import { inputTags } from "../../../../shared/content-tags";
   import { browserStorage } from "@utils/browser-storage";
   import { showModalDialog } from "@utils/modal-dialog";
-  import { onMount, onDestroy, tick } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import {
-    collectMediaPages, editorMediaPath, mergeMediaFiles, missingPresets, runMediaBatch, sourceName,
+    collectMediaPages, editorMediaPath, stableEditorMedia, mergeMediaFiles, missingPresets, orderMedia, runMediaBatch, sourceName, type MediaOrder,
     type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
   } from "@utils/media-library";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
-  import { memberContent } from "../../../../shared/member-content";
+  import WritingEditor from "./WritingEditor.svelte";
+  import PostStudio from "./PostStudio.svelte";
+  import MomentComposer, { emptyMoment, type MomentForm } from "./MomentComposer.svelte";
   import { hasAccessPassword, validPointCost } from "../../../../shared/content-access";
   import ContentAccessFields from "./ContentAccessFields.svelte";
   import { musicTrackError, trackId } from "../../../../shared/music";
@@ -20,6 +23,7 @@
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   import DiscussionModeration from "./DiscussionModeration.svelte";
+  import AdminOverview, { type OverviewLink } from "./AdminOverview.svelte";
   import OAuthSettings from "./OAuthSettings.svelte";
   import SmsSettings from "./SmsSettings.svelte";
   import EmailSettings from "./EmailSettings.svelte";
@@ -43,7 +47,6 @@
   import { getUserMenuText } from "@i18n/userMenu";
   import I18nKey from "@i18n/i18nKey";
   import { i18n } from "@i18n/translation";
-  import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { compassData } from "../../data/compass";
   import { animeData } from "../../data/anime";
   import { projectsData } from "../../data/projects";
@@ -54,6 +57,14 @@
   type TabType = "comments" | "overview" | "posts" | "albums" | "moments" | "pages" | "friends" | "projects" | "devices" | "skills" | "compass" | "anime" | "timeline" | "media" | "guide" | "users" | "settings";
 
   let currentTab = $state<TabType>("overview");
+  let commentStart = $state<"published" | "pending" | "unanswered">("published");
+  let waitingComments = $state(0);
+  function updateWaitingComments(count: number) {
+    waitingComments = Number.isSafeInteger(count) && count > 0 ? count : 0;
+  }
+  let replyDrafts = $state<Record<number,string>>({});
+  let commentSending = $state(false);
+  const pendingReply = $derived(Object.values(replyDrafts).some(value => !!value.trim()));
   let loading = $state(true);
   let errorMsg = $state("");
   let successMsg = $state("");
@@ -71,6 +82,7 @@
   let adminLangOpen = $state(false);
   let languageButton: HTMLButtonElement;
   const at = $derived(getAdminText(adminLang));
+  const reviewCount = $derived(at.inbox.pending + " · " + waitingComments);
   const accountText = $derived(getUserMenuText(adminLang));
   $effect(() => {
     document.documentElement.lang = adminLang.replace("_", "-");
@@ -159,20 +171,28 @@
     }
   }
 
-  // Overview Stats
-  let stats = $state<{
-    totalPosts: number;
-    totalAlbums: number;
-    totalMoments: number;
-    totalUsers: number;
-    totalPoints: number;
-  }>({
-    totalPosts: 0,
-    totalAlbums: 0,
-    totalMoments: 0,
-    totalUsers: 0,
-    totalPoints: 0,
-  });
+  let overview = $state<AdminOverview>();
+  let resumeSlot = $state("");
+
+  function visitOverviewItem(item: OverviewLink) {
+    if (item === "pending" || item === "unanswered" || item === "published") {
+      commentStart = item;
+      switchTab("comments");
+    } else if (item === "drafts" || item === "posts") {
+      resetPostFilters();
+      if (item === "drafts") postFilter = "draft";
+      switchTab("posts");
+    } else switchTab(item);
+  }
+  function resumeWriting(slot: string) {
+    const moment = slot.startsWith("moment-");
+    resumeSlot = slot;
+    switchTab(moment ? "moments" : "posts");
+    if (moment) {
+      if (slot === "moment-new" && pendingMoment) resumeSlot = "";
+    } else if (slot === "new") openNewPostModal();
+    else void openEditPostModal({ id: Number(slot) });
+  }
 
   // Posts State
   let posts = $state<any[]>([]);
@@ -185,14 +205,27 @@
   let userSearch = $state("");
   let userQuery = $state("");
   let postSearch = $state("");
+  let postFilter = $state("all");
+  let postCategory = $state("");
+  let postTag = $state("");
+  let postOrder = $state("");
   const listSize = 30;
+  const filtersSet = $derived(!!(postSearch || postFilter !== "all" || postCategory || postTag || postOrder));
+  function resetPostFilters() {
+    postFilter = "all"; postSearch = postCategory = postTag = postOrder = ""; postPage = 1;
+  }
   const matchingPosts = $derived.by(() => {
     const term = postSearch.trim().toLowerCase();
-    if (!term) return posts;
-    return posts.filter(p =>
-      [p.title, p.slug, p.category, ...(Array.isArray(p.tags) ? p.tags : [])]
-        .some(field => typeof field === "string" && field.toLowerCase().includes(term))
-    );
+    const matches = posts.filter(p => {
+      if (postFilter === "pinned" && !p.pinned || postFilter === "draft" && !p.draft ||
+          postFilter === "published" && p.draft || postFilter === "restricted" && !p.requiresPassword && p.permissionType === "public") return false;
+      if (postCategory && p.category?.trim() !== postCategory) return false;
+      const tags = Array.isArray(p.tags) ? p.tags : [];
+      if (postTag && !tags.some((s: string) => s.trim() === postTag)) return false;
+      return !term || [p.title, p.slug, p.category, ...tags]
+        .some(field => typeof field === "string" && field.toLowerCase().includes(term));
+    });
+    return postOrder ? matches.sort((a,b) => Date.parse(b[postOrder]) - Date.parse(a[postOrder]) || b.id-a.id) : matches;
   });
   const postPages = $derived(Math.max(1, Math.ceil(matchingPosts.length / listSize)));
   let postRequest = 0;
@@ -274,7 +307,7 @@
   let newTagName = $state("");
 
   const existingTagsWithCount = $derived.by(() => {
-    const map: Record<string, number> = {};
+    const map: Record<string, number> = Object.create(null);
     for (const ct of customTags) {
       map[ct] = 0;
     }
@@ -290,12 +323,10 @@
     return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
   });
 
-  // Markdown live preview states
-  let postEditorTab = $state<"edit" | "preview">("edit");
-
-  let momentEditorTab = $state<"edit" | "preview">("edit");
-
-  let editMomentEditorTab = $state<"edit" | "preview">("edit");
+  let postStudio = $state<PostStudio>();
+  let newComposer = $state<MomentComposer>();
+  let editComposer = $state<MomentComposer>();
+  let composerKey = $state(0);
 
   // Tag Manager State
   let tagManagerModalOpen = $state(false);
@@ -304,21 +335,22 @@
 
   // Moments State
   let moments = $state<any[]>([]);
-  let momentContent = $state("");
-  let momentMood = $state("✨");
-  let momentLocation = $state("");
-  let momentPhotos = $state<string[]>([]);
+  let momentSearch = $state("");
+  let momentFilter = $state("all");
+  let momentPage = $state(1);
+  const matchingMoments = $derived.by(() => {
+    const term = momentSearch.trim().toLowerCase();
+    return moments.filter(m => {
+      if (momentFilter === "pinned" && !m.pinned || momentFilter === "draft" && !m.draft || momentFilter === "published" && m.draft) return false;
+      return !term || [m.content,m.location,m.mood,...(Array.isArray(m.tags) ? m.tags : [])]
+        .some(field => typeof field === "string" && field.toLowerCase().includes(term));
+    });
+  });
+  const momentPages = $derived(Math.max(1, Math.ceil(matchingMoments.length / listSize)));
+  let momentForm = $state(emptyMoment());
   const momentModalOpen = $derived(activeEditor === "moment");
   let editingMoment = $state<any>(null);
-  let editMomentForm = $state({
-    id: 0,
-    content: "",
-    mood: "✨",
-    location: "",
-    photos: [] as string[],
-    pinned: false,
-    draft: false,
-  });
+  let editMomentForm = $state(emptyMoment());
 
   // Pages State
   let pages = $state<any[]>([]);
@@ -332,7 +364,6 @@
     content: "",
     status: "published",
   });
-  let pageEditorTab = $state<"edit" | "preview">("edit");
 
   const BUILTIN_PAGE_ICONS = [
     { name: "article", icon: "material-symbols:article-outline-rounded", label: "📄 文章" },
@@ -444,6 +475,7 @@
       { name: "NOIR (默认)", url: "/pio/models/NOIR/noir.model3.json" },
       { name: "Hiyori", url: "https://fastly.jsdelivr.net/gh/evpt/live2d-models/hiyori/hiyori.model3.json" },
     ] as Array<{ name: string; url: string }>,
+    aiEnabled: true,
     aiApiUrl: "https://api.openai.com/v1",
     aiApiKey: "",
     aiModel: "gpt-4o-mini",
@@ -504,6 +536,7 @@
   let mediaVisibleCount = $state(100);
   let mediaFilter = $state<"all" | "image" | "audio" | "preset" | "uploaded">("all");
   let mediaSearch = $state("");
+  let mediaOrder = $state<MediaOrder>("recent");
   let mediaUploading = $state(false);
   let mediaInspection = $state<{ key: string; name: string; destination: string; bucket: string; inspectOnly: boolean } | null>(null);
   let removingMedia = $state(false);
@@ -543,20 +576,15 @@
       const q = mediaSearch.trim().toLowerCase();
       list = list.filter((f) => [f.key, f.originalName, customMediaNames[f.key], f.url].some(value => value?.toLowerCase().includes(q)));
     }
-    return list;
+    return mediaOrder === "recent" ? list : orderMedia(list, mediaOrder, f => customMediaNames[f.key] || f.originalName || f.key);
   });
 
   const bucketFiles = $derived(mediaFiles.filter(f => !f.isPreset));
   const totalMediaStorageBytes = $derived(bucketFiles.reduce((acc, f) => acc + (f.size || 0), 0));
 
   // AI Writing Assistant state
-  let aiModalOpen = $state(false);
-  let aiTarget = $state<"post" | "moment">("post");
-  let aiPrompt = $state("");
-  let aiInstruction = $state("");
-  let aiGenerating = $state(false);
-  let aiResult = $state("");
-  let aiThinking = $state("");
+  let clearAiApiKey = $state(false);
+  let aiPaused = $state(false);
   let aiAvailableModels = $state<string[]>([]);
   let aiFetchingModels = $state(false);
 
@@ -599,28 +627,8 @@
   }
 
   async function loadDashboardData() {
-    loading = true;
-    try {
-      // 1. Stats (V8-P0-30, V8-P1-17)
-      const statsRes = await adminApi.getStats();
-      if (statsRes.success && statsRes.data) {
-        const d = statsRes.data as any;
-        stats = {
-          totalPosts: d.totalPosts ?? d.posts ?? 0,
-          totalAlbums: d.totalAlbums ?? d.albums ?? 0,
-          totalMoments: d.totalMoments ?? d.moments ?? 0,
-          totalUsers: d.totalUsers ?? d.users ?? 0,
-          totalPoints: d.totalPoints ?? 0,
-        };
-      }
-
-      // 2. Load tab specific data
-      await loadTabData(currentTab);
-    } catch (err: any) {
-      console.error(err);
-    } finally {
-      loading = false;
-    }
+    if (currentTab !== "overview") await loadTabData(currentTab);
+    loading = false;
   }
 
   let settingsReady = $state(false);
@@ -674,7 +682,18 @@
         if (res.success) albums = res.data || [];
       } else if (tab === "moments") {
         const res = await momentsApi.list();
-        if (res.success) moments = res.data || [];
+        if (currentTab !== "moments") return;
+        if (!res.success || !Array.isArray(res.data)) {
+          showMessage(res.error || at.inbox.failed, true);
+          return;
+        }
+        moments = res.data;
+        momentPage = Math.min(momentPage, momentPages);
+        if (/^moment-\d+$/.test(resumeSlot) && !activeEditor) {
+          const row = moments.find(m => m.id === Number(resumeSlot.slice(7)));
+          if (row) openEditMomentModal(row);
+          else { resumeSlot = ""; showMessage(at.overviewPanel.noMatch, true); }
+        }
       } else if (tab === "pages") {
         const res = await pagesApi.list();
         if (res.success) pages = res.data || [];
@@ -779,6 +798,9 @@
             ? loadedQuotes.join("\n")
             : (typeof loadedQuotes === "string" ? loadedQuotes : systemConfigState.live2dQuotes);
           const customR2 = typeof sysRes.data.publicR2Url === "string" ? sysRes.data.publicR2Url : "";
+          clearAiApiKey = false;
+          aiAvailableModels = [];
+          aiPaused = sysRes.data.aiEnabled === false;
           systemConfigState = {
             ...systemConfigState,
             ...sysRes.data,
@@ -798,7 +820,9 @@
 
   function switchTab(tab: TabType) {
     if (currentTab !== tab) {
-      if (removingMedia) return;
+      if (removingMedia || commentSending) return;
+      if (currentTab === "comments") commentStart = "published";
+      if (currentTab !== "overview") resumeSlot = "";
       mediaInspection = null;
       if (activeEditor && !closeEditor()) return;
       document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
@@ -809,54 +833,37 @@
       listBusy = false;
       if (currentTab === "media") mediaLoadController?.abort();
     }
+    if (tab === "overview" && currentTab === "overview") void overview?.refresh();
     currentTab = tab;
     loadTabData(tab).catch((err) => {
       console.error(`Failed to load tab data for ${tab}:`, err);
     });
   }
 
-  let postContentInput: HTMLTextAreaElement | undefined;
-  let pageContentInput: HTMLTextAreaElement | undefined;
-  async function insertMemberBlock() {
-    const start = postContentInput?.selectionStart ?? postForm.content.length;
-    const end = postContentInput?.selectionEnd ?? start;
-    const selected = postForm.content.slice(start, end) || "在这里填写登录后可见的内容";
-    const before = postForm.content.slice(0, start);
-    const after = postForm.content.slice(end);
-    const prefix = before + "\n::: login\n";
-    const updated = prefix + selected + "\n:::\n" + after;
-    if (memberContent(updated, false, false) !== memberContent(before + "\n" + after, false, false)) {
-      return showMessage("请在代码块外选择完整段落，并检查 Markdown 容器是否配对", true);
-    }
-    postForm.content = updated;
-    await tick();
-    postContentInput?.focus();
-    postContentInput?.setSelectionRange(prefix.length, prefix.length + selected.length);
+  async function uploadWritingFiles(files: File[], destination: string) {
+    const urls: string[] = [];
+    const failed: string[] = [];
+    pendingUploads++;
+    try {
+      for (const file of files) {
+        try {
+          const res = await uploadFile(file, destination);
+          if (res.success && res.url) urls.push(editorMediaPath(res.url));
+          else failed.push(res.error || file.name);
+        } catch (error) { failed.push(error instanceof Error ? error.message : file.name); }
+      }
+      if (failed.length) {
+        const error = `${failed.length} 张图片上传失败。${failed[0]}`;
+        showMessage(error, true);
+        if (!urls.length) throw new Error(error);
+      }
+      return urls;
+    } finally { pendingUploads--; }
   }
 
-  function uploadEditorImage(event: Event, kind: "post" | "page") {
-    const draft = kind === "post" ? postForm : pageForm;
-    const input = kind === "post" ? postContentInput : pageContentInput;
-    const original = draft.content;
-    const cursor = input?.selectionEnd ?? original.length;
-    return handleGenericUpload(event, url => {
-      const active = kind === "post" ? postModalOpen && draft === postForm : pageModalOpen && draft === pageForm;
-      if (!active || original !== draft.content) {
-        return showMessage("正文已变动，图片已保存到媒体库，可复制链接插入");
-      }
-      const image = `\n![图片](${url})\n`;
-      draft.content = original.slice(0, cursor) + image + original.slice(cursor);
-      void tick().then(() => {
-        if (!input?.isConnected) return;
-        input.focus();
-        input.setSelectionRange(cursor + image.length, cursor + image.length);
-      });
-    });
-  }
   // --- Posts Operations ---
   function openNewPostModal() {
     postCommentPolicy = "public";
-    postEditorTab = "edit";
     editingPost = null;
     postForm = {
       id: 0,
@@ -887,16 +894,15 @@
       const p = res.data || res.post;
       if (!res.success || p?.id !== post.id || typeof p.content !== "string") return showMessage(res.error || "文章正文读取失败，请重试", true);
       editingPost = p;
-      postEditorTab = "edit";
       postForm = {
         id: p.id,
         title: p.title || "",
         slug: p.slug || "",
-        content: p.content || "",
-        description: p.description || "",
+        content: stableEditorMedia(p.content),
+        description: stableEditorMedia(p.description || ""),
         category: p.category || "Default",
         tags: Array.isArray(p.tags) ? p.tags.join(", ") : p.tags || "",
-        image: p.image || "",
+        image: editorMediaPath(p.image || ""),
         pinned: Boolean(p.pinned),
         draft: Boolean(p.draft),
         encrypted: Boolean(p.requiresPassword || p.encrypted || p.password),
@@ -914,10 +920,7 @@
 
   async function savePost() {
     if (!postForm.title.trim()) return showMessage("请输入文章标题", true);
-    const tagsArr = postForm.tags
-      .split(/[,，]/)
-      .map((t) => t.trim())
-      .filter(Boolean);
+    const tagsArr = inputTags(postForm.tags);
 
     const hasPassword = hasAccessPassword(postForm.permissionType, postForm.encrypted);
     if (hasPassword && !postForm.password.trim() && !editingPost?.requiresPassword) {
@@ -929,6 +932,7 @@
 
     const payload = {
       ...postForm,
+      editToken: editingPost?.editToken,
       tags: tagsArr,
       pinned: postForm.pinned ? 1 : 0,
       draft: postForm.draft ? 1 : 0,
@@ -945,9 +949,11 @@
         ? await postsApi.update(payload.id, payload)
         : await postsApi.create({ ...payload, commentPolicy: postCommentPolicy });
       if (res.success) {
-        showMessage(payload.draft ? "草稿已保存" : "文章已发布");
+        const cleared = current === postForm && await postStudio?.complete();
+        showMessage(!cleared ? "文章已保存，暂存稿已变化，请重新打开后核对" : payload.draft ? "草稿已保存" : "文章已发布", !cleared);
         if (current === postForm) finishEditor();
-        if (!payload.id) { postSearch = ""; postPage = 1; }
+        if (!payload.id) resetPostFilters();
+        if (currentTab === "overview") void overview?.refresh();
         if (currentTab === "posts") void loadTabData("posts");
       } else {
         showMessage(res.error || "保存失败", true);
@@ -1080,6 +1086,7 @@
         showMessage("相册保存成功！");
         if (current === albumForm) finishEditor();
         if (currentTab === "albums") void loadTabData("albums");
+        if (currentTab === "overview") void overview?.refresh();
       } else {
         showMessage(res.error || "保存失败", true);
       }
@@ -1172,32 +1179,34 @@
   }
 
   // --- Moments Operations ---
-  async function publishMoment() {
-    if (!momentContent.trim()) return showMessage("请输入动态内容", true);
-    if (momentImageUrlInput.trim()) return showMessage(at.pendingImage, true);
+  async function saveMoment(form: MomentForm) {
+    const editing = !!form.id;
+    if (!form.content.trim()) return showMessage("请输入动态内容", true);
+    if (form.imageUrl.trim()) return showMessage(at.pendingImage, true);
     try {
-      const res = await momentsApi.create({
-        commentPolicy: momentCommentPolicy,
-        content: momentContent,
-        mood: momentMood,
-        location: momentLocation,
-        photos: momentPhotos,
-        images: momentPhotos.map((url) => ({ src: url, alt: "" })),
-      });
-      if (res.success) {
-        showMessage("动态日记发布成功！");
-        momentCommentPolicy = "public";
-        momentContent = "";
-        momentMood = "✨";
-        momentLocation = "";
-        momentImageUrlInput = "";
-        momentPhotos = [];
-        loadTabData("moments");
+      const payload = {
+        content: form.content.trim(), mood: form.mood.trim(), location: form.location.trim(),
+        images: form.photos.map(({ src, alt }) => ({ src, alt: alt.trim() })),
+        pinned: form.pinned, draft: form.draft, tags: inputTags(form.tags),
+      };
+      const res = editing
+        ? await momentsApi.update(form.id, { ...payload, editToken: editingMoment?.editToken })
+        : await momentsApi.create({ ...payload, commentPolicy: momentCommentPolicy });
+      if (!res.success) return showMessage(res.error || "动态保存失败", true);
+      const cleared = await (editing ? editComposer : newComposer)?.complete();
+      if (editing) {
+        if (form === editMomentForm) finishEditor();
       } else {
-        showMessage(res.error || "发布失败", true);
+        momentCommentPolicy = "public";
+        momentForm = emptyMoment();
+        momentSearch = ""; momentFilter = "all"; momentPage = 1;
+        resumeSlot = "";
+        composerKey++;
       }
+      showMessage(!cleared ? "动态已保存，暂存稿已变化，请重新打开后核对" : form.draft ? "动态草稿已保存" : editing ? "动态日记更新成功！" : "动态日记发布成功！", !cleared);
+      if (currentTab === "moments") void loadTabData("moments");
     } catch (err: any) {
-      showMessage(err.message, true);
+      showMessage(err.message || "请求异常", true);
     }
   }
 
@@ -1218,54 +1227,21 @@
 
   function openEditMomentModal(moment: any) {
     editingMoment = moment;
-    let photos: string[] = [];
-    if (Array.isArray(moment.images)) {
-      photos = moment.images.map((img: any) => (typeof img === "string" ? img : img?.src || "")).filter(Boolean);
-    } else if (Array.isArray(moment.photos)) {
-      photos = moment.photos.filter(Boolean);
-    }
+    const photos: (string | { src: string; alt?: string })[] = Array.isArray(moment.images) ? moment.images
+      : Array.isArray(moment.photos) ? moment.photos : [];
     editMomentForm = {
       id: moment.id,
-      content: moment.content || "",
+      imageUrl: "",
+      tags: Array.isArray(moment.tags) ? moment.tags.join(", ") : "",
+      content: stableEditorMedia(moment.content || ""),
       mood: moment.mood || "✨",
       location: moment.location || "",
-      photos,
+      photos: photos.map(img => typeof img === "string" ? { src: editorMediaPath(img), alt: "" }
+        : { src: editorMediaPath(img?.src || ""), alt: img?.alt || "" }).filter(photo => photo.src),
       pinned: Boolean(moment.pinned),
       draft: Boolean(moment.draft),
     };
-    editMomentImageUrlInput = "";
     beginEditor("moment");
-  }
-
-  function removeEditMomentPhoto(index: number) {
-    editMomentForm.photos = editMomentForm.photos.filter((_, i) => i !== index);
-  }
-
-  async function saveMomentEdit() {
-    const currentMoment = editMomentForm;
-    if (!editMomentForm.content.trim()) return showMessage("请输入动态内容", true);
-    if (editMomentImageUrlInput.trim()) return showMessage(at.pendingImage, true);
-    try {
-      const payload = {
-        content: editMomentForm.content.trim(),
-        mood: editMomentForm.mood.trim(),
-        location: editMomentForm.location.trim(),
-        photos: editMomentForm.photos,
-        images: editMomentForm.photos.map((url) => ({ src: url, alt: "" })),
-        pinned: editMomentForm.pinned ? 1 : 0,
-        draft: editMomentForm.draft ? 1 : 0,
-      };
-      const res = await momentsApi.update(editMomentForm.id, payload);
-      if (res.success) {
-        showMessage("动态日记更新成功！");
-        if (currentMoment === editMomentForm) finishEditor();
-        if (currentTab === "moments") void loadTabData("moments");
-      } else {
-        showMessage(res.error || "更新失败", true);
-      }
-    } catch (err: any) {
-      showMessage(err.message || "请求异常", true);
-    }
   }
 
   // --- Pages Operations ---
@@ -1279,7 +1255,6 @@
       content: "",
       status: "published",
     };
-    pageEditorTab = "edit";
     beginEditor("page");
   }
 
@@ -1290,10 +1265,9 @@
       title: page.title || "",
       slug: page.slug || "",
       icon: page.icon || "",
-      content: page.content || "",
+      content: stableEditorMedia(page.content || ""),
       status: page.draft ? "draft" : (page.status || "published"),
     };
-    pageEditorTab = "edit";
     beginEditor("page");
   }
 
@@ -2214,151 +2188,25 @@
 
   // --- AI Writing Assistant Operations ---
   async function fetchAiModels() {
+    if (aiPaused || !systemConfigState.aiEnabled || clearAiApiKey || aiFetchingModels) return;
+    const apiUrl = systemConfigState.aiApiUrl;
+    const apiKey = systemConfigState.aiApiKey;
     aiFetchingModels = true;
     try {
-      const res = await aiApi.getModels({
-        apiUrl: systemConfigState.aiApiUrl,
-        apiKey: systemConfigState.aiApiKey,
-      });
+      const res = await aiApi.getModels({ apiUrl, apiKey });
+      if (systemConfigState.aiApiUrl !== apiUrl || systemConfigState.aiApiKey !== apiKey ||
+        aiPaused || !systemConfigState.aiEnabled || clearAiApiKey) return;
       if (res.success && Array.isArray(res.models) && res.models.length > 0) {
         aiAvailableModels = res.models;
-        showMessage(`成功获取 ${res.models.length} 个可用模型！`);
+        showMessage(at.assistantSettings.loaded.replace("{n}", String(res.models.length)));
       } else {
-        showMessage(res.error || "获取模型列表失败，请检查 API 配置", true);
+        showMessage(res.error || at.assistantSettings.failure, true);
       }
     } catch (err: any) {
-      showMessage(err.message || "获取模型列表异常", true);
+      showMessage(err.message || at.assistantSettings.failure, true);
     } finally {
       aiFetchingModels = false;
     }
-  }
-
-  function openAiAssistant(target: "post" | "moment") {
-    aiTarget = target;
-    aiPrompt = "";
-    aiInstruction = "";
-    aiResult = "";
-    aiThinking = "";
-    aiModalOpen = true;
-  }
-
-  async function executeAiGeneration(customPrompt?: string) {
-    const promptToUse = customPrompt || aiInstruction || aiPrompt;
-    if (!promptToUse.trim()) {
-      return showMessage("请输入或选择提示词要求", true);
-    }
-    aiGenerating = true;
-    aiResult = "";
-    aiThinking = "";
-    try {
-      const contextText = aiTarget === "post"
-        ? `文章标题: ${postForm.title}\n文章分类: ${postForm.category}\n已有正文:\n${postForm.content.slice(0, 2500)}`
-        : `已有动态内容:\n${(momentModalOpen ? editMomentForm.content : momentContent).slice(0, 1000)}`;
-
-      const abortController = new AbortController();
-      let activityTimeout = setTimeout(() => abortController.abort(), 180000);
-      const resetActivityTimeout = () => {
-        clearTimeout(activityTimeout);
-        activityTimeout = setTimeout(() => abortController.abort(), 60000);
-      };
-
-      const response = await fetch("/api/admin/ai/generate", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          apiUrl: systemConfigState.aiApiUrl,
-          apiKey: systemConfigState.aiApiKey,
-          model: systemConfigState.aiModel,
-          prompt: `【上下文】：\n${contextText}\n\n【用户指令】：\n${promptToUse}`,
-          systemPrompt: "你是一个专业的个人博客写作助手。根据用户指令帮助润色、续写或整理博客内容，直接输出 Markdown 格式，不要废话。",
-          stream: true,
-        }),
-        signal: abortController.signal,
-      });
-
-      if (!response.ok) {
-        clearTimeout(activityTimeout);
-        const errJson = await response.json().catch(() => null);
-        showMessage(errJson?.error || `AI 请求失败 (${response.status})`, true);
-        return;
-      }
-
-      const contentType = response.headers.get("content-type") || "";
-      if (contentType.includes("text/event-stream") && response.body) {
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        while (true) {
-          const { done, value } = await reader.read();
-          resetActivityTimeout();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith(":")) continue;
-            if (trimmed === "data: [DONE]") continue;
-            if (trimmed.startsWith("data: ")) {
-              try {
-                const parsed = JSON.parse(trimmed.slice(6));
-                const delta = parsed.choices?.[0]?.delta;
-                const reasoning = delta?.reasoning_content || delta?.reasoning || delta?.thought;
-                if (reasoning) {
-                  aiThinking += reasoning;
-                }
-                if (delta?.content) {
-                  aiResult += delta.content;
-                }
-              } catch {}
-            }
-          }
-        }
-      } else {
-        const res = await response.json();
-        const content = res.content || res.text || "";
-        if (res.success && content) {
-          aiResult = content;
-          if (res.thinking) aiThinking = res.thinking;
-        } else {
-          showMessage(res.error || "AI 生成失败，请检查 API 配置", true);
-        }
-      }
-    } catch (err: any) {
-      if (err.name === "TimeoutError" || err.name === "AbortError") {
-        showMessage("AI 请求超时，请检查接口网络通畅度或更换响应更快的模型", true);
-      } else {
-        showMessage(err.message || "生成异常", true);
-      }
-    } finally {
-      aiGenerating = false;
-    }
-  }
-
-  function insertAiResultToEditor() {
-    if (!aiResult) return;
-    if (aiTarget === "post") {
-      postForm.content = postForm.content
-        ? `${postForm.content}\n\n${aiResult}`
-        : aiResult;
-      showMessage("已将 AI 内容追加到博文正文！");
-    } else {
-      if (momentModalOpen) {
-        editMomentForm.content = editMomentForm.content
-          ? `${editMomentForm.content}\n\n${aiResult}`
-          : aiResult;
-      } else {
-        momentContent = momentContent
-          ? `${momentContent}\n\n${aiResult}`
-          : aiResult;
-      }
-      showMessage("已将 AI 内容追加到动态正文！");
-    }
-    aiModalOpen = false;
   }
 
   // --- User Deletion Operation ---
@@ -2389,10 +2237,6 @@
     systemConfigState.live2dModels = systemConfigState.live2dModels.filter((_, i) => i !== index);
   }
 
-  // --- Moments Image URL Helper ---
-  let momentImageUrlInput = $state("");
-  let editMomentImageUrlInput = $state("");
-
   // Snapshot only the original form. Compare on exit, not on every keystroke.
   // Neither the draft nor access passwords are written to browser storage.
   let originalContent = "";
@@ -2400,7 +2244,7 @@
     switch (kind) {
       case "post": return JSON.stringify([postForm, postCommentPolicy]);
       case "album": return JSON.stringify([albumForm, albumCommentPolicy]);
-      case "moment": return JSON.stringify([editMomentForm, editMomentImageUrlInput]);
+      case "moment": return JSON.stringify(editMomentForm);
       case "page": return JSON.stringify(pageForm);
     }
   }
@@ -2416,9 +2260,10 @@
   }
 
   function finishEditor() {
+    resumeSlot = "";
     if (postModalOpen) { postForm.password = ""; editingPost = null; }
     if (albumModalOpen) { albumForm.password = ""; editingAlbum = null; }
-    if (momentModalOpen) { editMomentImageUrlInput = ""; editingMoment = null; }
+    if (momentModalOpen) editingMoment = null;
     if (pageModalOpen) editingPage = null;
     originalContent = "";
     activeEditor = null;
@@ -2432,14 +2277,13 @@
   }
 
   // The inline composer survives tab switches, but not a refresh or sign-out.
-  const pendingMoment = $derived(Boolean(momentContent || momentLocation || momentPhotos.length ||
-    momentImageUrlInput || momentMood !== "✨" || momentCommentPolicy !== "public"));
-  const pendingTransfer = $derived(editorBusy || batchBusy || removingMedia);
+  const pendingMoment = $derived(JSON.stringify(momentForm) !== JSON.stringify(emptyMoment()) || momentCommentPolicy !== "public");
+  const pendingTransfer = $derived(editorBusy || batchBusy || removingMedia || commentSending);
   let signingOut = $state(false);
   $effect(() => {
-    if (!isAdmin || signingOut || !(activeEditor || pendingMoment || pendingTransfer)) return;
+    if (!isAdmin || signingOut || !(activeEditor || pendingMoment || pendingTransfer || pendingReply)) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (!pendingTransfer && !pendingMoment && !editorChanged()) return;
+      if (!pendingTransfer && !pendingMoment && !pendingReply && !editorChanged()) return;
       event.preventDefault();
       event.returnValue = true;
     };
@@ -2450,7 +2294,7 @@
   async function signOut() {
     if (signingOut) return;
     if (pendingTransfer) return showMessage(at.waitForTransfer, true);
-    if ((pendingMoment || editorChanged()) && !window.confirm(at.discardEdits)) return;
+    if ((pendingMoment || pendingReply || editorChanged()) && !window.confirm(at.discardEdits)) return;
     signingOut = true;
     try {
       await authStore.logout();
@@ -2458,24 +2302,6 @@
       signingOut = false;
       showMessage(err instanceof Error ? err.message : at.signOut, true);
     }
-  }
-
-  function addMomentPhotoUrl() {
-    const u = momentImageUrlInput.trim();
-    if (!u) return;
-    momentPhotos = [...momentPhotos, u];
-    momentImageUrlInput = "";
-  }
-
-  function removeMomentPhoto(index: number) {
-    momentPhotos = momentPhotos.filter((_, i) => i !== index);
-  }
-
-  function addEditMomentPhotoUrl() {
-    const u = editMomentImageUrlInput.trim();
-    if (!u) return;
-    editMomentForm.photos = [...editMomentForm.photos, u];
-    editMomentImageUrlInput = "";
   }
 
   // --- Seed Presets Operations ---
@@ -2494,7 +2320,8 @@
       const res = await adminApi.seedPresets(overwrite);
       if (res.success) {
         showMessage("预设示例数据已成功同步到 D1 数据库！前台刷新即现，后台可自由编辑删除");
-        await loadDashboardData();
+        if (currentTab === "overview") await overview?.refresh();
+        else await loadDashboardData();
       } else {
         showMessage(res.error || "同步失败", true);
       }
@@ -2550,12 +2377,20 @@
       };
       const systemPayload = {
         ...systemConfigState,
+        clearAiApiKey,
         publicR2Url: publicR2,
       };
       const [siteRes, sysRes] = await Promise.all([
         configApi.updateSite(sitePayload),
         configApi.updateSystem(systemPayload),
       ]);
+      if (sysRes.success) {
+        aiPaused = systemPayload.clearAiApiKey || !systemPayload.aiEnabled;
+        systemConfigState.aiEnabled = !aiPaused;
+        systemConfigState.aiApiKey = systemPayload.clearAiApiKey ? "" : systemPayload.aiApiKey ? "••••••••" : "";
+        if (aiPaused) aiAvailableModels = [];
+        clearAiApiKey = false;
+      }
       if (siteRes.success && sysRes.success) {
         showMessage("全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
         window.dispatchEvent(new CustomEvent("shirine-config-updated"));
@@ -2592,15 +2427,10 @@
   }
 
   // --- Image Upload Helper ---
-  async function handleFileUpload(e: Event, targetField: "postCover" | "albumCover" | "momentPhoto" | "editMomentPhoto") {
-    const post = postForm;
+  async function handleAlbumCoverUpload(e: Event) {
     const album = albumForm;
-    const moment = editMomentForm;
     await handleGenericUpload(e, url => {
-      if (targetField === "postCover" && post === postForm) post.image = url;
-      if (targetField === "albumCover" && album === albumForm) album.cover = url;
-      if (targetField === "momentPhoto") momentPhotos = [...momentPhotos, url];
-      if (targetField === "editMomentPhoto" && moment === editMomentForm) moment.photos = [...moment.photos, url];
+      if (album === albumForm) album.cover = url;
     });
   }
 
@@ -2924,7 +2754,7 @@
     <!-- Main Admin Layout -->
     <div class="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
       <!-- Sidebar Navigation -->
-      <aside class="w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
+      <aside class="admin-navigation w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
         <button
           onclick={() => switchTab("overview")}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'overview' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
@@ -3022,11 +2852,20 @@
         </button>
 
         <button
-          onclick={() => switchTab("comments")}
+          onclick={() => {
+            if (currentTab !== "comments" && waitingComments) commentStart = "pending";
+            switchTab("comments");
+          }}
+          aria-describedby={waitingComments ? "sidebar-review-count" : undefined}
+          title={waitingComments ? reviewCount : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'comments' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9h8m-8 4h5M5 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4z"/></svg>
-          <span>评论管理</span>
+          <span>{at.inbox.title}</span>
+          {#if waitingComments}
+            <span aria-hidden="true" class="review-count">{waitingComments > 99 ? "99+" : waitingComments}</span>
+            <span hidden id="sidebar-review-count">{reviewCount}</span>
+          {/if}
         </button>
         <button
           onclick={() => switchTab("media")}
@@ -3064,54 +2903,30 @@
       <!-- Main Workspace -->
       <main data-admin-scroll class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
         {#if currentTab === "overview"}
-          <!-- Overview Cards -->
-          <div class="mb-8">
-            <h1 class="text-2xl font-bold mb-2">仪表盘概览</h1>
-            <p class="text-sm text-[var(--on-surface-variant)]">
-              欢迎回来，{authStore.user?.nickname || authStore.user?.username}！当前系统运行在 Cloudflare Workers + D1 架构上。
-            </p>
-          </div>
-
-          <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-            <div class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30">
-              <span class="text-xs text-[var(--on-surface-variant)] block mb-1">文章总数</span>
-              <span class="text-2xl font-bold text-primary">{stats.totalPosts}</span>
-            </div>
-            <div class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30">
-              <span class="text-xs text-[var(--on-surface-variant)] block mb-1">相册总数</span>
-              <span class="text-2xl font-bold text-secondary">{stats.totalAlbums}</span>
-            </div>
-            <div class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30">
-              <span class="text-xs text-[var(--on-surface-variant)] block mb-1">动态日记</span>
-              <span class="text-2xl font-bold text-tertiary">{stats.totalMoments}</span>
-            </div>
-            <div class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30">
-              <span class="text-xs text-[var(--on-surface-variant)] block mb-1">注册用户</span>
-              <span class="text-2xl font-bold text-amber-500">{stats.totalUsers}</span>
-            </div>
-            <div class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 col-span-2 lg:col-span-1">
-              <span class="text-xs text-[var(--on-surface-variant)] block mb-1">流通总积分</span>
-              <span class="text-2xl font-bold text-purple-500">{stats.totalPoints}</span>
-            </div>
-          </div>
+          <AdminOverview bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
+            navigate={visitOverviewItem} resume={resumeWriting} onpending={updateWaitingComments} />
 
           <!-- Quick Actions -->
           <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30">
-            <h2 class="text-lg font-bold mb-4">快捷操作</h2>
+            <h2 class="text-lg font-bold mb-4">{at.overviewPanel.actions}</h2>
             <div class="flex flex-wrap gap-3">
               <button
                 onclick={openNewPostModal}
                 class="px-5 py-2.5 rounded-xl bg-primary text-on-primary font-medium text-sm shadow hover:brightness-105 transition-all flex items-center gap-2"
               >
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                <span>发布新博文</span>
+                <span>{at.overviewPanel.newPost}</span>
               </button>
               <button
                 onclick={openNewAlbumModal}
                 class="px-5 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] font-medium text-sm transition-all flex items-center gap-2"
               >
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                <span>新建相册</span>
+                <span>{at.overviewPanel.newAlbum}</span>
+              </button>
+              <button type="button" onclick={() => switchTab("moments")}
+                class="m3-state-layer rounded-full px-4 py-2 bg-[var(--primary-container)] text-[var(--on-primary-container)] text-sm font-semibold">
+                {at.overviewPanel.newMoment}
               </button>
               <button
                 onclick={() => handleSeedPresets(false)}
@@ -3171,7 +2986,7 @@
           <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
             <div>
               <h1 class="text-2xl font-bold">博文管理</h1>
-              <p class="text-xs text-[var(--on-surface-variant)] mt-1">支持实时 Markdown 编辑与预览、分类标签管理、及 3 级权限限制</p>
+              <p class="text-xs text-[var(--on-surface-variant)] mt-1">{at.overviewPanel.postHint}</p>
             </div>
             <div class="flex flex-wrap items-center gap-3">
               <button
@@ -3194,7 +3009,26 @@
           <div class="flex items-center flex-wrap gap-3 mb-4">
             <input type="search" bind:value={postSearch} oninput={() => postPage = 1}
               class="w-full sm:max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40"
-              aria-label="搜索博文" placeholder="搜索标题、链接、分类或标签" />
+              aria-label={at.overviewPanel.search} placeholder={at.overviewPanel.search} />
+            <select class="content-filter" bind:value={postFilter} aria-label={at.composer.status} onchange={() => postPage = 1}>
+              <option value="all">{at.overviewPanel.allPosts}</option>
+              <option value="draft">{at.draft}</option><option value="published">{at.inbox.published}</option>
+              <option value="pinned">{at.inbox.pinned}</option><option value="restricted">{at.overviewPanel.restricted}</option>
+            </select>
+            <select class="content-filter" bind:value={postCategory} aria-label={at.composer.category} onchange={() => postPage = 1}>
+              <option value="">{at.overviewPanel.allCategories}</option>
+              {#each existingCategories as category}<option value={category}>{category}</option>{/each}
+            </select>
+            <select class="content-filter" bind:value={postTag} aria-label={at.composer.tags} onchange={() => postPage = 1}>
+              <option value="">{at.overviewPanel.allTags}</option>
+              {#each existingTagsWithCount as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
+            </select>
+            <select class="content-filter" bind:value={postOrder} aria-label={at.library.order} onchange={() => postPage = 1}>
+              <option value="">{at.overviewPanel.default}</option>
+              <option value="updatedAt">{at.overviewPanel.updated}</option>
+              <option value="createdAt">{at.overviewPanel.published}</option>
+            </select>
+            {#if filtersSet}<button type="button" class="content-filter m3-state-layer" onclick={resetPostFilters}>{at.overviewPanel.reset}</button>{/if}
             <span role="status" class="text-xs text-[var(--on-surface-variant)]">{listBusy ? "加载中…" : `共 ${matchingPosts.length} 篇`}</span>
           </div>
           <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
@@ -3248,7 +3082,7 @@
                 {/each}
                 {#if !matchingPosts.length && !listBusy}
                   <tr>
-                    <td colspan="5" class="py-8 text-center text-xs text-[var(--on-surface-variant)]">{postSearch.trim() ? "没有符合条件的博文" : "暂无博文，点击撰写新文章"}</td>
+                    <td colspan="5" class="py-8 text-center text-xs text-[var(--on-surface-variant)]">{filtersSet ? at.overviewPanel.noMatch : "暂无博文，点击撰写新文章"}</td>
                   </tr>
                 {/if}
               </tbody>
@@ -3322,130 +3156,31 @@
             <p class="text-xs text-[var(--on-surface-variant)] mt-1">发布短动态日记，支持心情、位置与多图</p>
           </div>
 
-          <!-- Quick Moment Publisher -->
-          <div inert={savingContent || signingOut} class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm mb-8 max-w-4xl">
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-xs font-semibold text-[var(--on-surface)]">撰写动态日记</span>
-              <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  onclick={() => openAiAssistant("moment")}
-                  class="px-2.5 py-0.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium flex items-center gap-1 transition-colors"
-                  title="使用 AI 智能优化或续写动态"
-                >
-                  <span>🤖 AI 写作助手</span>
-                </button>
-                <div class="flex items-center rounded-xl bg-[var(--surface-container)] p-0.5 text-xs font-medium border border-[var(--outline-variant)]/20">
-                  <button
-                    type="button"
-                    onclick={() => (momentEditorTab = "edit")}
-                    class="px-2.5 py-0.5 rounded-lg transition-colors {momentEditorTab === 'edit' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                  >
-                    编辑源码
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => (momentEditorTab = "preview")}
-                    class="px-2.5 py-0.5 rounded-lg transition-colors {momentEditorTab === 'preview' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                  >
-                    实时预览
-                  </button>
-                </div>
+            {#key composerKey}
+              <div inert={savingContent || signingOut}>
+                <MomentComposer resume={resumeSlot === "moment-new"} bind:this={newComposer} bind:form={momentForm} bind:policy={momentCommentPolicy}
+                  lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+              busy={editorBusy} saving={savingContent} avatar={authStore.user?.avatar || ""} name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onsave={() => submitContent(() => saveMoment(momentForm))} />
               </div>
-            </div>
-            {#if momentEditorTab === "edit"}
-              <textarea
-                bind:value={momentContent}
-                rows="12"
-                placeholder="分享今天的灵感与日常..."
-                class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none min-h-[280px] resize-y"
-              ></textarea>
-            {:else}
-              <div class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] min-h-[280px] text-sm prose dark:prose-invert max-w-none">
-                {#if momentContent}
-                  <MarkdownContent content={momentContent} />
-                {:else}
-                  <span class="text-xs text-[var(--on-surface-variant)] italic">暂无内容，请在编辑栏输入文字</span>
-                {/if}
-              </div>
-            {/if}
-            <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <div class="flex items-center gap-3 flex-wrap min-w-0">
-                <input
-                  type="text"
-                  bind:value={momentMood}
-                  placeholder="心情 (如 ✨/🌸)"
-                  class="w-24 px-3 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none min-w-0"
-                />
-                <input
-                  type="text"
-                  bind:value={momentLocation}
-                  placeholder="地点 (可选)"
-                  class="w-32 px-3 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none min-w-0"
-                />
-                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
-                <label class="text-xs px-3 py-1.5 rounded-xl border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] cursor-pointer flex items-center gap-1.5">
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                  <span>上传图片</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleFileUpload(e, "momentPhoto")} />
-                </label>
-                <div class="flex items-center gap-1">
-                  <input
-                    type="text"
-                    bind:value={momentImageUrlInput}
-                    placeholder="输入图片 URL..."
-                    class="w-36 px-2.5 py-1.5 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none"
-                    onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addMomentPhotoUrl(); } }}
-                  />
-                  <button
-                    type="button"
-                    onclick={addMomentPhotoUrl}
-                    class="text-xs px-2.5 py-1.5 rounded-xl bg-[var(--surface-container-high)] hover:bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 text-[var(--on-surface)] transition-colors"
-                  >
-                    添加
-                  </button>
-                </div>
-              </div>
-              <InitialCommentPolicy bind:value={momentCommentPolicy} />
-              <button
-                disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(publishMoment)}
-                class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 transition-all"
-              >
-                {pendingUploads ? "上传中…" : savingContent ? "发布中…" : "发布动态"}
+            {/key}
+
+          <div class="flex flex-wrap items-center gap-3 mb-4">
+            <input type="search" bind:value={momentSearch} oninput={() => momentPage = 1}
+              class="w-full sm:max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40"
+              aria-label={at.overviewPanel.momentSearch} placeholder={at.overviewPanel.momentSearch}/>
+            <select class="content-filter" bind:value={momentFilter} aria-label={at.overviewPanel.allMoments} onchange={() => momentPage = 1}>
+              <option value="all">{at.overviewPanel.allMoments}</option><option value="published">{at.inbox.published}</option>
+              <option value="draft">{at.draft}</option><option value="pinned">{at.inbox.pinned}</option>
+            </select>
+            {#if momentSearch || momentFilter !== "all"}
+              <button type="button" class="content-filter m3-state-layer" onclick={() => { momentSearch = ""; momentFilter = "all"; momentPage = 1; }}>
+                {at.overviewPanel.reset}
               </button>
-            </div>
-            {#if momentPhotos.length > 0}
-              <div class="mt-3 space-y-2">
-                <div class="flex gap-2 overflow-x-auto pb-1">
-                  {#each momentPhotos as photo, pIdx}
-                    <div class="relative group w-14 h-14 shrink-0 rounded-xl overflow-hidden ring-1 ring-primary/30">
-                      <img src={photo} alt="Upload" class="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onclick={() => removeMomentPhoto(pIdx)}
-                        class="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/60 text-white hover:bg-error transition-colors"
-                        title="移除"
-                      >
-                        <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                      </button>
-                    </div>
-                  {/each}
-                </div>
-                <div class="space-y-1 max-h-32 overflow-y-auto pr-1">
-                  {#each momentPhotos as photo, pIdx}
-                    <div class="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[var(--surface-container)] text-xs">
-                      <span class="truncate font-mono text-[11px] flex-1 text-[var(--on-surface-variant)]">{photo}</span>
-                      <button type="button" class="text-primary hover:underline text-[11px] shrink-0 font-medium" onclick={() => copyToClipboard(photo)}>复制链接</button>
-                    </div>
-                  {/each}
-                </div>
-              </div>
             {/if}
           </div>
-
           <!-- Moments List -->
           <div class="space-y-4 max-w-2xl">
-            {#each moments as moment}
+            {#each matchingMoments.slice((momentPage-1)*listSize, momentPage*listSize) as moment (moment.id)}
               <div class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 flex items-start justify-between">
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-2 mb-2 text-xs flex-wrap">
@@ -3470,13 +3205,14 @@
                 </div>
               </div>
             {/each}
-            {#if moments.length === 0}
+            {#if matchingMoments.length === 0}
               <div class="p-8 text-center text-xs text-[var(--on-surface-variant)] rounded-2xl border border-[var(--outline-variant)]/20 bg-[var(--surface)]">
-                暂无动态日记，在上方发布第一条日常随笔吧
+                {moments.length ? at.overviewPanel.noMatch : "暂无动态日记，在上方发布第一条日常随笔吧"}
               </div>
             {/if}
           </div>
 
+          {@render listPager(momentPage, momentPages, next => { momentPage = next; })}
         {:else if currentTab === "pages"}
           <!-- Custom Pages Management -->
           <div class="flex items-center justify-between mb-6">
@@ -3593,8 +3329,8 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
-                <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">本站名称</label>
-                <input
+                <label for="config-site-friend-apply-info-name" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">本站名称</label>
+                <input id="config-site-friend-apply-info-name"
                   type="text"
                   bind:value={siteConfigState.friendApplyInfo.name}
                   placeholder="如 Shirine"
@@ -3602,8 +3338,8 @@
                 />
               </div>
               <div>
-                <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">本站网址</label>
-                <input
+                <label for="config-site-friend-apply-info-url" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">本站网址</label>
+                <input id="config-site-friend-apply-info-url"
                   type="text"
                   bind:value={siteConfigState.friendApplyInfo.url}
                   placeholder="https://..."
@@ -3611,8 +3347,8 @@
                 />
               </div>
               <div>
-                <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">站点头像 URL</label>
-                <input
+                <label for="config-site-friend-apply-info-avatar" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">站点头像 URL</label>
+                <input id="config-site-friend-apply-info-avatar"
                   type="text"
                   bind:value={siteConfigState.friendApplyInfo.avatar}
                   placeholder="/assets/images/demo-avatar.webp"
@@ -3620,8 +3356,8 @@
                 />
               </div>
               <div>
-                <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">站点描述</label>
-                <input
+                <label for="config-site-friend-apply-info-desc" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">站点描述</label>
+                <input id="config-site-friend-apply-info-desc"
                   type="text"
                   bind:value={siteConfigState.friendApplyInfo.desc}
                   placeholder="一句话站点描述..."
@@ -3806,7 +3542,7 @@
               {#if siteConfigState.projects && siteConfigState.projects.length > 0}
                 <div class="space-y-4">
                   {#each siteConfigState.projects as item, idx}
-                    <div
+                    <div role="group"
                       draggable="true"
                       ondragstart={() => (draggedProjectIndex = idx)}
                       ondragover={(e) => { e.preventDefault(); }}
@@ -3854,8 +3590,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目唯一标识 (Key)</label>
-                          <input
+                          <label for="config-project-key-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目唯一标识 (Key)</label>
+                          <input id="config-project-key-{idx}"
                             type="text"
                             bind:value={item.key}
                             placeholder="如 shirine"
@@ -3863,8 +3599,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目名称 (Title)</label>
-                          <input
+                          <label for="config-project-title-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目名称 (Title)</label>
+                          <input id="config-project-title-{idx}"
                             type="text"
                             bind:value={item.title}
                             placeholder="项目名"
@@ -3872,8 +3608,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">所属分类 (Category)</label>
-                          <input
+                          <label for="config-project-category-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">所属分类 (Category)</label>
+                          <input id="config-project-category-{idx}"
                             type="text"
                             list="project-categories-list"
                             bind:value={item.category}
@@ -3900,8 +3636,8 @@
                           {/if}
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">研发阶段 (Phase)</label>
-                          <select
+                          <label for="config-project-phase-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">研发阶段 (Phase)</label>
+                          <select id="config-project-phase-{idx}"
                             bind:value={item.phase}
                             class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--outline-variant)]/30 bg-[var(--surface)] outline-none"
                           >
@@ -3915,8 +3651,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">封面图片 URL (Cover)</label>
-                          <input
+                          <label for="config-project-cover-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">封面图片 URL (Cover)</label>
+                          <input id="config-project-cover-{idx}"
                             type="text"
                             bind:value={item.cover}
                             placeholder="/assets/projects/..."
@@ -3924,8 +3660,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目官网/访问链接 (Website)</label>
-                          <input
+                          <label for="config-project-website-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目官网/访问链接 (Website)</label>
+                          <input id="config-project-website-{idx}"
                             type="text"
                             bind:value={item.website}
                             placeholder="https://..."
@@ -3933,8 +3669,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">开源仓库或链接 (Repository)</label>
-                          <input
+                          <label for="config-project-repository-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">开源仓库或链接 (Repository)</label>
+                          <input id="config-project-repository-{idx}"
                             type="text"
                             bind:value={item.repository}
                             placeholder="https://github.com/..."
@@ -3942,8 +3678,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
-                          <input
+                          <label for="config-project-icon-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
+                          <input id="config-project-icon-{idx}"
                             type="text"
                             bind:value={item.icon}
                             placeholder="material-symbols:deployed-code-outline-rounded"
@@ -3954,8 +3690,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                         <div class="sm:col-span-2">
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技术栈标签 (Technologies，以英文逗号分隔)</label>
-                          <input
+                          <label for="config-project-technologies-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技术栈标签 (Technologies，以英文逗号分隔)</label>
+                          <input id="config-project-technologies-{idx}"
                             type="text"
                             value={Array.isArray(item.technologies) ? item.technologies.join(", ") : (item.technologies || "")}
                             oninput={(e) => {
@@ -3969,8 +3705,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">年份 (Year)</label>
-                          <input
+                          <label for="config-project-year-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">年份 (Year)</label>
+                          <input id="config-project-year-{idx}"
                             type="text"
                             bind:value={item.year}
                             placeholder="2026"
@@ -3981,8 +3717,8 @@
 
                       <div class="grid grid-cols-1 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目描述 (Summary)</label>
-                          <input
+                          <label for="config-project-summary-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">项目描述 (Summary)</label>
+                          <input id="config-project-summary-{idx}"
                             type="text"
                             bind:value={item.summary}
                             placeholder="项目一句话介绍与亮点..."
@@ -4073,7 +3809,7 @@
               {#if siteConfigState.devices && siteConfigState.devices.length > 0}
                 <div class="space-y-4">
                   {#each siteConfigState.devices as item, idx}
-                    <div
+                    <div role="group"
                       draggable="true"
                       ondragstart={() => (draggedDeviceIndex = idx)}
                       ondragover={(e) => { e.preventDefault(); }}
@@ -4121,8 +3857,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">设备标识 (ID)</label>
-                          <input
+                          <label for="config-device-id-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">设备标识 (ID)</label>
+                          <input id="config-device-id-{idx}"
                             type="text"
                             bind:value={item.id}
                             placeholder="如 macbook-pro"
@@ -4130,8 +3866,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">设备名称 (Name)</label>
-                          <input
+                          <label for="config-device-name-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">设备名称 (Name)</label>
+                          <input id="config-device-name-{idx}"
                             type="text"
                             bind:value={item.name}
                             placeholder="MacBook Pro 16寸"
@@ -4139,8 +3875,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">品牌 (Brand)</label>
-                          <input
+                          <label for="config-device-brand-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">品牌 (Brand)</label>
+                          <input id="config-device-brand-{idx}"
                             type="text"
                             bind:value={item.brand}
                             placeholder="如 Apple / Sony"
@@ -4148,8 +3884,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">类别 (Category)</label>
-                          <input
+                          <label for="config-device-category-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">类别 (Category)</label>
+                          <input id="config-device-category-{idx}"
                             type="text"
                             list="device-categories-list"
                             bind:value={item.category}
@@ -4179,8 +3915,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">使用状态 (Status)</label>
-                          <select
+                          <label for="config-device-status-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">使用状态 (Status)</label>
+                          <select id="config-device-status-{idx}"
                             bind:value={item.status}
                             class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--outline-variant)]/30 bg-[var(--surface)] outline-none"
                           >
@@ -4191,8 +3927,8 @@
                           </select>
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">配置参数 (Specs)</label>
-                          <input
+                          <label for="config-device-specs-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">配置参数 (Specs)</label>
+                          <input id="config-device-specs-{idx}"
                             type="text"
                             bind:value={item.specs}
                             placeholder="如 M3 Max / 64GB / 2TB"
@@ -4200,8 +3936,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
-                          <input
+                          <label for="config-device-icon-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
+                          <input id="config-device-icon-{idx}"
                             type="text"
                             bind:value={item.icon}
                             placeholder="material-symbols:laptop-mac-rounded"
@@ -4209,8 +3945,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">购置年份 (Year)</label>
-                          <input
+                          <label for="config-device-year-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">购置年份 (Year)</label>
+                          <input id="config-device-year-{idx}"
                             type="text"
                             bind:value={item.year}
                             placeholder="2024"
@@ -4221,8 +3957,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">设备封面图片 URL (Image, 可选)</label>
-                          <input
+                          <label for="config-device-image-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">设备封面图片 URL (Image, 可选)</label>
+                          <input id="config-device-image-{idx}"
                             type="text"
                             bind:value={item.image}
                             placeholder="/assets/devices/..."
@@ -4230,8 +3966,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">使用感受与体验 (Description)</label>
-                          <input
+                          <label for="config-device-description-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">使用感受与体验 (Description)</label>
+                          <input id="config-device-description-{idx}"
                             type="text"
                             bind:value={item.description}
                             placeholder="日常使用体验与评价..."
@@ -4239,8 +3975,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">外链或购买地址 (Link, 可选)</label>
-                          <input
+                          <label for="config-device-link-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">外链或购买地址 (Link, 可选)</label>
+                          <input id="config-device-link-{idx}"
                             type="text"
                             bind:value={item.link}
                             placeholder="https://..."
@@ -4327,7 +4063,7 @@
               {#if siteConfigState.skills && siteConfigState.skills.length > 0}
                 <div class="space-y-3">
                   {#each siteConfigState.skills as item, idx}
-                    <div
+                    <div role="group"
                       draggable="true"
                       ondragstart={() => (draggedSkillIndex = idx)}
                       ondragover={(e) => { e.preventDefault(); }}
@@ -4374,8 +4110,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技能名称 (Name)</label>
-                          <input
+                          <label for="config-skill-name-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技能名称 (Name)</label>
+                          <input id="config-skill-name-{idx}"
                             type="text"
                             bind:value={item.name}
                             placeholder="如 TypeScript"
@@ -4383,8 +4119,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">所属技术类别 (Category)</label>
-                          <input
+                          <label for="config-skill-category-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">所属技术类别 (Category)</label>
+                          <input id="config-skill-category-{idx}"
                             type="text"
                             list="skill-categories-list"
                             bind:value={item.category}
@@ -4411,8 +4147,8 @@
                           {/if}
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">熟练程度 (Level)</label>
-                          <select
+                          <label for="config-skill-level-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">熟练程度 (Level)</label>
+                          <select id="config-skill-level-{idx}"
                             bind:value={item.level}
                             class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--outline-variant)]/30 bg-[var(--surface)] outline-none font-medium"
                           >
@@ -4423,8 +4159,8 @@
                           </select>
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
-                          <input
+                          <label for="config-skill-icon-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
+                          <input id="config-skill-icon-{idx}"
                             type="text"
                             bind:value={item.icon}
                             placeholder="simple-icons:typescript"
@@ -4435,8 +4171,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-1">
                         <div class="sm:col-span-3">
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技能描述 (Description)</label>
-                          <input
+                          <label for="config-skill-description-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技能描述 (Description)</label>
+                          <input id="config-skill-description-{idx}"
                             type="text"
                             bind:value={item.description}
                             placeholder="简短描述应用场景与经验..."
@@ -4523,7 +4259,7 @@
               {#if siteConfigState.compass && siteConfigState.compass.length > 0}
                 <div class="space-y-4">
                   {#each siteConfigState.compass as shelf, shelfIdx}
-                    <div ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); dropFeature("compass", shelfIdx); }}
+                    <div role="group" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); dropFeature("compass", shelfIdx); }}
                       class="p-4 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 space-y-3" style:opacity={draggedCompassIndex === shelfIdx ? .5 : 1}>
                       <button type="button" draggable="true" ondragstart={(e) => { draggedCompassIndex = shelfIdx; e.dataTransfer?.setData("text/plain", String(shelfIdx)); }}
                         ondragend={() => draggedCompassIndex = null} title="按住拖拽排序" aria-label="按住拖拽排序"
@@ -4531,8 +4267,8 @@
                       <div class="flex items-center justify-between gap-3 pb-2 border-b border-[var(--outline-variant)]/10">
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1">
                           <div>
-                            <label class="text-[10px] text-[var(--on-surface-variant)] block">分组名称</label>
-                            <input
+                            <label for="config-shelf-name-{shelfIdx}" class="text-[10px] text-[var(--on-surface-variant)] block">分组名称</label>
+                            <input id="config-shelf-name-{shelfIdx}"
                               type="text"
                               bind:value={shelf.name}
                               placeholder="如 Development"
@@ -4540,8 +4276,8 @@
                             />
                           </div>
                           <div>
-                            <label class="text-[10px] text-[var(--on-surface-variant)] block">分组唯一 Key</label>
-                            <input
+                            <label for="config-shelf-key-{shelfIdx}" class="text-[10px] text-[var(--on-surface-variant)] block">分组唯一 Key</label>
+                            <input id="config-shelf-key-{shelfIdx}"
                               type="text"
                               bind:value={shelf.key}
                               placeholder="如 dev"
@@ -4549,8 +4285,8 @@
                             />
                           </div>
                           <div>
-                            <label class="text-[10px] text-[var(--on-surface-variant)] block">分组描述 (Blurb)</label>
-                            <input
+                            <label for="config-shelf-blurb-{shelfIdx}" class="text-[10px] text-[var(--on-surface-variant)] block">分组描述 (Blurb)</label>
+                            <input id="config-shelf-blurb-{shelfIdx}"
                               type="text"
                               bind:value={shelf.blurb}
                               placeholder="分组副说明"
@@ -4602,8 +4338,8 @@
                           {#each shelf.entries as entry, entryIdx}
                             <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 p-2.5 rounded-xl bg-[var(--surface)] border border-[var(--outline-variant)]/20 text-xs">
                               <div class="w-full sm:w-1/4">
-                                <label class="text-[9px] text-[var(--on-surface-variant)] block">网站名称</label>
-                                <input
+                                <label for="config-entry-label-{shelfIdx}-{entryIdx}" class="text-[9px] text-[var(--on-surface-variant)] block">网站名称</label>
+                                <input id="config-entry-label-{shelfIdx}-{entryIdx}"
                                   type="text"
                                   bind:value={entry.label}
                                   placeholder="GitHub"
@@ -4611,8 +4347,8 @@
                                 />
                               </div>
                               <div class="w-full sm:w-1/3">
-                                <label class="text-[9px] text-[var(--on-surface-variant)] block">网址 URL</label>
-                                <input
+                                <label for="config-entry-href-{shelfIdx}-{entryIdx}" class="text-[9px] text-[var(--on-surface-variant)] block">网址 URL</label>
+                                <input id="config-entry-href-{shelfIdx}-{entryIdx}"
                                   type="text"
                                   bind:value={entry.href}
                                   placeholder="https://..."
@@ -4620,8 +4356,8 @@
                                 />
                               </div>
                               <div class="w-full sm:w-1/4">
-                                <label class="text-[9px] text-[var(--on-surface-variant)] block">简短说明</label>
-                                <input
+                                <label for="config-entry-note-{shelfIdx}-{entryIdx}" class="text-[9px] text-[var(--on-surface-variant)] block">简短说明</label>
+                                <input id="config-entry-note-{shelfIdx}-{entryIdx}"
                                   type="text"
                                   bind:value={entry.note}
                                   placeholder="代码托管与开源协作"
@@ -4629,8 +4365,8 @@
                                 />
                               </div>
                               <div class="w-full sm:w-1/6">
-                                <label class="text-[9px] text-[var(--on-surface-variant)] block">图标 (Iconify)</label>
-                                <input
+                                <label for="config-entry-icon-{shelfIdx}-{entryIdx}" class="text-[9px] text-[var(--on-surface-variant)] block">图标 (Iconify)</label>
+                                <input id="config-entry-icon-{shelfIdx}-{entryIdx}"
                                   type="text"
                                   bind:value={entry.icon}
                                   placeholder="fa6-brands:github"
@@ -4739,7 +4475,7 @@
               {#if siteConfigState.anime && siteConfigState.anime.length > 0}
                 <div class="space-y-3">
                   {#each siteConfigState.anime as item, idx}
-                    <div ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); dropFeature("anime", idx); }}
+                    <div role="group" ondragover={(e) => e.preventDefault()} ondrop={(e) => { e.preventDefault(); dropFeature("anime", idx); }}
                       class="p-4 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 space-y-3" style:opacity={draggedAnimeIndex === idx ? .5 : 1}>
                       <button type="button" draggable="true" ondragstart={(e) => { draggedAnimeIndex = idx; e.dataTransfer?.setData("text/plain", String(idx)); }}
                         ondragend={() => draggedAnimeIndex = null} title="按住拖拽排序" aria-label="按住拖拽排序"
@@ -4753,8 +4489,8 @@
                           />
                           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 flex-1">
                             <div>
-                              <label class="text-[10px] text-[var(--on-surface-variant)] block">番剧名称</label>
-                              <input
+                              <label for="config-anime-title-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block">番剧名称</label>
+                              <input id="config-anime-title-{idx}"
                                 type="text"
                                 bind:value={item.title}
                                 placeholder="番剧中文/原名"
@@ -4762,8 +4498,8 @@
                               />
                             </div>
                             <div>
-                              <label class="text-[10px] text-[var(--on-surface-variant)] block">追番状态</label>
-                              <select
+                              <label for="config-anime-status-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block">追番状态</label>
+                              <select id="config-anime-status-{idx}"
                                 bind:value={item.status}
                                 class="w-full px-2.5 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none"
                               >
@@ -4775,8 +4511,8 @@
                               </select>
                             </div>
                             <div>
-                              <label class="text-[10px] text-[var(--on-surface-variant)] block">个人评分 (0-10)</label>
-                              <input
+                              <label for="config-anime-rating-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block">个人评分 (0-10)</label>
+                              <input id="config-anime-rating-{idx}"
                                 type="number"
                                 step="0.1"
                                 min="0"
@@ -4786,15 +4522,15 @@
                               />
                             </div>
                             <div>
-                              <label class="text-[10px] text-[var(--on-surface-variant)] block">进度 (已看 / 总集数)</label>
+                              <label for="config-anime-progress-watched-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block">进度 (已看 / 总集数)</label>
                               <div class="flex items-center gap-1">
-                                <input
+                                <input id="config-anime-progress-watched-{idx}"
                                   type="number"
                                   bind:value={item.progress.watched}
                                   class="w-1/2 px-2 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none text-center"
                                 />
                                 <span class="text-xs text-[var(--on-surface-variant)]">/</span>
-                                <input
+                                <input aria-label="总集数"
                                   type="number"
                                   bind:value={item.progress.total}
                                   class="w-1/2 px-2 py-1 rounded-md border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none text-center"
@@ -4835,8 +4571,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-[var(--outline-variant)]/10 text-xs">
                         <div>
-                          <label class="text-[9px] text-[var(--on-surface-variant)] block">封面图片 URL</label>
-                          <input
+                          <label for="config-anime-cover-{idx}" class="text-[9px] text-[var(--on-surface-variant)] block">封面图片 URL</label>
+                          <input id="config-anime-cover-{idx}"
                             type="text"
                             bind:value={item.cover}
                             placeholder="/assets/anime/..."
@@ -4844,8 +4580,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[9px] text-[var(--on-surface-variant)] block">外链播放/Bangumi 地址</label>
-                          <input
+                          <label for="config-anime-link-{idx}" class="text-[9px] text-[var(--on-surface-variant)] block">外链播放/Bangumi 地址</label>
+                          <input id="config-anime-link-{idx}"
                             type="text"
                             bind:value={item.link}
                             placeholder="https://..."
@@ -4853,8 +4589,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[9px] text-[var(--on-surface-variant)] block">一句话短评/感想</label>
-                          <input
+                          <label for="config-anime-description-{idx}" class="text-[9px] text-[var(--on-surface-variant)] block">一句话短评/感想</label>
+                          <input id="config-anime-description-{idx}"
                             type="text"
                             bind:value={item.description}
                             placeholder="番剧简评..."
@@ -4918,8 +4654,8 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">签到积分发放模式</label>
-                  <select
+                  <label for="config-system-checkin-mode" class="text-xs font-semibold block mb-1.5">签到积分发放模式</label>
+                  <select id="config-system-checkin-mode"
                     bind:value={systemConfigState.checkinMode}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                   >
@@ -4930,8 +4666,8 @@
 
                 {#if systemConfigState.checkinMode === 'fixed'}
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">每次签到发放固定积分</label>
-                    <input
+                    <label for="config-system-checkin-fixed-points" class="text-xs font-semibold block mb-1.5">每次签到发放固定积分</label>
+                    <input id="config-system-checkin-fixed-points"
                       type="number"
                       bind:value={systemConfigState.checkinFixedPoints}
                       min="1"
@@ -4941,8 +4677,8 @@
                 {:else}
                   <div class="grid grid-cols-2 gap-2">
                     <div>
-                      <label class="text-xs font-semibold block mb-1.5">最小积分 (Min)</label>
-                      <input
+                      <label for="config-system-checkin-random-min" class="text-xs font-semibold block mb-1.5">最小积分 (Min)</label>
+                      <input id="config-system-checkin-random-min"
                         type="number"
                         bind:value={systemConfigState.checkinRandomMin}
                         min="1"
@@ -4950,8 +4686,8 @@
                       />
                     </div>
                     <div>
-                      <label class="text-xs font-semibold block mb-1.5">最大积分 (Max)</label>
-                      <input
+                      <label for="config-system-checkin-random-max" class="text-xs font-semibold block mb-1.5">最大积分 (Max)</label>
+                      <input id="config-system-checkin-random-max"
                         type="number"
                         bind:value={systemConfigState.checkinRandomMax}
                         min="1"
@@ -4981,8 +4717,8 @@
               {#if systemConfigState.turnstileEnable}
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">Site Key (前端密钥)</label>
-                    <input
+                    <label for="config-system-turnstile-site-key" class="text-xs font-semibold block mb-1.5">Site Key (前端密钥)</label>
+                    <input id="config-system-turnstile-site-key"
                       type="text"
                       bind:value={systemConfigState.turnstileSiteKey}
                       placeholder="0x4AAAAAA..."
@@ -4990,8 +4726,8 @@
                     />
                   </div>
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">Secret Key (后端服务端私钥)</label>
-                    <input
+                    <label for="config-system-turnstile-secret-key" class="text-xs font-semibold block mb-1.5">Secret Key (后端服务端私钥)</label>
+                    <input id="config-system-turnstile-secret-key"
                       type="password"
                       bind:value={systemConfigState.turnstileSecretKey}
                       placeholder="0x4AAAAAA..."
@@ -5023,9 +4759,9 @@
               </p>
 
               <div>
-                <label class="text-xs font-semibold block mb-1.5">历史 R2 资源域名</label>
+                <label for="config-system-public-r2-url" class="text-xs font-semibold block mb-1.5">历史 R2 资源域名</label>
                 <div class="flex items-center gap-2">
-                  <input
+                  <input id="config-system-public-r2-url"
                     type="text"
                     bind:value={systemConfigState.publicR2Url}
                     oninput={(e) => {
@@ -5077,8 +4813,8 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">看板娘互动台词语言 (Interaction Language)</label>
-                  <select
+                  <label for="config-system-live2d-lang" class="text-xs font-semibold block mb-1.5">看板娘互动台词语言 (Interaction Language)</label>
+                  <select id="config-system-live2d-lang"
                     bind:value={systemConfigState.live2dLang}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                   >
@@ -5089,8 +4825,8 @@
                   </select>
                 </div>
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">当前启用模型路径 (Active Model JSON)</label>
-                  <input
+                  <label for="config-system-live2d-model" class="text-xs font-semibold block mb-1.5">当前启用模型路径 (Active Model JSON)</label>
+                  <input id="config-system-live2d-model"
                     type="text"
                     bind:value={systemConfigState.live2dModel}
                     placeholder="/pio/models/NOIR/noir.model3.json"
@@ -5157,10 +4893,10 @@
                 <!-- Live2D Quotes / Custom Dialogues -->
                 <div class="mt-4 pt-3 border-t border-[var(--outline-variant)]/20 space-y-2">
                   <div class="flex items-center justify-between">
-                    <label class="text-xs font-bold text-primary">Live2D 看板娘互动台词设定 (每行一句)</label>
+                    <label for="config-system-live2d-quotes" class="text-xs font-bold text-primary">Live2D 看板娘互动台词设定 (每行一句)</label>
                     <span class="text-[11px] text-[var(--on-surface-variant)]">点击看板娘或停留时随机提示</span>
                   </div>
-                  <textarea
+                  <textarea id="config-system-live2d-quotes"
                     bind:value={systemConfigState.live2dQuotes}
                     rows="5"
                     placeholder="欢迎来到 Shirine！&#10;今天也是美好的一天～&#10;看文章累了就伸个懒腰吧！"
@@ -5177,63 +4913,77 @@
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
               <div class="flex items-center justify-between mb-1">
                 <h2 class="text-lg font-bold flex items-center gap-2">
-                  <span>🤖 AI 写作助手模型与接口配置</span>
+                  <span>{at.assistantSettings.title}</span>
                 </h2>
                 <button
                   type="button"
                   onclick={fetchAiModels}
-                  disabled={aiFetchingModels}
+                  disabled={aiFetchingModels || clearAiApiKey || !systemConfigState.aiEnabled || aiPaused}
                   class="px-3.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   {#if aiFetchingModels}
                     <svg class="w-3.5 h-3.5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-                    <span>正在获取模型...</span>
+                    <span>{at.assistantSettings.loading}</span>
                   {:else}
                     <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                    <span>获取可用模型列表</span>
+                    <span>{at.assistantSettings.getModels}</span>
                   {/if}
                 </button>
               </div>
               <p class="text-xs text-[var(--on-surface-variant)] mb-4">
-                支持 OpenAI 或任何兼容 OpenAI 协议的自建/第三方大语言模型接口（如 DeepSeek, Moonshot, Ollama, SiliconFlow 等）。
+                {at.assistantSettings.hint}
+              </p>
+              <label class="flex items-center gap-2 mb-2 text-sm font-semibold">
+                <input id="config-system-ai-enabled" type="checkbox" disabled={clearAiApiKey} bind:checked={systemConfigState.aiEnabled} />
+                {at.assistantSettings.enabled}
+              </label>
+              <p class="text-xs text-[var(--on-surface-variant)] mb-4" role="status">
+                {aiPaused && systemConfigState.aiEnabled ? at.assistantSettings.saveFirst : at.assistantSettings.pauseHint}
               </p>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">API 端点 (Base URL)</label>
-                  <input
+                  <label for="config-system-ai-api-url" class="text-xs font-semibold block mb-1.5">{at.assistantSettings.endpoint}</label>
+                  <input id="config-system-ai-api-url"
                     type="text"
                     bind:value={systemConfigState.aiApiUrl}
+                    oninput={() => { aiAvailableModels = []; }}
                     placeholder="https://api.openai.com/v1"
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono"
                   />
                 </div>
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">API Key (密钥)</label>
-                  <input
+                  <label for="config-system-ai-api-key" class="text-xs font-semibold block mb-1.5">{at.assistantSettings.key}</label>
+                  <input id="config-system-ai-api-key"
                     type="password"
                     bind:value={systemConfigState.aiApiKey}
+                    oninput={() => { aiAvailableModels = []; }}
+                    autocomplete="new-password" disabled={clearAiApiKey}
                     placeholder="sk-..."
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono"
                   />
                 </div>
               </div>
 
+              <label class="flex items-center gap-2 mb-4 text-xs">
+                <input type="checkbox" bind:checked={clearAiApiKey} />
+                {at.assistantSettings.clear}
+              </label>
               <div>
-                <label class="text-xs font-semibold block mb-1.5">模型标识 (Model ID)</label>
+                <label for="config-system-ai-model" class="text-xs font-semibold block mb-1.5">{at.assistantSettings.model}</label>
                 <div class="flex items-center gap-2">
-                  <input
+                  <input id="config-system-ai-model"
                     type="text"
                     bind:value={systemConfigState.aiModel}
-                    placeholder="例如: gpt-4o-mini, deepseek-chat, claude-3-haiku"
+                    placeholder="gpt-4o-mini"
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono"
                   />
                 </div>
               </div>
 
-              {#if aiAvailableModels.length > 0}
+              {#if aiAvailableModels.length > 0 && !clearAiApiKey && systemConfigState.aiEnabled}
                 <div class="mt-3">
-                  <label class="text-[11px] text-[var(--on-surface-variant)] block mb-1">接口返回的可用模型（点击直接选择）：</label>
+                  <span class="text-[11px] text-[var(--on-surface-variant)] block mb-1">{at.assistantSettings.models}</span>
                   <div class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20">
                     {#each aiAvailableModels as mod}
                       <button
@@ -5258,25 +5008,25 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">博客标题 (Title)</label>
-                  <input
+                  <label for="config-site-title" class="text-xs font-semibold block mb-1.5">博客标题 (Title)</label>
+                  <input id="config-site-title"
                     type="text"
                     bind:value={siteConfigState.title}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                   />
                 </div>
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">副标题 (Subtitle)</label>
-                  <input
+                  <label for="config-site-subtitle" class="text-xs font-semibold block mb-1.5">副标题 (Subtitle)</label>
+                  <input id="config-site-subtitle"
                     type="text"
                     bind:value={siteConfigState.subtitle}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                   />
                 </div>
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">主色相色调 (Hue 0-360)</label>
+                  <label for="config-site-theme-hue" class="text-xs font-semibold block mb-1.5">主色相色调 (Hue 0–360)</label>
                   <div class="flex items-center gap-3">
-                    <input
+                    <input id="config-site-theme-hue"
                       type="range"
                       min="0"
                       max="360"
@@ -5287,8 +5037,8 @@
                   </div>
                 </div>
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">顶栏对齐布局</label>
-                  <select
+                  <label for="config-site-top-app-bar-align" class="text-xs font-semibold block mb-1.5">顶栏对齐布局</label>
+                  <select id="config-site-top-app-bar-align"
                     bind:value={siteConfigState.topAppBarAlign}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                   >
@@ -5297,8 +5047,8 @@
                   </select>
                 </div>
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">{at.defaultLang}</label>
-                  <select
+                  <label for="config-site-lang" class="text-xs font-semibold block mb-1.5">{at.defaultLang}</label>
+                  <select id="config-site-lang"
                     bind:value={siteConfigState.lang}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                   >
@@ -5321,7 +5071,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
-                      <label class="text-xs font-semibold block">桌面端横幅图片 URL（支持多图，每行一张）</label>
+                      <label for="config-site-banner-desktop" class="text-xs font-semibold block">桌面端横幅图片 URL（支持多图，每行一张）</label>
                       <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                       <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
                         <span>📤 上传到存储桶</span>
@@ -5330,7 +5080,7 @@
                         })} />
                       </label>
                     </div>
-                    <textarea
+                    <textarea id="config-site-banner-desktop"
                       bind:value={siteConfigState.bannerDesktop}
                       rows="3"
                       placeholder="/assets/images/banner/desktop/1.webp 或 https://...&#10;支持多图，每行一张"
@@ -5339,7 +5089,7 @@
                   </div>
                   <div>
                     <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
-                      <label class="text-xs font-semibold block">移动端横幅图片 URL（支持多图，每行一张）</label>
+                      <label for="config-site-banner-mobile" class="text-xs font-semibold block">移动端横幅图片 URL（支持多图，每行一张）</label>
                       <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                       <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
                         <span>📤 上传到存储桶</span>
@@ -5348,7 +5098,7 @@
                         })} />
                       </label>
                     </div>
-                    <textarea
+                    <textarea id="config-site-banner-mobile"
                       bind:value={siteConfigState.bannerMobile}
                       rows="3"
                       placeholder="/assets/images/banner/mobile/1.webp 或 https://...&#10;支持多图，每行一张"
@@ -5359,8 +5109,8 @@
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">全站壁纸呈现模式</label>
-                    <select
+                    <label for="config-site-wallpaper-mode" class="text-xs font-semibold block mb-1.5">全站壁纸呈现模式</label>
+                    <select id="config-site-wallpaper-mode"
                       bind:value={siteConfigState.wallpaperMode}
                       class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                     >
@@ -5370,8 +5120,8 @@
                     </select>
                   </div>
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">背景纹理叠加 (Texture)</label>
-                    <select
+                    <label for="config-site-texture-preset" class="text-xs font-semibold block mb-1.5">背景纹理叠加 (Texture)</label>
+                    <select id="config-site-texture-preset"
                       bind:value={siteConfigState.texturePreset}
                       class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                     >
@@ -5388,8 +5138,8 @@
                       placeholder="https://github.com/your-name" class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm" />
                   </div>
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">纹理不透明度 ({Math.round(siteConfigState.textureOpacity * 100)}%)</label>
-                    <input
+                    <label for="config-site-texture-opacity" class="text-xs font-semibold block mb-1.5">纹理不透明度 ({Math.round(siteConfigState.textureOpacity * 100)}%)</label>
+                    <input id="config-site-texture-opacity"
                       type="range"
                       min="0"
                       max="0.5"
@@ -5401,8 +5151,8 @@
                 </div>
 
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">首页打字机轮播台词（每行一条）</label>
-                  <textarea
+                  <label for="config-site-banner-subtitles" class="text-xs font-semibold block mb-1.5">首页打字机轮播台词（每行一条）</label>
+                  <textarea id="config-site-banner-subtitles"
                     bind:value={siteConfigState.bannerSubtitles}
                     rows="4"
                     placeholder="输入打字机轮播台词，每行一条..."
@@ -5430,8 +5180,8 @@
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label class="text-xs font-semibold block mb-1.5">站长昵称 / 姓名</label>
-                  <input
+                  <label for="config-site-author-name" class="text-xs font-semibold block mb-1.5">站长昵称 / 姓名</label>
+                  <input id="config-site-author-name"
                     type="text"
                     bind:value={siteConfigState.authorName}
                     class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
@@ -5439,7 +5189,7 @@
                 </div>
                 <div>
                   <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
-                    <label class="text-xs font-semibold block">头像图片 URL</label>
+                    <label for="config-site-avatar" class="text-xs font-semibold block">头像图片 URL</label>
                     <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
                     <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
                       <span>📤 上传新头像</span>
@@ -5447,7 +5197,7 @@
                     </label>
                   </div>
                   <div class="flex items-center gap-2">
-                    <input
+                    <input id="config-site-avatar"
                       type="text"
                       bind:value={siteConfigState.avatar}
                       class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
@@ -5467,8 +5217,8 @@
               </div>
 
               <div class="mt-4">
-                <label class="text-xs font-semibold block mb-1.5">个性签名 / 自我介绍 Bio</label>
-                <textarea
+                <label for="config-site-bio" class="text-xs font-semibold block mb-1.5">个性签名 / 自我介绍 Bio</label>
+                <textarea id="config-site-bio"
                   bind:value={siteConfigState.bio}
                   rows="2"
                   class="w-full p-3 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
@@ -5576,8 +5326,8 @@
               {#if siteConfigState.announcementEnable}
                 <div class="space-y-4">
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">公告栏自定义标题 (可留空)</label>
-                    <input
+                    <label for="config-site-announcement-title" class="text-xs font-semibold block mb-1.5">公告栏自定义标题 (可留空)</label>
+                    <input id="config-site-announcement-title"
                       type="text"
                       bind:value={siteConfigState.announcementTitle}
                       placeholder="特别公告"
@@ -5585,8 +5335,8 @@
                     />
                   </div>
                   <div>
-                    <label class="text-xs font-semibold block mb-1.5">公告正文内容</label>
-                    <textarea
+                    <label for="config-site-announcement-content" class="text-xs font-semibold block mb-1.5">公告正文内容</label>
+                    <textarea id="config-site-announcement-content"
                       bind:value={siteConfigState.announcementContent}
                       rows="3"
                       placeholder="在此输入公告通知内容..."
@@ -5638,8 +5388,8 @@
                         {#each siteConfigState.announcementLinks as link, idx}
                           <div class="flex items-center gap-2 p-2.5 rounded-xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 text-xs">
                             <div class="w-1/3">
-                              <label class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">按钮名称</label>
-                              <input
+                              <label for="config-notice-link-text-{idx}" class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">按钮名称</label>
+                              <input id="config-notice-link-text-{idx}"
                                 type="text"
                                 bind:value={link.text}
                                 placeholder="如 GitHub"
@@ -5647,8 +5397,8 @@
                               />
                             </div>
                             <div class="flex-1">
-                              <label class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">跳转 URL</label>
-                              <input
+                              <label for="config-notice-link-url-{idx}" class="text-[9px] text-[var(--on-surface-variant)] block mb-0.5">跳转 URL</label>
+                              <input id="config-notice-link-url-{idx}"
                                 type="text"
                                 bind:value={link.url}
                                 placeholder="https://..."
@@ -5698,8 +5448,8 @@
                   </label>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label class="text-xs font-semibold block mb-1.5">播放源模式</label>
-                      <select
+                      <label for="config-site-music-provider" class="text-xs font-semibold block mb-1.5">播放源模式</label>
+                      <select id="config-site-music-provider"
                         bind:value={siteConfigState.musicProvider}
                         class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
                       >
@@ -5709,8 +5459,8 @@
                       </select>
                     </div>
                     <div>
-                      <label class="text-xs font-semibold block mb-1.5">默认播放音量 ({Math.round(siteConfigState.musicVolume * 100)}%)</label>
-                      <input
+                      <label for="config-site-music-volume" class="text-xs font-semibold block mb-1.5">默认播放音量 ({Math.round(siteConfigState.musicVolume * 100)}%)</label>
+                      <input id="config-site-music-volume"
                         type="range"
                         min="0"
                         max="1"
@@ -5726,8 +5476,8 @@
                       <h3 class="text-xs font-bold text-primary">Meting 歌单配置</h3>
                       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                          <label class="text-xs font-semibold block mb-1">音乐平台 Server</label>
-                          <select
+                          <label for="config-site-music-meting-server" class="text-xs font-semibold block mb-1">音乐平台 Server</label>
+                          <select id="config-site-music-meting-server"
                             bind:value={siteConfigState.musicMetingServer}
                             class="w-full px-3 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-sm outline-none"
                           >
@@ -5737,8 +5487,8 @@
                           </select>
                         </div>
                         <div>
-                          <label class="text-xs font-semibold block mb-1">歌单 ID (Playlist ID)</label>
-                          <input
+                          <label for="config-site-music-meting-id" class="text-xs font-semibold block mb-1">歌单 ID (Playlist ID)</label>
+                          <input id="config-site-music-meting-id"
                             type="text"
                             bind:value={siteConfigState.musicMetingId}
                             placeholder="例如: 8152976493"
@@ -5752,7 +5502,7 @@
                   {#if siteConfigState.musicProvider === 'local' || siteConfigState.musicProvider === 'mixed'}
                     <div class="space-y-3">
                       <div class="flex items-center justify-between">
-                        <label class="text-xs font-bold text-[var(--on-surface)]">自定义音乐列表 ({siteConfigState.musicTracks?.length || 0} 首)</label>
+                        <span class="text-xs font-bold text-[var(--on-surface)]">自定义音乐列表 ({siteConfigState.musicTracks?.length || 0} 首)</span>
                         <button
                           onclick={addMusicTrack}
                           class="px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1 transition-colors"
@@ -5946,7 +5696,7 @@
               {#if siteConfigState.timeline && siteConfigState.timeline.length > 0}
                 <div class="space-y-4">
                   {#each siteConfigState.timeline as item, idx}
-                    <div
+                    <div role="group"
                       draggable="true"
                       ondragstart={() => (draggedTimelineIndex = idx)}
                       ondragover={(e) => { e.preventDefault(); }}
@@ -5995,8 +5745,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">事件标题 (Title) *</label>
-                          <input
+                          <label for="config-timeline-title-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">事件标题 (Title) *</label>
+                          <input id="config-timeline-title-{idx}"
                             type="text"
                             bind:value={item.title}
                             placeholder="如 Architecture Upgrade"
@@ -6004,8 +5754,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">发生时间 (Date) *</label>
-                          <input
+                          <label for="config-timeline-date-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">发生时间 (Date) *</label>
+                          <input id="config-timeline-date-{idx}"
                             type="text"
                             bind:value={item.date}
                             placeholder="如 2026.08 或 2025.03 – 至今"
@@ -6013,8 +5763,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">副标题/机构 (Subtitle)</label>
-                          <input
+                          <label for="config-timeline-subtitle-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">副标题/机构 (Subtitle)</label>
+                          <input id="config-timeline-subtitle-{idx}"
                             type="text"
                             bind:value={item.subtitle}
                             placeholder="如 Technology Lab 或 开源项目"
@@ -6022,8 +5772,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">地点/坐标 (Location)</label>
-                          <input
+                          <label for="config-timeline-location-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">地点/坐标 (Location)</label>
+                          <input id="config-timeline-location-{idx}"
                             type="text"
                             bind:value={item.location}
                             placeholder="如 Tokyo, Japan"
@@ -6034,8 +5784,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">事件分类 (Category)</label>
-                          <input
+                          <label for="config-timeline-category-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">事件分类 (Category)</label>
+                          <input id="config-timeline-category-{idx}"
                             type="text"
                             list="timeline-category-list"
                             bind:value={item.category}
@@ -6062,8 +5812,8 @@
                           {/if}
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
-                          <input
+                          <label for="config-timeline-icon-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">图标 (Iconify)</label>
+                          <input id="config-timeline-icon-{idx}"
                             type="text"
                             bind:value={item.icon}
                             placeholder="material-symbols:rocket-launch-rounded"
@@ -6071,8 +5821,8 @@
                           />
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技术或标签 (Tags，以英文逗号分隔)</label>
-                          <input
+                          <label for="config-timeline-tags-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">技术或标签 (Tags，以英文逗号分隔)</label>
+                          <input id="config-timeline-tags-{idx}"
                             type="text"
                             value={Array.isArray(item.tags) ? item.tags.join(", ") : (item.tags || "")}
                             oninput={(e) => {
@@ -6089,8 +5839,8 @@
 
                       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">详细描述 (Description)</label>
-                          <textarea
+                          <label for="config-timeline-description-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">详细描述 (Description)</label>
+                          <textarea id="config-timeline-description-{idx}"
                             bind:value={item.description}
                             rows="3"
                             placeholder="记录该事件节点的详细内容、心得感悟与历程背景..."
@@ -6098,8 +5848,8 @@
                           ></textarea>
                         </div>
                         <div>
-                          <label class="text-[10px] text-[var(--on-surface-variant)] block font-medium">成就有利点/核心亮点 (Highlights，每行一条)</label>
-                          <textarea
+                          <label for="config-timeline-highlights-{idx}" class="text-[10px] text-[var(--on-surface-variant)] block font-medium">成就有利点/核心亮点 (Highlights，每行一条)</label>
+                          <textarea id="config-timeline-highlights-{idx}"
                             value={Array.isArray(item.highlights) ? item.highlights.join("\n") : (item.highlights || "")}
                             oninput={(e) => {
                               item.highlights = (e.target as HTMLTextAreaElement).value
@@ -6148,7 +5898,8 @@
           </div>
 
         {:else if currentTab === "comments"}
-          <DiscussionModeration />
+          <DiscussionModeration lang={adminLang} initial={commentStart} onpending={updateWaitingComments}
+            bind:drafts={replyDrafts} bind:sending={commentSending} />
         {:else if currentTab === "media"}
           <!-- Media Library Panel -->
           <section class="media-panel" aria-label="媒体库">
@@ -6281,6 +6032,11 @@
                 </button>
               </div>
 
+              <select aria-label={at.library.order} bind:value={mediaOrder} onchange={() => mediaVisibleCount = 100}
+                class="rounded-xl px-3 py-2 bg-[var(--surface-container)] text-xs">
+                <option value="recent">{at.library.recent}</option><option value="oldest">{at.library.oldest}</option>
+                <option value="largest">{at.library.largest}</option><option value="name">{at.library.name}</option>
+              </select>
               <!-- Search -->
               <div class="relative w-full sm:w-64">
                 <input
@@ -6296,7 +6052,7 @@
 
           <!-- Media Files Grid -->
           <p class="mb-4 text-xs text-[var(--on-surface-variant)]" aria-live="polite">
-            {!mediaStorage ? "请选择要查看的存储桶。" : mediaLoading ? "正在读取云端文件，列表将持续更新…" : mediaLoadError ? `列表未完整加载，${mediaLoadError}。请点击刷新重试。` : "云端文件已全部读取，新上传的文件排在前面。外站链接和内置预设不会自动上传到存储桶。"}
+            {!mediaStorage ? "请选择要查看的存储桶。" : mediaLoading ? "正在读取云端文件，列表将持续更新…" : mediaLoadError ? `列表未完整加载，${mediaLoadError}。请点击刷新重试。` : "云端文件已全部读取。外站链接和内置预设不会自动上传到存储桶。"}
           </p>
           {#if filteredMediaFiles.length > 0}
             <div class="grid media-grid gap-4">
@@ -7686,217 +7442,34 @@ sequenceDiagram
     </div>
   {/if}
 
-  <!-- Post Editor Modal -->
   {#if postModalOpen}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
-      role="dialog" aria-labelledby="post-editor-title" data-content-editor="post"
-    >
-      <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-6xl max-h-[96vh] flex flex-col shadow-2xl">
-        <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <h2 id="post-editor-title" class="text-xl font-bold">{editingPost ? "编辑博文" : "撰写新文章"}</h2>
-          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-          </button>
-        </div>
-
-        <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label for="post-title" class="text-xs font-semibold block mb-1">文章标题 *</label>
-              <input id="post-title" type="text" bind:value={postForm.title} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
-            </div>
-            <div>
-              <label for="post-slug" class="text-xs font-semibold block mb-1">固定链接别名 Slug (如 hello-shirine)</label>
-              <input id="post-slug" type="text" bind:value={postForm.slug} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
-            </div>
-          </div>
-          <div>
-            <label for="post-description" class="text-xs font-semibold block mb-1">文章摘要（选填）</label>
-            <textarea id="post-description" bind:value={postForm.description} rows="2"
-              placeholder="用于列表和搜索。留空时，公开文章会自动摘录正文，含登录可见段落的文章除外。"
-              class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none focus:border-primary"></textarea>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <div class="flex items-center justify-between mb-1">
-                <label class="text-xs font-semibold">分类 Category</label>
-                {#if existingCategories.length > 0}
-                  <select
-                    class="text-[11px] px-2 py-0.5 rounded-lg border border-[var(--outline-variant)]/30 bg-[var(--surface-container)] text-[var(--on-surface-variant)] outline-none"
-                    onchange={(e) => {
-                      const val = (e.target as HTMLSelectElement).value;
-                      if (val) postForm.category = val;
-                    }}
-                  >
-                    <option value="">已有分类...</option>
-                    {#each existingCategories as cat}
-                      <option value={cat}>{cat}</option>
-                    {/each}
-                  </select>
-                {/if}
-              </div>
-              <input type="text" bind:value={postForm.category} placeholder="输入或从右上角选择" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
-            </div>
-            <div>
-              <label class="text-xs font-semibold block mb-1">标签 (逗号分隔)</label>
-              <input type="text" bind:value={postForm.tags} placeholder="Shirine, Anime, Tech" class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
-              {#if existingTagsWithCount.length > 0}
-                <div class="flex flex-wrap gap-1 mt-1.5 max-h-16 overflow-y-auto">
-                  {#each existingTagsWithCount.slice(0, 8) as tag}
-                    <button
-                      type="button"
-                      onclick={() => {
-                        const current = postForm.tags.split(/[,，]/).map(t => t.trim()).filter(Boolean);
-                        if (!current.includes(tag.name)) {
-                          postForm.tags = current.length > 0 ? `${postForm.tags}, ${tag.name}` : tag.name;
-                        }
-                      }}
-                      class="text-[10px] px-2 py-0.5 rounded-full bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary transition-colors cursor-pointer"
-                      title="点击加入标签"
-                    >
-                      +{tag.name}
-                    </button>
-                  {/each}
-                </div>
-              {/if}
-            </div>
-          </div>
-
-          <ContentAccessFields kind="post" savedPassword={Boolean(editingPost?.requiresPassword)}
-            bind:mode={postForm.permissionType} bind:points={postForm.requiredPoints}
-            bind:extraPassword={postForm.encrypted} bind:password={postForm.password} bind:hint={postForm.passwordHint} />
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20">
-            <div class="sm:col-span-2 flex flex-wrap gap-6 pt-2">
-              <label class="flex items-center gap-2 cursor-pointer text-xs font-medium">
-                <input type="checkbox" bind:checked={postForm.pinned} class="rounded text-primary focus:ring-primary w-4 h-4" />
-                <span>📌 置顶本篇文章</span>
-              </label>
-              <label class="flex items-center gap-2 cursor-pointer text-xs font-medium">
-                <input type="checkbox" bind:checked={postForm.draft} class="rounded text-amber-500 focus:ring-amber-500 w-4 h-4" />
-                <span>📝 保存为草稿（草稿仅管理员可见）</span>
-              </label>
-              <label class="flex items-center gap-2 cursor-pointer text-xs font-medium">
-                <input type="checkbox" bind:checked={postForm.hideHomeContent} class="rounded text-primary focus:ring-primary w-4 h-4" />
-                <span>🔒 密码保护时在首页/列表页隐藏摘要简介</span>
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <label class="text-xs font-semibold block mb-1">封面图片 URL (或点击右侧按钮直接上传至存储桶)</label>
-            <div class="flex gap-2 flex-wrap min-w-0">
-              <input type="text" bind:value={postForm.image} placeholder="https://..." class="flex-1 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none min-w-0" />
-              <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
-              <label class="px-4 py-2 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 shrink-0">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                <span>上传到存储桶</span>
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleFileUpload(e, "postCover")} />
-              </label>
-            </div>
-            {#if postForm.image}
-              <div class="mt-1 flex items-center gap-2 text-xs text-[var(--on-surface-variant)]">
-                <span class="truncate">封面链接: {postForm.image}</span>
-                <button type="button" class="text-primary hover:underline shrink-0" onclick={() => copyToClipboard(postForm.image)}>复制链接</button>
-              </div>
-            {/if}
-          </div>
-
-          {#if postForm.id}
-            <DiscussionPolicy target={`post:${postForm.id}`} />
-          {:else}
-            <InitialCommentPolicy bind:value={postCommentPolicy} />
-          {/if}
-          <div>
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <label for="post-body" class="text-xs font-semibold">Markdown 正文内容 *</label>
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onclick={() => openAiAssistant("post")}
-                  class="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium flex items-center gap-1 transition-colors"
-                  title="使用 AI 智能优化、续写或生成文章大纲"
-                >
-                  <span>🤖 AI 写作助手</span>
-                </button>
-                <div class="flex items-center rounded-xl bg-[var(--surface-container)] p-0.5 text-xs font-medium border border-[var(--outline-variant)]/20">
-                  <button
-                    type="button"
-                    onclick={() => (postEditorTab = "edit")}
-                    class="px-3 py-1 rounded-lg transition-colors {postEditorTab === 'edit' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                  >
-                    编辑源码
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => (postEditorTab = "preview")}
-                    class="px-3 py-1 rounded-lg transition-colors {postEditorTab === 'preview' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                  >
-                    实时预览
-                  </button>
-                </div>
-              </div>
-            </div>
-            {#if postEditorTab === "edit"}
-              <div class="flex flex-wrap items-center gap-3 mb-2 text-xs">
-                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
-                <label class="cursor-pointer px-3 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 focus-within:ring-2">
-                  插入图片
-                  <input class="sr-only" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" onchange={event => uploadEditorImage(event, "post")} />
-                </label>
-                <button type="button" onclick={insertMemberBlock} class="px-3 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20">选中内容设为登录可见</button>
-              </div>
-              <textarea
-                id="post-body"
-                bind:this={postContentInput}
-                bind:value={postForm.content}
-                rows="28"
-                placeholder="# 欢迎来到 Shirine 博文..."
-                class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] font-mono text-sm focus:border-primary outline-none min-h-[580px] resize-y"
-              ></textarea>
-            {:else}
-              <div class="w-full p-5 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] min-h-[580px] max-h-[750px] overflow-y-auto prose dark:prose-invert max-w-none text-sm leading-relaxed">
-                {#if postForm.content}
-                  <MarkdownContent content={memberContent(postForm.content, true)} />
-                {:else}
-                  <p class="text-xs text-[var(--on-surface-variant)] italic">暂无内容，请在左侧“编辑源码”中输入 Markdown 文本</p>
-                {/if}
-              </div>
-            {/if}
-          </div>
-        </div>
-
-        <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
-          <button onclick={closeEditor} disabled={editorBusy} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">{at.cancel}</button>
-
-          <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(savePost)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : postForm.draft ? '保存草稿' : '保存并发布'}</button>
-        </div>
-      </div>
-    </div>
+    <PostStudio resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
+      bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+      busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
+      categories={existingCategories} tags={existingTagsWithCount} error={errorMsg} message={successMsg}
+      onclose={closeEditor} onsave={() => submitContent(savePost)} />
   {/if}
 
   <!-- Album Modal -->
   {#if albumModalOpen}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
-      role="dialog" aria-labelledby="album-editor-title" data-content-editor="album"
+    <dialog use:showModalDialog class="admin-modal" closedby="any"
+      oncancel={e => { e.preventDefault(); closeEditor(); }}
+      aria-labelledby="album-editor-title" data-content-editor="album"
     >
+      {#if errorMsg}<p class="modal-error" role="alert">{errorMsg}</p>{/if}
       <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
           <h2 id="album-editor-title" class="text-xl font-bold">{editingAlbum ? "编辑相册" : "新建相册"}</h2>
-          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <button type="button" data-dialog-close onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
 
         <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
           {#if albumForm.id}
-            <DiscussionPolicy target={`album:${albumForm.id}`} />
+            <DiscussionPolicy lang={adminLang} target={`album:${albumForm.id}`} />
           {:else}
-            <InitialCommentPolicy bind:value={albumCommentPolicy} />
+            <InitialCommentPolicy lang={adminLang} bind:value={albumCommentPolicy} />
           {/if}
           <div class="grid grid-cols-2 gap-4">
             <div>
@@ -7910,8 +7483,8 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">相册描述</label>
-            <input type="text" bind:value={albumForm.description} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+            <label for="config-album-form-description" class="text-xs font-semibold block mb-1">相册描述</label>
+            <input id="config-album-form-description" type="text" bind:value={albumForm.description} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
           </div>
           <div>
             <label for="album-tags" class="text-xs font-semibold block mb-1">相册标签</label>
@@ -7919,14 +7492,14 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">封面图片 URL</label>
+            <label for="config-album-form-cover" class="text-xs font-semibold block mb-1">封面图片 URL</label>
             <div class="flex gap-2 flex-wrap min-w-0">
-              <input type="text" bind:value={albumForm.cover} class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <input id="config-album-form-cover" type="text" bind:value={albumForm.cover} class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
               <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
               <label class="px-4 py-2 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 shrink-0">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                 <span>上传封面</span>
-                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleFileUpload(e, "albumCover")} />
+                <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleAlbumCoverUpload(e)} />
               </label>
             </div>
             {#if albumForm.cover}
@@ -7961,7 +7534,7 @@ sequenceDiagram
 
           <div>
             <div class="flex items-center justify-between mb-1 flex-wrap min-w-0">
-              <label class="text-xs font-semibold block">照片地址列表 (每行一张图片 URL)</label>
+              <label for="config-album-form-photos-text" class="text-xs font-semibold block">照片地址列表 (每行一张图片 URL)</label>
               <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
               <label class="px-3 py-1.5 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 transition-colors">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
@@ -7969,7 +7542,7 @@ sequenceDiagram
                 <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple class="hidden" onchange={handleAlbumPhotoUpload} />
               </label>
             </div>
-            <textarea
+            <textarea id="config-album-form-photos-text"
               bind:value={albumForm.photosText}
               rows="6"
               placeholder="https://example.com/photo1.webp&#10;https://example.com/photo2.webp"
@@ -7989,180 +7562,36 @@ sequenceDiagram
           <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(saveAlbum)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存相册'}</button>
         </div>
       </div>
-    </div>
+    </dialog>
   {/if}
 
-  <!-- Moment Edit Modal -->
   {#if momentModalOpen}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
-      role="dialog" aria-labelledby="moment-editor-title" data-content-editor="moment"
-    >
-      <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl">
-        <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <h2 id="moment-editor-title" class="text-xl font-bold">编辑动态日记</h2>
-          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-          </button>
+    <dialog use:showModalDialog data-content-editor="moment" aria-label={at.composer.editMoment}
+      oncancel={e => { e.preventDefault(); closeEditor(); }} class="moment-dialog">
+      <div inert={savingContent || signingOut}>
+        <div class="flex items-center justify-between">
+          <h2 class="text-lg font-semibold">{at.composer.editMoment}</h2>
+          <button type="button" data-dialog-close class="m3-state-layer min-w-11 min-h-11 text-xl rounded-full" aria-label={at.cancel} disabled={editorBusy} onclick={closeEditor}>×</button>
         </div>
-
-        <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
-          {#if editingMoment?.id}<DiscussionPolicy target={`moment:${editingMoment.id}`} />{/if}
-          <div>
-            <div class="flex items-center justify-between mb-1">
-              <label class="text-xs font-semibold">动态正文内容 *</label>
-              <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  onclick={() => openAiAssistant("moment")}
-                  class="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium flex items-center gap-1 transition-colors"
-                  title="使用 AI 智能优化或续写动态"
-                >
-                  <span>🤖 AI 写作助手</span>
-                </button>
-                <div class="flex items-center rounded-xl bg-[var(--surface-container)] p-0.5 text-xs font-medium border border-[var(--outline-variant)]/20">
-                  <button
-                    type="button"
-                    onclick={() => (editMomentEditorTab = "edit")}
-                    class="px-3 py-1 rounded-lg transition-colors {editMomentEditorTab === 'edit' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                  >
-                    编辑源码
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => (editMomentEditorTab = "preview")}
-                    class="px-3 py-1 rounded-lg transition-colors {editMomentEditorTab === 'preview' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                  >
-                    实时预览
-                  </button>
-                </div>
-              </div>
-            </div>
-            {#if editMomentEditorTab === "edit"}
-              <textarea
-                bind:value={editMomentForm.content}
-                rows="12"
-                class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none min-h-[280px] resize-y"
-              ></textarea>
-            {:else}
-              <div class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] min-h-[280px] max-h-[450px] overflow-y-auto prose dark:prose-invert max-w-none text-sm leading-relaxed">
-                {#if editMomentForm.content}
-                  <MarkdownContent content={editMomentForm.content} />
-                {:else}
-                  <p class="text-xs text-[var(--on-surface-variant)] italic">暂无内容，请在左侧“编辑源码”中输入 Markdown 文本</p>
-                {/if}
-              </div>
-            {/if}
-          </div>
-
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="text-xs font-semibold block mb-1">心情状态 (Emoji 或文字)</label>
-              <input
-                type="text"
-                bind:value={editMomentForm.mood}
-                placeholder="✨"
-                class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
-              />
-            </div>
-            <div>
-              <label class="text-xs font-semibold block mb-1">发布地点</label>
-              <input
-                type="text"
-                bind:value={editMomentForm.location}
-                placeholder="城市 / 坐标"
-                class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div class="flex items-center justify-between mb-2 gap-2 flex-wrap">
-              <label class="text-xs font-semibold">附带图片列表 ({editMomentForm.photos.length} 张)</label>
-              <div class="flex items-center gap-2 flex-wrap min-w-0">
-                <div class="flex items-center gap-1">
-                  <input
-                    type="text"
-                    bind:value={editMomentImageUrlInput}
-                    placeholder="输入图片 URL..."
-                    class="w-36 px-2.5 py-1 text-xs rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] outline-none"
-                    onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addEditMomentPhotoUrl(); } }}
-                  />
-                  <button
-                    type="button"
-                    onclick={addEditMomentPhotoUrl}
-                    class="text-xs px-2 py-1 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-[var(--on-surface)]"
-                  >
-                    添加
-                  </button>
-                </div>
-                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
-                <label class="text-xs px-3 py-1.5 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5">
-                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                  <span>上传新图片</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleFileUpload(e, "editMomentPhoto")} />
-                </label>
-              </div>
-            </div>
-            {#if editMomentForm.photos.length > 0}
-              <div class="grid grid-cols-3 gap-2">
-                {#each editMomentForm.photos as photo, idx}
-                  <div class="relative group rounded-xl overflow-hidden border border-[var(--outline-variant)]/20">
-                    <img src={photo} alt="" class="w-full h-20 object-cover" />
-                    <button
-                      type="button"
-                      onclick={() => removeEditMomentPhoto(idx)}
-                      class="absolute top-1 right-1 p-1 rounded-full bg-black/60 text-white hover:bg-error transition-colors"
-                      title="移除图片"
-                    >
-                      <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                    </button>
-                  </div>
-                {/each}
-              </div>
-              <div class="mt-2 space-y-1 max-h-32 overflow-y-auto pr-1">
-                {#each editMomentForm.photos as photo, idx}
-                  <div class="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[var(--surface-container)] text-xs">
-                    <span class="truncate font-mono text-[11px] flex-1 text-[var(--on-surface-variant)]">{photo}</span>
-                    <button type="button" class="text-primary hover:underline text-[11px] shrink-0 font-medium" onclick={() => copyToClipboard(photo)}>复制链接</button>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-          </div>
-
-          <div class="flex items-center gap-6 pt-2">
-            <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold">
-              <input type="checkbox" bind:checked={editMomentForm.pinned} class="w-4 h-4 text-primary rounded" />
-              <span>置顶此动态</span>
-            </label>
-            <label class="flex items-center gap-2 cursor-pointer text-xs font-semibold">
-              <input type="checkbox" bind:checked={editMomentForm.draft} class="w-4 h-4 text-primary rounded" />
-              <span>存为草稿 (仅管理员可见)</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-end gap-3">
-          <button onclick={closeEditor} disabled={editorBusy} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">{at.cancel}</button>
-          <button disabled={editorBusy} aria-busy={savingContent} onclick={() => submitContent(saveMomentEdit)} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">{pendingUploads ? '上传中…' : savingContent ? '保存中…' : '保存修改'}</button>
-        </div>
+        {#if errorMsg}<p role="alert" class="text-error">{errorMsg}</p>{/if}
+        <MomentComposer resume={resumeSlot === "moment-" + editMomentForm.id} bind:this={editComposer} bind:form={editMomentForm}
+          lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+              busy={editorBusy} saving={savingContent} avatar={authStore.user?.avatar || ""} name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onclose={closeEditor} onsave={() => submitContent(() => saveMoment(editMomentForm))} />
       </div>
-    </div>
+    </dialog>
   {/if}
 
   <!-- Page Edit/Create Modal -->
   {#if pageModalOpen}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) closeEditor(); }}
-      role="dialog" aria-labelledby="page-editor-title" data-content-editor="page"
+    <dialog use:showModalDialog class="admin-modal" closedby="any"
+      oncancel={e => { e.preventDefault(); closeEditor(); }}
+      aria-labelledby="page-editor-title" data-content-editor="page"
     >
+      {#if errorMsg}<p class="modal-error" role="alert">{errorMsg}</p>{/if}
       <div inert={savingContent || signingOut} class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
           <h2 id="page-editor-title" class="text-xl font-bold">{editingPage ? "编辑独立页面" : "新建独立页面"}</h2>
-          <button onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <button type="button" data-dialog-close onclick={closeEditor} disabled={editorBusy} aria-label={at.cancel} class="inline-flex min-w-11 min-h-11 items-center justify-center p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -8182,7 +7611,7 @@ sequenceDiagram
           <!-- Iconify Picker Section -->
           <div class="p-3.5 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 space-y-2.5">
             <div class="flex items-center justify-between">
-              <label class="text-xs font-bold text-primary flex items-center gap-1.5">
+              <label for="config-page-form-icon" class="text-xs font-bold text-primary flex items-center gap-1.5">
                 <span>🎨 页面导航图标 (Iconify)</span>
                 {#if pageForm.icon}
                   <span class="px-2 py-0.5 rounded-md bg-primary/10 text-primary font-mono text-[11px] font-semibold">{pageForm.icon}</span>
@@ -8200,7 +7629,7 @@ sequenceDiagram
             </div>
 
             <div class="flex items-center gap-2">
-              <input
+              <input id="config-page-form-icon"
                 type="text"
                 bind:value={pageForm.icon}
                 placeholder="例如: material-symbols:article-outline-rounded"
@@ -8235,8 +7664,8 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">发布状态</label>
-            <select bind:value={pageForm.status} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none">
+            <label for="config-page-form-status" class="text-xs font-semibold block mb-1">发布状态</label>
+            <select id="config-page-form-status" bind:value={pageForm.status} class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none">
               <option value="published">立即发布 (published)</option>
               <option value="draft">保存为草稿 (draft)</option>
             </select>
@@ -8244,47 +7673,12 @@ sequenceDiagram
 
           <div>
             <div class="flex items-center justify-between mb-2">
-              <label class="text-xs font-semibold">Markdown 内容与实时预览</label>
-              <div class="flex items-center gap-1 bg-[var(--surface-container)] p-0.5 rounded-lg border border-[var(--outline-variant)]/20">
-                <button
-                  type="button"
-                  onclick={() => (pageEditorTab = "edit")}
-                  class="px-3 py-1 rounded-md text-xs font-medium transition-all {pageEditorTab === 'edit' ? 'bg-primary text-on-primary shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                >
-                  ✏️ 编辑正文
-                </button>
-                <button
-                  type="button"
-                  onclick={() => (pageEditorTab = "preview")}
-                  class="px-3 py-1 rounded-md text-xs font-medium transition-all {pageEditorTab === 'preview' ? 'bg-primary text-on-primary shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
-                >
-                  👁️ 实时预览
-                </button>
-              </div>
+              <span class="text-xs font-semibold">{at.writing.body}</span>
             </div>
-
-            {#if pageEditorTab === "edit"}
-              <div class="flex flex-wrap items-center gap-3 mb-2 text-xs">
-                <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
-                <label class="cursor-pointer px-3 py-2 rounded-xl bg-primary/10 text-primary hover:bg-primary/20 focus-within:ring-2">
-                  插入图片
-                  <input class="sr-only" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" onchange={event => uploadEditorImage(event, "page")} />
-                </label>
-              </div>
-              <textarea aria-label="页面正文"
-                bind:this={pageContentInput}
-                bind:value={pageForm.content}
-                rows="14"
-                placeholder="在此输入页面正文 Markdown 内容..."
-                class="w-full p-4 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] font-mono text-sm focus:border-primary outline-none"
-              ></textarea>
-            {:else}
-              <div class="min-h-[300px] max-h-[480px] overflow-y-auto p-5 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-lowest)]">
-                <div class="prose dark:prose-invert max-w-none text-sm leading-relaxed">
-                  <MarkdownContent content={pageForm.content || "*（暂无内容，请在「编辑正文」中输入 Markdown 文本）*"} />
-                </div>
-              </div>
-            {/if}
+            <WritingEditor lang={adminLang} surface="page" id="page-body" title={pageForm.title}
+              privatePost={pageForm.status === "draft"}
+              bind:content={pageForm.content} bind:mediaStorage={mediaStorage} {changeMediaStorage}
+              upload={uploadWritingFiles} busy={editorBusy}/>
           </div>
         </div>
 
@@ -8307,24 +7701,24 @@ sequenceDiagram
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   {/if}
 
   <!-- Adjust Points Modal -->
   {#if userPointsModalOpen && targetUser}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) userPointsModalOpen = false; }}
-      role="dialog"
+    <dialog use:showModalDialog class="admin-modal" closedby="any"
+      oncancel={e => { e.preventDefault(); userPointsModalOpen = false; }}
+      aria-label="调整用户积分"
     >
+      {#if errorMsg}<p class="modal-error" role="alert">{errorMsg}</p>{/if}
       <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-sm shadow-2xl">
         <h3 class="text-lg font-bold mb-1">调整用户积分</h3>
         <p class="text-xs text-[var(--on-surface-variant)] mb-4">
           目标用户：<strong class="text-[var(--on-surface)]">{targetUser.username}</strong>（当前积分：{targetUser.points}）
         </p>
         <div class="mb-4">
-          <label class="text-xs font-semibold block mb-1">积分增减额度（正数为增加，负数为扣除）</label>
-          <input
+          <label for="config-adjust-points-delta" class="text-xs font-semibold block mb-1">积分增减额度（正数为增加，负数为扣除）</label>
+          <input id="config-adjust-points-delta"
             type="number"
             bind:value={adjustPointsDelta}
             placeholder="例如: 50 或 -20"
@@ -8336,28 +7730,28 @@ sequenceDiagram
           <button onclick={saveAdjustPoints} class="px-5 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold">确认调整</button>
         </div>
       </div>
-    </div>
+    </dialog>
   {/if}
 
   <!-- Friend Modal -->
   {#if friendModalOpen}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) friendModalOpen = false; }}
-      role="dialog"
+    <dialog use:showModalDialog class="admin-modal" closedby="any"
+      oncancel={e => { e.preventDefault(); friendModalOpen = false; }}
+      aria-label={editingFriend ? "编辑友链" : "添加友链"}
     >
+      {#if errorMsg}<p class="modal-error" role="alert">{errorMsg}</p>{/if}
       <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-md shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
           <h2 class="text-xl font-bold">{editingFriend ? "编辑友链" : "添加友链"}</h2>
-          <button onclick={() => (friendModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <button type="button" aria-label={at.cancel} data-dialog-close onclick={() => (friendModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
 
         <div class="py-4 space-y-4">
           <div>
-            <label class="text-xs font-semibold block mb-1">站点名称 *</label>
-            <input
+            <label for="config-friend-form-name" class="text-xs font-semibold block mb-1">站点名称 *</label>
+            <input id="config-friend-form-name"
               type="text"
               bind:value={friendForm.name}
               placeholder="例如：Shirine"
@@ -8366,8 +7760,8 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">站点网址 (URL) *</label>
-            <input
+            <label for="config-friend-form-url" class="text-xs font-semibold block mb-1">站点网址 (URL) *</label>
+            <input id="config-friend-form-url"
               type="text"
               bind:value={friendForm.url}
               placeholder="https://example.com"
@@ -8376,8 +7770,8 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">站点图标 / 头像 URL *</label>
-            <input
+            <label for="config-friend-form-avatar" class="text-xs font-semibold block mb-1">站点图标 / 头像 URL *</label>
+            <input id="config-friend-form-avatar"
               type="text"
               bind:value={friendForm.avatar}
               placeholder="https://example.com/avatar.png"
@@ -8386,8 +7780,8 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">站点简介描述</label>
-            <textarea
+            <label for="config-friend-form-desc" class="text-xs font-semibold block mb-1">站点简介描述</label>
+            <textarea id="config-friend-form-desc"
               bind:value={friendForm.desc}
               rows="2"
               placeholder="一句简短的站点描述..."
@@ -8396,8 +7790,8 @@ sequenceDiagram
           </div>
 
           <div>
-            <label class="text-xs font-semibold block mb-1">审核状态</label>
-            <select
+            <label for="config-friend-form-status" class="text-xs font-semibold block mb-1">审核状态</label>
+            <select id="config-friend-form-status"
               bind:value={friendForm.status}
               class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
             >
@@ -8412,23 +7806,23 @@ sequenceDiagram
           <button onclick={saveFriend} class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105">保存友链</button>
         </div>
       </div>
-    </div>
+    </dialog>
   {/if}
 
   <!-- Tag Manager Modal -->
   {#if tagManagerModalOpen}
-    <div
-      class="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) tagManagerModalOpen = false; }}
-      role="dialog"
+    <dialog use:showModalDialog class="admin-modal" closedby="any"
+      oncancel={e => { e.preventDefault(); tagManagerModalOpen = false; }}
+      aria-label="全站标签管理"
     >
+      {#if errorMsg}<p class="modal-error" role="alert">{errorMsg}</p>{/if}
       <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl">
         <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
           <div>
             <h2 class="text-xl font-bold">全站标签管理</h2>
             <p class="text-xs text-[var(--on-surface-variant)] mt-0.5">创建、重命名或删除标签（重命名与删除会自动同步更新所有关联文章）</p>
           </div>
-          <button onclick={() => (tagManagerModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+          <button type="button" aria-label={at.cancel} data-dialog-close onclick={() => (tagManagerModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
             <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>
         </div>
@@ -8512,208 +7906,63 @@ sequenceDiagram
           <button onclick={() => (tagManagerModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">关闭</button>
         </div>
       </div>
-    </div>
+    </dialog>
   {/if}
 
-  <!-- AI Assistant Modal -->
-  {#if aiModalOpen}
-    <div
-      class="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onclick={(e) => { if (e.target === e.currentTarget) aiModalOpen = false; }}
-      role="dialog"
-    >
-      <div class="bg-white dark:bg-zinc-900 bg-[var(--surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl">
-        <!-- Header -->
-        <div class="flex items-center justify-between pb-4 border-b border-[var(--outline-variant)]/20">
-          <div class="flex items-center gap-2.5">
-            <span class="w-9 h-9 rounded-2xl bg-primary/10 text-primary flex items-center justify-center text-lg font-bold">🤖</span>
-            <div>
-              <h2 class="text-lg font-bold">AI 智能写作助手</h2>
-              <p class="text-xs text-[var(--on-surface-variant)]">
-                当前协助：<strong class="text-primary">{aiTarget === "post" ? "博文撰写" : "动态日记"}</strong> · 模型：<code class="px-1.5 py-0.5 rounded bg-[var(--surface-container)] font-mono text-[11px]">{systemConfigState.aiModel}</code>
-              </p>
-            </div>
-          </div>
-          <button onclick={() => (aiModalOpen = false)} class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-          </button>
-        </div>
-
-        <!-- Body -->
-        <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-1">
-          <!-- Quick Prompt Chips -->
-          <div>
-            <label class="text-xs font-semibold text-[var(--on-surface)] block mb-1.5">快捷写作指令预设 (点击即可快速填入并生成)：</label>
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onclick={() => executeAiGeneration("请根据上方上下文内容继续往下续写，行文保持同一语调与深度，逻辑自然递进。")}
-                disabled={aiGenerating}
-                class="px-2.5 py-1 rounded-lg bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                ✨ 续写文章 / 下文展开
-              </button>
-              <button
-                type="button"
-                onclick={() => executeAiGeneration("请对已有内容进行润色优化，修饰措辞与语句通顺度，提升文字美感并修正错别字，保持原意。")}
-                disabled={aiGenerating}
-                class="px-2.5 py-1 rounded-lg bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                🎨 文笔润色 / 语句通顺
-              </button>
-              <button
-                type="button"
-                onclick={() => executeAiGeneration("请根据当前内容生成 150 字以内的精炼摘要与核心看点提要。")}
-                disabled={aiGenerating}
-                class="px-2.5 py-1 rounded-lg bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                📋 提炼摘要 / 核心看点
-              </button>
-              <button
-                type="button"
-                onclick={() => executeAiGeneration("请围绕当前主题为我设计一份详尽清晰的 Markdown 结构大纲（包含多级标题与小结）。")}
-                disabled={aiGenerating}
-                class="px-2.5 py-1 rounded-lg bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                📐 生成文章大纲结构
-              </button>
-              <button
-                type="button"
-                onclick={() => executeAiGeneration("请将以上正文流畅地翻译为地道优美的英文。")}
-                disabled={aiGenerating}
-                class="px-2.5 py-1 rounded-lg bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                🌐 翻译为地道英文
-              </button>
-              <button
-                type="button"
-                onclick={() => executeAiGeneration("请为当前文字优化 Markdown 排版格式，合理添加重点加粗、引用与分段。")}
-                disabled={aiGenerating}
-                class="px-2.5 py-1 rounded-lg bg-[var(--surface-container-high)] text-[var(--on-surface-variant)] hover:bg-primary/20 hover:text-primary text-xs font-medium transition-colors cursor-pointer"
-              >
-                💡 优化排版与格式
-              </button>
-            </div>
-          </div>
-
-          <!-- Instruction Textarea -->
-          <div>
-            <label class="text-xs font-semibold text-[var(--on-surface)] block mb-1">自定义指令要求</label>
-            <textarea
-              bind:value={aiInstruction}
-              rows="3"
-              placeholder="输入给 AI 的具体要求，例如：'以幽默风趣的技术博主口吻为本段写一个生动的开场白'..."
-              class="w-full p-3 rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none focus:border-primary resize-none"
-            ></textarea>
-          </div>
-
-          <div class="flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
-              {#if aiAvailableModels.length > 0}
-                <label class="text-[11px] text-[var(--on-surface-variant)]">模型：</label>
-                <select
-                  bind:value={systemConfigState.aiModel}
-                  class="px-2.5 py-1 rounded-lg border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-xs outline-none font-mono"
-                >
-                  {#each aiAvailableModels as mod}
-                    <option value={mod}>{mod}</option>
-                  {/each}
-                </select>
-              {:else}
-                <button
-                  type="button"
-                  onclick={fetchAiModels}
-                  disabled={aiFetchingModels}
-                  class="text-[11px] text-primary hover:underline flex items-center gap-1"
-                >
-                  <span>{aiFetchingModels ? "正在获取模型..." : "🔄 刷新可用模型列表"}</span>
-                </button>
-              {/if}
-            </div>
-
-            <button
-              type="button"
-              onclick={() => executeAiGeneration()}
-              disabled={aiGenerating}
-              class="px-5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 transition-all flex items-center gap-1.5 disabled:opacity-50"
-            >
-              {#if aiGenerating}
-                <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-                <span>AI 正在思考生成中...</span>
-              {:else}
-                <span>🚀 开始生成</span>
-              {/if}
-            </button>
-          </div>
-
-          <!-- Result Area -->
-          {#if aiThinking}
-            <details class="p-3.5 rounded-2xl bg-[var(--surface-container)] border border-[var(--outline-variant)]/30 text-xs text-[var(--on-surface-variant)] space-y-1.5" open>
-              <summary class="font-bold cursor-pointer text-primary flex items-center gap-1.5 select-none">
-                <span>🧠 深度思考推理过程 (Reasoning Process)</span>
-              </summary>
-              <div class="mt-2 text-xs leading-relaxed whitespace-pre-wrap font-mono max-h-40 overflow-y-auto">
-                {aiThinking}
-              </div>
-            </details>
-          {/if}
-
-          {#if aiGenerating && !aiResult}
-            <div class="p-6 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 text-center space-y-2 animate-pulse">
-              <span class="text-2xl">✨</span>
-              <p class="text-xs text-[var(--on-surface-variant)]">AI 正在根据您的上下文与指令进行创作，请稍候...</p>
-            </div>
-          {:else if aiResult}
-            <div class="space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-[var(--on-surface)]">
-                  生成结果预览 (Markdown)
-                  {#if aiGenerating}
-                    <span class="text-primary animate-pulse ml-1">● 正在生成中...</span>
-                  {/if}
-                </span>
-                <div class="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onclick={() => copyToClipboard(aiResult)}
-                    class="px-2.5 py-1 rounded-lg border border-[var(--outline-variant)]/30 hover:bg-[var(--surface-container)] text-xs text-[var(--on-surface-variant)] transition-colors"
-                  >
-                    📋 复制内容
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => { aiResult = ""; aiThinking = ""; }}
-                    class="px-2 py-1 rounded-lg hover:bg-error/10 text-error text-xs transition-colors"
-                  >
-                    清空
-                  </button>
-                </div>
-              </div>
-              <div class="w-full p-4 rounded-2xl border border-primary/30 bg-[var(--surface-container-low)] max-h-[260px] overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap font-mono">
-                {aiResult}
-              </div>
-            </div>
-          {/if}
-        </div>
-
-        <!-- Footer -->
-        <div class="pt-4 border-t border-[var(--outline-variant)]/20 flex items-center justify-between gap-3">
-          <button onclick={() => (aiModalOpen = false)} class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-medium hover:bg-[var(--surface-container)]">关闭</button>
-          {#if aiResult}
-            <button
-              onclick={insertAiResultToEditor}
-              class="px-6 py-2 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 active:scale-98 transition-all flex items-center gap-1.5"
-            >
-              <span>📥 追加插入到当前编辑器正文</span>
-            </button>
-          {/if}
-        </div>
-      </div>
-    </div>
-  {/if}
 </div>
 
 <style>
+  .review-count {
+    margin-inline-start: auto;
+    padding-inline: .35rem;
+    min-width: 1.25rem;
+    line-height: 1.25rem;
+    font-size: .75rem;
+    font-weight: 650;
+    text-align: center;
+    border-radius: 1rem;
+    background: var(--error-container);
+    color: var(--on-error-container);
+  }
+  .content-filter {
+    max-width: 100%;
+    min-height: 42px;
+    padding: .55rem .8rem;
+    border-radius: .8rem;
+    background: var(--surface-container);
+    color: var(--on-surface);
+    font-size: .85rem;
+  }
+  button.content-filter { color: var(--primary); }
+  .admin-modal {
+    width: min(94vw, 42rem);
+    padding: 0;
+    border: 0;
+    margin: auto;
+    border-radius: 1.5rem;
+    max-height: 94dvh;
+    max-width: none;
+    background: var(--surface);
+    color: var(--on-surface);
+    overscroll-behavior: contain;
+  }
+  .admin-modal[data-content-editor="page"] { width: min(96vw, 64rem); }
+  .admin-modal[data-content-editor="page"] > div { max-width: none; }
+  .admin-modal:has(> .max-w-sm) { width: min(94vw, 24rem); }
+  .admin-modal:has(> .max-w-md) { width: min(94vw, 28rem); }
+  .admin-modal:has(> .max-w-lg) { width: min(94vw, 32rem); }
+  .admin-modal::backdrop { background: rgb(0 0 0 / .4); }
+  .modal-error { position: sticky; top: 0; z-index: 2; padding: .8rem 1rem; background: var(--error-container); color: var(--on-error-container); }
+  @media (max-width: 660px) {
+    .admin-modal > div { padding: 1rem; }
+    .admin-modal :is(input:not([type="checkbox"],[type="file"]),textarea,select) { font-size: 16px; min-height: 44px; }
+  }
+  .moment-dialog {
+    width: min(94vw, 54rem); max-height: 93dvh; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--surface); color: var(--on-surface); padding: clamp(.8rem, 3vw, 1.5rem);
+    margin: auto; border-radius: 1.6rem;
+  }
+  .moment-dialog::backdrop { background: rgb(0 0 0 / .4); }
   .admin-access {
     padding-bottom: max(clamp(.75rem, 3vw, 1.5rem), env(safe-area-inset-bottom));
     scroll-padding-block: 1rem;
@@ -8767,6 +8016,10 @@ sequenceDiagram
     .media-panel button[title="自定义显示名字"] { display: grid; place-items: center; }
   }
   @media (max-width: 767px) {
+    .admin-navigation { padding: .45rem .75rem; scroll-padding-inline: .75rem; }
+    .admin-navigation > button { flex: 0 0 auto; gap: .4rem; padding-inline: .85rem; }
+    .admin-toast { top: auto; bottom: max(.8rem, env(safe-area-inset-bottom)); left: .75rem; right: auto; max-width: calc(100% - 1.5rem); }
+    [data-admin-scroll]:not(.admin-access) { scroll-padding-block: 1rem 9rem; }
     .admin-record-table td:first-child span:not(.break-all) {
       flex-shrink: 0;
     }

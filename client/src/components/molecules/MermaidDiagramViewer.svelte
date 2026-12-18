@@ -149,7 +149,6 @@ $effect(() => {
 			data-mermaid-fullscreen-viewport
 			role="region"
 			aria-label={labels.fullscreenDiagram}
-			tabindex="0"
 			bind:this={fullscreenViewport}
 		></div>
 		<div class="mermaid-viewer__fullscreen-toolbar">

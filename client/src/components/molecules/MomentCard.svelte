@@ -13,6 +13,15 @@ import { i18n } from "@i18n/translation";
 import type { MomentItem } from "@utils/content-utils";
 import { formatDateToYYYYMMDDHHmm } from "@utils/date-utils";
 import { reveal } from "@utils/motion";
+import { enhancePreview } from "@utils/formula-runtime";
+import { tick } from "svelte";
+import { showSnackbar } from "@utils/snackbar";
+
+function enhanceContent(node: HTMLElement, _html: string) {
+	const update = () => { void tick().then(() => enhancePreview(node)); };
+	update();
+	return { update };
+}
 
 export type MomentAuthor = {
 	name: string;
@@ -38,6 +47,25 @@ let {
 
 const publishedAt = $derived(new Date(moment.published));
 const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
+
+async function shareMoment() {
+	const url = new URL(location.pathname, location.origin);
+	url.hash = "moment-" + encodeURIComponent(moment.id);
+	if (navigator.share) {
+		try {
+			await navigator.share({ title: author.name, url: url.href });
+			return;
+		} catch (err) {
+			if (err instanceof Error && err.name === "AbortError") return;
+		}
+	}
+	try {
+		await navigator.clipboard.writeText(url.href);
+		showSnackbar(i18n(I18nKey.copySuccess));
+	} catch {
+		window.prompt(i18n(I18nKey.copyLink), url.href);
+	}
+}
 </script>
 
 <article class="moment-card {className}" id="moment-{moment.id}" use:reveal={{ delay }}>
@@ -79,8 +107,8 @@ const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
 	</header>
 
 	{#if moment.html.trim()}
-		<div class="moment-card__content custom-md">
-			<!-- 正文为构建期渲染产物（站点 markdown 插件链），非用户输入 -->
+		<div class="moment-card__content custom-md" use:enhanceContent={moment.html}>
+			<!-- 数据库动态在服务端完成 Markdown 渲染与 HTML 清理。 -->
 			{@html moment.html}
 		</div>
 	{/if}
@@ -89,7 +117,6 @@ const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
 		<MomentGallery images={moment.images} />
 	{/if}
 
-	{#if moment.location || moment.tags.length > 0}
 		<footer class="moment-card__footer">
 			{#if moment.location}
 				<span class="moment-card__location">
@@ -104,8 +131,12 @@ const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
 					{/each}
 				</div>
 			{/if}
+			<button type="button" class="moment-card__share m3-state-layer"
+				title={i18n(I18nKey.sharePageLink)} aria-label={i18n(I18nKey.sharePageLink)}
+				onclick={shareMoment}>
+				<Icon icon="material-symbols:share-outline-rounded" width="18" />
+			</button>
 		</footer>
-	{/if}
 </article>
 
 <style lang="stylus">
@@ -119,6 +150,7 @@ const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
 	padding: 1rem 1.25rem
 	border-radius: var(--shape-corner-l)
 	background: var(--card-bg)
+	scroll-margin-top: 6rem
 	border: 1px solid var(--outline-variant)
 	color: var(--on-surface)
 
@@ -203,6 +235,20 @@ const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
 		> :global(svg)
 			width: 1rem
 			height: 1rem
+
+	&__share
+		display: inline-flex
+		align-items: center
+		justify-content: center
+		margin-inline-start: auto
+		width: 2.5rem
+		height: 2.5rem
+		border-radius: var(--shape-corner-full)
+		color: var(--on-surface-variant)
+		cursor: pointer
+		&:hover, &:focus-visible
+			color: var(--primary)
+			background: var(--surface-container)
 
 	&__tags
 		display: flex

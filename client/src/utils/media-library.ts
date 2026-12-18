@@ -1,3 +1,5 @@
+import { MEDIA_LINKS } from "../../../shared/media-references";
+
 export interface MediaFile {
   key: string;
   size: number;
@@ -15,12 +17,47 @@ export interface PresetFile extends MediaFile {
   fingerprint: string;
 }
 
+export type MediaOrder = "recent" | "oldest" | "name" | "largest";
+
+export function orderMedia(files: MediaFile[], order: MediaOrder, label = (f: MediaFile) => f.originalName || f.key) {
+  return [...files].sort((a, b) => {
+    const time = (Date.parse(b.uploaded) || 0) - (Date.parse(a.uploaded) || 0);
+    const diff = order === "name" ? label(a).localeCompare(label(b), undefined, { numeric: true }) :
+      order === "largest" ? b.size - a.size : order === "oldest" ? -time : time;
+    return diff || a.key.localeCompare(b.key);
+  });
+}
+
+export function imageAddress(input: string) {
+  const url = input.trim();
+  if (!/^(?:https:\/\/|\/(?!\/))/i.test(url) || /[\s\\<>"\x00-\x1f]/.test(url) || url.length > 2048) return "";
+  try {
+    const parsed = new URL(url, "https://shirine.invalid/");
+    if (parsed.username || parsed.password) return "";
+    return editorMediaPath(url).replaceAll("(", "%28").replaceAll(")", "%29");
+  } catch { return ""; }
+}
+
 export type UploadSource = File | PresetFile;
 export type FailedUpload = { source: UploadSource; error: string };
 
 /** Editors store a stable path. Keep the signed URL for the actual preview. */
 export function editorMediaPath(value: string): string {
   return value.replace(/^(\/api\/(?:upload\/)?blob\/[^?#]+)\?expires=\d+(?:&|&amp;)signature=[a-f0-9]{64}$/, "$1");
+}
+
+/** The editor can read the stable path through the admin session. Exclude
+ * expiring presentation signatures from drafts, diffs and Markdown exports. */
+export function stableEditorMedia(value: string): string {
+  return value.includes("?expires=") ? value.replace(MEDIA_LINKS, editorMediaPath) : value;
+}
+
+export function editorDocument<T extends { content: string; image?: string; description?: string; photos?: string[] }>(doc: T): T {
+  const clean = { ...doc, content: stableEditorMedia(doc.content) };
+  if (clean.description) clean.description = stableEditorMedia(clean.description);
+  if (clean.image) clean.image = editorMediaPath(clean.image);
+  if (clean.photos) clean.photos = clean.photos.map(editorMediaPath);
+  return clean;
 }
 
 export function sourceName(source: UploadSource) {

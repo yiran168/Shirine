@@ -20,7 +20,11 @@ const stylesheetPacks =
 	markdownManifest.stylesheetPacks as readonly MarkdownStylesheetPack[];
 
 export function dynamicMarkdownSyntaxes(html: string): MarkdownSyntaxSnapshot {
-	return { schema: 1, syntaxes: html.includes("data-github-card") ? ["github-card"] : [] };
+	const syntaxes = [];
+	if (html.includes("data-github-card")) syntaxes.push("github-card");
+	if (html.includes("data-shirine-math")) syntaxes.push("math");
+	if (html.includes("data-mermaid-state")) syntaxes.push("mermaid");
+	return { schema: 1, syntaxes };
 }
 
 /**

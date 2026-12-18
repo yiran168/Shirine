@@ -1,6 +1,7 @@
 <script lang="ts">
 import Icon from "@iconify/svelte";
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
+import { initialMusicSnapshot } from "@utils/music/initial-state";
 import type { ResolvedMusicOptions } from "@/config/musicConfig";
 import type { MusicRuntime, MusicSnapshot } from "@/types/musicConfig";
 
@@ -11,20 +12,7 @@ interface Props {
 let { options }: Props = $props();
 
 let runtime = $state<MusicRuntime | null>(null);
-let snapshot = $state.raw<MusicSnapshot>({
-	playlist: options.playlist,
-	currentIndex: options.playlist.length > 0 ? 0 : -1,
-	currentTrack: options.playlist[0] ?? null,
-	status: "idle",
-	pendingPlay: false,
-	currentTime: 0,
-	duration: options.playlist[0]?.duration ?? 0,
-	volume: options.defaultVolume,
-	muted: false,
-	mode: options.defaultMode,
-	error: null,
-});
-
+let snapshot = $state.raw<MusicSnapshot>(untrack(() => initialMusicSnapshot(options)));
 let showControls = $state(false);
 let playButton: HTMLButtonElement;
 const controlsId = $props.id();
@@ -36,6 +24,12 @@ const currentArtist = $derived(snapshot.currentTrack?.artist || "");
 
 function togglePlay() {
 	void runtime?.toggle();
+}
+
+function buttonKeys(event: KeyboardEvent) {
+	if (event.key !== "Escape") return;
+	playButton?.focus();
+	showControls = false;
 }
 
 function nextTrack(e?: MouseEvent) {
@@ -79,16 +73,17 @@ onMount(() => {
 
 <div
 	class="floating-music-wrapper relative pointer-events-auto select-none"
+	role="group" aria-label={currentTitle}
 	onmouseenter={() => (showControls = true)}
 	onmouseleave={() => (showControls = false)}
 	onfocusin={() => (showControls = true)}
 	onfocusout={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) showControls = false; }}
-	onkeydown={(event) => { if (event.key === "Escape") { playButton?.focus(); showControls = false; } }}
 >
 	<!-- 主悬浮音乐控制按钮（含播放状态、跳动动效） -->
 	<button
 		type="button"
 		bind:this={playButton}
+		onkeydown={buttonKeys}
 		onclick={togglePlay}
 		class="floating-music-btn w-11 h-11 sm:w-12 sm:h-12 rounded-full shadow-lg border border-[var(--outline-variant)]/30 flex items-center justify-center transition-all duration-300 relative overflow-hidden group active:scale-95 {playing ? 'bg-primary text-on-primary shadow-primary/30' : 'bg-[var(--surface-container-high)] text-[var(--on-surface)] hover:bg-[var(--surface-container-highest)]'}"
 		title={snapshot.pendingPlay ? "正在加载，点击暂停" : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
@@ -112,14 +107,14 @@ onMount(() => {
 	</button>
 	<div id={controlsId} class="music-expanded" class:music-expanded--open={showControls} inert={!showControls}>
 		<div class="music-info-pill" role="group" aria-label="歌曲信息和切歌控制">
-			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onclick={prevTrack} aria-label="上一首" title="上一首">
+			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={prevTrack} aria-label="上一首" title="上一首">
 				<Icon icon="material-symbols:skip-previous-rounded" class="text-xl" />
 			</button>
 			<div class="music-track-info" title={currentArtist ? `${currentTitle} · ${currentArtist}` : currentTitle}>
 				<span class="block truncate text-primary font-bold">{currentTitle}</span>
 				{#if currentArtist}<span class="block truncate text-[var(--on-surface-variant)]">{currentArtist}</span>{/if}
 			</div>
-			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onclick={nextTrack} aria-label="下一首" title="下一首">
+			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={nextTrack} aria-label="下一首" title="下一首">
 				<Icon icon="material-symbols:skip-next-rounded" class="text-xl" />
 			</button>
 		</div>

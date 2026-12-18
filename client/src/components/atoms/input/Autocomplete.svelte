@@ -8,8 +8,8 @@ import Icon from "@iconify/svelte";
  * - 键盘：ArrowUp/Down 导航、Enter 选中、Esc 关闭、外部点击关闭；
  * - 允许自由输入（不强制命中选项），选中项回调 onselect / onchange。
  */
-let acId = 0;
-const menuId = `m3-autocomplete-menu-${++acId}`;
+const instanceId = $props.id();
+const menuId = `m3-autocomplete-menu-${instanceId}`;
 
 let {
 	value = $bindable(""),
@@ -354,7 +354,7 @@ function onBlur() {
 		&--active
 			background: unquote("color-mix(in oklab, var(--on-surface) 12%, transparent)")
 
-		.m3-autocomplete__item-icon
+		:global(.m3-autocomplete__item-icon)
 			width: 1.25rem
 			height: 1.25rem
 			color: var(--on-surface-variant)

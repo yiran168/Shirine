@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { configApi } from "../../../services/api";
   import {
     adminMascotPosition, clampMascotPosition, guestMascotPosition,
@@ -19,14 +19,15 @@
   const framePath = import.meta.env.DEV ? "/pio/live2d-host.html" : "/pio/live2d-host";
   const host = framePath + (packed ? "#" + packed : "");
   let mounted = $state(false);
-  let enabled = $state(isMascotEnabled(initialConfig, mode));
+  const initiallyEnabled = untrack(() => isMascotEnabled(initialConfig, mode));
+  let enabled = $state(initiallyEnabled);
   let visible = $state(true);
-  let started = $state(isMascotEnabled(initialConfig, mode));
+  let started = $state(initiallyEnabled);
   let loaded = $state(false);
   let failed = $state(false);
   let frame: HTMLIFrameElement | undefined = $state();
   let frameVersion = $state(0);
-  let model = $state(initialConfig?.live2dModel || builtIn);
+  let model = $state(untrack(() => initialConfig?.live2dModel || builtIn));
   let previewState = $state<PreviewState>("pending");
   const { preview, canDrag } = $derived(mascotPresentation(mounted && visible, model, loaded, previewState));
   let lang = $state("zh_CN");
@@ -316,9 +317,10 @@
       <!-- Keep the same pointer capture across the switch from preview to canvas.
            An empty or failed image must never intercept the form underneath. -->
       {#if canDrag}
-        <div class="mascot-body" role="img" aria-label={labels.move} title={labels.move}
+        <button type="button" class="mascot-body" aria-label={labels.move} title={labels.move}
           tabindex={visible ? 0 : -1} onpointerdown={drag} onkeydown={moveWithKeyboard}
-          style:left={bounds.x + "px"} style:top={bounds.y + "px"} style:width={bounds.width + "px"} style:height={bounds.height + "px"}></div>
+          onclick={event => { if (event.detail === 0 && loaded) talk(); }}
+          style:left={bounds.x + "px"} style:top={bounds.y + "px"} style:width={bounds.width + "px"} style:height={bounds.height + "px"}></button>
       {/if}
       {#if failed && visible}
         <button type="button" class="mascot-retry" onclick={retry} aria-label={labels.retry} title={labels.retry}
@@ -352,7 +354,7 @@
   iframe { border: 0; display: block; pointer-events: none; }
   .mascot-preview { position: absolute; inset: 0; width: 280px; height: 360px; max-width: none; pointer-events: none; }
   p { position: absolute; bottom: 10px; padding: 8px; border-radius: 12px; background: var(--surface-container-high); color: var(--on-surface); font-size: 12px; }
-  .mascot-body { position: absolute; pointer-events: auto; touch-action: none; cursor: grab; border: 0; outline: none !important; box-shadow: none !important; }
+  .mascot-body { position: absolute; appearance: none; padding: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; border: 0; outline: none !important; box-shadow: none !important; -webkit-tap-highlight-color: transparent; }
   .mascot-body:active { cursor: grabbing; }
   .mascot-hidden .mascot-body { pointer-events: none; }
   .mascot-actions { position: absolute; width: 50px; padding-inline: 3px; display: flex; flex-direction: column; pointer-events: auto; opacity: 0; visibility: hidden; transition: opacity 300ms ease, visibility 0s 300ms; }

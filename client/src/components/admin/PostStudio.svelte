@@ -1,0 +1,270 @@
+<script lang="ts">
+  import Icon from "@components/atoms/display/Icon.svelte";
+  import { getAdminText } from "@i18n/adminI18n";
+  import { inputTags } from "../../../../shared/content-tags";
+  import { documentFields, type DocumentFields } from "@utils/editor-tools";
+  import type { TopicFields } from "@utils/writing-assistant";
+  import { showModalDialog } from "@utils/modal-dialog";
+  import WritingEditor from "./WritingEditor.svelte";
+  import ImageLibrary from "./ImageLibrary.svelte";
+  import DraftShelf, { type WorkDoc } from "./DraftShelf.svelte";
+  import ContentAccessFields from "./ContentAccessFields.svelte";
+  import StoragePicker from "./StoragePicker.svelte";
+  import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
+  import DiscussionPolicy from "./DiscussionPolicy.svelte";
+
+  type PostForm = DocumentFields & {
+    id: number; slug: string; pinned: boolean; draft: boolean; encrypted: boolean;
+    password: string; passwordHint: string; hideHomeContent: boolean; permissionType: string; requiredPoints: number;
+  };
+  let { lang, resume = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
+    busy, saving, savedPassword, categories, tags, onclose, onsave, error, message }: {
+    lang: string; resume?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;
+    upload: (files: File[], destination: string) => Promise<string[]>;
+    busy: boolean; saving: boolean; savedPassword: boolean; categories: string[]; tags: {name: string}[];
+    onclose: () => void; onsave: () => void; error: string; message: string;
+  } = $props();
+  const ui = $derived(getAdminText(lang));
+  const tr = $derived(ui.composer);
+  const work = $derived(documentFields(form));
+  const tagList = $derived(inputTags(form.tags));
+  const key = $derived(JSON.stringify([form.title, form.tags, form.description]));
+  let editor: WritingEditor;
+  let shelf: DraftShelf;
+  let settings = $state(typeof window !== "undefined" && window.innerWidth >= 1080);
+  let focus = $state(false);
+  let previous: TopicFields | undefined;
+  let coverError = $state("");
+  let chooseCover = $state(false);
+  let visibleError = $derived(error || coverError);
+  function metadata(fields: Partial<TopicFields>) {
+    previous = { title: form.title, tags: form.tags, description: form.description };
+    for (const name of ["title", "tags", "description"] as const) {
+      if (fields[name]?.trim()) form[name] = fields[name]!;
+    }
+  }
+  function toggleTag(tag: string) {
+    form.tags = (tagList.includes(tag) ? tagList.filter(item => item !== tag) : [...tagList, tag]).join(", ");
+  }
+  function restore(doc: WorkDoc) {
+    for (const name of ["content", "title", "tags", "category", "image", "description"] as const) {
+      if (typeof doc[name] === "string") form[name] = doc[name]!;
+    }
+  }
+  function hotkey(e: KeyboardEvent) {
+    if (e.isComposing || !(e.target instanceof Node) || !(e.currentTarget as HTMLElement)?.contains(e.target)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (!busy) void shelf.save();
+    }
+  }
+  async function cover(file?: File) {
+    if (!file || busy) return;
+    const original = form.image;
+    coverError = "";
+    try {
+      const uploaded = await upload([file], storage);
+      if (form.image === original && uploaded[0]) form.image = uploaded[0];
+    } catch (e) { coverError = e instanceof Error ? e.message : ui.writing.error; }
+  }
+  export function complete() { return shelf.complete(); }
+</script>
+
+<dialog use:showModalDialog aria-labelledby="post-editor-title" data-content-editor="post" onkeydown={hotkey}
+  oncancel={e => { e.preventDefault(); if (focus) focus = false; else if (settings && window.innerWidth < 960) settings = false; else onclose(); }}>
+  <div class="studio" class:focus inert={saving}>
+    <header>
+      <div class="left">
+        <button type="button" data-dialog-close class="m3-state-layer" aria-label={ui.cancel} disabled={busy} onclick={onclose}>
+          <Icon icon="material-symbols:arrow-back-rounded" width="22" />
+        </button>
+        <h2 id="post-editor-title">{form.id ? tr.editPost : tr.post}</h2>
+        <span class="status">{form.draft ? ui.draft : ui.publish}</span>
+      </div>
+      <div class="commands">
+        <button type="button" class="settings m3-state-layer" aria-expanded={settings && !focus}
+          onclick={() => { settings = focus || !settings; focus = false; }}>
+          <Icon icon="material-symbols:settings-outline-rounded" width="19"/>{tr.settings}
+        </button>
+        <button type="button" class="publish m3-state-layer" disabled={busy} aria-busy={saving} onclick={onsave}>
+          {busy ? saving ? ui.writing.saving : tr.inserting : form.draft ? tr.draftAction : tr.action}
+        </button>
+      </div>
+    </header>
+    {#if visibleError}<div class="notice" role="alert">{visibleError}</div>
+    {:else if message}<div class="notice" role="status">{message}</div>{/if}
+    <div class="workspace">
+      <section>
+        <div class="sheet">
+          {#if !focus}
+            {#if form.image}
+              <figure>
+                <img src={form.image} alt="" referrerpolicy="no-referrer" />
+                <div>
+                  <button type="button" onclick={() => settings = true}>{tr.replace}</button>
+                  <button type="button" onclick={() => form.image = ""}>{tr.remove}</button>
+                </div>
+              </figure>
+            {/if}
+            <input id="post-title" class="title" type="text" bind:value={form.title} aria-label={tr.title} placeholder={tr.title} />
+            <div class="summary">
+              {#if !form.image}
+                <label class="m3-state-layer">
+                  <Icon icon="material-symbols:add-photo-alternate-outline-rounded" width="18" />{tr.cover}
+                  <input type="file" class="sr-only" disabled={busy} accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                    onchange={e => { void cover(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }}/>
+                </label>
+              {/if}
+              <button type="button" class="m3-state-layer" onclick={() => settings = true}>{form.category || tr.category}</button>
+              {#each tagList.slice(0, 4) as tag}
+                <button type="button" class="m3-state-layer" onclick={() => settings = true}>#{tag}</button>
+              {/each}
+              <button type="button" class="m3-state-layer" onclick={() => editor.openAI("summary")}>
+                <Icon icon="material-symbols:auto-awesome-rounded" width="16"/>{ui.assistant.summary}
+              </button>
+            </div>
+          {/if}
+          <WritingEditor bind:this={editor} {lang} id="post-body" surface="post"
+            bind:content={form.content} title={form.title} metadataKey={key} onmetadata={metadata}
+            undoMetadata={() => { if (previous) Object.assign(form, previous); }}
+            privatePost={form.draft || form.encrypted || form.permissionType !== "public"}
+            bind:mediaStorage={storage} changeMediaStorage={changeStorage} {upload} {busy}
+            focusMode={focus} onfocusmode={() => focus = !focus} />
+        </div>
+      </section>
+      {#if settings && !focus}
+        <aside aria-label={tr.settings}>
+          <div class="caption">
+            <h3>{tr.settings}</h3>
+            <button type="button" class="m3-state-layer" aria-label={ui.writing.close} onclick={() => settings = false}>
+              <Icon icon="material-symbols:close-rounded" width="21"/>
+            </button>
+          </div>
+          <div class="fields">
+            <div class="states" aria-label={tr.status}>
+              <button type="button" aria-pressed={!form.draft} onclick={() => form.draft = false}>{ui.publish}</button>
+              <button type="button" aria-pressed={form.draft} onclick={() => form.draft = true}>{ui.draft}</button>
+            </div>
+            <label class="tick"><input type="checkbox" bind:checked={form.pinned}/>{tr.pin}</label>
+            <label for="post-slug">{tr.slug}<input id="post-slug" type="text" bind:value={form.slug} placeholder="hello-shirine"/></label>
+            <div>
+              <div class="caption">
+                <label for="post-description">{tr.description}</label>
+                <button type="button" class="ai" onclick={() => editor.openAI("summary")}>
+                  <Icon icon="material-symbols:auto-awesome-rounded" width="15"/>{ui.assistant.summary}
+                </button>
+              </div>
+              <textarea id="post-description" rows="3" bind:value={form.description}></textarea>
+            </div>
+            <label>{tr.category}
+              <input list="post-category-options" type="text" bind:value={form.category}/>
+              <datalist id="post-category-options">
+                {#each categories as name}<option value={name}></option>{/each}
+              </datalist>
+            </label>
+            <div>
+              <div class="caption">
+                <label for="post-tags">{tr.tags}</label>
+                <button type="button" class="ai" onclick={() => editor.openAI("tags")}>
+                  <Icon icon="material-symbols:auto-awesome-rounded" width="15"/>{ui.assistant.tags}
+                </button>
+              </div>
+              <input id="post-tags" type="text" bind:value={form.tags} placeholder="Shirine, Anime, Tech"/>
+              <div class="tags">
+                {#each tags.slice(0, 12) as item}
+                  <button type="button" class="m3-state-layer" aria-pressed={tagList.includes(item.name)} onclick={() => toggleTag(item.name)}>#{item.name}</button>
+                {/each}
+              </div>
+            </div>
+            <div>
+              <div class="caption">
+                <label for="cover-url">{tr.cover}</label>
+                <button type="button" class="ai m3-state-layer" disabled={busy} onclick={() => chooseCover = true}>{ui.library.pick}</button>
+                <label class="ai">{tr.replace}
+                  <input type="file" disabled={busy} class="sr-only" accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+                    onchange={e => { void cover(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }}/>
+                </label>
+              </div>
+              <input id="cover-url" type="text" bind:value={form.image} placeholder="https://..."/>
+              <StoragePicker bind:value={storage} onchange={changeStorage} label={ui.writing.destination} uploadOnly />
+            </div>
+            <hr/>
+            <h3>{tr.settingsDesc}</h3>
+            <ContentAccessFields kind="post" {savedPassword} bind:mode={form.permissionType} bind:points={form.requiredPoints}
+              bind:extraPassword={form.encrypted} bind:password={form.password} bind:hint={form.passwordHint} />
+            <label class="tick"><input type="checkbox" bind:checked={form.hideHomeContent}/>{tr.visibility}</label>
+            {#if form.id}<DiscussionPolicy {lang} target={`post:${form.id}`} />{:else}<InitialCommentPolicy {lang} bind:value={policy}/>{/if}
+          </div>
+        </aside>
+      {/if}
+    </div>
+    <footer>
+      <DraftShelf {resume} bind:this={shelf} {lang} slot={form.id ? String(form.id) : "new"} doc={work} {restore} onimport={file => editor.importText(file)} disabled={busy}/>
+      <span>Ctrl / ⌘ + S · {ui.writing.save}</span>
+    </footer>
+  </div>
+</dialog>
+
+{#if chooseCover}
+  <ImageLibrary {lang} {storage} single oninsert={urls => { form.image = urls[0]; coverError = ""; }} onclose={() => chooseCover = false}/>
+{/if}
+
+<style>
+  dialog { position: fixed; inset: 0; padding: 0; margin: auto; height: 100dvh; width: 100%; max-width: 100%; max-height: 100dvh; border: 0; color: var(--on-surface); background: var(--surface); overflow: hidden; }
+  .studio { display: flex; flex-direction: column; height: 100%; }
+  header, footer, .left, .commands, .caption, .summary, .tags, .tick, figure div, button, .summary label { display: flex; align-items: center; gap: .5rem; }
+  header, footer, .caption { justify-content: space-between; }
+  header, footer { flex: none; padding: .75rem clamp(.8rem, 2.5vw, 2.6rem); gap: .8rem; }
+  header { border-bottom: 1px solid var(--outline-variant); padding-top: max(.75rem,env(safe-area-inset-top)); }
+  footer { padding-block: .45rem max(.45rem,env(safe-area-inset-bottom)); border-top: 1px solid var(--outline-variant); }
+  footer span { font-size: .76rem; color: var(--on-surface-variant); }
+  button, .summary label { font-size: .86rem; font-weight: 550; padding: .55rem .8rem; min-height: 38px; border-radius: 1.3rem; justify-content: center; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  h2 { font-size: 1.08rem; font-weight: 650; }
+  h3 { font-size: .95rem; font-weight: 650; }
+  .status, .settings { background: var(--surface-container); color: var(--on-surface-variant); }
+  .status { font-size: .75rem; padding: .25rem .7rem; border-radius: 1rem; }
+  .publish { background: var(--primary); color: var(--on-primary); padding-inline: 1.5rem; }
+  .workspace { flex: 1; min-height: 0; display: flex; position: relative; }
+  section { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .sheet { width: min(100%, 68rem); padding: clamp(.85rem, 2.7vw, 2.7rem); margin-inline: auto; }
+  .focus .sheet { padding-block: .65rem; }
+  figure { position: relative; margin-bottom: 1rem; }
+  figure img { display: block; width: 100%; height: clamp(7rem, 18dvh, 16rem); object-fit: cover; border-radius: 1.4rem; }
+  figure div { position: absolute; bottom: .65rem; right: .65rem; }
+  figure button { background: var(--surface); font-size: .8rem; }
+  .title { width: 100%; font-size: clamp(1.6rem, 2.65vw, 2.75rem); font-weight: 720; line-height: 1.4; letter-spacing: -.02em; background: transparent; border: 0; color: inherit; }
+  .title:focus { outline: none; }
+  .summary { margin: .4rem 0 1.15rem; flex-wrap: wrap; color: var(--on-surface-variant); gap: .15rem; }
+  .summary :is(label,button) { padding: .3rem .65rem; font-size: .8rem; overflow-wrap: anywhere; }
+  aside { flex: none; width: clamp(19rem, 26vw, 23rem); background: var(--surface-container-low); border-inline-start: 1px solid var(--outline-variant); overflow-y: auto; padding: 0 1.35rem 1.5rem; overscroll-behavior: contain; }
+  aside > .caption { position: sticky; top: 0; z-index: 1; background: var(--surface-container-low); padding-block: .9rem .65rem; }
+  .caption button:not(.ai) { padding: .42rem; }
+  .fields { display: grid; grid-template-columns: minmax(0,1fr); gap: .9rem; font-size: .83rem; }
+  .fields :is(input:not([type="checkbox"],[type="file"]),textarea) { display: block; width: 100%; margin-top: .35rem; background: var(--surface); border: 1px solid var(--outline-variant); border-radius: .85rem; padding: .7rem; color: inherit; font-size: .9rem; }
+  .states { display: grid; grid-template-columns: 1fr 1fr; padding: .25rem; background: var(--surface-container); border-radius: 1.4rem; }
+  .states [aria-pressed="true"], .tags [aria-pressed="true"] { color: var(--on-primary-container); background: var(--primary-container); }
+  .ai { color: var(--primary); min-height: 30px; font-size: .78rem; padding: .3rem; cursor: pointer; }
+  hr { border-color: var(--outline-variant); }
+  .tags { flex-wrap: wrap; gap: .2rem; margin-top: .3rem; }
+  .tags button { min-height: 28px; font-size: .76rem; padding: .2rem .45rem; max-width: 100%; overflow-wrap: anywhere; }
+  .notice { font-size: .9rem; padding: .7rem 1rem; text-align: center; background: var(--primary-container); color: var(--on-primary-container); }
+  .notice[role="alert"] { background: var(--error-container); color: var(--on-error-container); }
+  :focus-visible, label:focus-within:has(input[type="file"]) { outline: 2px solid var(--primary); outline-offset: 2px; }
+  @media (max-width: 960px) {
+    aside { position: absolute; right: 0; inset-block: 0; width: min(100%, 25rem); z-index: 5; box-shadow: -12px 0 80px rgb(0 0 0 / .17); }
+    footer span { display: none; }
+    .fields :is(input:not([type="checkbox"],[type="file"]),textarea) { font-size: 16px; }
+  }
+  @media (max-width: 660px) {
+    header, footer { gap: .25rem; padding-inline: .55rem; }
+    .status, h2 { display: none; }
+    .commands { flex: 1; justify-content: flex-end; }
+    .commands button { min-height: 42px; font-size: .82rem; padding-inline: .85rem; }
+    .summary { margin-bottom: .3rem; }
+    .summary :is(label,button) { min-height: 38px; }
+    footer { overflow-y: auto; max-height: 18dvh; }
+    .sheet { padding-block: .8rem; }
+    .caption button, .ai, .tags button, .states button { min-height: 42px; }
+  }
+</style>

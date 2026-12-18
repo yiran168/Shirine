@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import Icon from "@iconify/svelte";
 
 /**
@@ -13,10 +14,11 @@ import Icon from "@iconify/svelte";
  * - 菜单 fixed 定位锚定触发按钮，滚动/缩放自动重定位，宽度 = 按钮宽（最小 210px）；
  * - 支持 required（必填星号）、disabled、helper/error 提示。
  */
-let selectId = 0;
-const menuId = `m3-select-menu-${++selectId}`;
+const instanceId = $props.id();
+const menuId = `m3-select-menu-${instanceId}`;
 
 let {
+	leading,
 	value = $bindable(""),
 	items = [] as { value: string; label: string; leading?: string }[],
 	variant = "filled",
@@ -29,6 +31,7 @@ let {
 	onchange,
 	class: className = "",
 }: {
+	leading?: Snippet;
 	/** 选中项 value（$bindable）；为空时显示 placeholder */
 	value?: string;
 	items: { value: string; label: string; leading?: string }[];
@@ -218,7 +221,7 @@ $effect(() => {
 		onclick={() => (open ? closeMenu() : openMenu())}
 		onkeydown={onFieldKeydown}
 	>
-		<span class="m3-select__leading"><slot name="leading" /></span>
+		<span class="m3-select__leading">{@render leading?.()}</span>
 		<span class="m3-select__text">
 			{#if label}
 				<span id={`${menuId}-label`} class="m3-select__label">

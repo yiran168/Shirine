@@ -41,6 +41,16 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 
 发布前的体积检查还会扫描构建后脚本和样式引用的带哈希文件，包括动态导入时才加载的样式。如果报告缺少资源，先按报错中的文件名检查对应模块，再重新构建。
 
+## 写作与审核回归
+
+```bash
+bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
+bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
+bun test test/tier2-boundaries/post-search.test.ts
+```
+
+在桌面和手机宽度分别新建文章、恢复暂存稿、对照版本和连续发两条动态。验证旧文章中的自定义容器、插图、代码和公式。用两个窗口编辑同一篇文章，第二次保存过期内容应出现冲突。用访客窗口检查登录片段、审核前后的评论和搜索总数。AI 自动化测试使用模拟服务，无需真实密钥。
+
 ## 浏览器回归
 
 - 分别在亮色、暗色、手机横屏和竖屏打开首页和后台，检查芙宁娜动画是否在内容就绪后淡出。用触摸、按键和滚轮跳过，切换到站内其他页面应只显示顶部进度条。系统或站内开启减少动态效果后，重新打开页面应跳过动画。

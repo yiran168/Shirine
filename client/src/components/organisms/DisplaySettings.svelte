@@ -37,7 +37,7 @@ import {
 	setWallpaperMode,
 } from "@utils/setting-utils";
 import { getSpec, getStyle, setSpec, setStyle } from "@utils/theme-utils";
-import { onMount } from "svelte";
+import { onMount, untrack } from "svelte";
 import {
 	getDefaultSpec,
 	getDefaultStyle,
@@ -68,16 +68,16 @@ let motionReduced = $state(false);
 // 文章列表布局（list/grid）：初始值取访客偏好，变化时存储 + FLIP 重排
 const defaultLayoutMode = defaultMode();
 let postListMode = $state<PostListMode>(getStoredMode());
-let lastAppliedMode = postListMode;
+let lastAppliedMode = untrack(() => postListMode);
 const defaultWallpaperMode = siteConfig.wallpaperMode.defaultMode;
 let wallpaperMode = $state<WallpaperMode>(getStoredWallpaperMode());
-let lastAppliedWallpaperMode = wallpaperMode;
+let lastAppliedWallpaperMode = untrack(() => wallpaperMode);
 
 // 背景纹理预设与浓度
 const defaultTexturePreset = getDefaultTexturePreset();
 const defaultTextureOpacity = getDefaultTextureOpacity();
 let texturePreset = $state<TexturePreset>(getStoredTexturePreset());
-let lastAppliedTexturePreset = texturePreset;
+let lastAppliedTexturePreset = untrack(() => texturePreset);
 let textureOpacity = $state<number>(getStoredTextureOpacity());
 
 const textureOptions: {

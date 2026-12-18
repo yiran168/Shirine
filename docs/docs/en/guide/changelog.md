@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-18 Writing, comment review and overview
+
+- [Post and moment editors](./writing) add visual editing, split previews, a media picker, private recovery and optional AI assistance. Posts support revision history and conflict checks.
+- [Comment moderation](./comments-storage) adds a review queue, unanswered messages, bulk actions and temporary mutes. Readers can sort and follow replies.
+- The dashboard shows tasks, working copies and recent activity. Search includes categories, tags and public text. See [migration notes](./migration) before upgrading.
+
 ## 2026-12-18 Live2D visibility, navigation and liquid glass
 
 - The [Live2D character](./live2d) stays visible when you scroll, open comments or use forms on the site and in the admin panel. You can drag it out of the way or hide it with the star in the lower-left corner. Restoring it keeps it visible until you hide it.

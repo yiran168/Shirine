@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 /**
  * M3E ToggleButton — 切换按钮原子（官方 ToggleButton.kt 移植）。
  * 原生 button + aria-pressed，点击切换 checked。
@@ -13,6 +14,7 @@
  * 40dp 高、图标 20dp、padding 16dp、label-large。
  */
 let {
+	children,
 	checked = $bindable(false),
 	variant = "filled",
 	disabled = false,
@@ -24,6 +26,7 @@ let {
 	onclick,
 	onpointerdown,
 }: {
+	children?: Snippet;
 	checked?: boolean;
 	variant?: "filled" | "tonal" | "outlined" | "elevated";
 	disabled?: boolean;
@@ -56,7 +59,7 @@ function handleClick() {
     onclick={handleClick}
     onpointerdown={onpointerdown}
 >
-    <slot />
+    {@render children?.()}
     {#if label}
         <span class="m3-toggle-button__label">{label}</span>
     {/if}

@@ -1,19 +1,22 @@
 import { handle } from "@astrojs/cloudflare/handler";
-import { App } from "astro/app";
-import type { SSRManifest } from "astro";
+import { createApp } from "astro/app/entrypoint";
 
 // The site renders many small Astro components. Encoding the finished HTML
 // once avoids thousands of individual stream writes in the Pages runtime.
 // The standard Cloudflare handler still forwards assets and API Responses
 // (including media streams), cookies, environment bindings and waitUntil.
-export function createExports(manifest: SSRManifest) {
-	const app = new App(manifest, false);
-	type Args = Parameters<typeof handle>;
-	return {
-		default: {
-			fetch(request: Args[2], env: Args[3], context: Args[4]) {
-				return handle(manifest, app, request, env, context);
-			},
-		},
-	};
+const app = createApp({ streaming: false });
+type Args = Parameters<typeof handle>;
+
+const worker = {
+	fetch(request: Args[2], env: Args[3], context: Args[4]) {
+		return handle(app.manifest, app, request, env, context);
+	},
+};
+
+export default worker;
+
+// The pinned Pages adapter also consumes Astro's factory-based entry point.
+export function createExports() {
+	return { default: worker };
 }

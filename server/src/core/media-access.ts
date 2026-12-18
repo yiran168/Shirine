@@ -1,5 +1,7 @@
 import type { Env } from "../types";
 import { normalizeLegacyAvatar } from "./avatar-presets";
+import { MEDIA_LINKS } from "../../../shared/media-references";
+export { MEDIA_LINKS };
 
 const MAX_AGE = 600;
 async function mac(value: string, secret: string) {
@@ -28,9 +30,6 @@ export async function verifyMediaSignature(key: string, url: URL, env: Env, allo
   return difference === 0;
 }
 
-// Consume the whole link so that an external URL containing /api/blob/ in its
-// path or query cannot be mistaken for a second, site-local URL.
-export const MEDIA_LINKS = /(?:(?:https?:)?\/\/|\/api\/(?:upload\/)?blob\/)[^\s"'<>()[\]\\]+/gi;
 const PROXY_PREFIX = /^\/api\/(?:upload\/)?blob\//;
 
 export function mediaProxyOrigins(env: Env, requestUrl: string) {

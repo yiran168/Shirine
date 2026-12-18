@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 /**
  * M3E Menu — M3E 菜单原子（受控容器）。
  * 父级持有触发器与定位（渲染时可用 class 控制位置/显隐）；
@@ -16,12 +17,16 @@ import {
 import { onMount } from "svelte";
 
 let {
+	children,
+	onkeydown,
 	open = $bindable(false),
 	label = "",
 	variant = "standard",
 	exclusive = true,
 	class: className = "",
 }: {
+	children?: Snippet;
+	onkeydown?: (event: KeyboardEvent) => void;
 	open?: boolean;
 	label?: string;
 	variant?: "standard" | "vibrant";
@@ -61,7 +66,7 @@ $effect(() => {
 	const onClick = (e: MouseEvent) => {
 		if (menuEl && !menuEl.contains(e.target as Node)) {
 			// 点击落在其他菜单（role="menu"）内时不关闭，支持多菜单共存
-			if ((e.target as Node).closest?.('[role="menu"]')) return;
+			if (e.target instanceof Element && e.target.closest('[role="menu"]')) return;
 			open = false;
 		}
 	};
@@ -81,10 +86,12 @@ $effect(() => {
     class="m3-menu m3-menu--{variant} {className}"
     class:closed={!open}
     role="menu"
+    tabindex="-1"
     aria-label={label}
+    {onkeydown}
     bind:this={menuEl}
 >
-    <slot />
+    {@render children?.()}
 </div>
 
 <style lang="stylus">

@@ -1,0 +1,140 @@
+import { Hono } from "hono";
+import type { Env, Variables } from "../types";
+import { AIInputError, resolveAI, savedAI } from "../core/ai-config";
+import { authAttemptBudget } from "../core/auth-attempt-budget";
+
+// Mounted behind requireAdmin. No agent tools, external callback URLs or autonomous writes.
+export const writingRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+writingRouter.get("/status", async c => {
+  const saved = await savedAI(c.env);
+  let origin = "";
+  try { origin = new URL(saved.apiUrl || "https://api.openai.com/v1").origin; } catch {}
+  const endpoint = saved.apiUrl || "https://api.openai.com/v1";
+  const enabled = saved.enabled !== false;
+  return c.json({ success: true, enabled, configured: enabled && !!(saved.apiKey || saved.encryptedKey), origin, endpoint, model: saved.model || "gpt-4o-mini" });
+});
+
+function requestBody(input: Record<string, unknown>, model: string) {
+  if (typeof input.prompt !== "string" || !input.prompt.trim() || input.prompt.length > 40000) {
+    throw new AIInputError("请输入写作要求，内容过长时请先选中一段文字");
+  }
+  const system = input.systemPrompt;
+  if (system != null && (typeof system !== "string" || system.length > 2400)) {
+    throw new AIInputError("写作指令过长");
+  }
+  const temperature = input.temperature ?? 0.7;
+  const maxTokens = input.maxTokens ?? 2048;
+  if (typeof temperature !== "number" || !Number.isFinite(temperature) || temperature < 0 || temperature > 1.5 ||
+      typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < 64 || maxTokens > 8192) {
+    throw new AIInputError("请检查生成参数");
+  }
+  return {
+    model, stream: input.stream === true, temperature, max_tokens: maxTokens,
+    messages: [
+      { role: "system", content: system || "你是博客编辑，遵循作者要求。只返回成稿，不要解释过程。" },
+      { role: "user", content: input.prompt },
+    ],
+  };
+}
+
+async function readJSON(response: Response) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error();
+  const decoder = new TextDecoder();
+  let content = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    content += decoder.decode(value, { stream: true });
+    if (content.length > 2_000_000) {
+      await reader.cancel();
+      throw new Error();
+    }
+  }
+  return JSON.parse(content + decoder.decode());
+}
+
+// Forward only visible answer text. Do not pass provider diagnostics or reasoning fields through.
+function answerStream(source: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let tail = "";
+  let bytes = 0;
+  let finished = false;
+  function consume(line: string, out: TransformStreamDefaultController<Uint8Array>) {
+    if (finished || !line.startsWith("data:")) return;
+    const data = line.slice(5).trim();
+    if (!data) return;
+    if (data === "[DONE]") {
+      finished = true;
+      out.enqueue(encoder.encode("data: [DONE]\n\n"));
+      out.terminate();
+      return;
+    }
+    const packet = JSON.parse(data);
+    if (packet.error) throw new Error("AI stream error");
+    const choice = packet.choices?.[0];
+    const content = choice?.delta?.content ?? choice?.message?.content;
+    const finish = choice?.finish_reason;
+    if (!content && !finish) return;
+    const clean = { choices: [{ delta: { content: typeof content === "string" ? content : "" },
+      finish_reason: finish ? (finish === "stop" ? "stop" : "length") : null }] };
+    out.enqueue(encoder.encode("data: " + JSON.stringify(clean) + "\n\n"));
+  }
+  return source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, out) {
+      bytes += chunk.byteLength;
+      if (bytes > 8_000_000) throw new Error("AI stream too large");
+      const lines = (tail + decoder.decode(chunk, { stream: true })).split("\n");
+      tail = lines.pop()!;
+      if (tail.length > 262144) throw new Error("AI event too large");
+      for (const line of lines) consume(line, out);
+    },
+    flush(out) { consume(tail + decoder.decode(), out); },
+  }));
+}
+
+for (const action of ["models", "generate"] as const) {
+  writingRouter.post("/" + action, authAttemptBudget(action === "generate" ? 20 : 10, 60), async c => {
+    const models = action === "models";
+    try {
+      const body = await c.req.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw new AIInputError("请求格式无效");
+      const { apiUrl, apiKey, model } = await resolveAI(c.env, body);
+      const payload = models ? undefined : requestBody(body, model);
+      const timeout = AbortSignal.timeout(models ? 12000 : 120000);
+      const upstream = await fetch(apiUrl + (models ? "/models" : "/chat/completions"), {
+        method: models ? "GET" : "POST",
+        headers: { Authorization: "Bearer " + apiKey, ...(models ? {} : { "Content-Type": "application/json" }) },
+        body: payload && JSON.stringify(payload),
+        redirect: "error",
+        signal: typeof AbortSignal.any === "function" ? AbortSignal.any([timeout, c.req.raw.signal]) : timeout,
+      });
+      if (!upstream.ok) {
+        await upstream.body?.cancel();
+        return c.json({ success: false, error: `AI 服务返回 ${upstream.status}，请检查接口、密钥、模型或额度` }, 502);
+      }
+      if (payload?.stream && upstream.body && upstream.headers.get("Content-Type")?.includes("text/event-stream")) {
+        return new Response(answerStream(upstream.body), {
+          headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "private, no-store" },
+        });
+      }
+      const data = await readJSON(upstream);
+      if (models) {
+        const list = data.data ?? data.models;
+        if (!Array.isArray(list)) throw new Error();
+        const names = list.map(m => typeof m === "string" ? m : m?.id ?? m?.name)
+          .filter((name): name is string => typeof name === "string" && !!name.trim() && name.length <= 180);
+        return c.json({ success: true, models: [...new Set(names)].sort().slice(0, 1000) });
+      }
+      const choice = data.choices?.[0];
+      const content = choice?.message?.content ?? choice?.text;
+      if (typeof content !== "string" || !content.trim()) throw new Error();
+      return c.json({ success: true, text: content, content, truncated: !!choice.finish_reason && choice.finish_reason !== "stop" });
+    } catch (err) {
+      if (err instanceof AIInputError) return c.json({ success: false, error: err.message }, 400);
+      return c.json({ success: false, error: "AI 服务暂时不可用，请检查接口兼容性或稍后重试" }, 502);
+    }
+  });
+}

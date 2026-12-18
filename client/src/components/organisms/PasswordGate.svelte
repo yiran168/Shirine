@@ -11,7 +11,7 @@ import {
 	readProtectedSession,
 	writeProtectedSession,
 } from "@utils/protected-session";
-import { onMount } from "svelte";
+import { untrack } from "svelte";
 import type { ProtectedPayload } from "@/types/protectedContent";
 
 let {
@@ -37,32 +37,37 @@ let error = $state("");
 let loading = $state(false);
 let passwordVisible = $state(false);
 
-const isPostScope = scope.startsWith("post:");
-const resolvedTitle =
+const isPostScope = $derived(scope.startsWith("post:"));
+const resolvedTitle = $derived(
 	title ||
 	(isPostScope
 		? i18n(I18nKey.postPasswordTitle)
-		: i18n(I18nKey.albumPasswordTitle));
-const resolvedDescription =
+		: i18n(I18nKey.albumPasswordTitle)));
+const resolvedDescription = $derived(
 	description ||
 	(isPostScope
 		? i18n(I18nKey.postPasswordDescription)
-		: i18n(I18nKey.albumPasswordDescription));
-const resolvedHeadingIcon =
+		: i18n(I18nKey.albumPasswordDescription)));
+const resolvedHeadingIcon = $derived(
 	headingIcon ||
 	(isPostScope
 		? "material-symbols:article-outline-rounded"
-		: "material-symbols:photo-library-outline-rounded");
+		: "material-symbols:photo-library-outline-rounded"));
 
-const inputId = `password-gate-${scope.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
-const headingId = `${inputId}-title`;
-const payloadId = protectedPayloadId(payload);
-const expectedContentType = isPostScope ? "text/html" : "application/json";
+const inputId = $derived(`password-gate-${scope.replace(/[^a-zA-Z0-9_-]/g, "-")}`);
+const headingId = $derived(`${inputId}-title`);
+const payloadId = $derived(protectedPayloadId(payload));
+const expectedContentType = $derived(isPostScope ? "text/html" : "application/json");
+let attempt = 0;
 
-onMount(() => {
+$effect(() => {
+	attempt++;
+	password = error = "";
+	passwordVisible = loading = false;
 	if (payload.contentType !== expectedContentType) return;
 	const session = readProtectedSession(scope, payloadId);
-	if (session) onunlocked(session.content);
+	if (session) untrack(() => onunlocked(session.content));
+	return () => { attempt++; };
 });
 
 function clearError() {
@@ -70,6 +75,7 @@ function clearError() {
 }
 
 async function unlock() {
+	if (loading) return;
 	if (!password.trim()) {
 		error = isPostScope
 			? i18n(I18nKey.postPasswordRequired)
@@ -78,17 +84,20 @@ async function unlock() {
 	}
 	error = "";
 	loading = true;
+	const current = ++attempt;
 	try {
 		if (payload.contentType !== expectedContentType) throw new Error();
 		const content = await decryptProtectedContent(payload, password, scope);
+		if (current !== attempt) return;
 		writeProtectedSession(scope, payloadId, content);
 		onunlocked(content);
 	} catch {
+		if (current !== attempt) return;
 		error = isPostScope
 			? i18n(I18nKey.postPasswordInvalid)
 			: i18n(I18nKey.albumPasswordInvalid);
 	} finally {
-		loading = false;
+		if (current === attempt) loading = false;
 	}
 }
 </script>
@@ -154,9 +163,9 @@ async function unlock() {
 					oninput={clearError}
 					class="password-gate__input"
 				>
-					<Icon slot="leading" icon="material-symbols:lock-rounded" aria-hidden="true" />
+					{#snippet leading()}<Icon icon="material-symbols:lock-rounded" aria-hidden="true" />{/snippet}
+					{#snippet trailing()}
 					<IconButton
-						slot="trailing"
 						icon={passwordVisible
 							? "material-symbols:visibility-off-rounded"
 							: "material-symbols:visibility-rounded"}
@@ -169,6 +178,7 @@ async function unlock() {
 						disabled={loading}
 						onclick={() => (passwordVisible = !passwordVisible)}
 					/>
+					{/snippet}
 				</TextField>
 			</div>
 			<Button

@@ -3,7 +3,7 @@
   import { emailApi,type EmailSettings } from "../../services/email";
   let settings=$state<EmailSettings|null>(null),saving=$state(false),error=$state(""),message=$state("");
   const active=$derived(settings?.providers.find(p=>p.id===settings?.provider));
-  let savedProvider="";
+  let savedProvider=$state("");
   const presets=[{name:"手动填写",host:""},{name:"QQ 邮箱",host:"smtp.qq.com"},{name:"163 邮箱",host:"smtp.163.com"},{name:"126 邮箱",host:"smtp.126.com"},{name:"网易企业邮箱",host:"smtp.qiye.163.com"},{name:"腾讯企业邮箱",host:"smtp.exmail.qq.com"},{name:"阿里企业邮箱",host:"smtp.qiye.aliyun.com"}];
   async function load(){try{settings=await emailApi.settings();savedProvider=settings.provider;settings.smtpPort??=465;settings.smtpHost??="";settings.smtpUser??="";settings.accessKeyId??="";settings.cloudRegion??=settings.provider==="tencent"?"ap-guangzhou":"cn-hangzhou";settings.templateId??="";settings.templateParams??='{"code":"{{code}}"}';}catch(err){error=err instanceof Error?err.message:"加载失败";}}
   onMount(()=>{void load();});

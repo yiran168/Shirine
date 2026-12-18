@@ -9,6 +9,7 @@ Shirine 使用 Astro 7 和 Svelte 5 渲染页面，由 Cloudflare Pages 提供�
 | 第一次部署 | [部署步骤](./deploy) · [环境变量](../env) |
 | 更新已有博客 | [更新日志](./changelog) · [升级与迁移](./migration) |
 | 在电脑上试用 | [本地开发](./development) · [测试](./testing) |
+| 写作、恢复历史与配置 AI | [文章与动态写作](./writing) |
 | 发文章、动态和相册 | [管理后台](./admin) · [阅读权限与积分](./permissions) |
 | 选择上传位置或管理评论 | [评论、登录专属片段和多存储桶](./comments-storage) |
 | 配置登录和注册 | [第三方登录](./oauth) · [邮箱和 SMTP](./email) · [可选手机号注册](./sms) · [Turnstile](./turnstile) |

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { eq, inArray } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { AIInputError, prepareAIUpdate } from "../core/ai-config";
 import { requireAdmin } from "../core/middleware";
 import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
@@ -1327,7 +1328,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
 
     const hasTurnstileSecret = Boolean(c.env.CF_TURNSTILE_SECRET || sys.turnstile.secretKey);
     const aiConfig = (sys as any).ai_config || defaultSystemConfig.ai_config;
-    const hasAiSecret = Boolean(aiConfig.apiKey);
+    const hasAiSecret = Boolean(aiConfig.apiKey || aiConfig.encryptedKey);
 
     const r2Row = await db.query.siteConfigs.findFirst({
       where: eq(schema.siteConfigs.key, "publicR2Url"),
@@ -1361,6 +1362,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
       i18n: sys.i18n,
       live2d: sys.live2d,
       ai_config: {
+        enabled: aiConfig.enabled !== false,
         apiUrl: aiConfig.apiUrl,
         apiKey: hasAiSecret ? "••••••••" : "",
         model: aiConfig.model,
@@ -1379,6 +1381,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
       live2dLang: sys.live2d?.lang || "zh_CN",
       live2dModels: sys.live2d?.models || defaultSystemConfig.live2d.models,
       live2dQuotes: sys.live2d?.quotes || defaultSystemConfig.live2d.quotes,
+      aiEnabled: aiConfig.enabled !== false,
       aiApiUrl: aiConfig.apiUrl || "https://api.openai.com/v1",
       aiApiKey: hasAiSecret ? "••••••••" : "",
       aiModel: aiConfig.model || "gpt-4o-mini",
@@ -1402,7 +1405,17 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
 configRouter.put("/system", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const body = await c.req.json();
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ success: false, error: "系统设置格式无效" }, 400);
+    }
+    let aiConfig;
+    try {
+      aiConfig = await prepareAIUpdate(c.env, body.key === "ai_config" && "value" in body ? { ai_config: body.value } : body);
+    } catch (err) {
+      if (err instanceof AIInputError) return c.json({ success: false, error: err.message }, 400);
+      throw err;
+    }
 
     // 1. checkin_rule: only if checkin fields appear in payload
     const hasCheckin =
@@ -1562,36 +1575,8 @@ configRouter.put("/system", requireAdmin, async (c) => {
         });
     }
 
-    // 5. ai_config: only if AI fields appear in payload
-    const hasAi =
-      "aiApiUrl" in body ||
-      "aiApiKey" in body ||
-      "aiModel" in body ||
-      "ai_config" in body;
-    if (hasAi) {
-      const existingAiRow = await db.query.systemConfigs.findFirst({
-        where: eq(schema.systemConfigs.key, "ai_config"),
-      });
-      let baseAi = defaultSystemConfig.ai_config;
-      if (existingAiRow) {
-        try {
-          baseAi = { ...baseAi, ...JSON.parse(existingAiRow.value) };
-        } catch {}
-      }
-
-      let apiKeyToSave = baseAi.apiKey || "";
-      if (body.aiApiKey && body.aiApiKey !== "••••••••") {
-        apiKeyToSave = body.aiApiKey.trim();
-      } else if (body.ai_config?.apiKey && body.ai_config.apiKey !== "••••••••") {
-        apiKeyToSave = body.ai_config.apiKey.trim();
-      }
-
-      const aiConfig = {
-        apiUrl: body.aiApiUrl !== undefined ? body.aiApiUrl.trim() : (body.ai_config?.apiUrl || baseAi.apiUrl),
-        apiKey: apiKeyToSave,
-        model: body.aiModel !== undefined ? body.aiModel.trim() : (body.ai_config?.model || baseAi.model),
-      };
-
+    // 5. AI secrets are bound to the configured endpoint.
+    if (aiConfig) {
       await db
         .insert(schema.systemConfigs)
         .values({
@@ -1648,7 +1633,7 @@ configRouter.put("/system", requireAdmin, async (c) => {
       }
     }
 
-    if (hasCheckin || hasTurnstile || hasLive2d || ("defaultLang" in body) || hasAi || ("publicR2Url" in body)) {
+    if (hasCheckin || hasTurnstile || hasLive2d || ("defaultLang" in body) || aiConfig || ("publicR2Url" in body)) {
       return c.json({ success: true, message: "System configuration saved successfully" });
     }
 

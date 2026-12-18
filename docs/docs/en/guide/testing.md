@@ -41,6 +41,16 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 
 The size check also verifies hashed assets referenced by built scripts and styles, including CSS loaded on demand. Inspect any missing dependency reported by the check and rebuild.
 
+## Writing and moderation checks
+
+```bash
+bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
+bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
+bun test test/tier2-boundaries/post-search.test.ts
+```
+
+At desktop and phone widths, create a post, recover a working copy, compare revisions and publish two consecutive moments. Check old custom containers, images, code and equations. Edit the same article in two windows and verify a stale save reports a conflict. In a signed-out window, check member text, comments before and after review, and search totals. AI tests use a simulated provider without a real key.
+
 ## Browser checks
 
 - Open the home page and admin panel in both themes, including phone landscape and portrait. Confirm the animation fades when content is ready. Test skipping it with a tap, key or scroll. In-site navigation should show only the top progress bar. Check both the system and site settings for reduced motion.

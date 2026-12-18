@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "check:svelte": "svelte-check --tsconfig ./tsconfig.json --threshold error",
     "check:manifest": "bun ../scripts/check-manifest.mjs",
     "predev": "bun run ../scripts/generate-icons.ts",
     "dev": "astro dev --host 127.0.0.1 --port 4321",
@@ -36,13 +37,22 @@
     "@iconify/svelte": "^5.2.2",
     "@material/material-color-utilities": "^0.4.0",
     "@panzoom/panzoom": "4.6.2",
+    "@speed-highlight/core": "1.2.24",
     "@swup/astro": "^1.8.0",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "4",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-image": "3.35.2",
+    "@tiptap/extension-placeholder": "3.35.2",
+    "@tiptap/extension-table": "3.35.2",
+    "@tiptap/markdown": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
     "astro": "7.3.2",
     "astro-expressive-code": "^0.44.1",
     "astro-icon": "^1.2.0",
     "canvas-confetti": "^1.9.4",
+    "diff": "9.0.0",
     "hast-util-from-html": "^2.0.3",
     "hastscript": "^9.0.1",
     "katex": "^0.16.47",
@@ -73,6 +83,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@types/canvas-confetti": "^1.9.0"
+    "@types/canvas-confetti": "^1.9.0",
+    "svelte-check": "4.8.1"
   }
 }

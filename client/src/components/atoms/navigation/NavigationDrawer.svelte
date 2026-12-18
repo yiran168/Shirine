@@ -68,7 +68,7 @@ onMount(() => {
     class:m3-drawer-root--open={open}
 >
     <div class="m3-drawer__scrim" onclick={onOverlayClick} aria-hidden="true"></div>
-    <aside bind:this={drawerEl} class="m3-drawer" role="dialog" aria-modal="true" aria-label={label}>
+    <div bind:this={drawerEl} class="m3-drawer" role="dialog" aria-modal="true" aria-label={label}>
         <div class="m3-drawer__head">{@render header?.()}</div>
         <div class="m3-drawer__items">
             {#each items as item (item.value)}
@@ -87,7 +87,7 @@ onMount(() => {
             {/each}
         </div>
         <div class="m3-drawer__foot">{@render footer?.()}</div>
-    </aside>
+    </div>
 </div>
 
 <style lang="stylus">

@@ -42,7 +42,7 @@ if (m) {
 	minute = +m[2];
 }
 
-const h12 = format === "h12";
+const h12 = $derived(format === "h12");
 
 function displayHour(): number {
 	const h = hour % 12;

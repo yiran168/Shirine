@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { getCurrentLang, getTranslation } from "@i18n/translation";
   import { getDiscussionText } from "@i18n/discussion";
   import { getUserMenuText } from "@i18n/userMenu";
@@ -21,6 +21,7 @@
     content: string;
     replyTo: string | null;
     parentDeleted?: boolean;
+    parentExcerpt?: string;
     likes: number;
     liked: boolean;
   }
@@ -38,7 +39,11 @@
   let { target }: { target: string } = $props();
   const endpoint = $derived(`/discussions/${encodeURIComponent(target)}`);
   // A visitor may have opened native <details> before this island hydrated.
-  let open = $state(typeof document !== "undefined" && !!document.getElementById(`discussion-${target}`)?.hasAttribute("open"));
+  let open = $state(untrack(() => typeof document !== "undefined" && !!document.getElementById(`discussion-${target}`)?.hasAttribute("open")));
+  let sort = $state("latest");
+  let pending = $state(false);
+  let highlighted = $state(0);
+  let returnTo = $state(0);
   let loaded = $state(false);
   let operation = $state<"load" | "submit" | "like" | null>(null);
   const busy = $derived(operation !== null);
@@ -59,13 +64,16 @@
   let token = $state("");
   let ready = $state(false);
   let reset = $state(0);
-  let input: HTMLTextAreaElement;
+  let input = $state<HTMLTextAreaElement>()!;
   let discussion: HTMLDetailsElement;
   let inView = $state(false);
   let revision = 0;
   // Remember only the chosen ID during this sign-in dialog. The server must
   // confirm that it still belongs to this thread and accepts replies.
   let replyAfterLogin: number | undefined;
+  // An auth refresh may finish after the discussion island mounts, while a
+  // link to a later page is still loading or immediately after it resolves.
+  let linkedId: number | undefined;
 
   // Put the page shortcuts away while a mobile discussion is in view.
   $effect(() => {
@@ -83,7 +91,16 @@
   }
 
   onMount(() => {
-    if (open) void load(1);
+    const deepLink = () => {
+      const hash = location.hash.match(/^#discussion-(post|moment|album):(\d+)-comment-(\d+)$/);
+      if (!hash || target !== hash[1] + ":" + hash[2] || !Number.isSafeInteger(Number(hash[3])) || Number(hash[3]) <= 0) return false;
+      if (operation && operation !== "load") return false;
+      open = true;
+      void load(1, { kind: "posted", id: Number(hash[3]) });
+      return true;
+    };
+    window.addEventListener("hashchange", deepLink);
+    if (!deepLink() && open) void load(1);
     let previousId = authStore.user?.id;
     const unsubscribe = authStore.subscribe(() => {
       // Modal, drawer and points events do not require new requests. A change of
@@ -103,21 +120,25 @@
       authenticated = false;
       total = 0;
       sent = false;
+      pending = false;
+      highlighted = returnTo = 0;
       page = 1;
       operation = null;
       error = "";
       name = "";
       clearDraft();
-      if (open) void load(resumePage, resumeId ? { kind: "reply", id: resumeId } : undefined);
+      if (open) void load(resumePage, resumeId ? { kind: "reply", id: resumeId }
+        : linkedId ? { kind: "posted", id: linkedId } : undefined);
     });
-    return () => { revision++; unsubscribe(); };
+    return () => { revision++; unsubscribe(); window.removeEventListener("hashchange", deepLink); };
   });
 
   async function load(next = page, focus?: { kind: "reply" | "posted"; id: number }) {
+    linkedId = focus?.kind === "posted" ? focus.id : undefined;
     const attempt = ++revision;
     operation = "load";
     error = "";
-    const result = await request<Comment[]>(`${endpoint}?page=${next}${focus ? "&focus=" + focus.id : ""}`);
+    const result = await request<Comment[]>(`${endpoint}?page=${next}&sort=${sort}${focus ? "&focus=" + focus.id : ""}`);
     if (attempt !== revision) return;
     operation = null;
     if (!result.success) {
@@ -130,6 +151,7 @@
     policy = result.policy;
     total = result.total;
     page = result.page ?? next;
+    highlighted = 0;
     authenticated = !!result.authenticated;
     loaded = true;
     if (!focus || !open || policy === "off") return;
@@ -144,6 +166,7 @@
     if (focus.kind === "reply") {
       if (reply?.id === focus.id) input?.focus();
     } else {
+      highlighted = focus.id;
       discussion.querySelector<HTMLElement>("#comment-" + focus.id)?.scrollIntoView({ block: "center", behavior: "instant" });
     }
   }
@@ -152,6 +175,7 @@
     event.preventDefault();
     if (busy || !ready || images.length > 3 || (!authenticated && !name.trim())) return;
     sent = false;
+    pending = false;
     const attempt = ++revision;
     operation = "submit";
     error = "";
@@ -167,10 +191,13 @@
         : result.code === "VERIFICATION_REQUIRED" ? account.captcha
         : result.code === "AUTH_RATE_LIMITED" ? t.wait
         : result.code === "DISCUSSION_CLOSED" ? t.closed
+        : result.code === "DISCUSSION_MUTED" ? t.muted
         : result.code === "DISCUSSION_CHANGED" ? t.changed : account.sendFailed;
       return;
     }
     clearDraft();
+    returnTo = 0;
+    if (result.pending) { pending = true; return; }
     sent = true;
     if (!open) { loaded = false; return; }
     await load(1, { kind: "posted", id: Number(result.id) });
@@ -231,16 +258,30 @@
   {#if open}
     <div class="panel">
       {#if sent}<p role="status">{t.sent}</p>{/if}
+      {#if pending}<p role="status">{t.pending}</p>{/if}
       {#if error}
-        <p role="alert">{error} <button type="button" onclick={() => load()}>{t.refresh}</button></p>
+        <p role="alert">{error} <button type="button" onclick={() => load(page, !loaded && linkedId ? { kind: "posted", id: linkedId } : undefined)}>{t.refresh}</button></p>
       {/if}
       {#if !loaded && operation === "load"}<p role="status">{ui.commentsLoading}</p>{/if}
       {#if loaded && policy === "off"}
         <p>{t.closed}</p>
       {:else if loaded}
+        <div class="ordering">
+          {#if returnTo}
+            <button type="button" disabled={busy} onclick={() => { void load(page, { kind: "posted", id: returnTo }); returnTo = 0; }}>↩ {t.back}</button>
+          {/if}
+          <select aria-label={t.sort} disabled={busy} value={sort} onchange={e => {
+            sort = e.currentTarget.value; returnTo = 0; void load(1);
+          }}>
+            <option value="latest">{t.latest}</option>
+            <option value="oldest">{t.oldest}</option>
+            <option value="popular">{t.popular}</option>
+          </select>
+          <button type="button" disabled={busy} onclick={() => { sent = pending = false; void load(page); }}>{t.refresh}</button>
+        </div>
         {#if !comments.length}<p class="muted">{t.empty}</p>{/if}
         {#each comments as comment (comment.id)}
-          <article class:reply={comment.parentId} id={`comment-${comment.id}`}>
+          <article class:highlighted={highlighted === comment.id} class:reply={comment.parentId} id={`comment-${comment.id}`}>
             <header>
               {#if comment.avatar}<img class="avatar" src={comment.avatar} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}
               <strong>{comment.deleted ? t.deleted : comment.name || t.guest}</strong>
@@ -254,14 +295,23 @@
                 {new Date(comment.createdAt * 1000).toLocaleDateString(language.replace("_", "-"))}
               </time>
             </header>
-            {#if comment.parentId}<p class="muted">{comment.parentDeleted ? t.deleted : t.replyTo.replace("{name}", () => comment.replyTo || t.guest)}</p>{/if}
+            {#if comment.parentId}
+              {#if comment.parentDeleted}<p class="muted">{t.deleted}</p>
+              {:else}
+                <button type="button" class="parent" disabled={busy} title={t.parent}
+                  onclick={() => { returnTo = comment.id; void load(page, {kind:"posted", id:comment.parentId!}); }}>
+                  {t.replyTo.replace("{name}", () => comment.replyTo || t.guest)}
+                  {#if comment.parentExcerpt}<span>{comment.parentExcerpt}</span>{/if}
+                </button>
+              {/if}
+            {/if}
             {#if !comment.deleted}
               <p class="body">{comment.content}</p>
               {#if comment.images.length}
                 <div class="images">
                   {#each comment.images as src}
                     <img {src} alt={t.image} loading="lazy" referrerpolicy="no-referrer"
-                      onerror={e => { e.currentTarget.alt = t.imageError; }} />
+                      onerror={e => { if (e.currentTarget instanceof HTMLImageElement) e.currentTarget.alt = t.imageError; }} />
                   {/each}
                 </div>
               {/if}
@@ -294,7 +344,8 @@
             {/if}
             <label for={`comment-input-${target}`}>{reply ? t.writeReply : t.write}</label>
             <textarea id={`comment-input-${target}`} bind:this={input} bind:value={content} disabled={busy}
-              maxlength="2000" rows="3" placeholder={t.placeholder} oninput={() => sent = false} />
+              maxlength="2000" rows="3" placeholder={t.placeholder} oninput={() => sent = pending = false}></textarea>
+            <small class="counter">{content.length} / 2000</small>
             <button type="button" aria-expanded={emojis} onclick={() => emojis = !emojis}>😊 {t.emoji}</button>
             {#if emojis}
               <div class="emojis">
@@ -305,7 +356,7 @@
               </div>
             {/if}
             <label>{t.images}
-              <textarea bind:value={imageUrls} oninput={() => sent = false} disabled={busy} rows="2" maxlength="6200" placeholder="https://…/image.webp" />
+              <textarea bind:value={imageUrls} oninput={() => sent = pending = false} disabled={busy} rows="2" maxlength="6200" placeholder="https://…/image.webp"></textarea>
             </label>
             {#if images.length > 3}<p role="alert">{t.maxImages}</p>{/if}
             <TurnstileGate bind:token bind:ready resetKey={reset} />
@@ -350,6 +401,12 @@
   .badge { font-size: .75rem; color: var(--primary); }
   .avatar { width: 32px; height: 32px; border-radius: 50%; }
   .body { white-space: pre-wrap; margin: .6rem 0; }
+  .ordering { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; font-size: .85rem; }
+  .ordering select { min-height: 44px; background: var(--surface-container-high); border-radius: .8rem; padding: .5rem .75rem; color: inherit; }
+  .parent { display: block; text-align: start; font-size: .85rem; margin-top: .55rem; border-inline-start: 3px solid var(--primary); overflow-wrap: anywhere; max-width: 100%; }
+  .parent span { display: block; color: var(--on-surface-variant); }
+  article.highlighted { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .counter { justify-self: end; font-size: .76rem; color: var(--on-surface-variant); }
   .images { display: flex; gap: .5rem; flex-wrap: wrap; }
   .images img { max-width: min(100%, 240px); max-height: 240px; object-fit: contain; border-radius: 12px; }
   button {

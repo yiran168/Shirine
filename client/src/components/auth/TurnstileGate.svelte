@@ -9,7 +9,7 @@
   let enabled = $state(false);
   let busy = $state(true);
   let error = $state<"" | "loadFailed" | "captchaMissing" | "captchaError">("");
-  let container: HTMLDivElement;
+  let container = $state<HTMLDivElement>()!;
   let client: TurnstileClient | undefined;
   let widget: string | undefined;
   let alive = false;

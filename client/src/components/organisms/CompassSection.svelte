@@ -115,7 +115,7 @@ onMount(() => {
 });
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="compass-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="compass-section block px-3 py-4 sm:px-8 sm:py-6">
 	<PageHeader
 		icon="material-symbols:explore-rounded"
 		title={i18n(I18nKey.compass)}
@@ -134,7 +134,7 @@ onMount(() => {
 					variant="outlined"
 					class="!rounded-(--shape-corner-l)"
 				>
-					<Icon slot="leading" icon="material-symbols:search-rounded" aria-hidden="true" />
+					{#snippet leading()}<Icon icon="material-symbols:search-rounded" aria-hidden="true" />{/snippet}
 				</TextField>
 				{#if query}
 					<button
@@ -198,10 +198,6 @@ onMount(() => {
 
 /* 卡片容器（Card 原子根）移动端收窄内边距（同 anime/moment 风格） */
 .compass-section
-	display: block
-
-	@media (max-width: bp-sm - 1px)
-		padding: 1rem 0.75rem
 
 	&__tools
 		display: flex

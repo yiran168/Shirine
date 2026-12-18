@@ -154,7 +154,7 @@ onMount(() => {
 });
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="anime-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="anime-section block px-3 py-4 sm:px-8 sm:py-6">
 	<PageHeader
 		icon="material-symbols:live-tv-outline-rounded"
 		title={i18n(I18nKey.anime)}
@@ -174,7 +174,7 @@ onMount(() => {
 						variant="outlined"
 						class="!rounded-(--shape-corner-l)"
 					>
-						<Icon slot="leading" icon="material-symbols:search-rounded" aria-hidden="true" />
+						{#snippet leading()}<Icon icon="material-symbols:search-rounded" aria-hidden="true" />{/snippet}
 					</TextField>
 					{#if query}
 						<button
@@ -276,16 +276,6 @@ onMount(() => {
 @import "../../styles/breakpoints.styl"
 
 .anime-section
-	display: block
-
-	@media (max-width: bp-sm - 1px)
-		/* 卡片容器（Card 原子根）移动端收窄内边距 */
-		padding: 1rem 0.75rem
-
-		.anime-list--grid, .anime-list--list
-			padding-top: 1rem
-			gap: 0.625rem
-
 	&__tools
 		display: flex
 		flex-direction: column
@@ -475,4 +465,8 @@ onMount(() => {
 	to
 		opacity: 0
 		transform: scale(0.96)
+@media (max-width: bp-sm - 1px)
+	.anime-list
+		padding-top: 1rem
+		gap: 0.625rem
 </style>

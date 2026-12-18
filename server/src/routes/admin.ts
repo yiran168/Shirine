@@ -4,6 +4,10 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
 import { requireAdmin } from "../core/middleware";
+import { editorRouter } from "./editor";
+import { pendingPublicText } from "../core/post-search";
+import { inboxStats } from "../core/inbox";
+import { writingRouter } from "./writing";
 import { configRouter } from "./config";
 import type { AdminStatsDto, UserDto } from "../types/dto";
 
@@ -22,14 +26,39 @@ adminRouter.get("/stats", async (c) => {
     const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" });
     const today = formatter.format(new Date());
 
-    const totals = await c.env.DB.prepare(`
+    const db = c.env.DB;
+    const counts = db.prepare(`
       SELECT (SELECT count(*) FROM posts) AS postsCount,
              (SELECT count(*) FROM users) AS usersCount,
              (SELECT count(*) FROM albums) AS albumsCount,
              (SELECT count(*) FROM moments) AS momentsCount,
              (SELECT coalesce(sum(points), 0) FROM users WHERE role='user') AS totalPoints,
              (SELECT count(*) FROM checkin_records WHERE checkin_date=?) AS checkinToday
-    `).bind(today).first<Record<string, number>>();
+    `).bind(today);
+    const detailed = c.req.query("activity") === "1";
+    // Align day boundaries with check-ins in Shanghai. Return aggregate counts only.
+    const last = Math.floor((Date.now() / 1000 + 28800) / 86400);
+    const start = (last - 29) * 86400 - 28800;
+    const queries = [counts];
+    if (detailed) queries.push(
+      db.prepare(`SELECT inbox.*, (SELECT count(*) FROM posts WHERE draft=1) AS drafts,
+        (${pendingPublicText}) AS searchPending,
+        (SELECT count(*) FROM friends WHERE accepted=0) AS friends FROM (${inboxStats}) inbox`),
+      db.prepare(`SELECT slot,updated_at AS updatedAt,
+        substr(coalesce(nullif(json_extract(document,'$.title'),''),json_extract(document,'$.content'),''),1,70) AS title
+        FROM editor_drafts WHERE user_id=? AND updated_at>unixepoch()-2592000
+        ORDER BY updated_at DESC,slot LIMIT 6`).bind(c.get("user")!.id),
+      db.prepare(`SELECT 'posts' kind, (created_at+28800)/86400 day, count(*) total FROM posts
+          WHERE draft=0 AND created_at>=? GROUP BY day
+        UNION ALL SELECT 'moments', (created_at+28800)/86400 day, count(*) FROM moments
+          WHERE draft=0 AND created_at>=? GROUP BY day
+        UNION ALL SELECT 'comments', (created_at+28800)/86400 day, count(*) FROM discussion_comments
+          WHERE deleted=0 AND created_at>=? GROUP BY day
+        UNION ALL SELECT 'users', (created_at+28800)/86400 day, count(*) FROM users
+          WHERE role='user' AND created_at>=? GROUP BY day`).bind(start, start, start, start),
+    );
+    const [countResult, inbox, drafts, activity] = await db.batch(queries);
+    const totals = countResult.results[0] as Record<string, number> | undefined;
     if (!totals) throw new Error("Dashboard totals unavailable");
     const { postsCount, usersCount, albumsCount, momentsCount } = totals;
 
@@ -50,6 +79,7 @@ adminRouter.get("/stats", async (c) => {
       success: true,
       data: stats,
       stats, // Backward compatibility alias (#21)
+      ...(detailed ? { overview: { last, inbox: inbox.results[0], drafts: drafts.results, activity: activity.results } } : {}),
     });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to fetch stats" }, 500);
@@ -332,155 +362,5 @@ adminRouter.delete("/users/:id", async (c) => {
   }
 });
 
-// AI Helper: Fetch Available Models from OpenAI-compatible API
-adminRouter.post("/ai/models", async (c) => {
-  try {
-    const body = await c.req.json().catch(() => ({}));
-    const db = getDb(c.env.DB);
-
-    let apiUrl = body.apiUrl;
-    let apiKey = typeof body.apiKey === "string" && body.apiKey !== "••••••••" ? body.apiKey.trim() : "";
-
-    if (!apiUrl || !apiKey) {
-      const row = await db.query.systemConfigs.findFirst({
-        where: eq(schema.systemConfigs.key, "ai_config"),
-      });
-      if (row) {
-        try {
-          const cfg = JSON.parse(row.value);
-          if (!apiUrl) apiUrl = cfg.apiUrl;
-          if (!apiKey) apiKey = cfg.apiKey;
-        } catch {}
-      }
-    }
-
-    if (!apiUrl) apiUrl = "https://api.openai.com/v1";
-    if (!apiKey) {
-      return c.json({ success: false, error: "请提供或配置 AI API Key" }, 400);
-    }
-
-    const cleanUrl = apiUrl.replace(/\/+$/, "");
-    const endpoint = cleanUrl.endsWith("/models") ? cleanUrl : `${cleanUrl}/models`;
-
-    const res = await fetch(endpoint, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      return c.json({ success: false, error: `获取模型列表失败 (${res.status}): ${errText.slice(0, 100)}` }, 400);
-    }
-
-    const json = (await res.json()) as any;
-    let models: string[] = [];
-    if (Array.isArray(json.data)) {
-      models = json.data.map((m: any) => m.id || m.name).filter(Boolean);
-    } else if (Array.isArray(json.models)) {
-      models = json.models.map((m: any) => m.id || m.name).filter(Boolean);
-    }
-
-    return c.json({ success: true, models });
-  } catch (err: any) {
-    return c.json({ success: false, error: "获取模型异常" }, 500);
-  }
-});
-
-// AI Helper: Generate content
-adminRouter.post("/ai/generate", async (c) => {
-  try {
-    const body = await c.req.json();
-    const { prompt, systemPrompt, model, stream } = body;
-    const db = getDb(c.env.DB);
-
-    let apiUrl = body.apiUrl;
-    let apiKey = typeof body.apiKey === "string" && body.apiKey !== "••••••••" ? body.apiKey.trim() : "";
-    let chosenModel = model;
-
-    const row = await db.query.systemConfigs.findFirst({
-      where: eq(schema.systemConfigs.key, "ai_config"),
-    });
-    if (row) {
-      try {
-        const cfg = JSON.parse(row.value);
-        if (!apiUrl) apiUrl = cfg.apiUrl;
-        if (!apiKey) apiKey = cfg.apiKey;
-        if (!chosenModel) chosenModel = cfg.model;
-      } catch {}
-    }
-
-    if (!apiUrl) apiUrl = "https://api.openai.com/v1";
-    if (!apiKey) {
-      return c.json({ success: false, error: "请在系统设置中配置 AI API Key" }, 400);
-    }
-    if (!chosenModel) chosenModel = "gpt-4o-mini";
-
-    const cleanUrl = apiUrl.replace(/\/+$/, "");
-    const endpoint = cleanUrl.endsWith("/chat/completions") ? cleanUrl : `${cleanUrl}/chat/completions`;
-
-    if (stream) {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: chosenModel,
-          messages: [
-            { role: "system", content: systemPrompt || "你是一个优雅、富有文采的博客写作助手。输出符合 Markdown 格式的精美内容。" },
-            { role: "user", content: prompt || "" },
-          ],
-          temperature: 0.7,
-          stream: true,
-        }),
-        signal: AbortSignal.timeout(120000),
-      });
-
-      if (!res.ok) {
-        const errText = await res.text();
-        return c.json({ success: false, error: `AI 请求失败 (${res.status}): ${errText.slice(0, 150)}` }, 400);
-      }
-
-      return new Response(res.body, {
-        headers: {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
-          Connection: "keep-alive",
-        },
-      });
-    }
-
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: chosenModel,
-        messages: [
-          { role: "system", content: systemPrompt || "你是一个优雅、富有文采的博客写作助手。输出符合 Markdown 格式的精美内容。" },
-          { role: "user", content: prompt || "" },
-        ],
-        temperature: 0.7,
-      }),
-      signal: AbortSignal.timeout(120000),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      return c.json({ success: false, error: `AI 请求失败 (${res.status}): ${errText.slice(0, 150)}` }, 400);
-    }
-
-    const json = (await res.json()) as any;
-    const choice = json.choices?.[0];
-    const output = choice?.message?.content || "";
-    const reasoningOutput = choice?.message?.reasoning_content || choice?.message?.reasoning || choice?.message?.thought || "";
-    return c.json({ success: true, text: output, content: output, thinking: reasoningOutput });
-  } catch (err: any) {
-    return c.json({ success: false, error: "AI 生成异常" }, 500);
-  }
-});
+adminRouter.route("/ai", writingRouter);
+adminRouter.route("/editor", editorRouter);

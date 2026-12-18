@@ -39,7 +39,8 @@ let {
 let open = $state(false);
 let wrapEl = $state<HTMLSpanElement | null>(null);
 let tipEl = $state<HTMLSpanElement | null>(null);
-const tipId = `m3e-tooltip-${Math.random().toString(36).slice(2, 9)}`;
+const instanceId = $props.id();
+const tipId = `m3e-tooltip-${instanceId}`;
 
 let tipX = $state(0);
 let tipY = $state(0);
@@ -201,6 +202,7 @@ $effect(() => {
 
 <span
 	class={`m3-tooltip ${className}`}
+	role="presentation"
 	bind:this={wrapEl}
 	onmouseenter={onMouseEnter}
 	onmouseleave={onMouseLeave}

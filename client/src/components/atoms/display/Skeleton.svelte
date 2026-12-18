@@ -19,13 +19,13 @@ let {
 	class?: string;
 } = $props();
 
-const style = [
+const style = $derived([
 	width ? `width: ${width}` : "",
 	height ? `height: ${height}` : "",
 	radius ? `border-radius: ${radius}` : "",
 ]
 	.filter(Boolean)
-	.join(";");
+	.join(";"));
 </script>
 
 <span

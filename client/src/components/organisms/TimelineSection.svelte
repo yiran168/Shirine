@@ -51,7 +51,7 @@ const filteredItems = $derived(
 );
 </script>
 
-<Card color="var(--card-bg)" radius="l" class="timeline-section px-8 py-6">
+<Card color="var(--card-bg)" radius="l" class="timeline-section block px-3 py-4 sm:px-8 sm:py-6">
 	<!-- 页面大标题 -->
 	<PageHeader
 		icon="material-symbols:timeline-rounded"
@@ -104,10 +104,6 @@ const filteredItems = $derived(
 @import "../../styles/breakpoints.styl"
 
 .timeline-section
-	display: block
-
-	@media (max-width: bp-sm - 1px)
-		padding: 1rem 0.75rem
 
 	&__tools
 		display: flex

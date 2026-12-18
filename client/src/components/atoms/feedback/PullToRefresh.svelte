@@ -35,12 +35,12 @@ let pulling = false;
 
 function onPointerDown(e: PointerEvent) {
 	const el = containerEl;
-	if (!el) return;
+	if (!el || !e.isPrimary || e.button !== 0) return;
+	if (e.target instanceof Element && e.target.closest("a, button, input, textarea, select, [contenteditable]")) return;
 	if (refreshing) return;
 	if (el.scrollTop <= 0) {
 		pulling = true;
 		startY = e.clientY;
-		el.setPointerCapture(e.pointerId);
 	}
 }
 
@@ -53,6 +53,7 @@ function onPointerMove(e: PointerEvent) {
 		return;
 	}
 	pull = Math.min(delta * 0.4, 140);
+	if (pull > 4 && !el.hasPointerCapture(e.pointerId)) el.setPointerCapture(e.pointerId);
 }
 
 async function onPointerUp() {
@@ -70,6 +71,22 @@ async function onPointerUp() {
 		pull = 0;
 	}
 }
+function pullEvents(el: HTMLDivElement) {
+	const controller = new AbortController();
+	const options = { signal: controller.signal };
+	const cancel = () => { pulling = false; pull = 0; };
+	el.addEventListener("pointerdown", onPointerDown, options);
+	el.addEventListener("pointermove", onPointerMove, options);
+	el.addEventListener("pointerup", onPointerUp, options);
+	el.addEventListener("pointercancel", cancel, options);
+	el.addEventListener("pointerleave", event => {
+		if (!el.hasPointerCapture(event.pointerId)) cancel();
+	}, options);
+	const observer = new ResizeObserver(() => el.tabIndex = el.scrollHeight > el.clientHeight ? 0 : -1);
+	observer.observe(el);
+	if (el.lastElementChild) observer.observe(el.lastElementChild);
+	return { destroy() { controller.abort(); observer.disconnect(); } };
+}
 </script>
 
 <div
@@ -78,12 +95,8 @@ async function onPointerUp() {
 	class:m3-pull-refresh--refreshing={refreshing}
 	role="region"
 	aria-label={label}
-	tabindex="0"
+	use:pullEvents
 	{style}
-	onpointerdown={onPointerDown}
-	onpointermove={onPointerMove}
-	onpointerup={onPointerUp}
-	onpointercancel={onPointerUp}
 >
 	<div
 		class="m3-pull-refresh__indicator"

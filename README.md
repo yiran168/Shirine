@@ -24,8 +24,8 @@ Shirine is a personal blog built with Astro 7 and Svelte 5 on Cloudflare Pages, 
 
 ## What you can do
 
-- **Publish** Markdown articles, moments, albums and custom pages. Reserve selected paragraphs for signed-in readers or protect a post or album with a password, points or a login.
-- **Moderate discussions** on each post, moment and album. Comments start collapsed and support replies, likes, emoji and HTTPS images. Admins can pin or delete comments.
+- **Write and publish** posts, moments, albums and custom pages. Use visual and Markdown editing, live previews, private autosave, post history and optional AI assistance. Protect selected paragraphs, posts or albums.
+- **Moderate discussions** on each post, moment and album. Comments start collapsed and support replies, likes, emoji and HTTPS images. Review, filter, batch-process, reply to or pin messages from the dashboard.
 - **Choose storage at upload time** in the editors, profile settings and media library. Use the bound R2 bucket or add private S3-compatible destinations. The Worker serves protected files through short-lived same-origin URLs.
 - **Configure accounts** with email, optional phone signup, Turnstile and 11 OAuth providers. The avatar menu adapts to guests, readers and administrators.
 - **Personalize the blog** with 50 anime avatars, a hue slider, three glass effects, Live2D and synchronized sidebar and floating music controls. Switch between Simplified Chinese, Traditional Chinese, English and Japanese.
@@ -48,7 +48,7 @@ Follow the [deployment guide](https://yiran168.github.io/Shirine/en/guide/deploy
 
 **Use a dedicated R2 bucket.** The deployment workflow disables its public domains. For an existing site, [back up D1 and check resource names](https://yiran168.github.io/Shirine/en/guide/migration.html). Preserve `JWT_SECRET` to keep encrypted credentials readable.
 
-[Comments and storage](https://yiran168.github.io/Shirine/en/guide/comments-storage.html) · [OAuth](https://yiran168.github.io/Shirine/en/guide/oauth.html) · [Email and SMTP](https://yiran168.github.io/Shirine/en/guide/email.html) · [Phone signup](https://yiran168.github.io/Shirine/en/guide/sms.html)
+[Editors and AI writing](https://yiran168.github.io/Shirine/en/guide/writing.html) · [Comments and storage](https://yiran168.github.io/Shirine/en/guide/comments-storage.html) · [OAuth](https://yiran168.github.io/Shirine/en/guide/oauth.html) · [Email and SMTP](https://yiran168.github.io/Shirine/en/guide/email.html) · [Phone signup](https://yiran168.github.io/Shirine/en/guide/sms.html)
 
 ## License
 

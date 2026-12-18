@@ -52,10 +52,11 @@ let {
 	children?: import("svelte").Snippet;
 } = $props();
 
-let inputEl: HTMLInputElement;
+let inputEl = $state<HTMLInputElement>();
 let activeIndex = $state(-1);
 
 function handleKeydown(e: KeyboardEvent) {
+	if (e.isComposing) return;
 	if (e.key === "Escape") {
 		activeIndex = -1;
 		onclose?.();
@@ -68,7 +69,7 @@ function handleKeydown(e: KeyboardEvent) {
 		activeIndex =
 			e.key === "ArrowDown"
 				? (activeIndex + 1) % list.length
-				: (activeIndex - 1 + list.length) % list.length;
+				: activeIndex < 0 ? list.length - 1 : (activeIndex - 1 + list.length) % list.length;
 		return;
 	}
 	if (e.key === "Enter" && activeIndex >= 0) {
@@ -191,7 +192,6 @@ function searchViewOutro(
 		{style}
 		role="search"
 		aria-label={label}
-		onkeydown={handleKeydown}
 		in:searchViewIntro={{ fullScreen }}
 		out:searchViewOutro={{ fullScreen }}
 	>
@@ -202,6 +202,8 @@ function searchViewOutro(
 			<input
 				bind:this={inputEl}
 				bind:value={query}
+				oninput={() => activeIndex = -1}
+				onkeydown={handleKeydown}
 				class="m3-search-view__input"
 				placeholder={placeholder}
 				aria-label={label}
@@ -357,7 +359,7 @@ function searchViewOutro(
 		&--active
 			background: unquote("color-mix(in oklab, var(--on-surface) 12%, transparent)")
 
-		.m3-search-view__item-icon
+		:global(.m3-search-view__item-icon)
 			width: 1.5rem
 			height: 1.5rem
 			color: var(--on-surface-variant)

@@ -42,7 +42,7 @@ import { untrack } from "svelte";
 
 let {
 	variant = "linear",
-	progress,
+	progress = -1,
 	label = "加载中",
 	showStop = true,
 	showThumb = false,
@@ -133,7 +133,8 @@ const wavyLinearWaveSpeed = $derived(
 	waveSpeed > 0 ? waveSpeed : wavyLinearWaveLength,
 );
 // 实例级唯一 clipId，供 determinate wavy linear 模式裁切可视区域
-const clipId = `pi-wavy-clip-${Math.random().toString(36).slice(2, 9)}`;
+const instanceId = $props.id();
+const clipId = "pi-wavy-clip-" + instanceId;
 
 // 全宽路径 = 容器宽 + 左右各 2 个波长余量（官方 widthWithExtraPhase）
 const wavyLinearPathW = $derived(resolvedWidth + wavyLinearWaveLength * 2);
@@ -668,18 +669,6 @@ const wavyStarD = $derived(
             height: 10px
             overflow: visible
 
-        .m3-progress__wavy-track
-            position: absolute
-            inset: 0
-            width: 100%
-            height: 10px
-
-        .m3-progress__wavy-active
-            position: absolute
-            top: 0
-            left: 0
-            height: 10px
-            overflow: hidden
 
         .m3-progress__wavy-wave
             position: absolute

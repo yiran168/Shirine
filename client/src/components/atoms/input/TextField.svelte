@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 /**
  * M3E TextField — M3 文本输入原子（官方 TextField 移植）。
  * variant: filled（默认，surface-container-high + 底部下划线 focus 亮起）/
@@ -8,6 +9,8 @@
  * hideLabel：label 只作为 aria-label（无障碍名），不渲染可见浮动标签。
  */
 let {
+	leading,
+	trailing,
 	type = "text",
 	placeholder = "",
 	value = $bindable(""),
@@ -19,12 +22,14 @@ let {
 	variant = "filled",
 	error = "",
 	disabled = false,
-	autocomplete = "",
+	autocomplete,
 	onfocus = () => {},
 	oninput = () => {},
 	onblur = () => {},
 	class: className = "",
 }: {
+	leading?: Snippet;
+	trailing?: Snippet;
 	type?: string;
 	placeholder?: string;
 	value?: string;
@@ -37,7 +42,7 @@ let {
 	/** 错误提示（非空时错误态：error 色下划线/边框 + 提示文字） */
 	error?: string;
 	disabled?: boolean;
-	autocomplete?: string;
+	autocomplete?: import("svelte/elements").HTMLInputAttributes["autocomplete"];
 	onfocus?: () => void;
 	oninput?: () => void;
 	onblur?: () => void;
@@ -52,7 +57,7 @@ let focused = $state(false);
     class:m3-text-field--error={!!error}
     class:m3-text-field--focused={focused}
 >
-    <span class="m3-text-field__icon"><slot name="leading" /></span>
+    <span class="m3-text-field__icon">{@render leading?.()}</span>
     <div class="m3-text-field__field">
         <input
             {type}
@@ -84,7 +89,7 @@ let focused = $state(false);
             </span>
         {/if}
     </div>
-    <span class="m3-text-field__trailing"><slot name="trailing" /></span>
+    <span class="m3-text-field__trailing">{@render trailing?.()}</span>
     <span class="m3-text-field__underline" aria-hidden="true"></span>
     {#if error}
         <span id={id ? `${id}-error` : undefined} class="m3-text-field__error" aria-live="polite">{error}</span>

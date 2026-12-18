@@ -259,7 +259,8 @@ export const configApi = {
 // Admin Management API
 // -------------------------------------------------------------
 export const adminApi = {
-  getStats: () => request("/admin/stats"),
+  getStats: (activity = false) => request("/admin/stats" + (activity ? "?activity=1" : "")),
+  indexArticles: () => request("/admin/editor/search-index", { method: "POST" }),
   getUsers: (params?: { page?: number; pageSize?: number; search?: string }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set("page", String(params.page));

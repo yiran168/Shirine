@@ -1,0 +1,73 @@
+export const reviewMode = "COALESCE((SELECT mode FROM discussion_review WHERE id=1),'direct')";
+export const replied = `EXISTS (SELECT 1 FROM discussion_comments response
+  JOIN users staff ON staff.id=response.user_id
+  WHERE response.parent_id=c.id AND response.thread_key=c.thread_key AND response.deleted=0
+  AND staff.role IN ('admin','superadmin'))`;
+export const unanswered = `c.deleted=0 AND COALESCE(u.role,'guest') NOT IN ('admin','superadmin')
+  AND NOT EXISTS (SELECT 1 FROM discussion_handled WHERE comment_id=c.id) AND NOT ${replied}`;
+
+export const inboxStats = `SELECT ${reviewMode} AS mode,
+  (SELECT count(*) FROM discussion_queue) pending,
+  (SELECT count(*) FROM discussion_comments c LEFT JOIN users u ON u.id=c.user_id WHERE ${unanswered}) unanswered,
+  (SELECT count(*) FROM discussion_comments WHERE deleted=0) published,
+  (SELECT count(*) FROM discussion_comments WHERE deleted=0 AND pinned=1) pinned,
+  (SELECT count(*) FROM discussion_mutes m JOIN users u ON m.user_id=u.id WHERE u.role='user' AND m.until_at>unixepoch()) muted`;
+
+// A queue entry never participates in public comment reads, joins, counts, replies, likes or media grants.
+export function commentInsert(
+  db: D1Database, key: string, user: {id: number; role: string} | undefined, name: string,
+  parent: number | null, content: string, images: string, queue: boolean,
+) {
+  const staff = user?.role === "admin" || user?.role === "superadmin";
+  const check = staff ? "0" : user ? reviewMode + "='all'" : reviewMode + " IN ('all','guests')";
+  return db.prepare(`INSERT INTO ${queue ? "discussion_queue" : "discussion_comments"}(thread_key,user_id,guest_name,parent_id,content,images)
+    SELECT ?,?,?,?,?,? WHERE ${queue ? "" : "NOT"} (${check})
+      AND EXISTS(SELECT 1 FROM discussion_threads WHERE key=? AND policy!='off' AND (policy!='login_required' OR ?=1))
+      AND (? IS NULL OR EXISTS(SELECT 1 FROM discussion_comments WHERE id=? AND thread_key=? AND deleted=0))
+      AND NOT EXISTS(SELECT 1 FROM discussion_mutes WHERE user_id=? AND until_at>unixepoch())`)
+    .bind(key, user?.id ?? null, user ? "" : name, parent, content, images, key, user ? 1 : 0, parent, parent, key,
+      staff ? null : user?.id ?? null);
+}
+
+export function removeComments(db: D1Database, ids: number[]) {
+  const places = ids.map(() => "?").join(",");
+  return [
+    db.prepare(`UPDATE discussion_comments SET deleted=1,content='',images='[]',pinned=0,user_id=NULL,guest_name=''
+      WHERE id IN (${places}) AND deleted=0`).bind(...ids),
+    db.prepare(`DELETE FROM discussion_likes WHERE comment_id IN (${places})`).bind(...ids),
+    db.prepare(`DELETE FROM discussion_handled WHERE comment_id IN (${places})`).bind(...ids),
+  ];
+}
+
+export function moderateBatch(db: D1Database, action: string, ids: number[]) {
+  const places = ids.map(() => "?").join(",");
+  const valid = `c.id IN (${places}) AND c.deleted=0`;
+  switch (action) {
+    case "handled":
+      return [db.prepare(`INSERT OR IGNORE INTO discussion_handled(comment_id)
+        SELECT c.id FROM discussion_comments c LEFT JOIN users u ON u.id=c.user_id
+        WHERE ${valid} AND ${unanswered}`).bind(...ids)];
+    case "reopen":
+      return [db.prepare(`DELETE FROM discussion_handled WHERE comment_id IN (${places})`).bind(...ids)];
+    case "remove":
+      return removeComments(db, ids);
+    case "reject":
+      return [db.prepare(`DELETE FROM discussion_queue WHERE id IN (${places})`).bind(...ids)];
+    case "approve": {
+      // Re-evaluate current thread policy and parent at approval. Blocked entries stay available for review.
+      // Use one timestamp for both statements even if a mute expires during the batch.
+      const now = Math.floor(Date.now() / 1000);
+      const eligible = `SELECT q.id FROM discussion_queue q JOIN discussion_threads t ON t.key=q.thread_key
+        WHERE q.id IN (${places}) AND t.policy!='off' AND (t.policy!='login_required' OR q.user_id IS NOT NULL)
+        AND (q.parent_id IS NULL OR EXISTS(SELECT 1 FROM discussion_comments p WHERE p.id=q.parent_id AND p.thread_key=q.thread_key AND p.deleted=0))
+        AND (q.user_id IS NULL OR EXISTS(SELECT 1 FROM users u WHERE u.id=q.user_id AND u.status='active'
+          AND NOT EXISTS(SELECT 1 FROM discussion_mutes m WHERE m.user_id=u.id AND m.until_at>?)))`;
+      return [
+        db.prepare(`INSERT INTO discussion_comments(thread_key,user_id,guest_name,parent_id,content,images)
+          SELECT thread_key,user_id,guest_name,parent_id,content,images FROM discussion_queue WHERE id IN (${eligible}) ORDER BY id`).bind(...ids, now),
+        db.prepare(`DELETE FROM discussion_queue WHERE id IN (${eligible})`).bind(...ids, now),
+      ];
+    }
+    default: return null;
+  }
+}

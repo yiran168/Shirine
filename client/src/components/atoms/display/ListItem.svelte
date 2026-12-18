@@ -65,7 +65,7 @@ const threeLine = $derived(!!overLine && !!supporting);
     </div>
 {/if}
 
-{#snippet slotInner(leading, overLine, headline, supporting, trailing)}
+{#snippet slotInner(leading: import("svelte").Snippet | undefined, overLine: string | import("svelte").Snippet | undefined, headline: string | import("svelte").Snippet, supporting: string | import("svelte").Snippet | undefined, trailing: import("svelte").Snippet | undefined)}
     {#if leading}
         <div class="m3-list-item__leading">{@render leading()}</div>
     {/if}

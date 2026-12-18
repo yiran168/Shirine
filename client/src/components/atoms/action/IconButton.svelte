@@ -95,10 +95,11 @@ function handleClick() {
 		class:m3-icon-button--disabled={disabled}
 		{style}
 		aria-label={label}
-		aria-pressed={toggle ? checked : undefined}
+		aria-current={toggle && checked ? "true" : undefined}
+		aria-disabled={disabled || undefined}
 		aria-expanded={ariaExpanded}
 		aria-controls={ariaControls}
-		onclick={handleClick}
+		onclick={event => { if (disabled) event.preventDefault(); else handleClick(); }}
 	>
 		{#if icon}
 			<span class="m3-icon-button__icon" aria-hidden="true"><Icon icon={checked && checkedIcon ? checkedIcon : icon} /></span>

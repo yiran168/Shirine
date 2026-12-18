@@ -17,7 +17,7 @@
  *   </SearchBar>
  */
 import Icon from "@iconify/svelte";
-import { onMount, type Snippet, tick } from "svelte";
+import { onMount, type Snippet } from "svelte";
 
 let {
 	expanded = $bindable(false),
@@ -40,15 +40,11 @@ let {
 let inputEl: HTMLInputElement;
 let rootEl: HTMLDivElement;
 
-// 点击 bar → 展开 + 聚焦输入框（官方 touch 模式 focus→expand）
-async function onFieldClick() {
-	expanded = true;
-	await tick();
-	inputEl?.focus();
-}
+const inputId = $props.id();
 
 // 回车搜索 / ESC 收起 / ArrowDown 进内容列表（官方 onPreviewKeyEvent）
 function onInputKeydown(e: KeyboardEvent) {
+	if (e.isComposing) return;
 	if (e.key === "Enter") {
 		onsearch?.(query);
 	} else if (e.key === "Escape") {
@@ -80,17 +76,20 @@ onMount(() => {
     class:m3-search-bar--expanded={expanded && children}
     bind:this={rootEl}
 >
-    <div class="m3-search-bar__field" onclick={onFieldClick}>
-        <span class="m3-search-bar__leading" aria-hidden="true">
+    <div class="m3-search-bar__field">
+        <label for={inputId} class="m3-search-bar__leading" aria-label={label}>
             <Icon icon="material-symbols:search"></Icon>
-        </span>
+        </label>
         <input
+            id={inputId}
             class="m3-search-bar__input"
             bind:this={inputEl}
             bind:value={query}
             placeholder={placeholder}
             aria-label={label}
             type="search"
+            onfocus={() => expanded = true}
+            onclick={() => expanded = true}
             onkeydown={onInputKeydown}
         />
         {#if expanded}
