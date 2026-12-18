@@ -24,6 +24,10 @@ Direct visits and refreshes should return the full navigation and sidebars. Duri
 
 Local rendering times include the mock API and runtime overhead. To investigate a production resource error, record the time, route and `CF-Ray` response header. Compare them with [Cloudflare’s error reference](https://developers.cloudflare.com/workers/observability/errors/) and CPU and memory data for that deployment. Keep cookies and signed media URLs out of public reports.
 
+The rendering check reads the production CSS to verify the blur rules for all three glass effects. It alternates between two mock configurations and post lists on the same Worker to check that profile links, categories, tags, calendar entries, word counts and glass settings follow the current request.
+
+To test the mobile menu, delay the `SiteNavigationDrawer` script locally. A tap should open the menu once the script loads. A second tap, a tap elsewhere or Esc should cancel it. At a desktop width of 1280 pixels, switch to Japanese and English and check that More and Search each have a separate click target. Open Search with the keyboard and press Esc to return focus to the button.
+
 For a focused run, pass a test file.
 
 ```bash

@@ -1,9 +1,8 @@
 ---
 import Button from "@components/atoms/action/Button.svelte";
-import IconButton from "@components/atoms/action/IconButton.svelte";
 import Avatar from "@components/atoms/display/Avatar.svelte";
-import Card from "@components/atoms/display/Card.svelte";
-import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
+import ProfileLinks from "@components/molecules/ProfileLinks.svelte";
 import UmamiStats from "@components/organisms/UmamiStats.astro";
 import { profileImage } from "@utils/profile-image";
 import { Icon } from "astro-icon/components";
@@ -27,14 +26,15 @@ const { profile: config } = await getDynamicSiteConfig(Astro.request);
 const socialLinks = config.links
 	.filter(item => item.url?.trim() && item.url.trim() !== "#" && !/^(javascript|vbscript|data):/i.test(item.url.trim()))
 	.map(item => ({
-		...item,
+		name: item.name,
+		url: url(item.url),
 		// Local Astro SVG. Other icons are checked against the offline Iconify set.
 		icon: item.icon === "feishu" ? item.icon : resolveSiteIcon(item.icon, "material-symbols:link-rounded"),
 	}));
 const avatar = await profileImage(config.avatar ?? "", "card");
 ---
 <div class={className} style={style}>
-	<Card color="var(--card-bg)" radius="l" class="p-3">
+	<Card class="p-3">
     <a aria-label="Go to About Page" href={url('/about/')}
        class="group block relative mx-auto mt-1 lg:mx-0 lg:mt-0 mb-3
        max-w-[12rem] lg:max-w-none overflow-hidden rounded-xl active:scale-95">
@@ -63,14 +63,14 @@ const avatar = await profileImage(config.avatar ?? "", "card");
         <div class="h-1 w-5 bg-[var(--primary)] mx-auto rounded-full mb-2 transition"></div>
         <div class="text-center text-50 mb-2.5 transition">{config.bio}</div>
         <div class:list={["profile-links flex flex-wrap gap-2 justify-center mb-1", { "six-links": socialLinks.length === 6 }]}>
-            {socialLinks.length > 1 && socialLinks.map(item =>
-                <Tooltip label={item.name} placement="top" client:load>
-                    <IconButton href={url(item.url)} target="_blank" rel="me noopener" label={item.name}>
-                        <Icon is:inline name={item.icon} class="text-[1.5rem]"></Icon>
-                    </IconButton>
-                </Tooltip>
+            {socialLinks.length > 1 && (
+                <ProfileLinks links={socialLinks} client:load>
+                    {socialLinks.some(item => item.icon === "feishu") && (
+                        <Icon is:inline name="feishu" class="text-[1.5rem]" />
+                    )}
+                </ProfileLinks>
             )}
-            {socialLinks.length == 1 && <Button href={url(socialLinks[0].url)} target="_blank" ariaLabel={socialLinks[0].name}
+            {socialLinks.length == 1 && <Button href={socialLinks[0].url} target="_blank" ariaLabel={socialLinks[0].name}
                                                  variant="text" size="small" class="!px-3 !font-bold !text-[var(--on-surface)]">
                 <Icon is:inline name={socialLinks[0].icon} class="text-[1.5rem]"></Icon>
                 {socialLinks[0].name}

@@ -136,16 +136,17 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
         </div>
 
         {!isVisit && <FloatingControls page={page} headings={headings} hasComments={hasComments} />}
-        {!isVisit && <RouteProgress client:load />}
+        {!isVisit && <RouteProgress client:only="svelte" />}
     </div>
 </div>
 
-{!isVisit && <SiteNavigationDrawer client:load pages={navigationPages} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />}
+{/* These overlays are closed until a client event. Keep the visible top bar server-rendered. */}
+{!isVisit && <SiteNavigationDrawer client:only="svelte" pages={navigationPages} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />}
 {!isVisit && contextMenuConfig.enable && (
 	<ContextMenu
 		actions={contextMenuConfig.actions}
 		pages={contextMenuConfig.pages}
-		client:load
+		client:only="svelte"
 	/>
 )}
 

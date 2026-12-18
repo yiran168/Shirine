@@ -1,3 +1,25 @@
+<script module lang="ts">
+// Share formatting rules only. Today's date, selected month and the list of
+// permitted posts belong to each component. Limit retained locales on Workers.
+function makeLabels(locale: string) {
+	const month = new Intl.DateTimeFormat(locale, { calendar: "gregory", year: "numeric", month: "long" });
+	const weekday = new Intl.DateTimeFormat(locale, { weekday: "short" });
+	// 2021-01-03 was a Sunday.
+	const sun = Array.from({ length: 7 }, (_, i) => weekday.format(new Date(2021, 0, 3 + i)));
+	return { month, sun, mon: [...sun.slice(1), sun[0]] };
+}
+
+const calendarLabels = new Map<string, ReturnType<typeof makeLabels>>();
+function labelsFor(locale: string) {
+	const existing = calendarLabels.get(locale);
+	if (existing) return existing;
+	const labels = makeLabels(locale);
+	if (calendarLabels.size >= 8) calendarLabels.clear();
+	calendarLabels.set(locale, labels);
+	return labels;
+}
+</script>
+
 <script lang="ts">
 /**
  * 月度文章历交互视图（Calendar.astro 的水合岛）。
@@ -44,18 +66,11 @@ let year = $state(initialYear);
 let month = $state(initialMonth - 1);
 let selectedDate = $state<string | null>(null);
 
-const monthFormatter = $derived(new Intl.DateTimeFormat(locale, { calendar: "gregory", year: "numeric", month: "long" }));
-const weekdayFormatter = $derived(new Intl.DateTimeFormat(locale, { weekday: "short" }));
-const monthTitle = $derived(monthFormatter.format(new Date(year, month, 1)));
+const labels = $derived(labelsFor(locale));
+const monthTitle = $derived(labels.month.format(new Date(year, month, 1)));
 
-// 周名：2021-01-03 是周日，由此锚定一周 7 天（Intl weekday short）
 const weekStartOffset = $derived(startOfWeek === "mon" ? 1 : 0);
-const weekdays = $derived(
-	Array.from({ length: 7 }, (_, i) => {
-		const day = (i + weekStartOffset) % 7;
-		return weekdayFormatter.format(new Date(2021, 0, 3 + day));
-	}),
-);
+const weekdays = $derived(startOfWeek === "mon" ? labels.mon : labels.sun);
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dateKey = (y: number, m: number, d: number) =>

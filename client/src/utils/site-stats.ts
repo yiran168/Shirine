@@ -5,7 +5,7 @@
 import { render } from "astro:content";
 import {
 	getPublishedMomentCount,
-	getSortedPosts,
+	getPostMetadata,
 } from "./content-utils";
 
 export interface SiteStats {
@@ -22,10 +22,12 @@ export interface SiteStats {
 }
 
 const DAY_MS = 86_400_000;
+// Keep the thousands separator stable across languages, without retaining any counter values.
+export const formatSiteCount = new Intl.NumberFormat("en-US").format;
 
 export async function getSiteStats(request: Request): Promise<SiteStats> {
 	const [entries, moments] = await Promise.all([
-		getSortedPosts(request),
+		getPostMetadata(request),
 		getPublishedMomentCount(request),
 	]);
 	const posts = entries.filter(post => !post.data.draft);

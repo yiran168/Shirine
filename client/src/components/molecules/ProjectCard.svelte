@@ -252,8 +252,8 @@ const showCover = $derived(Boolean(project.cover) && !coverFailed);
 		padding: 0.1875rem 0.5rem
 		border-radius: var(--shape-corner-full)
 		background: unquote("color-mix(in srgb, #000 60%, transparent)")
-		backdrop-filter: blur(0.375rem)
 		-webkit-backdrop-filter: blur(0.375rem)
+		backdrop-filter: blur(0.375rem)
 		color: #fff
 		font: var(--m3e-type-label-small)
 		font-weight: 700

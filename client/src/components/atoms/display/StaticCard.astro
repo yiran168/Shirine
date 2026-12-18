@@ -1,0 +1,25 @@
+---
+// The blog's non-interactive panels and native links share the same styling
+// as Card.svelte. Keep article and sidebar HTML in Astro's render pipeline.
+interface Props {
+	id?: string;
+	href?: string;
+	class?: string;
+}
+
+const { id, href, class: className } = Astro.props;
+const style = "--m3-card-bg: var(--card-bg); --m3-card-radius: var(--shape-corner-l)";
+---
+{href ? (
+	<a {id} {href} class:list={["m3-card m3-card--filled m3-card--interactive", className]} {style}>
+		<slot />
+	</a>
+) : (
+	<div {id} class:list={["m3-card m3-card--filled", className]} {style}>
+		<slot />
+	</div>
+)}
+
+<style lang="stylus">
+@import "./card.styl"
+</style>

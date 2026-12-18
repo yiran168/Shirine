@@ -1,6 +1,6 @@
 ---
 import AccentBar from "@components/atoms/display/AccentBar.svelte";
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { commentConfig, resolveCommentOptions } from "@/config";
@@ -36,7 +36,7 @@ const Giscus =
 	class:list={["comment-section w-full mb-4", className]}
 	data-comment-section
 >
-	<Card color="var(--card-bg)" radius="l" class="p-6 md:p-8 w-full relative">
+	<Card class="p-6 md:p-8 w-full relative">
 		<div class="flex items-center gap-3 mb-6 relative">
 			<AccentBar size="small" class="!inline-block" />
 			<h2 id="comments-title" class="text-xl md:text-2xl font-bold text-[var(--on-surface)] m-0">

@@ -96,53 +96,5 @@ const styleVars = [
 {/if}
 
 <style lang="stylus">
-.m3-card
-    --m3-card-bg: var(--surface-container-highest)
-    display: block
-    box-sizing: border-box
-    border-radius: var(--m3-card-radius, var(--shape-corner-m))
-    background: var(--m3-card-bg)
-    color: var(--on-surface)
-    /* 形状圆角跟随变体一致，内容溢出圆角裁剪 */
-    overflow: hidden
-    transition:
-        box-shadow var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-        border-color var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-        background-color var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
-
-    /* 可点击卡片（button/a 语义）：hover/pressed 加 on-surface overlay + focus ring；
-       button 默认 padding 由 Tailwind preflight 归零，外部 p-* 类可正常生效 */
-    &--interactive
-        appearance: none
-        border: 0
-        width: 100%
-        text-align: inherit
-        font: inherit
-        cursor: pointer
-        text-decoration: none
-        color: inherit
-        &:hover
-            background: unquote("color-mix(in oklab, var(--on-surface) 4%, var(--m3-card-bg))")
-        &:active
-            background: unquote("color-mix(in oklab, var(--on-surface) 8%, var(--m3-card-bg))")
-        &:focus-visible
-            outline: 2px solid var(--primary)
-            outline-offset: 2px
-
-    &--elevated
-        --m3-card-bg: var(--surface-container-low)
-        box-shadow: var(--m3e-elevation-1)
-        &:hover
-            box-shadow: var(--m3e-elevation-2)
-
-    &--outlined
-        --m3-card-bg: var(--surface)
-        border: 1px solid var(--outline-variant)
-        &:hover
-            border-color: var(--outline)
-
-    &--disabled
-        cursor: default
-        opacity: 0.38
-        pointer-events: none
+@import "./card.styl"
 </style>

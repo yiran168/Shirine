@@ -7,7 +7,7 @@ export const prerender = false;
  * 点线引导 + 计数（与 SiteStats/PostMeta 同一视觉语言），
  * 行点击进入归档页的对应分类过滤（/archive/?category=x）。
  */
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import MetaIcon from "@components/atoms/display/MetaIcon.astro";
 import PageHeader from "@components/atoms/display/PageHeader.astro";
 import I18nKey from "@i18n/i18nKey";
@@ -24,7 +24,7 @@ const categorySummary = `${categories.length} ${i18n(I18nKey.categoriesCount)} �
 ---
 
 <MainGridLayout title={i18n(I18nKey.categories)} description={categorySummary} page="categories">
-	<Card color="var(--card-bg)" radius="l" class="category-index px-8 py-6">
+	<Card class="category-index px-8 py-6">
 		<PageHeader
 			icon="material-symbols:folder-outline-rounded"
 			title={i18n(I18nKey.categories)}

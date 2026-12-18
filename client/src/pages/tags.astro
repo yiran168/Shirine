@@ -8,7 +8,7 @@ import Chip from "@components/atoms/action/Chip.astro";
  * 页面级密度放大——每个 chip 附带文章计数徽标；
  * chip 点击进入归档页的对应标签过滤（/archive/?tag=x）。
  */
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import PageHeader from "@components/atoms/display/PageHeader.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
@@ -22,7 +22,7 @@ const tagSummary = `${tags.length} ${i18n(I18nKey.tagsCount)} · ${totalPosts} $
 ---
 
 <MainGridLayout title={i18n(I18nKey.tags)} description={tagSummary} page="tags">
-	<Card color="var(--card-bg)" radius="l" class="tag-index px-8 py-6">
+	<Card class="tag-index px-8 py-6">
 		<PageHeader
 			icon="material-symbols:tag-rounded"
 			title={i18n(I18nKey.tags)}

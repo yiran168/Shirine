@@ -6,6 +6,7 @@
  * 展开折叠交互细节全部内聚在此，Search 有机体只负责搜索与结果面板。
  */
 import Icon from "@iconify/svelte";
+import { tick } from "svelte";
 
 let {
 	value = $bindable(""),
@@ -26,21 +27,32 @@ let {
 } = $props();
 
 let blurTimer: ReturnType<typeof setTimeout>;
+let launcher: HTMLButtonElement;
+let input: HTMLInputElement;
 
 const expand = (): void => {
+	clearTimeout(blurTimer);
 	expanded = true;
-	setTimeout(() => {
-		const input = document.getElementById(id) as HTMLInputElement;
-		input?.focus();
-	}, 0);
+	tick().then(() => { if (expanded) input?.focus(); });
 };
+
+function collapse() {
+	clearTimeout(blurTimer);
+	expanded = false;
+	oncollapse();
+}
+
+function handleKey(event: KeyboardEvent) {
+	if (event.key !== "Escape" || !expanded) return;
+	event.preventDefault();
+	collapse();
+	launcher.focus({ preventScroll: true });
+	clearTimeout(blurTimer);
+}
 
 // 失焦后延迟折叠，允许搜索结果点击先执行
 const handleBlur = (): void => {
-	blurTimer = setTimeout(() => {
-		expanded = false;
-		oncollapse();
-	}, 200);
+	blurTimer = setTimeout(collapse, 200);
 };
 
 const handleFocus = (): void => {
@@ -63,20 +75,23 @@ $effect(() => {
 <div
     class="hidden lg:flex items-center h-10 rounded-full transition-all duration-300 top-app-bar__search-shell overflow-hidden relative z-30
            {expanded ? 'top-app-bar__search-shell--expanded w-60 md:w-72 bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/60 shadow-lg backdrop-blur-xl' : 'w-10 bg-transparent hover:bg-[var(--surface-container)]'}"
-    onclick={() => {
-        if (!expanded) expand();
-    }}
 >
-    <div class="w-10 h-10 flex items-center justify-center shrink-0">
+    <button type="button" bind:this={launcher}
+        class="w-10 h-10 flex items-center justify-center shrink-0 rounded-full cursor-pointer"
+        aria-label={placeholder} aria-controls={id} aria-expanded={expanded}
+        onclick={expand} onkeydown={handleKey}>
         <Icon
             icon="material-symbols:search"
             class="pointer-events-none text-[1.25rem] transition-all text-[var(--on-surface)]"
         ></Icon>
-    </div>
+    </button>
     <input
+        bind:this={input}
         {id}
         {name}
         {placeholder}
+        aria-label={placeholder}
+        onkeydown={handleKey}
         bind:value
         tabindex={expanded ? 0 : -1}
         onfocus={handleFocus}

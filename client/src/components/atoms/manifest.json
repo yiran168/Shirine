@@ -243,6 +243,15 @@
 			"landed": true
 		},
 		{
+			"name": "StaticCard",
+			"file": "display/StaticCard.astro",
+			"category": "display",
+			"tier": "A",
+			"source": "原创",
+			"landed": true,
+			"note": "Astro 静态正文与侧栏容器，和交互卡片共用样式"
+		},
+		{
 			"name": "Carousel",
 			"file": "display/Carousel.svelte",
 			"category": "display",

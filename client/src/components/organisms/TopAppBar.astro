@@ -3,7 +3,7 @@
  * M3 Top App Bar — 全站顶栏（替代 Fuwari 卡片式 Navbar）。
  * fixed 全宽、surface 底色 + 底部细分隔线；左侧菜单按钮（开全端导航抽屉）、
  * 站点标题（回首页）、右侧搜索/显示设置/主题切换。
- * 菜单按钮点击派发 site-drawer:toggle 事件，由 SiteNavigationDrawer 监听开合。
+ * 先接住慢网下的第一次点击，SiteNavigationDrawer 加载后接管按钮。
  */
 import IconButton from "@components/atoms/action/IconButton.svelte";
 import { navigationWithPages, resolvePageKey, type NavigationPage } from "@utils/nav-utils";
@@ -52,8 +52,8 @@ function isActive(link: (typeof links)[number]): boolean {
 		className,
 	]}
 >
-	<div class="top-app-bar__inner relative max-w-[var(--page-width)] mx-auto h-16 px-3 md:px-5 flex items-center gap-1">
-		<IconButton id="nav-drawer-switch" label={i18n(Key.navigationMenu, currentLang)} class="shrink-0 xl:!hidden">
+	<div class:list={["top-app-bar__inner relative max-w-[var(--page-width)] mx-auto h-16 px-3 md:px-5 flex items-center gap-1", { "top-app-bar__inner--centered": siteConfig.topAppBar.contentAlign === "center" }]}>
+		<IconButton id="nav-drawer-switch" label={i18n(Key.navigationMenu, currentLang)} ariaExpanded={false} ariaControls="site-navigation-drawer" class="shrink-0 xl:!hidden">
 			<Icon is:inline name="material-symbols:menu-rounded" class="text-[1.25rem]"></Icon>
 		</IconButton>
 		<a
@@ -63,7 +63,7 @@ function isActive(link: (typeof links)[number]): boolean {
 			<span class="h-5 w-1 rounded-full bg-[var(--primary)] transition-all group-hover:h-7"></span>
 			<span class="text-lg font-bold group-hover:text-[var(--primary)]">{siteConfig.title}</span>
 		</a>
-		<nav class:list={["top-app-bar__nav hidden h-full w-max items-center gap-1 xl:flex transition-opacity duration-200 overflow-visible", siteConfig.topAppBar.contentAlign === "center" ? "xl:absolute xl:left-1/2 xl:-translate-x-1/2 xl:max-w-[calc(100%-28rem)]" : "ml-4"]} aria-label={i18n(Key.navigationMenu, currentLang)}>
+		<nav class:list={["top-app-bar__nav hidden h-full w-max items-center gap-1 xl:flex transition-opacity duration-200 overflow-visible", { "ml-4": siteConfig.topAppBar.contentAlign !== "center" }]} aria-label={i18n(Key.navigationMenu, currentLang)}>
 			{links.map((link) => {
 				const href = link.external ? link.url : hrefFor(link.url);
 				const active = isActive(link);
@@ -98,19 +98,54 @@ function isActive(link: (typeof links)[number]): boolean {
 				);
 			})}
 		</nav>
-		<div class="flex-1"></div>
-		<Search client:only="svelte"></Search>
-		<LanguageSwitch client:only="svelte" />
-		{!siteConfig.themeColor.fixed && (
-			<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
-				<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
-			</IconButton>
-		)}
-		<LightDarkSwitch client:only="svelte"></LightDarkSwitch>
-		<UserNavMenu client:only="svelte" />
-		<DisplaySettings client:only="svelte" class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
+		<div class="top-app-bar__spacer flex-1"></div>
+		<div class="top-app-bar__actions">
+			<Search client:only="svelte"></Search>
+			<LanguageSwitch client:only="svelte" />
+			{!siteConfig.themeColor.fixed && (
+				<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
+					<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
+				</IconButton>
+			)}
+			<LightDarkSwitch client:only="svelte"></LightDarkSwitch>
+			<UserNavMenu client:only="svelte" />
+			<DisplaySettings client:only="svelte" class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
+		</div>
 	</div>
 </div>
+
+<script is:inline data-drawer-start>
+	// The visible button can be tapped before the drawer module arrives.
+	// Remember only the intent to open. Moving on cancels that intent.
+	(() => {
+		const button = document.getElementById("nav-drawer-switch");
+		if (!button) return;
+		const early = new AbortController();
+		const options = { signal: early.signal };
+		let timer;
+		const cancel = () => {
+			clearTimeout(timer);
+			button.removeAttribute("aria-busy");
+		};
+		button.addEventListener("click", () => {
+			if (button.hasAttribute("aria-busy")) return cancel();
+			button.setAttribute("aria-busy", "true");
+			timer = setTimeout(cancel, 15000);
+		}, options);
+		document.addEventListener("pointerdown", e => {
+			if (!button.contains(e.target)) cancel();
+		}, options);
+		document.addEventListener("keydown", e => {
+			if (e.key === "Escape" || e.key === "Tab") cancel();
+		}, options);
+		document.addEventListener("swup:visit:start", cancel, options);
+		window.addEventListener("pagehide", cancel, options);
+		button.addEventListener("site-drawer:ready", () => {
+			cancel();
+			early.abort();
+		}, options);
+	})();
+</script>
 
 <script>
 	import { resolvePageKey } from "@utils/nav-utils";
@@ -180,12 +215,6 @@ function isActive(link: (typeof links)[number]): boolean {
 
 	function loadTopAppBar() {
 		updateNavLabels();
-		const drawerBtn = document.getElementById("nav-drawer-switch");
-		if (drawerBtn) {
-			drawerBtn.onclick = () => {
-				document.dispatchEvent(new CustomEvent("site-drawer:toggle"));
-			};
-		}
 
 		const settingBtn = document.getElementById("display-settings-switch");
 		if (settingBtn) {
@@ -247,8 +276,34 @@ function isActive(link: (typeof links)[number]): boolean {
 </script>
 
 <style>
+	.top-app-bar__inner :global(#nav-drawer-switch[aria-busy="true"]) {
+		background: var(--primary-container);
+		color: var(--on-primary-container);
+	}
 	.top-app-bar__brand {
 		min-width: 0;
+	}
+	.top-app-bar__actions { display: contents; }
+	/* Balance both sides of the desktop navigation. Long translations
+	   reserve their actual width before the brand column shrinks. */
+	@media (min-width: 80rem) {
+		.top-app-bar__inner--centered {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) max-content minmax(max-content, 1fr);
+		}
+		.top-app-bar__inner--centered .top-app-bar__brand {
+			justify-self: start;
+			max-width: 100%;
+		}
+		.top-app-bar__inner--centered .top-app-bar__spacer { display: none; }
+		.top-app-bar__inner--centered .top-app-bar__actions {
+			grid-column: 3;
+			display: flex;
+			align-items: center;
+			justify-content: flex-end;
+			gap: inherit;
+		}
+		.top-app-bar.navbar--search-expanded .top-app-bar__nav { display: none; }
 	}
 	.top-app-bar__brand span:last-child {
 		overflow: hidden;

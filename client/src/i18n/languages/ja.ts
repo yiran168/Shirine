@@ -2,9 +2,9 @@ import Key from "../i18nKey-runtime.mjs";
 import type { Translation } from "../translation.ts";
 
 export const ja: Translation = {
-	[Key.home]: "Home",
-	[Key.about]: "About",
-	[Key.archive]: "Archive",
+	[Key.home]: "ホーム",
+	[Key.about]: "このサイトについて",
+	[Key.archive]: "アーカイブ",
 	[Key.archiveGroup]: "アーカイブのグループ化",
 	[Key.archiveGroupYear]: "年別",
 	[Key.archiveGroupCategory]: "カテゴリ別",
@@ -17,7 +17,7 @@ export const ja: Translation = {
 	[Key.friends]: "フレンド",
 	[Key.friendsNoResults]: "条件に合うフレンドが見つかりません",
 	[Key.friendsBanner]:
-		"リンクの交換を歓迎します。申請方法は About ページをご覧ください。",
+		"リンクの交換を歓迎します。申請方法は「このサイトについて」をご覧ください。",
 	[Key.friendsCount]: "件の友達リンク",
 	[Key.friendsCounts]: "件の友達リンク",
 

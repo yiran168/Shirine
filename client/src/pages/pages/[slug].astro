@@ -1,7 +1,7 @@
 ---
 export const prerender = false;
 
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import AccentBar from "@components/atoms/display/AccentBar.svelte";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import Markdown from "@components/content/Markdown.astro";
@@ -45,7 +45,7 @@ const formattedDate = pageData.updatedAt
 <MainGridLayout title={pageData.title} description={pageData.title} bannerDate={formattedDate}>
 	{markdownStylesheetAssets.map(({ pack, css }) => <style is:inline slot="head" data-swup-optional={pack} set:html={css}></style>)}
 	<div class="flex w-full rounded-[var(--radius-large)] overflow-hidden relative mb-4">
-		<Card color="var(--card-bg)" radius="l" class="post-card z-10 px-6 md:px-9 pt-6 pb-8 relative w-full">
+		<Card class="post-card z-10 px-6 md:px-9 pt-6 pb-8 relative w-full">
 			<div class="relative mb-6">
 				<div
 					class="transition w-full block font-bold mb-3

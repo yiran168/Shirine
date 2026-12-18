@@ -1,7 +1,7 @@
 ---
 import Button from "@components/atoms/action/Button.svelte";
 import AccentBar from "@components/atoms/display/AccentBar.svelte";
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import { Icon } from "astro-icon/components";
 import I18nKey from "../../i18n/i18nKey";
 import { i18n } from "../../i18n/translation";
@@ -30,7 +30,7 @@ const {
 const className = Astro.props.class;
 ---
 <widget-layout data-id={id} data-is-collapsed={String(isCollapsed)} class={className} style={style}>
-    <Card color="var(--card-bg)" radius="l" class="pb-4">
+    <Card class="pb-4">
     <div class="font-bold transition text-lg text-90 relative ml-8 mt-4 mb-2">
         <AccentBar size="small" class="absolute -left-4 top-[5.5px]" />
         {name}

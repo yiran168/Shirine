@@ -6,7 +6,7 @@
  * 弱高亮（M3 次级语义）。query 分类筛选由客户端 JS 在加载 + swup 导航时更新。
  */
 import Chip from "@components/atoms/action/Chip.astro";
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { getCategoryList } from "@utils/content-utils";
@@ -40,7 +40,7 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 <!-- nav landmark：分类栏静态渲染在 Swup 容器外，需要独立 landmark 才能通过
      axe region 规则（内容必须处于某个 landmark 区域内） -->
 <nav id="category-bar-region" aria-label={i18n(I18nKey.categories)}>
-	<Card color="var(--card-bg)" radius="l" class="category-bar onload-animation mb-4 p-2" id="category-bar">
+	<Card class="category-bar onload-animation mb-4 p-2" id="category-bar">
 		<div class="category-bar-inner flex gap-2 items-center">
 			<Chip
 				variant="tonal"

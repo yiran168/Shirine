@@ -4,7 +4,7 @@
  * RSS 与 Atom 订阅引导有机体组件：展示订阅地址、快速复制、原始 XML 链接、阅读器推荐与最新推送预览。
  */
 import AccentBar from "@components/atoms/display/AccentBar.svelte";
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { getSortedPosts } from "@utils/content-utils";
@@ -30,7 +30,7 @@ const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);
 
 <div class="feed-guide w-full">
 	<!-- Hero Card -->
-	<Card color="var(--card-bg)" radius="l" class="p-6 md:p-8 mb-4 onload-animation">
+	<Card class="p-6 md:p-8 mb-4 onload-animation">
 		<div class="flex flex-col sm:flex-row items-start sm:items-center gap-4">
 			<div class="flex items-center justify-center w-14 h-14 rounded-[var(--shape-corner-m)] bg-[var(--primary)] text-[var(--on-primary)] shrink-0 shadow-[var(--m3e-elevation-1)]">
 				<Icon is:inline name={isRss ? "material-symbols:rss-feed-rounded" : "material-symbols:cell-tower-rounded"} class="text-3xl" />
@@ -46,7 +46,7 @@ const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);
 	</Card>
 
 	<!-- Feed URL & Action Card -->
-	<Card color="var(--card-bg)" radius="l" class="p-6 mb-4 onload-animation">
+	<Card class="p-6 mb-4 onload-animation">
 		<div class="flex items-center gap-2 mb-2">
 			<Icon is:inline name="material-symbols:link-rounded" class="text-xl text-[var(--primary)]" />
 			<h2 class="text-lg font-bold text-[var(--on-surface)]">{i18n(I18nKey.feedLink)}</h2>
@@ -87,7 +87,7 @@ const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);
 	</Card>
 
 	<!-- Recommendations Card -->
-	<Card color="var(--card-bg)" radius="l" class="p-6 mb-4 onload-animation">
+	<Card class="p-6 mb-4 onload-animation">
 		<div class="flex items-center gap-2 mb-3">
 			<Icon is:inline name="material-symbols:help-outline-rounded" class="text-xl text-[var(--primary)]" />
 			<h2 class="text-lg font-bold text-[var(--on-surface)]">{i18n(I18nKey.feedHowToUse)}</h2>
@@ -115,7 +115,7 @@ const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);
 	</Card>
 
 	<!-- Recent Posts Preview Card -->
-	<Card color="var(--card-bg)" radius="l" class="p-6 mb-4 onload-animation">
+	<Card class="p-6 mb-4 onload-animation">
 		<div class="flex items-center gap-2 mb-4">
 			<Icon name="material-symbols:article-outline-rounded" class="text-xl text-[var(--primary)]" is:inline />
 			<h2 class="text-lg font-bold text-[var(--on-surface)]">{i18n(I18nKey.feedRecentPosts)}</h2>

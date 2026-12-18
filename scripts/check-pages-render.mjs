@@ -20,12 +20,32 @@ const blocked = { type: "fetcher", handler: () => new Response(null, { status: 4
 let enabled = true;
 const calls = new Map();
 const contentOrigins = new Set();
+const profileLinks = [
+  { name: "QA Feishu", icon: "feishu", url: "https://www.feishu.cn/" },
+  { name: "QA Bilibili", icon: "fa6-brands:bilibili", url: "https://www.bilibili.com/" },
+  { name: "QA Other", icon: "missing-icon", url: "https://example.org/other" },
+];
 
 function api(request) {
   const { pathname: path, origin } = new URL(request.url);
   if (path.startsWith("/api/posts/slug/") || path === "/api/albums/qa") contentOrigins.add(origin);
   calls.set(path, (calls.get(path) || 0) + 1);
   if (request.method !== "GET") return new Response(null, { status: 405 });
+  const snapshot = request.headers.get("cookie")?.match(/\bqaLayout=(a|b)\b/)?.[1];
+  if (snapshot && path === "/api/config/site") {
+    return Response.json({ success: true, data: {
+      profile: { links: snapshot === "a" ? profileLinks : profileLinks.slice(0, 1) },
+      liquidGlassMode: snapshot === "a" ? "crystal" : "none",
+    } });
+  }
+  if (snapshot && path === "/api/posts") {
+    const data = [{
+      id: 41, slug: "qa-layout-" + snapshot, title: "Title-" + snapshot, words: snapshot === "a" ? 2034 : 103,
+      createdAt: "2026-01-08T01:00:00Z", category: "Category-" + snapshot, tags: ["Tag-" + snapshot],
+      published: true, isUnlocked: true, permissionType: "public",
+    }];
+    return Response.json({ success: true, data, total: data.length });
+  }
   if (path === "/api/qa-stream") {
     const bytes = new Uint8Array([0, 255, 7, 12]);
     return new Response(new ReadableStream({
@@ -162,7 +182,28 @@ try {
     const direct = await runtime.dispatchFetch(url);
     assert.equal(direct.status, 200, route);
     const full = await direct.text();
+    if (route === "/") {
+      // Check the delivered rules. The optimizer can collapse the standard
+      // declaration into only a vendor prefix even if both exist in source.
+      const css = [...full.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"[^>]*>/g)]
+        .map(match => readFileSync(join(dist, match[1]), "utf8")).join("\n") + full;
+      assert.ok(/[{;]\s*backdrop-filter:\s*blur\(var\(--glass-blur\)\)\s+saturate\(var\(--glass-saturation\)\)/.test(css),
+        "Compiled glass needs the standard backdrop-filter declaration");
+      assert.ok(css.includes("-webkit-backdrop-filter:blur(var(--glass-blur))"), "Missing glass fallback for older WebKit");
+      for (const [mode, blur] of [["subtle", 12], ["vibrant", 22], ["crystal", 8]]) {
+        const rule = css.match(new RegExp('body\\[data-liquid-glass="?'+ mode +'"?\\]\\s*\\{([^}]+)\\}'))?.[1];
+        assert.ok(rule?.replaceAll(" ", "").includes("--glass-blur:" + blur + "px"), "Missing glass mode " + mode);
+      }
+      if (full.includes('id="m3e-texture-canvas"')) assert.ok(css.includes("m3e-texture-starlight-float"));
+      console.log("Shared background texture and standard glass blur rules verified");
+    }
     assert.ok(full.includes('id="navbar"') && full.includes('id="fab-comment-btn"'), route + " needs a full shell");
+    assert.ok(full.includes("data-drawer-start") && full.includes('aria-controls="site-navigation-drawer"'),
+      route + " missing early drawer controls");
+    const nav = full.match(/<div\b[^>]*id="navbar"[\s\S]*?<\/nav>/)?.[0];
+    assert.ok(nav?.includes('data-icon="material-symbols:home-outline-rounded"'), route + " missing inline home icon");
+    assert.doesNotMatch(full, /component-url="[^"]*\/FAB\./, route + " native floating controls need no extra client runtime");
+    assert.doesNotMatch(full, /@keyframes m3e-texture-/, route + " background rules belong in the shared stylesheet");
     const calendarBar = full.match(/<header\b[^>]*class="m3-calendar__bar\b[^>]*>([\s\S]*?)<\/header>/)?.[1];
     if (calendarBar) {
       assert.equal(calendarBar.match(/<svg\b/g)?.length, 2, route + " calendar buttons need both offline icons");
@@ -179,7 +220,7 @@ try {
       assert.equal(html.match(selector)?.length, 1, route + " expected one navigation target " + selector);
     }
     assert.doesNotMatch(html, /id="(?:navbar|fab-comment-btn|shirine-mascot|sidebar|sidebar-secondary)"/);
-    assert.doesNotMatch(html, /data-shirine-entry=|class="shirine-tide"/, route + " should skip the entry animation on navigation");
+    assert.doesNotMatch(html, /data-shirine-entry=|class="shirine-tide"|data-drawer-start/, route + " should skip the entry animation and drawer on navigation");
     assert.doesNotMatch(html, /<use\b[^>]*href="#ai:/, route + " visit relies on stale symbol definitions");
     if (route === "/posts/qa-enabled/") {
       const heading = html.match(/<h2\b[^>]*\bid="([^"]+)"[^>]*>Preview heading/)?.[1];
@@ -236,6 +277,36 @@ try {
     else assert.ok(setCookie.includes("shirine_lang=" + locale), "language preference not saved");
   }
   console.log("Calendar locales, language cookies and normal XMLHttpRequest navigation verified");
+  // Render different profile layouts and publication indexes on one Worker.
+  // Only the formatting rules may survive between requests.
+  for (const snapshot of ["a", "b", "a"]) {
+    calls.clear();
+    const other = snapshot === "a" ? "b" : "a";
+    const response = await runtime.dispatchFetch("https://shirine.example/albums/qa/?lang=ja", {
+      headers: { cookie: "qaLayout=" + snapshot },
+    });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.equal(calls.get("/api/posts"), 1, "sidebars and category strip must share a single post index");
+    assert.equal(calls.get("/api/config/site"), 1, "read configuration once per request");
+    assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "crystal" : "none") + '"'));
+    assert.ok(html.includes("ホーム") && html.includes("アーカイブ"), "Japanese navigation needs translated labels");
+    for (const field of ["Category-", "Tag-", "Title-"]) {
+      assert.ok(html.includes(field + snapshot) && !html.includes(field + other), field + " must use the current index");
+    }
+    const stats = html.match(/<ul\b[^>]*class="m3-site-stats\b[^>]*>[\s\S]*?<\/ul>/)?.[0];
+    assert.ok(stats?.includes(snapshot === "a" ? ">2,034<" : ">103<"), "stale word count");
+    const links = html.match(/<div\b[^>]*class="profile-links\b[^>]*>[\s\S]*?<\/div>/)?.[0];
+    const expected = snapshot === "a" ? 3 : 1;
+    assert.ok(links, "missing profile links");
+    assert.equal(links.match(/<astro-island\b/g)?.length || 0, expected > 1 ? 1 : 0);
+    assert.equal(links.match(/<a\b/g)?.length, expected);
+    assert.equal(links.match(/<svg\b/g)?.length, expected);
+    assert.ok(links.includes('data-icon="feishu"') && links.includes('href="https://www.feishu.cn/"'));
+    assert.equal(links.includes('data-icon="fa6-brands:bilibili"'), expected > 1);
+    assert.equal(links.includes('data-icon="material-symbols:link-rounded"'), expected > 1);
+  }
+  console.log("Shared profile island, offline icons, per-request stats, categories, tags, calendar and glass mode verified");
   for (const [lang, back] of [["zh_CN", "返回前台"], ["zh_TW", "返回前台"], ["en", "Back to Site"], ["ja", "サイトに戻る"]]) {
     const response = await runtime.dispatchFetch("https://shirine.example/admin/?lang=" + lang);
     assert.equal(response.status, 200);

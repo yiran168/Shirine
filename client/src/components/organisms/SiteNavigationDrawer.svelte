@@ -1,7 +1,7 @@
 <script lang="ts">
 /**
  * 全站导航抽屉（M3 ModalNavigationDrawer 应用，自包含实现，不改原子）。
- * 顶部栏菜单按钮派发 site-drawer:toggle 事件开合；内容：
+ * 接管顶部栏菜单按钮及首次加载时尚未完成的打开操作。
  *   一级导航（navBarConfig）+ 可折叠「分类」分组（多级扩展点）。
  * 链接由 Swup 自动接管，点击后收起抽屉；高亮与当前路由/分类筛选同步。
  */
@@ -20,6 +20,8 @@ let { title, subtitle, githubUrl, pages }: {
 } = $props();
 
 let open = $state(false);
+let drawerEl: HTMLElement | undefined = $state();
+let trigger: HTMLElement | null = null;
 let activePrimary = $state("");
 const openGroups = $state<Record<string, boolean>>({});
 let currentLang = $state(getCurrentLang());
@@ -76,6 +78,12 @@ function syncFromRoute() {
 // 点击链接后收起抽屉；外部链接不改变路由，高亮已由路由同步维护
 function handleNavClick() {
 	open = false;
+	trigger?.setAttribute("aria-expanded", "false");
+}
+
+function dismiss() {
+	handleNavClick();
+	trigger?.focus({ preventScroll: true });
 }
 
 function toggleGroup(group: string) {
@@ -84,42 +92,57 @@ function toggleGroup(group: string) {
 
 onMount(() => {
 	syncFromRoute();
+	trigger = document.getElementById("nav-drawer-switch");
 	const onToggle = () => {
-		open = !open;
-		if (open) {
-			tick().then(() => {
-				drawerEl?.querySelector<HTMLElement>("a, button")?.focus();
-			});
-		}
+		if (open) return dismiss();
+		open = true;
+		trigger?.setAttribute("aria-expanded", "true");
+		tick().then(() => {
+			if (open) drawerEl?.querySelector<HTMLElement>("a, button")?.focus();
+		});
 	};
 	const onKey = (e: KeyboardEvent) => {
-		if (e.key === "Escape") open = false;
+		if (!open || e.defaultPrevented) return;
+		if (e.key === "Escape") return dismiss();
+		if (e.key !== "Tab" || !drawerEl) return;
+		const items = drawerEl.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)");
+		if (!items.length) return;
+		const first = items[0];
+		const last = items[items.length - 1];
+		if (!drawerEl.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+			e.preventDefault();
+			(e.shiftKey ? last : first).focus();
+		}
 	};
 	const onLangChange = (e: Event) => {
 		const detail = (e as CustomEvent).detail;
 		if (detail?.lang) currentLang = detail.lang;
 	};
-	document.addEventListener("site-drawer:toggle", onToggle);
+	const pending = trigger?.getAttribute("aria-busy") === "true";
+	trigger?.dispatchEvent(new Event("site-drawer:ready"));
+	trigger?.addEventListener("click", onToggle);
+	if (pending && trigger?.getClientRects().length) onToggle();
+	document.addEventListener("swup:visit:start", handleNavClick);
 	document.addEventListener("swup:content:replace", syncFromRoute);
 	window.addEventListener("keydown", onKey);
 	window.addEventListener("shirine-lang-change", onLangChange);
 	return () => {
-		document.removeEventListener("site-drawer:toggle", onToggle);
+		trigger?.removeEventListener("click", onToggle);
+		document.removeEventListener("swup:visit:start", handleNavClick);
 		document.removeEventListener("swup:content:replace", syncFromRoute);
 		window.removeEventListener("keydown", onKey);
 		window.removeEventListener("shirine-lang-change", onLangChange);
 	};
 });
-
-let drawerEl: HTMLElement | undefined = $state();
 </script>
 
 <div
 	class="site-drawer"
 	class:site-drawer--open={open}
 >
-	<div class="site-drawer__scrim" aria-hidden="true" onclick={() => (open = false)}></div>
+	<div class="site-drawer__scrim" aria-hidden="true" onclick={dismiss}></div>
 	<aside
+		id="site-navigation-drawer"
 		bind:this={drawerEl}
 		class="site-drawer__panel"
 		role="dialog"

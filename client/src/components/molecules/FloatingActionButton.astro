@@ -60,8 +60,8 @@ const pagesAttr = pagesToAttribute(pages);
 	]}
 	onclick={onclick}
 >
+	{/* The wrapper handles clicks. The native button and inline SVG need no client island. */}
 	<FAB
-		client:load
 		variant={variant}
 		size={size}
 		ariaLabel={ariaLabel}

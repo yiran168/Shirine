@@ -171,6 +171,11 @@ function getRawSortedPosts(request?: Request, includeBody = false): Promise<Post
 	return contentCache.get(request, key, () => getRawSortedPostsUncached(request, includeBody));
 }
 
+/** Site counters don't need bodies, adjacent article links or URL calculations. */
+export function getPostMetadata(request: Request): Promise<readonly PostEntry[]> {
+	return getRawSortedPosts(request);
+}
+
 async function fetchPostPages(request: Request | undefined, includeBody: boolean) {
 	const results = new Map<number, any>();
 	let lastPage = 1;
@@ -322,7 +327,11 @@ export type Tag = {
 	count: number;
 };
 
-export async function getTagList(request?: Request): Promise<Tag[]> {
+export function getTagList(request?: Request): Promise<Tag[]> {
+	return contentCache.get(request, "tag-list", () => buildTagList(request));
+}
+
+async function buildTagList(request?: Request): Promise<Tag[]> {
 	const allBlogPosts = await getRawSortedPosts(request);
 
 	const countMap: Record<string, number> = Object.create(null);
@@ -347,7 +356,11 @@ export type Category = {
 	url: string;
 };
 
-export async function getCategoryList(request?: Request): Promise<Category[]> {
+export function getCategoryList(request?: Request): Promise<Category[]> {
+	return contentCache.get(request, "category-list", () => buildCategoryList(request));
+}
+
+async function buildCategoryList(request?: Request): Promise<Category[]> {
 	const allBlogPosts = await getRawSortedPosts(request);
 	const count: Record<string, number> = Object.create(null);
 	allBlogPosts.forEach((post: { data: { category: string | null } }) => {

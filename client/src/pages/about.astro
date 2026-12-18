@@ -2,7 +2,7 @@
 export const prerender = false;
 
 import { getEntry, render } from "astro:content";
-import Card from "@components/atoms/display/Card.svelte";
+import Card from "@components/atoms/display/StaticCard.astro";
 import Markdown from "@components/content/Markdown.astro";
 import I18nKey from "../i18n/i18nKey";
 import { i18n } from "../i18n/translation";
@@ -38,7 +38,7 @@ if (dynamicAboutContent) {
 <MainGridLayout title={i18n(I18nKey.about)} description={i18n(I18nKey.about)} page="about">
     {markdownStylesheetAssets.map(({ pack, css }) => <style is:inline slot="head" data-swup-optional={pack} set:html={css}></style>)}
     <div class="flex w-full rounded-[var(--radius-large)] overflow-hidden relative min-h-32">
-        <Card color="var(--card-bg)" radius="l" class="z-10 px-9 py-6 relative w-full">
+        <Card class="z-10 px-9 py-6 relative w-full">
             {dynamicAboutContent ? (
                 <Markdown class="custom-md-content text-[var(--on-surface)] leading-relaxed mt-2">
                     <Fragment set:html={dynamicAboutContent} />
@@ -53,7 +53,7 @@ if (dynamicAboutContent) {
 
     <!-- ✦ 友链申请入口与操作卡片 (Friend Link Application Banner & Action) -->
     <div class="flex w-full rounded-[var(--radius-large)] overflow-hidden relative mt-4">
-        <Card color="var(--card-bg)" radius="l" class="z-10 px-8 py-6 relative w-full border border-[var(--outline-variant)]/20">
+        <Card class="z-10 px-8 py-6 relative w-full border border-[var(--outline-variant)]/20">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <h2 class="text-xl font-bold flex items-center gap-2 text-[var(--on-surface)]">

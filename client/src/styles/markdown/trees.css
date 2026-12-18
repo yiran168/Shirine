@@ -550,8 +550,8 @@
 
 .m3-code-tree-dialog::backdrop {
 	background: color-mix(in srgb, var(--mc-scrim, #000) 48%, transparent);
-	backdrop-filter: blur(8px);
 	-webkit-backdrop-filter: blur(8px);
+	backdrop-filter: blur(8px);
 	animation: m3-code-tree-backdrop-fade-in var(--m3e-duration-medium) var(--m3e-easing-standard);
 }
 

@@ -2,11 +2,14 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
-## 2026-12-18 Live2D visibility
+## 2026-12-18 Live2D visibility, navigation and liquid glass
 
 - The [Live2D character](./live2d) stays visible when you scroll, open comments or use forms on the site and in the admin panel. You can drag it out of the way or hide it with the star in the lower-left corner. Restoring it keeps it visible until you hide it.
 - Drag the default character as soon as its preview appears. If the model fails to load, use the circular arrow to retry without losing your comment draft.
 - On small screens the admin panel scales the character down and leaves room to scroll the sign-in form. Speech bubbles leave room for all three control icons.
+- Tap the mobile menu once while the script loads and it will open when ready. Tap again, tap elsewhere or press Esc to cancel. The desktop menu now leaves room for search even with longer English and Japanese labels.
+- Fixed a build issue that removed the glass blur in some browsers. Choose one of three effects or turn them off in the [admin panel](./admin). White navigation labels over a banner now have a darker backdrop.
+- Article and sidebar cards render directly as HTML. Profile links share one interactive component, and browsers can reuse the background texture stylesheet across visits.
 
 ## 2026-12-17 Entry animation and replies
 
