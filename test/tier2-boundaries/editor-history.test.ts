@@ -163,6 +163,25 @@ test("server-side work in progress is private to the current admin, versioned, a
   expect((await api("admin/editor/draft/new", "PUT", payload)).status).toBe(200);
 });
 
+test("a late moment autosave or cleanup cannot overwrite the latest text and photo on the dashboard", async () => {
+  const slot = "admin/editor/draft/moment-new";
+  const first = await api(slot, "PUT", { version: "", document: { content: "Morning" } });
+  const version = first.data.version;
+  const last = { content: "Evening", photos: ["/assets/evening.webp"], captions: ["Evening sky"] };
+  const second = await api(slot, "PUT", { version, document: { ...last, pinned: true, draft: false, commentPolicy: "off" } });
+  expect(second.status).toBe(200);
+  expect((await api(slot, "PUT", { version, document: { content: "Late" } })).status).toBe(409);
+  expect((await api(slot + "?version=" + version, "DELETE")).status).toBe(409);
+  expect((await api(slot)).data.draft.document).toEqual(last);
+  const overview = (await api("admin/stats?activity=1")).data.overview;
+  expect(overview.drafts).toHaveLength(1);
+  expect(overview.drafts[0]).toMatchObject({ slot: "moment-new", title: "Evening" });
+  expect(overview.activity.filter((entry: { kind: string }) => entry.kind === "moments")).toHaveLength(0);
+  expect((await api("moments", "GET", undefined, "")).data.data).toHaveLength(0);
+  expect((await api(slot + "?version=" + second.data.version, "DELETE")).status).toBe(200);
+  expect((await api("admin/stats?activity=1")).data.overview.drafts).toHaveLength(0);
+});
+
 test("dashboard activity uses creation dates, excludes drafts and only lists the signed-in editor's working copies", async () => {
   const another = (await env.createSuperadmin("team")).cookie;
   await env.createPost({ slug: "draft-extra", draft: 1 });

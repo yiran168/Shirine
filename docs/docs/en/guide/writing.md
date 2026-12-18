@@ -20,7 +20,9 @@ Open **Posts** or **Moments** in `/admin/`. The overview lists your recent worki
 
 The same composer handles new and existing moments. Add a mood, location, tags or photos. Drag photos or use the move buttons to reorder them. Each photo has its own optional caption, preserved when reordering or saving a draft. After pasting an image URL, add it and check the thumbnail.
 
-Press `Ctrl/⌘ + S` to save a working copy. Press `Ctrl/⌘ + Enter` to submit using the current draft or publish setting. A reader can share a link to a specific moment from its card.
+Press `Ctrl/⌘ + S` to save a working copy. With the cursor in the moment body, press `Ctrl/⌘ + Enter` to submit using the current draft or publish setting. The shortcut does not publish from captions, location, tags or the AI dialog. Readers can share a link to a specific moment from its card.
+
+Switching dashboard tabs keeps a new moment open in memory. With autosave on, leaving Moments triggers a save and pending uploads join the working copy when they finish. With autosave off, save manually before refreshing or signing out. If another window saved first, return to Moments and back up local edits before merging.
 
 ## Working copies, drafts and revisions
 

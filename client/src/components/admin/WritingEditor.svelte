@@ -16,13 +16,14 @@
 
   let {
     lang, surface, content = $bindable(), mediaStorage = $bindable(), changeMediaStorage,
-    upload, onattach, title = "", privatePost = false, onmetadata, metadataKey = "", undoMetadata,
+    upload, onattach, oncommit, title = "", privatePost = false, onmetadata, metadataKey = "", undoMetadata,
     onfocusmode, focusMode = false, busy = false, id, placeholder,
   }: {
     lang: string; surface: Exclude<Surface, "comment">; content: string; mediaStorage: string;
     changeMediaStorage: () => void;
     upload: (files: File[], destination: string) => Promise<string[]>;
     onattach?: (urls: string[]) => void;
+    oncommit?: () => void;
     title?: string; privatePost?: boolean; onmetadata?: (value: Partial<TopicFields>) => void;
     metadataKey?: string; undoMetadata?: () => void;
     onfocusmode?: () => void; focusMode?: boolean; busy?: boolean;
@@ -132,6 +133,7 @@
         files: files => !compact && files.length === 1 && /\.(?:md|markdown|txt)$/i.test(files[0].name) ? void importText(files[0]) : void accept(files),
         slash: e => {
           if (slash && shortcut(e)) return true;
+          if (commitFromBody(e)) return true;
           if (e.key === "/" && rich?.state.selection.empty && rich.state.selection.$from.parent.isTextblock &&
             !rich.state.selection.$from.parent.textContent && !rich.isActive("codeBlock")) {
             startSlash(rich.state.selection.from); return false;
@@ -328,9 +330,17 @@
     if (e.ctrlKey || e.metaKey || ["Tab", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) slash = false;
     return false;
   }
+  // Only the two body editors may submit a moment. Leave captions, links,
+  // metadata and dialogs alone. Handle this before rich-text hard breaks.
+  function commitFromBody(e: KeyboardEvent) {
+    if (!oncommit || e.defaultPrevented || e.isComposing || e.key !== "Enter" ||
+        !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return false;
+    if (!busy && !sending && !e.repeat && content.trim()) oncommit();
+    return true;
+  }
   function keyboard(e: KeyboardEvent) {
     if (!input || e.isComposing) return;
-    if (slash && shortcut(e)) { e.preventDefault(); return; }
+    if ((slash && shortcut(e)) || commitFromBody(e)) { e.preventDefault(); return; }
     if (e.key === "/" && input.selectionStart === input.selectionEnd &&
       !content.slice(0, input.selectionStart).split("\n").at(-1)?.trim()) {
       startSlash(input.selectionStart); return;

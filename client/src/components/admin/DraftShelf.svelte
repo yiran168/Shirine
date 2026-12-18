@@ -11,8 +11,9 @@
   import { editorDocument } from "@utils/media-library";
   import { showModalDialog } from "@utils/modal-dialog";
 
-  let { lang, slot, doc, restore, disabled, moment = false, onimport, resume = false }: {
+  let { lang, slot, doc, restore, disabled, moment = false, onimport, resume = false, active = true, onbackground }: {
     lang: string; slot: string; doc: WorkDoc; restore: (doc: WorkDoc) => void; disabled: boolean; moment?: boolean; resume?: boolean; onimport?: (file: File) => void;
+    active?: boolean; onbackground?: (error: string) => void;
   } = $props();
   type Saved = { version: string; document: WorkDoc; updatedAt: number };
   type Revision = { id: number; title: string; size: number; createdAt: number };
@@ -49,7 +50,11 @@
     issue = "";
     const res = await request(path);
     if (stopped) return;
-    if (!res.success) { issue = res.error || tr.error; return; }
+    if (!res.success) {
+      issue = res.error || tr.error;
+      if (!active && changed) onbackground?.(issue);
+      return;
+    }
     pending = res.draft ? { ...res.draft, document: editorDocument(res.draft.document) } : null;
     version = pending?.version || "";
     if (pending && Object.keys(doc).length === Object.keys(pending.document).length &&
@@ -59,7 +64,7 @@
       pending = null;
     }
     ready = true;
-    if (pending && resume) { modal = "draft"; target = pending.document; }
+    if (pending && resume && active) { modal = "draft"; target = pending.document; }
   }
   onMount(() => { void retrieve(); return () => { stopped = true; lastRequest++; }; });
 
@@ -80,15 +85,21 @@
           issue = res.error || tr.error;
           auto = false;
         }
+        if (!stopped && !active && (issue || !changed)) onbackground?.(issue);
       }).finally(() => saving = false);
     return write;
   }
   $effect(() => {
     if (!auto || !changed || locked || pending || issue) return;
     serialized;
-    const timeout = setTimeout(save, 3200);
+    // Flush the inline moment when leaving its tab. If a read, upload or
+    // previous write is in flight, the effect retries once it has settled.
+    const timeout = setTimeout(save, active ? 3200 : 0);
     return () => clearTimeout(timeout);
   });
+  export function keepOpen() {
+    return !auto || changed || saving || busy;
+  }
   export async function complete() {
     stopped = true;
     await write;

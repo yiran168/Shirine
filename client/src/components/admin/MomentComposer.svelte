@@ -15,12 +15,13 @@
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   let {
     lang, resume = false, form = $bindable(), policy = $bindable("public"), storage = $bindable(),
-    changeStorage, upload, busy, saving, avatar, name, onsave, onclose,
+    changeStorage, upload, busy, saving, avatar, name, onsave, onclose, active = true, onbackground,
   }: {
     lang: string; resume?: boolean; form: MomentForm; policy?: string; storage: string;
     changeStorage: () => void; upload: (files: File[], destination: string) => Promise<string[]>;
     busy: boolean; saving: boolean; name: string; avatar: string;
     onsave: () => void; onclose?: () => void;
+    active?: boolean; onbackground?: (error: string) => void;
   } = $props();
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.composer);
@@ -63,12 +64,13 @@
     void navigator.clipboard.writeText(url).then(() => error = ui.assistant.copied, () => error = url);
   }
   function hotkey(e: KeyboardEvent) {
-    if (e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
-    if (e.ctrlKey || e.metaKey) {
-      if (e.key.toLowerCase() === "s") { e.preventDefault(); void shelf.save(); }
-      if (e.key === "Enter" && !busy && form.content.trim()) { e.preventDefault(); onsave(); }
+    if (!active || e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      void shelf.save();
     }
   }
+  export function keepOpen() { return shelf.keepOpen(); }
   export function complete() { return shelf.complete(); }
 </script>
 
@@ -91,7 +93,7 @@
   </header>
   <WritingEditor {lang} id={form.id ? "edit-moment-body" : "moment-body"} surface="moment"
     bind:content={form.content} bind:mediaStorage={storage} changeMediaStorage={changeStorage} {upload}
-    onattach={attach} privatePost={form.draft} {busy} />
+    onattach={attach} oncommit={active ? onsave : undefined} privatePost={form.draft} {busy} />
   {#if form.photos.length}
     <ul class="photos" aria-label={tr.attach} title={tr.drag}>
       {#each form.photos as photo, index (photo)}
@@ -153,7 +155,7 @@
       </button>
     </div>
   </div>
-  <DraftShelf {resume} bind:this={shelf} {lang} slot={"moment-" + (form.id || "new")} doc={work} {restore} disabled={busy} moment />
+  <DraftShelf {resume} {active} {onbackground} bind:this={shelf} {lang} slot={"moment-" + (form.id || "new")} doc={work} {restore} disabled={busy} moment />
 </section>
 
 <style>

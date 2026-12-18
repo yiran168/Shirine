@@ -16,9 +16,17 @@ When you publish, the Worker writes the update to D1. Refresh the public page to
 
 Posts and moments save private working copies automatically. Wait for confirmation before leaving. The same administrator can resume a copy from the overview within 30 days. Wait for uploads and saves to finish before closing an editor. See [writing, revision history and AI setup](./writing).
 
+The post, album, moment and page dialogs ask before discarding changes. Save albums and pages manually. When you switch dashboard tabs while writing a new moment, the composer keeps your edits and tries to save any pending changes if autosave is on. Check the saved status before refreshing or signing out.
+
+## Overview
+
+Choose 7 or 30 days to inspect recent activity. Open a task to see comments awaiting review, unanswered comments, friend requests or post drafts. **Continue writing** opens a recent working copy. After an upgrade, opening the overview also indexes older public posts in batches. It resumes on your next visit if interrupted.
+
 ## Manage readers and discussions
 
-Set a discussion policy for each post, moment or album. Use comment management to pin or delete a message. Review friend-link applications in the friend manager. See [roles and points](./permissions) before editing accounts.
+Set a discussion policy for each post, moment or album. Comments publish immediately by default. To review them first, choose guest comments or all comments from non-administrators. Open the inbox to check the original content and replies, approve or delete messages, pin a comment or temporarily mute a reader. AI suggestions go to the reply box for review. See [moderation](./comments-storage) for details.
+
+Review friend-link applications in the friend manager. See [roles and points](./permissions) before editing accounts.
 
 ## System settings
 
@@ -26,6 +34,7 @@ Set a discussion policy for each post, moment or album. Use comment management t
 - Configure [Live2D](./live2d) independently for readers and administrators. The music settings control autoplay for the sidebar and floating player.
 - Configure [Turnstile](./turnstile), [OAuth](./oauth), [email verification](./email) and [optional phone signup](./sms). Use the save control in the corresponding settings section.
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
+- The optional [writing assistant](./writing) requires a provider key. Set the endpoint, key and model, then save the settings. Review the material before sending a request and decide which suggestions to use.
 
 ## Profile links
 

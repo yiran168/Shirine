@@ -327,6 +327,12 @@
   let newComposer = $state<MomentComposer>();
   let editComposer = $state<MomentComposer>();
   let composerKey = $state(0);
+  let retainComposer = $state(false);
+
+  function onBackgroundDraft(error: string) {
+    if (error) showMessage(error, true);
+    else if (currentTab === "overview") void overview?.refresh();
+  }
 
   // Tag Manager State
   let tagManagerModalOpen = $state(false);
@@ -825,6 +831,9 @@
       if (currentTab !== "overview") resumeSlot = "";
       mediaInspection = null;
       if (activeEditor && !closeEditor()) return;
+      if (currentTab === "moments") {
+        retainComposer = pendingMoment || editorBusy || !!newComposer?.keepOpen();
+      }
       document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
       previewModalImage = null;
       postRequest++;
@@ -1201,10 +1210,12 @@
         momentForm = emptyMoment();
         momentSearch = ""; momentFilter = "all"; momentPage = 1;
         resumeSlot = "";
+        retainComposer = false;
         composerKey++;
       }
       showMessage(!cleared ? "动态已保存，暂存稿已变化，请重新打开后核对" : form.draft ? "动态草稿已保存" : editing ? "动态日记更新成功！" : "动态日记发布成功！", !cleared);
       if (currentTab === "moments") void loadTabData("moments");
+      else if (currentTab === "overview") void overview?.refresh();
     } catch (err: any) {
       showMessage(err.message || "请求异常", true);
     }
@@ -2276,7 +2287,7 @@
     return true;
   }
 
-  // The inline composer survives tab switches, but not a refresh or sign-out.
+  // A working copy does not include visibility, policy or unattached URLs.
   const pendingMoment = $derived(JSON.stringify(momentForm) !== JSON.stringify(emptyMoment()) || momentCommentPolicy !== "public");
   const pendingTransfer = $derived(editorBusy || batchBusy || removingMedia || commentSending);
   let signingOut = $state(false);
@@ -2902,6 +2913,20 @@
 
       <!-- Main Workspace -->
       <main data-admin-scroll class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
+        {#if currentTab === "moments" || retainComposer}
+          <div hidden={currentTab !== "moments"} inert={currentTab !== "moments" || savingContent || signingOut}>
+            <div class="mb-6">
+              <h1 class="text-2xl font-bold">动态日记</h1>
+              <p class="text-xs text-[var(--on-surface-variant)] mt-1">发布短动态日记，支持心情、位置与多图</p>
+            </div>
+            {#key composerKey}
+              <MomentComposer resume={resumeSlot === "moment-new"} bind:this={newComposer} bind:form={momentForm} bind:policy={momentCommentPolicy}
+                active={currentTab === "moments"} onbackground={onBackgroundDraft}
+                lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+                busy={editorBusy} saving={savingContent} avatar={authStore.user?.avatar || ""} name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onsave={() => submitContent(() => saveMoment(momentForm))} />
+            {/key}
+          </div>
+        {/if}
         {#if currentTab === "overview"}
           <AdminOverview bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
             navigate={visitOverviewItem} resume={resumeWriting} onpending={updateWaitingComments} />
@@ -3150,20 +3175,6 @@
           </div>
 
         {:else if currentTab === "moments"}
-          <!-- Moments Management -->
-          <div class="mb-6">
-            <h1 class="text-2xl font-bold">动态日记</h1>
-            <p class="text-xs text-[var(--on-surface-variant)] mt-1">发布短动态日记，支持心情、位置与多图</p>
-          </div>
-
-            {#key composerKey}
-              <div inert={savingContent || signingOut}>
-                <MomentComposer resume={resumeSlot === "moment-new"} bind:this={newComposer} bind:form={momentForm} bind:policy={momentCommentPolicy}
-                  lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
-              busy={editorBusy} saving={savingContent} avatar={authStore.user?.avatar || ""} name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onsave={() => submitContent(() => saveMoment(momentForm))} />
-              </div>
-            {/key}
-
           <div class="flex flex-wrap items-center gap-3 mb-4">
             <input type="search" bind:value={momentSearch} oninput={() => momentPage = 1}
               class="w-full sm:max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40"
