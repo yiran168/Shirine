@@ -1,11 +1,6 @@
-<script module lang="ts">
-  export function emptyMoment() {
-    return { id: 0, content: "", mood: "✨", location: "", photos: [] as { src: string; alt: string }[], tags: "", pinned: false, draft: false, imageUrl: "" };
-  }
-  export type MomentForm = ReturnType<typeof emptyMoment>;
-</script>
-
 <script lang="ts">
+  import { onMount } from "svelte";
+  import type { MomentForm } from "@utils/moment-form";
   import { getAdminText } from "@i18n/adminI18n";
   import Icon from "@components/atoms/display/Icon.svelte";
   import DraftShelf, { type WorkDoc } from "./DraftShelf.svelte";
@@ -15,13 +10,12 @@
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   let {
     lang, resume = false, form = $bindable(), policy = $bindable("public"), storage = $bindable(),
-    changeStorage, upload, busy, saving, avatar, name, onsave, onclose, active = true, onbackground,
+    changeStorage, upload, busy, saving, avatar, name, onsave, onclose, message,
   }: {
     lang: string; resume?: boolean; form: MomentForm; policy?: string; storage: string;
     changeStorage: () => void; upload: (files: File[], destination: string) => Promise<string[]>;
     busy: boolean; saving: boolean; name: string; avatar: string;
-    onsave: () => void; onclose?: () => void;
-    active?: boolean; onbackground?: (error: string) => void;
+    onsave: () => void; onclose: () => void; message: string;
   } = $props();
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.composer);
@@ -35,7 +29,10 @@
   let folded = $state(true);
   let picking = $state(false);
   let error = $state("");
-  let root = $state<HTMLElement>();
+  let root: HTMLElement;
+  let editor: WritingEditor;
+  let focus = $state(false);
+  onMount(() => { root.focus({ preventScroll: true }); });
 
   function attach(urls: string[]) {
     form.photos = [...form.photos, ...urls.map(src => ({ src, alt: "" }))];
@@ -64,36 +61,56 @@
     void navigator.clipboard.writeText(url).then(() => error = ui.assistant.copied, () => error = url);
   }
   function hotkey(e: KeyboardEvent) {
-    if (!active || e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
+    if (e.key === "Escape") {
+      if (focus) { editor.rememberPosition(); focus = false; }
+      else if (picking) picking = false;
+      else onclose();
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      void shelf.save();
+      if (!busy) void shelf.save();
     }
   }
-  export function keepOpen() { return shelf.keepOpen(); }
   export function complete() { return shelf.complete(); }
 </script>
 
 <svelte:window onkeydown={hotkey}/>
-<section class="composer" class:editing={!!form.id} aria-label={tr.newMoment} bind:this={root}>
+<section class="composer" data-content-editor="moment" class:focus aria-label={form.id ? tr.editMoment : tr.newMoment}
+  bind:this={root} tabindex="-1" inert={saving}>
   <header>
     <div class="owner">
-      <img width="42" height="42" src={avatar || "/assets/avatars/frieren.webp"} alt=""/>
-      <div><strong>{name}</strong><small>{form.id ? tr.editMoment : tr.newMoment}</small></div>
+      <button type="button" data-dialog-close class="back m3-state-layer" aria-label={ui.cancel} disabled={busy} onclick={onclose}>
+        <Icon icon="material-symbols:arrow-back-rounded" width="22" />
+      </button>
+      <h2>{form.id ? tr.editMoment : tr.newMoment}</h2>
     </div>
     <div class="status">
-      <button type="button" class="m3-state-layer" aria-pressed={form.pinned} title={tr.pin} onclick={() => form.pinned = !form.pinned}>
-        <Icon icon="material-symbols:keep-rounded" width="18" />{tr.pin}
-      </button>
       <select aria-label={tr.status} value={form.draft ? "draft" : "publish"} onchange={e => form.draft = e.currentTarget.value === "draft"}>
         <option value="publish">{ui.publish}</option>
         <option value="draft">{ui.draft}</option>
       </select>
+      <button type="button" class="submit-btn m3-state-layer" disabled={busy || !form.content.trim()} aria-busy={saving}
+        title="Ctrl / ⌘ + Enter" onclick={onsave}>
+        {busy ? saving ? ui.writing.saving : tr.inserting : form.draft ? tr.draftAction : form.id ? tr.update : tr.publishMoment}
+      </button>
     </div>
   </header>
-  <WritingEditor {lang} id={form.id ? "edit-moment-body" : "moment-body"} surface="moment"
+  {#if message}<div class="notice" role="alert">{message}</div>{/if}
+  <div class="scroll" data-admin-scroll data-writing-scroll>
+    <div class="sheet">
+      {#if !focus}
+        <div class="byline">
+          <img width="42" height="42" src={avatar || "/assets/avatars/frieren.webp"} alt=""/>
+          <div><strong>{name}</strong><small>{form.id ? tr.editMoment : tr.newMoment}</small></div>
+          <button type="button" class="m3-state-layer" aria-pressed={form.pinned} title={tr.pin} onclick={() => form.pinned = !form.pinned}>
+            <Icon icon="material-symbols:keep-rounded" width="18" />{tr.pin}
+          </button>
+        </div>
+      {/if}
+  <WritingEditor bind:this={editor} {lang} id={form.id ? "edit-moment-body" : "moment-body"} surface="moment"
     bind:content={form.content} bind:mediaStorage={storage} changeMediaStorage={changeStorage} {upload}
-    onattach={attach} oncommit={active ? onsave : undefined} privatePost={form.draft} {busy} />
+    onattach={attach} oncommit={onsave} privatePost={form.draft} {busy} focusMode={focus} onfocusmode={() => focus = !focus} />
   {#if form.photos.length}
     <ul class="photos" aria-label={tr.attach} title={tr.drag}>
       {#each form.photos as photo, index (photo)}
@@ -147,24 +164,25 @@
   {/if}
   <div class="bottom">
     {#if form.id}<DiscussionPolicy {lang} target={`moment:${form.id}`}/>{:else}<InitialCommentPolicy {lang} bind:value={policy}/>{/if}
-    <div class="submit">
-      {#if onclose}<button type="button" class="m3-state-layer" disabled={busy} onclick={onclose}>{ui.cancel}</button>{/if}
-      <button type="button" class="submit-btn m3-state-layer" disabled={busy || !form.content.trim()} aria-busy={saving}
-        title="Ctrl / ⌘ + Enter" onclick={onsave}>
-        {busy ? saving ? ui.writing.saving : tr.inserting : form.draft ? tr.draftAction : form.id ? tr.update : tr.publishMoment}
-      </button>
+  </div>
     </div>
   </div>
-  <DraftShelf {resume} {active} {onbackground} bind:this={shelf} {lang} slot={"moment-" + (form.id || "new")} doc={work} {restore} disabled={busy} moment />
+  <footer>
+    <DraftShelf {resume} bind:this={shelf} {lang} slot={"moment-" + (form.id || "new")} doc={work} {restore} disabled={busy} moment />
+    <span>Ctrl / ⌘ + S · {ui.writing.save}</span>
+  </footer>
 </section>
 
 <style>
-  .composer { padding: clamp(1rem, 2.6vw, 1.75rem); margin-bottom: 1.5rem; background: var(--surface); border-radius: 1.65rem; border: 1px solid var(--outline-variant); font-size: .86rem; min-width: 0; }
-  .editing { border: 0; margin-bottom: 0; padding: .5rem; }
-  header, .owner, .status, .bottom, .tools, .url, button, .submit, .nav { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
-  header, .bottom { justify-content: space-between; margin-block: .25rem .75rem; }
-  .owner { gap: .75rem; }
-  .owner img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; }
+  .composer { font-size: .875rem; }
+  header, footer, .owner, .status, .bottom, .tools, .url, button, .byline, .nav { display: flex; align-items: center; gap: .5rem; }
+  .bottom, .tools, .url, .nav { flex-wrap: wrap; }
+  header, footer, .bottom { justify-content: space-between; }
+  h2 { font-size: 1.08rem; font-weight: 650; }
+  .byline { gap: .75rem; margin-bottom: 1rem; }
+  .byline div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .byline img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; }
+  .notice { padding: .75rem; text-align: center; color: var(--on-error-container); background: var(--error-container); }
   strong, small { display: block; }
   small { color: var(--on-surface-variant); }
   button, select, input { color: var(--on-surface); padding: .6rem .85rem; border-radius: 1.2rem; min-height: 40px; }
@@ -175,7 +193,6 @@
   .url input { flex: 1; }
   .extras { display: grid; grid-template-columns: 1fr 2fr 3fr; gap: .6rem; margin-block: .65rem; }
   .extras input { width: 100%; display: block; margin-top: .25rem; }
-  .submit { margin-left: auto; }
   .bottom { border-block: 1px solid var(--outline-variant); padding-block: .75rem; margin-top: .65rem; }
   .submit-btn { background: var(--primary); color: var(--on-primary); padding: .6rem 1.5rem; font-weight: 650; }
   button:disabled { opacity: .48; }
@@ -193,8 +210,11 @@
   [role="alert"] { color: var(--error); }
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
   @media (max-width: 600px) {
-    .composer { padding: .7rem; }
-    .editing { padding: .2rem; }
+    .status { flex: 1; justify-content: flex-end; }
+    .status button, .status select { padding-inline: .8rem; }
+    .status select { flex-shrink: 1; }
+    .back { padding: .5rem; min-width: 44px; }
+    h2 { display: none; }
     button, .nav button, .remove { min-height: 42px; }
     .remove { min-width: 42px; }
     input, select { font-size: 16px; }
@@ -202,11 +222,8 @@
     .extras { grid-template-columns: 1fr 2fr; }
     .extras label:last-child { grid-column: 1 / -1; }
     .owner { min-width: 0; }
-    .owner img { width: 32px; height: 32px; }
-    .owner strong { font-size: .82rem; }
-    .owner small { display: none; }
-    .status { margin-left: auto; }
-    .submit { margin-inline: 0 auto; }
+    .byline img { width: 36px; height: 36px; }
+    .byline strong { font-size: .875rem; }
     .bottom { justify-content: flex-start; }
     .tools button { font-size: .8rem; }
   }

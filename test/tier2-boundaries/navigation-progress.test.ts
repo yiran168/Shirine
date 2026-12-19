@@ -59,3 +59,23 @@ test("rapid visits and late responses cannot finish a newer navigation", () => {
   page.timeout();
   expect(page.state()).toEqual([true, "100%", 0, 0]);
 });
+
+test("leaving state follows the most recent document, including cancelled and restored pages", () => {
+  const active = new Set<object>();
+  const node = () => ({
+    setAttribute(name: string) { if (name === "data-leaving") active.add(this); },
+    removeAttribute(name: string) { if (name === "data-leaving") active.delete(this); },
+  }) as unknown as HTMLElement;
+  const page = preview();
+  const a = {}, b = {}, main = node(), next = node();
+  page.start(a, main);
+  expect(active.has(main)).toBe(true);
+  page.start(b, next);
+  page.finish(a);
+  expect([...active]).toEqual([next]);
+  page.reset();
+  page.frame();
+  page.timeout();
+  expect(active.size).toBe(0);
+  expect(page.state()).toEqual([true, "100%", 0, 0]);
+});

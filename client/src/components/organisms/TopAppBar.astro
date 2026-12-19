@@ -102,14 +102,12 @@ function isActive(link: (typeof links)[number]): boolean {
 		<div class="top-app-bar__actions">
 			<Search client:only="svelte"></Search>
 			<LanguageSwitch client:only="svelte" />
-			{!siteConfig.themeColor.fixed && (
-				<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
-					<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
-				</IconButton>
-			)}
+			<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
+				<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
+			</IconButton>
 			<LightDarkSwitch client:only="svelte"></LightDarkSwitch>
 			<UserNavMenu client:only="svelte" />
-			<DisplaySettings client:only="svelte" class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
+			<DisplaySettings client:only="svelte" fixedColor={siteConfig.themeColor.fixed} class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
 		</div>
 	</div>
 </div>
@@ -450,6 +448,7 @@ function isActive(link: (typeof links)[number]): boolean {
 
 			/* Floating surfaces keep their theme foreground instead of inheriting
 		 * the white chrome used by the transparent app bar. */
+		:global(.top-app-bar--transparent .float-panel) { text-shadow: none; }
 		:global(.top-app-bar--transparent .float-panel),
 		:global(.top-app-bar--transparent .m3-menu),
 		:global(.top-app-bar--transparent .top-app-bar__submenu),

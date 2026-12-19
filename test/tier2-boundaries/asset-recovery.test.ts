@@ -8,7 +8,7 @@ const origin = "https://shirine.example";
 function page(options: {
   offline?: boolean; hidden?: boolean; editing?: boolean; noStorage?: boolean;
   refreshed?: boolean; last?: number; elapsed?: number;
-  streaming?: boolean; responseEnd?: number; historyVisit?: boolean;
+  streaming?: boolean; responseEnd?: number; historyVisit?: boolean; retryVisible?: boolean;
 } = {}) {
   const handlers = new Map<string, (e: any) => void>();
   const timers: (() => void)[] = [];
@@ -34,7 +34,8 @@ function page(options: {
       addEventListener, baseURI: location.href,
       visibilityState: options.hidden ? "hidden" : "visible",
       currentScript: { dataset: { reload: "Reload", close: "Close", message: "Failed" } },
-      querySelector: () => options.editing ? {} : null,
+      querySelector: (selector: string) =>
+        (selector === "button[data-asset-retry]" ? options.retryVisible : options.editing) ? {} : null,
       createElement: () => ({ style: {}, setAttribute() {}, append() {}, addEventListener() {} }),
       readyState: options.streaming ? "loading" : "complete",
       body: options.streaming ? null : { append: () => notices++ },
@@ -123,6 +124,19 @@ test("failed bundles coalesce into a single retry and subsequent loads offer a m
   later.send("vite:preloadError", { payload: new Error("Error loading dynamically imported module: " + origin + "/_astro/chunk.a.js") });
   later.flush();
   expect(later.status().reloads).toBe(1);
+});
+
+test("local retry controls avoid duplicate alerts without disabling recovery for later failures", () => {
+  const options = { retryVisible: true };
+  const p = page(options);
+  p.send("pointerdown");
+  p.send("vite:preloadError", { payload: new Error("Failed to fetch dynamically imported module: " + origin + "/_astro/writing-tools.a.js") });
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 0 });
+  options.retryVisible = false;
+  p.css();
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 1 });
 });
 
 test("manual retry preserves input, navigation, offline pages and storage-restricted browsers", () => {

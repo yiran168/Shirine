@@ -113,6 +113,52 @@ const shikiVirtualPlugin = {
 	},
 };
 
+// Astro's client-only island discovers these imports after blocking styles.
+// Follow the client build's static edges only. Dynamic imports include the
+// whole admin workspace and must stay behind the session check.
+const clientImports = new Map();
+const adminPreloadPlugin = {
+	name: "shirine-admin-preload",
+	generateBundle(_options, bundle) {
+		for (const chunk of Object.values(bundle)) {
+			if (chunk.type === "chunk" && chunk.fileName.startsWith("_astro/")) {
+				clientImports.set(chunk.fileName, chunk.imports);
+			}
+		}
+	},
+};
+
+function adminPreloads(manifest, dir) {
+	const login = manifest.entryModules["@components/admin/AdminEntry.svelte"];
+	// Astro also hoists workspace styles into the login page. Drop only the
+	// files that Vite already schedules when their lazy modules are opened.
+	const page = manifest.routes.find(({ routeData }) => routeData.route === "/admin");
+	if (page && login) {
+		const script = (file) => readFileSync(join(fileURLToPath(dir), file), "utf-8");
+		const entry = script(login);
+		const dashboard = [...clientImports.keys()].find(file =>
+			/^_astro\/AdminDashboard\.[\w-]+\.js$/.test(file) && entry.includes(file));
+		const workspace = dashboard ? script(dashboard) : "";
+		page.styles = page.styles.filter(style => {
+			if (style.type !== "external") return true;
+			if (/^_astro\/AdminDashboard\.[\w-]+\.css$/.test(style.src)) return !entry.includes(style.src);
+			if (/^_astro\/(writing-tools|account-settings|DiscussionModeration|StorageSettings)\.[\w-]+\.css$/.test(style.src)) {
+				return !workspace.includes(style.src);
+			}
+			return true;
+		});
+	}
+	const assets = new Set();
+	function collect(file) {
+		if (assets.has(file) || !clientImports.has(file)) return;
+		assets.add(file);
+		for (const dependency of clientImports.get(file)) collect(dependency);
+	}
+	collect(login);
+	collect(manifest.entryModules["@astrojs/svelte/client.js"]);
+	return [...assets].filter((file) => /^_astro\/[\w.-]+\.js$/.test(file)).join(",");
+}
+
 const cloudflareWorkerManifestIntegration = {
 	name: "astro-cloudflare-worker-manifest-fix",
 	hooks: {
@@ -125,12 +171,13 @@ const cloudflareWorkerManifestIntegration = {
 			const workerFile = join(fileURLToPath(dir), "_worker.js", "index.js");
 			if (!existsSync(workerFile)) return;
 			let content = readFileSync(workerFile, "utf-8");
+			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
 			if (content.includes("@@ASTRO_MANIFEST_REPLACE@@")) {
 				const replaceExp = /['"`]@@ASTRO_MANIFEST_REPLACE@@['"`]/g;
 				content = content.replace(replaceExp, () => JSON.stringify(ssrManifest));
-				writeFileSync(workerFile, content, "utf-8");
 				logger.info("Injected serialized SSR manifest into Cloudflare worker bundle.");
 			}
+			writeFileSync(workerFile, content, "utf-8");
 
 			const routesFile = join(fileURLToPath(dir), "_routes.json");
 			const routesConfig = {
@@ -286,6 +333,7 @@ export default defineConfig({
 			],
 		},
 		plugins: [
+			adminPreloadPlugin,
 			optionalMusicSidebarPlugin,
 			prismVirtualPlugin,
 			shikiVirtualPlugin,

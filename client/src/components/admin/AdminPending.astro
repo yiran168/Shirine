@@ -4,9 +4,13 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { getUserMenuText } from "@i18n/userMenu";
 import { url } from "@utils/url-utils";
+import { writingPage, writingPath } from "@utils/writing-page";
 
 const { lang } = Astro.props as { lang: AdminLang };
 const admin = getAdminText(lang);
+// The shared shell is rewritten to /admin/. Retry the original editor
+// without copying unrelated query parameters into the public response.
+const retry = writingPath(writingPage(Astro.originPathname), "?lang=" + lang);
 ---
 
 <!-- This slot stays usable while the client-only dashboard downloads. The
@@ -17,7 +21,7 @@ const admin = getAdminText(lang);
     <p role="status" class="mt-2 text-sm text-[var(--on-surface-variant)]">{getUserMenuText(lang).loadingPanel}</p>
     <noscript><p class="mt-2 text-sm">{admin.scriptRequired}</p></noscript>
     <div class="mt-5 flex flex-wrap justify-center gap-2 text-sm font-medium">
-      <a href={url("/admin/") + "?lang=" + lang} class="inline-flex min-h-11 items-center rounded-full bg-[var(--primary)] px-4 text-[var(--on-primary)]">
+      <a href={url(retry)} class="inline-flex min-h-11 items-center rounded-full bg-[var(--primary)] px-4 text-[var(--on-primary)]">
         {i18n(I18nKey.reloadPage, lang)}
       </a>
       <a href={url("/")} class="inline-flex min-h-11 items-center rounded-full border border-[var(--outline-variant)] px-4 text-primary">

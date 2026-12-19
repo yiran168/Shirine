@@ -3,7 +3,7 @@
   import Icon from "@components/atoms/display/Icon.svelte";
   import { mediaApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { collectMediaPages, editorMediaPath, imageAddress, mergeMediaFiles, orderMedia,
     type MediaOrder, type MediaFile } from "@utils/media-library";
   import StoragePicker from "./StoragePicker.svelte";
@@ -65,7 +65,7 @@
   }
 </script>
 
-<dialog use:showModalDialog aria-labelledby="library-heading" oncancel={e => { e.preventDefault(); onclose(); }}>
+<dialog use:showModalDialog out:dialogExit aria-labelledby="library-heading" oncancel={e => { e.preventDefault(); onclose(); }}>
   <header>
     <div><h2 id="library-heading">{tr.title}</h2><p>{tr.urlHint}</p></div>
     <button type="button" class="m3-state-layer" data-dialog-close aria-label={ui.writing.close} onclick={onclose}>

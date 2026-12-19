@@ -46,14 +46,27 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
-bun test test/tier2-boundaries/post-search.test.ts
+bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
+bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
+bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/navigation-progress.test.ts
+bun test test/tier2-boundaries/panel-motion.test.ts test/tier2-boundaries/cursor-effects.test.ts
+bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/mascot-preload.test.ts
 ```
+
+在桌面和手机写作页连续输入长文，检查正文内没有第二条滚动条。跳到重名标题，依次切换源码、对照、预览和可视化，核对阅读位置。检查长标题回车、文末斜杠命令、草稿对比、刷新后发布与后退。横屏打开语法手册的两套目录，滚到底部并点击最后一项。
 
 在桌面和手机宽度分别新建文章、恢复暂存稿、对照版本和连续发两条动态。验证旧文章中的自定义容器、插图、代码和公式。用两个窗口编辑同一篇文章，第二次保存过期内容应出现冲突。用访客窗口检查登录片段、审核前后的评论和搜索总数。AI 自动化测试使用模拟服务，无需真实密钥。
 
-写一条新动态后立刻切到概览，检查最新内容是否出现在「继续写作」。分别延迟读取暂存稿、保存请求和图片上传，切回动态后核对最后一次输入、缩略图和说明。关闭自动暂存后重复操作，确认没有自动写入。正文中的 `Ctrl/⌘ + Enter` 应只提交一次，在图片说明、位置和 AI 输入框中不得提交。
+新建动态，写入正文后按后退并取消离开，检查最新输入仍在。暂存后从概览的「继续写作」打开，核对内容并恢复。分别延迟读取暂存稿、保存请求和图片上传，切回动态后核对最后一次输入、缩略图和说明。关闭自动暂存后重复操作，确认没有自动写入。正文中的 `Ctrl/⌘ + Enter` 应只提交一次，在图片说明、位置和 AI 输入框中不得提交。
+
+延迟第一次动态列表请求，切到概览再切回，最后释放第一次请求。列表应保留第二次的结果。让博文列表的第二页读取失败，确认未显示不完整的新列表，旧行的编辑和删除不可点。点列表中的「重新加载」恢复，确认新写的内容仍在。把同一张图添加两次，填写不同说明，换序、暂存并发布。按正文找到对应动态，核对独立写作页的说明和前台图片的替代文字。
 
 ## 浏览器回归
+
+- 用 320 像素宽的窗口逐一切换界面语言，检查调色板的五个图标和名称是否完整。用键盘展开语言菜单与用户菜单，快速关闭再打开，确认控制台中没有无效动画帧的警告。
+- 在本地模拟系统设置读取失败，检查保存按钮是否禁用。点击重试并延迟响应，切换到概览后再打开设置，选择另一种效果。恢复旧响应，确认新选择保留，保存前没有写入配置。
+- 在后台分别选取前台默认效果和后台个人效果。用两个前台标签页检查切换、关闭、刷新、跟随站点和站内跳转。确认个人关闭后修改站点默认值不会重新开启。分别测试五种效果、调节强度、触屏滑动、输入、拖动、系统和站内的减少动态效果。
+- 在手机宽度下从概览恢复一篇文章，核对默认看板娘没有遮住「撤销恢复」。手动拖动后切换写作页，确认位置得到保留。打开发布设置时按 Tab，检查焦点不会移到被盖住的正文。
 
 - 分别在亮色、暗色、手机横屏和竖屏打开首页和后台，检查芙宁娜动画是否在内容就绪后淡出。用触摸、按键和滚轮跳过，切换到站内其他页面应只显示顶部进度条。系统或站内开启减少动态效果后，重新打开页面应跳过动画。
 - 在本地延迟加载后台脚本，跳过动画或等待两秒。检查「重载页面」和「返回前台」是否可用，重载后应保留语言。恢复下载后，等待提示应被登录界面替换。禁用 JavaScript 后仍应能返回前台。

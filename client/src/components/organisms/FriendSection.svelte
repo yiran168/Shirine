@@ -1,5 +1,5 @@
 <script lang="ts">
-import { showModalDialog } from "@utils/modal-dialog";
+import { dialogExit, showModalDialog } from "@utils/modal-dialog";
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
 import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte";
@@ -248,7 +248,7 @@ onMount(() => {
 	{/if}
 
 	{#if applyModalOpen}
-		<dialog class="friend-apply" use:showModalDialog aria-label="申请友情链接" closedby="any"
+		<dialog class="friend-apply" use:showModalDialog out:dialogExit aria-label="申请友情链接" closedby="any"
 			oncancel={e => { e.preventDefault(); if (!applyLoading) applyModalOpen = false; }}>
 			<div class="bg-[var(--card-bg)] text-[var(--on-surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-lg shadow-2xl space-y-4">
 				<div class="flex items-center justify-between pb-3 border-b border-[var(--outline-variant)]/20">

@@ -3,7 +3,7 @@
   import Icon from "@components/atoms/display/Icon.svelte";
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { tasks, buildRequest, safeContext, readAnswer, parseTopic, restoreLinks, plainTags,
     type ApplyMode, type Task, type Surface, type Suggestion } from "@utils/writing-assistant";
 
@@ -117,7 +117,7 @@
   }
 </script>
 
-<dialog use:showModalDialog oncancel={e => { e.preventDefault(); onclose(); }} aria-labelledby="writing-assistant-title">
+<dialog use:showModalDialog out:dialogExit oncancel={e => { e.preventDefault(); onclose(); }} aria-labelledby="writing-assistant-title">
   <header>
     <h2 id="writing-assistant-title"><Icon icon="material-symbols:auto-awesome-rounded" width="21"/>{ui.writing.ai}</h2>
     <button type="button" data-dialog-close aria-label={ui.writing.close} class="m3-state-layer" onclick={onclose}>

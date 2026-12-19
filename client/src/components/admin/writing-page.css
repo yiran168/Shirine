@@ -1,0 +1,74 @@
+/* Posts and moments share a single document scroller between two slim bars. */
+[data-writing-page] > [data-content-editor] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--on-surface);
+  background: var(--surface);
+  outline: none;
+}
+[data-writing-page] [data-content-editor] > :is(header, footer) {
+  flex: none;
+  padding-inline: clamp(.8rem, 2.5vw, 2.6rem);
+  gap: .8rem;
+}
+[data-writing-page] [data-content-editor] > header {
+  border-bottom: 1px solid var(--outline-variant);
+  padding-block: max(.7rem, env(safe-area-inset-top)) .7rem;
+}
+[data-writing-page] [data-content-editor] > footer {
+  padding-block: .4rem max(.4rem, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--outline-variant);
+}
+/* The mascot's 44px call button stays at the bottom left even when the
+   character is hidden. Keep the first draft control fully clickable. */
+body:has(.mascot-toggle) [data-writing-page] [data-content-editor] > footer {
+  padding-inline-start: max(48px, env(safe-area-inset-left));
+}
+[data-writing-page] [data-content-editor] > footer > span {
+  font-size: .76rem;
+  color: var(--on-surface-variant);
+}
+[data-writing-page] :where(button, .upload):not(:disabled) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+  transition-duration: var(--m3e-duration-short);
+  transition-timing-function: var(--m3e-easing-standard);
+}
+[data-writing-page] :where(button, .upload):not(:disabled):active { scale: .97; }
+[data-writing-scroll] {
+  --phone-preview: clamp(6rem, 25dvh, 18rem);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--tools-h, 7rem) 3rem;
+}
+[data-writing-scroll] .sheet {
+  width: min(100%, 58rem);
+  padding: clamp(1rem, 3.5vw, 3rem) clamp(1rem, 3.5vw, 3.4rem) 21dvh;
+  margin-inline: auto;
+}
+[data-writing-scroll] .sheet:has(.canvas.split, .canvas nav) { width: min(100%, 90rem); }
+[data-writing-page] .focus .sheet { padding-block-start: .5rem; }
+@media (max-width: 760px) {
+  [data-writing-scroll]:has(.canvas.split) {
+    scroll-padding-block-end: calc(var(--phone-preview) + 1.5rem);
+  }
+}
+@media (max-height: 540px) {
+  [data-writing-scroll] { --phone-preview: 27dvh; }
+}
+@media (max-width: 960px) {
+  [data-writing-page] [data-content-editor] > footer > span { display: none; }
+}
+@media (max-width: 660px), (max-height: 500px) {
+  [data-writing-page] [data-content-editor] > :is(header,footer) { gap: .25rem; padding-inline: .55rem; }
+  [data-writing-page] [data-content-editor] > header { padding-block: max(.3rem, env(safe-area-inset-top)) .3rem; }
+  [data-writing-page] [data-content-editor] > footer { max-height: 18dvh; overflow-y: auto; padding-block: .15rem max(.15rem, env(safe-area-inset-bottom)); }
+  [data-writing-page] footer .shelf { flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; min-width: 0; padding: .125rem; }
+  [data-writing-page] footer .shelf > * { flex-shrink: 0; }
+  [data-writing-page] footer .shelf > :is(label,button) { flex-wrap: nowrap; }
+  [data-writing-scroll] .sheet { padding: .8rem 1rem 20dvh; }
+}

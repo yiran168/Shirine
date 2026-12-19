@@ -6,6 +6,9 @@ import Slider from "@components/atoms/selection/Slider.svelte";
 import Switch from "@components/atoms/selection/Switch.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { cursorLabels } from "@i18n/cursor";
+import { cursorSettings } from "@utils/cursor-settings.svelte";
+import CursorEffects from "./CursorEffects.svelte";
 import Icon from "@iconify/svelte";
 import {
 	defaultMode,
@@ -48,7 +51,9 @@ import type { WallpaperMode } from "@/types/config";
 import type { PostListMode } from "@/types/postListConfig";
 import type { TexturePreset } from "@/types/textureConfig";
 
-let { class: className = "" }: { class?: string } = $props();
+let { class: className = "", fixedColor = false }: { class?: string; fixedColor?: boolean } = $props();
+const cursor = cursorSettings("guest");
+const cursorText = cursorLabels();
 
 const displayConfig = resolveDisplaySettings();
 
@@ -63,7 +68,7 @@ let dark = $state(
 		document.documentElement.classList.contains("dark"),
 );
 
-let motionReduced = $state(false);
+let motionReduced = $state(getMotionPreference());
 
 // 文章列表布局（list/grid）：初始值取访客偏好，变化时存储 + FLIP 重排
 const defaultLayoutMode = defaultMode();
@@ -143,7 +148,6 @@ onMount(() => {
 		attributes: true,
 		attributeFilter: ["class"],
 	});
-	motionReduced = getMotionPreference();
 	return () => observer.disconnect();
 });
 
@@ -156,6 +160,7 @@ function confirmReset() {
 	wallpaperMode = defaultWallpaperMode;
 	texturePreset = defaultTexturePreset;
 	textureOpacity = defaultTextureOpacity;
+	cursor.set(null);
 }
 
 /** 是否有可重置的偏离（控制 Reset 按钮可见性） */
@@ -166,7 +171,7 @@ const isDirty = $derived(
 		postListMode !== defaultLayoutMode ||
 		wallpaperMode !== defaultWallpaperMode ||
 		texturePreset !== defaultTexturePreset ||
-		textureOpacity !== defaultTextureOpacity,
+		textureOpacity !== defaultTextureOpacity || !cursor.following,
 );
 
 $effect(() => {
@@ -257,6 +262,7 @@ const stylePreviews = $derived(
 
 <div id="display-setting" class="float-panel float-panel-closed absolute transition-all w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto overflow-x-hidden overscroll-contain shadow-2xl {className}">
     <PanelStack>
+        {#if !fixedColor}
         <!-- 段一：主题配色（色相 + 风格九宫格 + Color Spec） -->
         <div class="p-4 flex flex-col gap-3">
             <div class="flex flex-row gap-2 items-center justify-between">
@@ -324,6 +330,11 @@ const stylePreviews = $derived(
             {/if}
         </div>
 
+        {/if}
+        <div class="p-4">
+            <CursorEffects scope="guest" value={cursor.current} labels={cursorText} support={cursor.support}
+                following={cursor.following} onfollow={() => cursor.set(null)} onchange={cursor.set} />
+        </div>
         <!-- 段二：界面布局（页面背景 + 列表布局 + 背景纹理） -->
         {#if displayConfig.wallpaperMode || displayConfig.layoutMode || displayConfig.texture}
             <div class="p-4 flex flex-col gap-3">

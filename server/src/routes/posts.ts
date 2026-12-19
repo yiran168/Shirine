@@ -841,6 +841,16 @@ postsRouter.put("/:id", requireAdmin, async (c) => {
 
     const conflict = { success: false, code: "POST_CONFLICT", error: "文章已在其他窗口修改，请备份当前文稿后重新打开，避免覆盖新版" };
     if (body.editToken !== undefined && body.editToken !== await editToken(existing)) return c.json(conflict, 409);
+    // The tag manager reads metadata without the body or its full edit token.
+    // Guard its snapshot here. updateWithRevision also checks the row at write time.
+    if (body.previousTags !== undefined) {
+      if (!Array.isArray(body.tags) || !Array.isArray(body.previousTags) ||
+          body.previousTags.some((tag: unknown) => typeof tag !== "string")) return c.json(invalidFields, 400);
+      const tags = storedTags(existing.tags);
+      if (body.previousTags.length !== tags.length || tags.some((tag, i) => body.previousTags[i] !== tag)) {
+        return c.json(conflict, 409);
+      }
+    }
 
     const updates: Partial<typeof schema.posts.$inferInsert> = {
       updatedAt: new Date(),

@@ -10,10 +10,14 @@ export function createNavigationProgress(
 	let active: object | undefined;
 	let frame: number | undefined;
 	let hide: number | undefined;
+	let outgoing: HTMLElement | null = null;
 
-	function start(visit: object) {
-		if (!container || !line) return;
+	function start(visit: object, content: HTMLElement | null = null) {
+		outgoing?.removeAttribute("data-leaving");
+		outgoing = content;
+		outgoing?.setAttribute("data-leaving", "");
 		active = visit;
+		if (!container || !line) return;
 		if (frame !== undefined) clock.cancelAnimationFrame(frame);
 		if (hide !== undefined) clock.clearTimeout(hide);
 		hide = undefined;
@@ -28,8 +32,11 @@ export function createNavigationProgress(
 	}
 
 	function finish(visit: object) {
-		if (active !== visit || !container || !line) return;
+		if (active !== visit) return;
 		active = undefined;
+		outgoing?.removeAttribute("data-leaving");
+		outgoing = null;
+		if (!container || !line) return;
 		if (frame !== undefined) clock.cancelAnimationFrame(frame);
 		frame = undefined;
 		line.style.transition = "width 180ms ease-out";
@@ -40,5 +47,8 @@ export function createNavigationProgress(
 		}, 180);
 	}
 
-	return { start, finish };
+	function reset() {
+		if (active) finish(active);
+	}
+	return { start, finish, reset };
 }

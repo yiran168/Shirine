@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getCurrentLang } from "@i18n/translation";
   import { getUserMenuText, pointUnit } from "@i18n/userMenu";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { authStore } from "../../stores/auth";
 
   const t = getUserMenuText(getCurrentLang());
@@ -22,7 +22,7 @@
 </script>
 
 {#if authStore.userDrawerOpen && authStore.user}
-  <dialog use:showModalDialog aria-label={t.profile} oncancel={() => authStore.closeUserDrawer()} class="account-modal flex justify-end bg-black/40 backdrop-blur-xs transition-opacity animate-fade-in">
+  <dialog use:showModalDialog out:dialogExit aria-label={t.profile} oncancel={() => authStore.closeUserDrawer()} class="account-modal flex justify-end bg-black/40 backdrop-blur-xs">
     <!-- Click backdrop to close -->
     <button
       type="button"
@@ -32,7 +32,7 @@
     ></button>
 
     <!-- Slide Drawer -->
-    <div class="relative w-full max-w-sm h-full overflow-y-auto bg-surface border-l border-outline/15 shadow-2xl p-6 flex flex-col z-10 transition-transform">
+    <div class="account-drawer relative w-full max-w-sm h-full overflow-y-auto bg-surface border-l border-outline/15 shadow-2xl p-6 flex flex-col z-10 transition-transform">
       <!-- Top header with close -->
       <div class="flex items-center justify-between pb-4 border-b border-outline/10">
         <h3 class="text-base font-bold text-on-surface">{t.profile}</h3>

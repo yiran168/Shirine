@@ -61,19 +61,140 @@
   }
 })();
 </script>
+<script>
+// One frame owns one model. Cubism checks the version, then requests the
+// same manifest a second time. Reuse only that exact response, in memory.
+(() => {
+  const request = window.fetch.bind(window);
+  let manifest = "", descriptor, failed = false;
+  const absolute = path => new URL(path, location.href).href;
+  const required = new Set();
+  const pending = new Map();
+  function fail() {
+    if (!manifest || failed) return;
+    failed = true;
+    parent.postMessage({ type: "l2d-error" }, location.origin);
+  }
+
+  // Cubism normally waits for expressions, physics, pose and then motions
+  // in sequence. Only the two pinned sample manifests opt into prefetch.
+  // Consume each response once, even if the renderer catches the queue.
+  function prepareSample(files) {
+    if (!files || !window.frameElement?.hasAttribute("data-sample")) return;
+    const base = new URL(".", manifest).href;
+    const paths = [files.Moc, files.Physics, files.Pose, files.UserData,
+      ...(files.Expressions || []).map(value => value.File),
+      ...Object.values(files.Motions || {}).flat().map(value => value.File)];
+    const urls = new Set();
+    for (const path of paths) {
+      if (!path || !/^[a-z0-9_./-]+\.(moc3|json)$/i.test(path)) continue;
+      const url = new URL(path, base).href;
+      if (url.startsWith(base)) urls.add(url);
+    }
+    let inFlight = 0;
+    const queue = [...urls];
+    function pump() {
+      if (failed || !manifest.startsWith(base)) return;
+      while (queue.length && inFlight < 5) {
+        const url = queue.shift();
+        if (!pending.has(url)) continue;
+        inFlight++;
+        pending.set(url, request(url).catch(() => null).finally(() => { inFlight--; pump(); }));
+      }
+    }
+    for (const url of queue) pending.set(url, null);
+    pump();
+  }
+  function checkReferences(data) {
+    const files = data?.FileReferences;
+    const model = files?.Moc || data?.model;
+    const textures = files?.Textures || data?.textures;
+    if (typeof model !== "string" || !model || !Array.isArray(textures) || !textures.length) {
+      throw Error("Missing model or textures");
+    }
+    for (const file of [model, ...textures]) {
+      if (typeof file !== "string" || !file) throw Error("Missing model file");
+      required.add(new URL(file, manifest).href);
+    }
+    // Fetch large external textures in parallel with the model and motions.
+    // The built-in model already preloads before the renderer starts.
+    if (!window.frameElement?.hasAttribute("data-packed")) {
+      for (const file of textures) {
+        const url = new URL(file, manifest);
+        if (url.origin !== new URL(manifest).origin) continue;
+        const hint = document.createElement("link");
+        hint.rel = "preload";
+        hint.as = "image";
+        hint.href = url.href;
+        hint.crossOrigin = "anonymous";
+        hint.fetchPriority = "low";
+        document.head.append(hint);
+      }
+      prepareSample(files);
+    }
+  }
+  window.addEventListener("message", event => {
+    if (event.source !== parent || event.origin !== location.origin || event.data?.type !== "l2d-init") return;
+    const path = event.data.config?.model?.path;
+    if (!path) return;
+    const url = absolute(path);
+    if (manifest === url) return;
+    manifest = url;
+    required.clear();
+    pending.clear();
+    descriptor = undefined;
+    failed = false;
+  });
+  window.fetch = async (input, init) => {
+    if (!manifest || init || typeof input !== "string") return request(input, init);
+    const url = absolute(input);
+    if (url === manifest) {
+      descriptor ??= request(input).then(async response => {
+        if (!response.ok) throw Error("Unavailable model");
+        const text = await response.text();
+        checkReferences(JSON.parse(text));
+        return text;
+      });
+      try {
+        return new Response(await descriptor, { headers: { "Content-Type": "application/json" } });
+      } catch {
+        fail();
+        return new Response(null, { status: 502 });
+      }
+    }
+    const prepared = pending.get(url);
+    pending.delete(url);
+    if (!prepared && !required.has(url)) return request(input);
+    try {
+      const response = (prepared && await prepared) || await request(input);
+      if (!response.ok && required.has(url)) fail();
+      return response;
+    } catch (error) {
+      if (required.has(url)) fail();
+      throw error;
+    }
+  };
+  // The vendor silently drops failed image requests and malformed MOC files.
+  window.addEventListener("shirine-texture-error", fail);
+  window.addEventListener("unhandledrejection", fail);
+})();
+</script>
 <!-- The widget bundle already includes both Cubism runtimes. -->
-<script defer src="/pio/l2d-widget.min.js?v=lazy-blends"></script>
+<script defer src="/pio/l2d-widget.min.js?v=texture-errors"></script>
 <script>
 window.addEventListener("DOMContentLoaded", function() {
   var widgetInstance = null;
   var activeConfigKey = '';
   var loadingConfigKey = '';
   var widgetLoaded = false;
+  var painted = false;
   var baseContentHeight = 500;
   var lastContentHeight = 500;
   var floatingContentPadding = 12;
   var layoutObserver = null;
   var layoutFrame = 0;
+  var paintTimer = 0;
+  var emptyFrames = 0;
 
   var quotesByLang = {
     zh_CN: [
@@ -110,6 +231,7 @@ window.addEventListener("DOMContentLoaded", function() {
     ]
   };
   var currentLang = 'zh_CN';
+  var defaultQuotes = Object.assign({}, quotesByLang);
 
   var actionIcons = {
     talk: '<svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>',
@@ -140,7 +262,7 @@ window.addEventListener("DOMContentLoaded", function() {
   };
 
   function notifyLoaded() {
-    if (widgetLoaded) parent.postMessage({ type: 'l2d-loaded', contentHeight: lastContentHeight }, location.origin);
+    if (widgetLoaded && painted) parent.postMessage({ type: 'l2d-loaded', contentHeight: lastContentHeight }, location.origin);
   }
 
   function getWidgetHeight(size) {
@@ -151,6 +273,7 @@ window.addEventListener("DOMContentLoaded", function() {
 
   var characterBounds = null;
   function measureContentHeight() {
+    clearTimeout(paintTimer);
     if (!widgetLoaded) return;
     var canvas = widgetInstance && widgetInstance.l2d && widgetInstance.l2d.getCanvas();
     if (!canvas || !canvas.width || !canvas.height) return;
@@ -164,10 +287,14 @@ window.addEventListener("DOMContentLoaded", function() {
       for (var row = 0; row < 180; row++) for (var col = 0; col < 140; col++) {
         if (data[(row * 140 + col) * 4 + 3] > 40) { left = Math.min(left, col); right = Math.max(right, col); top = Math.min(top, row); bottom = Math.max(bottom, row); }
       }
-      if (right <= left || bottom <= top) return;
+      if (right <= left || bottom <= top) {
+        if (!painted && !document.hidden && ++emptyFrames < 15) paintTimer = setTimeout(scheduleLayoutMeasurement, 300);
+        return;
+      }
       var rect = canvas.getBoundingClientRect();
       characterBounds = { x: rect.left + left / 140 * rect.width, y: rect.top + top / 180 * rect.height, width: (right - left + 1) / 140 * rect.width, height: (bottom - top + 1) / 180 * rect.height };
       parent.postMessage({ type: 'l2d-bounds', bounds: characterBounds }, location.origin);
+      if (!painted) { painted = true; notifyLoaded(); }
     } catch (error) { console.warn('Could not measure mascot bounds', error); }
   }
 
@@ -213,6 +340,9 @@ window.addEventListener("DOMContentLoaded", function() {
     }
     widgetInstance = null;
     widgetLoaded = false;
+    painted = false;
+    clearTimeout(paintTimer);
+    emptyFrames = 0;
     if (layoutObserver) layoutObserver.disconnect();
     layoutObserver = null;
     cancelAnimationFrame(layoutFrame);
@@ -274,6 +404,7 @@ window.addEventListener("DOMContentLoaded", function() {
     } else if (typeof e.data.quotes === 'string') {
       customQuotes = e.data.quotes.split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
     }
+    quotesByLang = Object.assign({}, defaultQuotes);
     if (customQuotes && customQuotes.length > 0) {
       quotesByLang[currentLang || 'zh_CN'] = customQuotes;
       quotesByLang.zh_CN = customQuotes;
@@ -283,7 +414,9 @@ window.addEventListener("DOMContentLoaded", function() {
       activeConfigKey = '';
       loadingConfigKey = '';
     }
-    var configKey = JSON.stringify({ config: config, lang: currentLang, quotes: e.data.quotes || [] });
+    // Speech is managed here. Updating text or the locale must not destroy
+    // a live WebGL context or restart downloads.
+    var configKey = JSON.stringify(config);
 
     if (widgetInstance && activeConfigKey === configKey) {
       if (widgetLoaded) notifyLoaded();
@@ -357,6 +490,11 @@ window.addEventListener("DOMContentLoaded", function() {
     }
 
     if (widgetInstance && widgetInstance.l2d) {
+      widgetInstance.l2d.on('loadprogress', function() {
+        if (!widgetLoaded && widgetInstance === currentWidget) {
+          parent.postMessage({ type: 'l2d-progress' }, location.origin);
+        }
+      });
       widgetInstance.l2d.on('loaded', function() {
         if (widgetInstance !== currentWidget) return;
         widgetLoaded = true;
@@ -368,17 +506,18 @@ window.addEventListener("DOMContentLoaded", function() {
       if (widgetInstance.l2d.isLoaded || widgetInstance.l2d.model) {
         widgetLoaded = true;
         applyButtonIcons(originalItems);
-        notifyLoaded();
+        scheduleLayoutMeasurement();
       }
+    } else {
+      parent.postMessage({ type: 'l2d-error' }, location.origin);
     }
-
-    setTimeout(function() {
-      if (!widgetLoaded && widgetInstance === currentWidget) {
-        parent.postMessage({ type: 'l2d-error' }, location.origin);
-      }
-    }, 15000);
+    // A large model can still be downloading. The parent offers a manual
+    // retry when progress stalls and accepts a subsequent loaded event.
   });
 
+  // Delayed first paint (e.g. background tabs) may come after all the
+  // short layout checks. Keep trying until some pixels are actually visible.
+  document.addEventListener('visibilitychange', scheduleLayoutMeasurement);
   window.addEventListener('resize', scheduleLayoutMeasurement);
   parent.postMessage({ type: 'l2d-ready' }, location.origin);
 });

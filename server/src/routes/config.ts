@@ -8,6 +8,8 @@ import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
 import { musicTrackError, trackId } from "../../../shared/music";
 import { defaultProfileLinks } from "../../../shared/profile-links";
+import { defaultCursorEffect, readCursorEffect, validCursorEffect } from "../../../shared/cursor-effect";
+import { defaultMascotLibrary, defaultMascotModel, mascotLibraryIssue, mascotPath, readMascotLibrary } from "../../../shared/mascot-models";
 
 export const configRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -23,6 +25,7 @@ export const defaultSiteConfig = {
     timeZone: "Asia/Shanghai",
     publicR2Url: "",
     liquidGlassMode: "none",
+    cursorEffect: defaultCursorEffect(),
     topAppBar: { contentAlign: "center" },
     displaySettings: {
       colorStyle: true,
@@ -616,12 +619,8 @@ export const defaultSystemConfig = {
     guestEnabled: true,
     adminEnabled: true,
     lang: "zh_CN",
-    model: "/pio/models/NOIR/noir.model3.json",
-    models: [
-      { name: "NOIR", url: "/pio/models/NOIR/noir.model3.json" },
-      { name: "Shizuku", url: "https://cdn.jsdelivr.net/gh/fghrsh/live2d_api/model/shizuku/index.json" },
-      { name: "Koharu", url: "https://cdn.jsdelivr.net/gh/fghrsh/live2d_api/model/koharu/index.json" },
-    ],
+    model: defaultMascotModel,
+    models: defaultMascotLibrary(),
     quotes: [
       "欢迎来到 Shirine！",
       "今天也是美好的一天～",
@@ -638,6 +637,39 @@ export const defaultSystemConfig = {
   },
   publicR2Url: "",
 };
+
+function readMascotSettings(value: any) {
+  const fallback = defaultSystemConfig.live2d;
+  const lines = value?.quotes;
+  return {
+    guestEnabled: (value?.guestEnabled ?? value?.guestEnable) !== false,
+    adminEnabled: (value?.adminEnabled ?? value?.adminEnable) !== false,
+    model: mascotPath(value?.model) || defaultMascotModel,
+    lang: ["zh_CN", "zh_TW", "en", "ja"].includes(value?.lang) ? String(value.lang) : fallback.lang,
+    quotes: Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string")
+      : typeof lines === "string" ? lines.split("\n").map(s => s.trim()).filter(Boolean) : fallback.quotes,
+    models: readMascotLibrary(value?.models),
+  };
+}
+
+// Check the complete model submission before writing any of the other settings.
+// Older clients can send the domain as a nested object or a key/value pair.
+function mascotUpdate(body: Record<string, any>) {
+  const fields = ["live2dModel", "live2dModels", "live2dGuestEnable", "live2dAdminEnable", "live2dLang", "live2dQuotes"];
+  if (fields.some(key => key in body)) {
+    return {
+      model: body.live2dModel, models: body.live2dModels, lang: body.live2dLang, quotes: body.live2dQuotes,
+      guestEnabled: body.live2dGuestEnable, adminEnabled: body.live2dAdminEnable,
+    };
+  }
+  if (body.key !== "live2d" && !("live2d" in body)) return null;
+  const obj = body.key === "live2d" ? body.value : body.live2d;
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { model: "" };
+  return {
+    model: obj.model, models: obj.models, lang: obj.lang, quotes: obj.quotes,
+    guestEnabled: obj.guestEnabled ?? obj.guestEnable, adminEnabled: obj.adminEnabled ?? obj.adminEnable,
+  };
+}
 
 export function deepMerge<T extends Record<string, any>>(target: T, source: any): T {
   if (source === undefined || source === null) return target;
@@ -692,6 +724,7 @@ configRouter.get("/site", async (c) => {
       const requestUrl = new URL(c.req.url);
       flatSite.site = requestUrl.hostname === "shirine-internal" ? "" : requestUrl.origin;
     }
+    flatSite.cursorEffect = readCursorEffect(flatSite.cursorEffect);
     merged.site = flatSite;
     const r2Row = rows.find(row => row.key === "publicR2Url");
     let customPublicR2Url = "";
@@ -722,6 +755,7 @@ configRouter.get("/site", async (c) => {
       title: flatSite.title,
       subtitle: flatSite.subtitle,
       liquidGlassMode: flatSite.liquidGlassMode || "none",
+      cursorEffect: flatSite.cursorEffect,
     };
 
     return c.json({
@@ -793,6 +827,11 @@ configRouter.put("/site", requireAdmin, async (c) => {
       return c.json({ success: false, error: "站点配置格式不正确" }, 400);
     }
     // Validate every supported request shape before writing any site settings.
+    for (const site of [body, body.site, body.domain === "site" ? body.config : undefined]) {
+      if (site && site.cursorEffect !== undefined && !validCursorEffect(site.cursorEffect)) {
+        return c.json({ success: false, code: "INVALID_CURSOR_EFFECT", error: "Invalid cursor effect" }, 400);
+      }
+    }
     const music = { tracks: body.musicTracks, autoplay: body.musicAutoplay };
     for (const update of [music, body.music, body.domain === "music" ? body.config : undefined]) {
       if (update === undefined) continue;
@@ -826,7 +865,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
       "bannerMobile" in body ||
       "bannerSubtitles" in body ||
       "publicR2Url" in body ||
-      "liquidGlassMode" in body || "githubUrl" in body
+      "cursorEffect" in body || "liquidGlassMode" in body || "githubUrl" in body
     ) {
       const existingRow = await db.query.siteConfigs.findFirst({
         where: eq(schema.siteConfigs.key, "site"),
@@ -849,6 +888,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
       if (body.lang !== undefined || body.defaultLang !== undefined) {
         siteUpdates.lang = body.lang || body.defaultLang;
       }
+      if (body.cursorEffect !== undefined) siteUpdates.cursorEffect = readCursorEffect(body.cursorEffect);
       if (body.liquidGlassMode !== undefined) {
         if (!["none", "subtle", "vibrant", "crystal"].includes(body.liquidGlassMode)) {
           return c.json({ success: false, error: "Invalid liquid glass style" }, 400);
@@ -1281,16 +1321,18 @@ configRouter.get("/system", async (c) => {
       } catch {}
     }
 
+    // The public page needs just the displayed model. Never expose the inactive
+    // library or stored addresses from an administrator's unfinished setup.
+    const mascot = readMascotSettings(sys.live2d);
     const publicConfig = {
       turnstileEnabled: sys.turnstile.enabled,
       turnstileSiteKey: sys.turnstile.siteKey,
       defaultLang: sys.i18n.defaultLang,
-      live2dGuestEnabled: sys.live2d.guestEnabled,
-      live2dAdminEnabled: sys.live2d.adminEnabled,
-      live2dModel: sys.live2d?.model || defaultSystemConfig.live2d.model,
-      live2dLang: sys.live2d?.lang || "zh_CN",
-      live2dModels: sys.live2d?.models || defaultSystemConfig.live2d.models,
-      live2dQuotes: sys.live2d?.quotes || defaultSystemConfig.live2d.quotes,
+      live2dGuestEnabled: mascot.guestEnabled,
+      live2dAdminEnabled: mascot.adminEnabled,
+      live2dModel: mascot.model,
+      live2dLang: mascot.lang,
+      live2dQuotes: mascot.quotes,
     };
 
     return c.json({
@@ -1350,6 +1392,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
     const fallbackR2Url = defaultR2Origin(c.env);
     const effectivePublicR2Url = customPublicR2Url || fallbackR2Url;
 
+    sys.live2d = readMascotSettings(sys.live2d);
     const adminSys = {
       checkin_rule: sys.checkin_rule,
       turnstile: {
@@ -1408,6 +1451,11 @@ configRouter.put("/system", requireAdmin, async (c) => {
     const body = await c.req.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return c.json({ success: false, error: "系统设置格式无效" }, 400);
+    }
+    const mascot = mascotUpdate(body);
+    if (mascot && ((mascot.model !== undefined && !mascotPath(mascot.model))
+      || (mascot.models !== undefined && mascotLibraryIssue(mascot.models)))) {
+      return c.json({ success: false, code: "INVALID_MASCOT", error: "请检查看板娘名称、重复项和模型 JSON 地址" }, 400);
     }
     let aiConfig;
     try {
@@ -1502,48 +1550,23 @@ configRouter.put("/system", requireAdmin, async (c) => {
         });
     }
 
-    // 3. live2d: only if live2d fields appear in payload
-    const hasLive2d =
-      "live2dGuestEnable" in body ||
-      "live2dAdminEnable" in body ||
-      "live2dModel" in body ||
-      "live2dLang" in body ||
-      "live2dModels" in body ||
-      "live2dQuotes" in body;
-    if (hasLive2d) {
-      const existingLive2dRow = await db.query.systemConfigs.findFirst({
-        where: eq(schema.systemConfigs.key, "live2d"),
-      });
-      let baseLive2d = defaultSystemConfig.live2d;
-      if (existingLive2dRow) {
-        try {
-          baseLive2d = { ...baseLive2d, ...JSON.parse(existingLive2dRow.value) };
-        } catch {}
+    // 3. Preserve settings omitted from partial saves.
+    if (mascot) {
+      const row = await db.query.systemConfigs.findFirst({ where: eq(schema.systemConfigs.key, "live2d") });
+      let current = defaultSystemConfig.live2d;
+      if (row) {
+        try { current = readMascotSettings(JSON.parse(row.value)); } catch {}
       }
-      const live2dModel =
-        typeof body.live2dModel === "string" && body.live2dModel.trim()
-          ? body.live2dModel.trim()
-          : baseLive2d.model;
-      const live2dQuotes =
-        Array.isArray(body.live2dQuotes)
-          ? body.live2dQuotes
-          : typeof body.live2dQuotes === "string"
-          ? body.live2dQuotes.split("\n").map((s: string) => s.trim()).filter(Boolean)
-          : baseLive2d.quotes;
-      const live2dConfig = {
-        guestEnabled:
-          body.live2dGuestEnable !== undefined
-            ? Boolean(body.live2dGuestEnable)
-            : baseLive2d.guestEnabled,
-        adminEnabled:
-          body.live2dAdminEnable !== undefined
-            ? Boolean(body.live2dAdminEnable)
-            : baseLive2d.adminEnabled,
-        model: live2dModel,
-        lang: body.live2dLang || baseLive2d.lang || "zh_CN",
-        models: Array.isArray(body.live2dModels) ? body.live2dModels : baseLive2d.models,
-        quotes: live2dQuotes,
-      };
+      const models = mascot.models === undefined ? current.models : readMascotLibrary(mascot.models);
+      const removed = current.models.some(item => item.url === current.model) && !models.some(item => item.url === current.model);
+      const live2dConfig = readMascotSettings({
+        guestEnabled: mascot.guestEnabled ?? current.guestEnabled,
+        adminEnabled: mascot.adminEnabled ?? current.adminEnabled,
+        model: mascot.model ?? (removed ? defaultMascotModel : current.model),
+        lang: mascot.lang ?? current.lang,
+        quotes: mascot.quotes ?? current.quotes,
+        models,
+      });
       await db
         .insert(schema.systemConfigs)
         .values({
@@ -1633,7 +1656,7 @@ configRouter.put("/system", requireAdmin, async (c) => {
       }
     }
 
-    if (hasCheckin || hasTurnstile || hasLive2d || ("defaultLang" in body) || aiConfig || ("publicR2Url" in body)) {
+    if (hasCheckin || hasTurnstile || mascot || ("defaultLang" in body) || aiConfig || ("publicR2Url" in body)) {
       return c.json({ success: true, message: "System configuration saved successfully" });
     }
 

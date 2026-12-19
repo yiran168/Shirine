@@ -49,6 +49,12 @@
   }
 
   function notice() {
+    // A failed lazy panel may already offer a localized retry in the active
+    // dialog. Leave subsequent, unrelated asset failures eligible for recovery.
+    if (document.querySelector("button[data-asset-retry]")) {
+      failed = false;
+      return;
+    }
     const box = document.createElement("div");
     box.setAttribute("role", "alert");
     box.id = "shirine-asset-notice";

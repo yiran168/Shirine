@@ -2,6 +2,17 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-20 Cursor effects and editor controls
+
+- Choose from five [cursor effects](./admin) in the palette, adjust their intensity or follow the site default. The dashboard has its own preference.
+- The character starts above the draft controls and stays where you drag it. Publishing settings support keyboard navigation and preserve the current reading position.
+
+## 2026-12-19 Continuous writing and model selection
+
+- [Posts and moments](./writing) open in dedicated pages. The document grows as you write. Changing views preserves the current section when possible. The syntax menu fits the available screen height.
+- Admin sign-in loads separately from writing tools. Page changes, menus and dialogs have short transitions that respect reduced motion.
+- [Preview and switch character models](./live2d) with updated sample links. Retry a failed external model without changing the saved selection.
+
 ## 2026-12-18 Writing, comment review and overview
 
 - [Post and moment editors](./writing) add visual editing, split previews, a media picker, private recovery and optional AI assistance. Posts support revision history and conflict checks.

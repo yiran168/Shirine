@@ -4,7 +4,10 @@
   import { inputTags } from "../../../../shared/content-tags";
   import { documentFields, type DocumentFields } from "@utils/editor-tools";
   import type { TopicFields } from "@utils/writing-assistant";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import { sidePanel } from "@utils/motion";
+  import { growText } from "@utils/writing-position";
   import WritingEditor from "./WritingEditor.svelte";
   import ImageLibrary from "./ImageLibrary.svelte";
   import DraftShelf, { type WorkDoc } from "./DraftShelf.svelte";
@@ -33,6 +36,10 @@
   let shelf: DraftShelf;
   let settings = $state(typeof window !== "undefined" && window.innerWidth >= 1080);
   let focus = $state(false);
+  const overlay = new MediaQuery("(max-width: 960px)");
+  const panelOpen = $derived(settings && !focus);
+  let settingsButton: HTMLButtonElement;
+  let closeSettings = $state<HTMLButtonElement>();
   let previous: TopicFields | undefined;
   let coverError = $state("");
   let chooseCover = $state(false);
@@ -51,9 +58,33 @@
       if (typeof doc[name] === "string") form[name] = doc[name]!;
     }
   }
+  let root: HTMLElement;
+  function titleKey(event: KeyboardEvent) {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    editor.focusBody();
+  }
+  function layout(panel: boolean, focused = false) {
+    editor.rememberPosition();
+    const wasOpen = panelOpen;
+    settings = panel;
+    focus = focused;
+    if (panelOpen !== wasOpen) {
+      void tick().then(() => {
+        if (!panelOpen) settingsButton?.focus({ preventScroll: true });
+        else if (overlay.current) closeSettings?.focus({ preventScroll: true });
+      });
+    }
+  }
+  onMount(() => { root.focus({ preventScroll: true }); });
   function hotkey(e: KeyboardEvent) {
-    if (e.isComposing || !(e.target instanceof Node) || !(e.currentTarget as HTMLElement)?.contains(e.target)) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
+    if (e.key === "Escape") {
+      if (focus) layout(settings);
+      else if (settings && (overlay.current || (e.target instanceof Element && e.target.closest("#post-settings")))) layout(false);
+      else onclose();
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
       e.preventDefault();
       if (!busy) void shelf.save();
     }
@@ -70,9 +101,8 @@
   export function complete() { return shelf.complete(); }
 </script>
 
-<dialog use:showModalDialog aria-labelledby="post-editor-title" data-content-editor="post" onkeydown={hotkey}
-  oncancel={e => { e.preventDefault(); if (focus) focus = false; else if (settings && window.innerWidth < 960) settings = false; else onclose(); }}>
-  <div class="studio" class:focus inert={saving}>
+<svelte:window onkeydown={hotkey}/>
+<div class="studio" class:focus inert={saving} aria-labelledby="post-editor-title" data-content-editor="post" bind:this={root} tabindex="-1">
     <header>
       <div class="left">
         <button type="button" data-dialog-close class="m3-state-layer" aria-label={ui.cancel} disabled={busy} onclick={onclose}>
@@ -82,8 +112,9 @@
         <span class="status">{form.draft ? ui.draft : ui.publish}</span>
       </div>
       <div class="commands">
-        <button type="button" class="settings m3-state-layer" aria-expanded={settings && !focus}
-          onclick={() => { settings = focus || !settings; focus = false; }}>
+        <button type="button" class="settings m3-state-layer" bind:this={settingsButton}
+          aria-controls={panelOpen ? "post-settings" : undefined} aria-expanded={panelOpen}
+          onclick={() => layout(focus || !settings)}>
           <Icon icon="material-symbols:settings-outline-rounded" width="19"/>{tr.settings}
         </button>
         <button type="button" class="publish m3-state-layer" disabled={busy} aria-busy={saving} onclick={onsave}>
@@ -93,20 +124,23 @@
     </header>
     {#if visibleError}<div class="notice" role="alert">{visibleError}</div>
     {:else if message}<div class="notice" role="status">{message}</div>{/if}
-    <div class="workspace">
-      <section>
+    <div class="workspace" class:withSettings={panelOpen}>
+      <section data-admin-scroll data-writing-scroll aria-labelledby="post-editor-title" inert={panelOpen && overlay.current}>
         <div class="sheet">
           {#if !focus}
             {#if form.image}
               <figure>
                 <img src={form.image} alt="" referrerpolicy="no-referrer" />
                 <div>
-                  <button type="button" onclick={() => settings = true}>{tr.replace}</button>
+                  <button type="button" onclick={() => layout(true)}>{tr.replace}</button>
                   <button type="button" onclick={() => form.image = ""}>{tr.remove}</button>
                 </div>
               </figure>
             {/if}
-            <input id="post-title" class="title" type="text" bind:value={form.title} aria-label={tr.title} placeholder={tr.title} />
+            <textarea id="post-title" class="title" rows="1" bind:value={form.title} use:growText={form.title}
+              onkeydown={titleKey} oninput={e => {
+                if (/[\r\n]/.test(e.currentTarget.value)) e.currentTarget.value = e.currentTarget.value.replace(/[\r\n]+/g, " ");
+              }} aria-label={tr.title} placeholder={tr.title}></textarea>
             <div class="summary">
               {#if !form.image}
                 <label class="m3-state-layer">
@@ -115,9 +149,9 @@
                     onchange={e => { void cover(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }}/>
                 </label>
               {/if}
-              <button type="button" class="m3-state-layer" onclick={() => settings = true}>{form.category || tr.category}</button>
+              <button type="button" class="m3-state-layer" onclick={() => layout(true)}>{form.category || tr.category}</button>
               {#each tagList.slice(0, 4) as tag}
-                <button type="button" class="m3-state-layer" onclick={() => settings = true}>#{tag}</button>
+                <button type="button" class="m3-state-layer" onclick={() => layout(true)}>#{tag}</button>
               {/each}
               <button type="button" class="m3-state-layer" onclick={() => editor.openAI("summary")}>
                 <Icon icon="material-symbols:auto-awesome-rounded" width="16"/>{ui.assistant.summary}
@@ -132,11 +166,11 @@
             focusMode={focus} onfocusmode={() => focus = !focus} />
         </div>
       </section>
-      {#if settings && !focus}
-        <aside aria-label={tr.settings}>
+      {#if panelOpen}
+        <aside id="post-settings" aria-label={tr.settings} transition:sidePanel>
           <div class="caption">
             <h3>{tr.settings}</h3>
-            <button type="button" class="m3-state-layer" aria-label={ui.writing.close} onclick={() => settings = false}>
+            <button type="button" bind:this={closeSettings} class="m3-state-layer" aria-label={ui.writing.close} onclick={() => layout(false)}>
               <Icon icon="material-symbols:close-rounded" width="21"/>
             </button>
           </div>
@@ -190,7 +224,7 @@
             </div>
             <hr/>
             <h3>{tr.settingsDesc}</h3>
-            <ContentAccessFields kind="post" {savedPassword} bind:mode={form.permissionType} bind:points={form.requiredPoints}
+            <ContentAccessFields kind="post" {lang} {savedPassword} bind:mode={form.permissionType} bind:points={form.requiredPoints}
               bind:extraPassword={form.encrypted} bind:password={form.password} bind:hint={form.passwordHint} />
             <label class="tick"><input type="checkbox" bind:checked={form.hideHomeContent}/>{tr.visibility}</label>
             {#if form.id}<DiscussionPolicy {lang} target={`post:${form.id}`} />{:else}<InitialCommentPolicy {lang} bind:value={policy}/>{/if}
@@ -202,22 +236,15 @@
       <DraftShelf {resume} bind:this={shelf} {lang} slot={form.id ? String(form.id) : "new"} doc={work} {restore} onimport={file => editor.importText(file)} disabled={busy}/>
       <span>Ctrl / ⌘ + S · {ui.writing.save}</span>
     </footer>
-  </div>
-</dialog>
+</div>
 
 {#if chooseCover}
   <ImageLibrary {lang} {storage} single oninsert={urls => { form.image = urls[0]; coverError = ""; }} onclose={() => chooseCover = false}/>
 {/if}
 
 <style>
-  dialog { position: fixed; inset: 0; padding: 0; margin: auto; height: 100dvh; width: 100%; max-width: 100%; max-height: 100dvh; border: 0; color: var(--on-surface); background: var(--surface); overflow: hidden; }
-  .studio { display: flex; flex-direction: column; height: 100%; }
   header, footer, .left, .commands, .caption, .summary, .tags, .tick, figure div, button, .summary label { display: flex; align-items: center; gap: .5rem; }
   header, footer, .caption { justify-content: space-between; }
-  header, footer { flex: none; padding: .75rem clamp(.8rem, 2.5vw, 2.6rem); gap: .8rem; }
-  header { border-bottom: 1px solid var(--outline-variant); padding-top: max(.75rem,env(safe-area-inset-top)); }
-  footer { padding-block: .45rem max(.45rem,env(safe-area-inset-bottom)); border-top: 1px solid var(--outline-variant); }
-  footer span { font-size: .76rem; color: var(--on-surface-variant); }
   button, .summary label { font-size: .86rem; font-weight: 550; padding: .55rem .8rem; min-height: 38px; border-radius: 1.3rem; justify-content: center; cursor: pointer; }
   button:disabled { opacity: .5; }
   h2 { font-size: 1.08rem; font-weight: 650; }
@@ -225,19 +252,20 @@
   .status, .settings { background: var(--surface-container); color: var(--on-surface-variant); }
   .status { font-size: .75rem; padding: .25rem .7rem; border-radius: 1rem; }
   .publish { background: var(--primary); color: var(--on-primary); padding-inline: 1.5rem; }
-  .workspace { flex: 1; min-height: 0; display: flex; position: relative; }
-  section { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .sheet { width: min(100%, 68rem); padding: clamp(.85rem, 2.7vw, 2.7rem); margin-inline: auto; }
-  .focus .sheet { padding-block: .65rem; }
+  .workspace { flex: 1; min-height: 0; display: flex; position: relative; overflow: clip; --settings-width: clamp(19rem, 26vw, 23rem); }
+  /* Reflow once, before the editor restores the visible paragraph. The
+     departing panel can finish fading without moving the document again. */
+  .workspace.withSettings > section { margin-inline-end: var(--settings-width); }
   figure { position: relative; margin-bottom: 1rem; }
   figure img { display: block; width: 100%; height: clamp(7rem, 18dvh, 16rem); object-fit: cover; border-radius: 1.4rem; }
   figure div { position: absolute; bottom: .65rem; right: .65rem; }
   figure button { background: var(--surface); font-size: .8rem; }
   .title { width: 100%; font-size: clamp(1.6rem, 2.65vw, 2.75rem); font-weight: 720; line-height: 1.4; letter-spacing: -.02em; background: transparent; border: 0; color: inherit; }
+  .title { display: block; field-sizing: content; overflow: hidden; overflow-wrap: anywhere; resize: none; }
   .title:focus { outline: none; }
   .summary { margin: .4rem 0 1.15rem; flex-wrap: wrap; color: var(--on-surface-variant); gap: .15rem; }
   .summary :is(label,button) { padding: .3rem .65rem; font-size: .8rem; overflow-wrap: anywhere; }
-  aside { flex: none; width: clamp(19rem, 26vw, 23rem); background: var(--surface-container-low); border-inline-start: 1px solid var(--outline-variant); overflow-y: auto; padding: 0 1.35rem 1.5rem; overscroll-behavior: contain; }
+  aside { position: absolute; inset-inline-end: 0; inset-block: 0; z-index: 5; width: var(--settings-width); background: var(--surface-container-low); border-inline-start: 1px solid var(--outline-variant); overflow-y: auto; padding: 0 1.35rem 1.5rem; overscroll-behavior: contain; }
   aside > .caption { position: sticky; top: 0; z-index: 1; background: var(--surface-container-low); padding-block: .9rem .65rem; }
   .caption button:not(.ai) { padding: .42rem; }
   .fields { display: grid; grid-template-columns: minmax(0,1fr); gap: .9rem; font-size: .83rem; }
@@ -252,19 +280,16 @@
   .notice[role="alert"] { background: var(--error-container); color: var(--on-error-container); }
   :focus-visible, label:focus-within:has(input[type="file"]) { outline: 2px solid var(--primary); outline-offset: 2px; }
   @media (max-width: 960px) {
-    aside { position: absolute; right: 0; inset-block: 0; width: min(100%, 25rem); z-index: 5; box-shadow: -12px 0 80px rgb(0 0 0 / .17); }
-    footer span { display: none; }
+    .workspace.withSettings > section { margin-inline-end: 0; }
+    aside { width: min(100%, 25rem); box-shadow: -12px 0 80px rgb(0 0 0 / .17); }
     .fields :is(input:not([type="checkbox"],[type="file"]),textarea) { font-size: 16px; }
   }
   @media (max-width: 660px) {
-    header, footer { gap: .25rem; padding-inline: .55rem; }
     .status, h2 { display: none; }
     .commands { flex: 1; justify-content: flex-end; }
     .commands button { min-height: 42px; font-size: .82rem; padding-inline: .85rem; }
     .summary { margin-bottom: .3rem; }
     .summary :is(label,button) { min-height: 38px; }
-    footer { overflow-y: auto; max-height: 18dvh; }
-    .sheet { padding-block: .8rem; }
     .caption button, .ai, .tags button, .states button { min-height: 42px; }
   }
 </style>

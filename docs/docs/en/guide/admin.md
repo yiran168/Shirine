@@ -16,7 +16,7 @@ When you publish, the Worker writes the update to D1. Refresh the public page to
 
 Posts and moments save private working copies automatically. Wait for confirmation before leaving. The same administrator can resume a copy from the overview within 30 days. Wait for uploads and saves to finish before closing an editor. See [writing, revision history and AI setup](./writing).
 
-The post, album, moment and page dialogs ask before discarding changes. Save albums and pages manually. When you switch dashboard tabs while writing a new moment, the composer keeps your edits and tries to save any pending changes if autosave is on. Check the saved status before refreshing or signing out.
+Posts and moments have dedicated writing pages. Use the back arrow to return to the list. Confirm the saved status before leaving. The editor asks before discarding edits. Albums and standalone pages still use dialogs and require manual saves.
 
 ## Overview
 
@@ -35,6 +35,14 @@ Review friend-link applications in the friend manager. See [roles and points](./
 - Configure [Turnstile](./turnstile), [OAuth](./oauth), [email verification](./email) and [optional phone signup](./sms). Use the save control in the corresponding settings section.
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
 - The optional [writing assistant](./writing) requires a provider key. Set the endpoint, key and model, then save the settings. Review the material before sending a request and decide which suggestions to use.
+
+### Cursor effects
+
+Open **System settings → Cursor effects**. Set the **Site default** and save the site settings. New visitors and readers who use the site default get this choice. **My dashboard** changes immediately and only applies to the dashboard in this browser.
+
+Readers can open the palette in the top-right corner and select White glow, Theme glow, Stars, Ripples or Fireflies. The intensity ranges from 1% to 100%. Turning the switch off saves that choice. **Use site default** removes the personal override.
+
+Effects start off with White glow preselected at 40%. They appear during mouse movement and stay out of the way during typing, dragging, touch input and reduced motion. Clearing browser site data resets personal choices.
 
 ## Profile links
 

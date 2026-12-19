@@ -105,6 +105,10 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/config/system/admin` | `GET` | 管理员 | 读取系统设置与签到规则，已设置的密钥会被遮蔽 |
 | `/api/config/system` | `PUT` | 管理员 | 保存签到规则、Turnstile 密钥及看板娘配置 |
 
+管理员可以向 `PUT /api/config/site` 提交 `{"cursorEffect":{"enabled":true,"style":"stars","intensity":40}}`。样式可选 `white`、`theme`、`stars`、`ripple` 或 `fireflies`，强度为 1 到 100 的整数。无效配置返回 `400 INVALID_CURSOR_EFFECT`。`GET /api/config/site` 返回前台默认值，读者和管理员的个人偏好仅保存在浏览器。
+
+看板娘的公开配置只提供当前模型地址 `live2dModel`、台词、语言和前后台开关。模型库 `live2dModels` 仅通过管理员接口读取。保存时可以只提交需要变更的字段，例如 `{"live2dAdminEnable":false}`。提交模型库时，每项都要有名称 `name` 和唯一的 JSON 清单地址 `url`。地址或列表不合规时会返回 `400 INVALID_MASCOT`，同次提交的其他设置也不会写入。请选择可公开加载的模型，切勿填入临时签名或存储凭据。详见[看板娘配置](./live2d)。
+
 ---
 
 ## 七、媒体库与存储桶
@@ -158,3 +162,5 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `POST /api/admin/ai/generate` | 提交 `prompt`、模型和生成参数。支持 JSON 结果和 `stream: true` 流式结果 |
 
 修改文章、动态时带上编辑时读取的 `editToken`。内容或暂存稿发生版本冲突会返回 `409`，保留当前输入并重新读取后合并。`GET /api/posts` 的 `search` 最长 120 个字符，可配合 `view=metadata` 搜索公开正文、标题、可见摘要、分类和标签。
+
+单独修改文章标签时，向 `PUT /api/posts/:id` 同时提交列表读取的原标签字符串数组 `previousTags` 和新标签数组 `tags`。原标签与当前记录不一致时返回 `409`。标签管理遇到失败后会停止并刷新列表，已经成功的修改会保留。

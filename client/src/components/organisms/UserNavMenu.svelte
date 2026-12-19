@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getCurrentLang } from "@i18n/translation";
   import { onMount } from "svelte";
+  import { menuFade } from "@utils/motion";
   import { navigationMenu } from "@utils/navigation-menu";
   import { authStore } from "../../stores/auth";
   import { getUserMenuText, pointUnit } from "../../i18n/userMenu";
@@ -124,7 +125,8 @@
   <!-- Dropdown Menu -->
   {#if menuOpen}
     <div
-      class="shirine-dropdown absolute right-0 top-full mt-2 w-52 rounded-2xl bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 shadow-2xl backdrop-blur-xl p-1.5 z-[100] transition-all duration-150 animate-fade-in text-sm font-medium text-zinc-900 dark:text-zinc-100"
+      transition:menuFade
+      class="shirine-dropdown absolute right-0 top-full mt-2 w-52 rounded-2xl bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 shadow-2xl backdrop-blur-xl p-1.5 z-[100] text-sm font-medium text-zinc-900 dark:text-zinc-100"
       role="menu"
       aria-label={t.userMenu}
     >
@@ -271,26 +273,13 @@
 
 <!-- Toast popup for checkin -->
 {#if checkinToast.show}
-  <div role="status" class="fixed top-20 right-5 z-[99999] px-4 py-2.5 rounded-2xl bg-surface border border-primary/30 shadow-xl text-xs font-semibold text-primary flex items-center gap-2 backdrop-blur-md animate-fade-in pointer-events-none">
+  <div transition:menuFade role="status" class="fixed top-20 right-5 z-[99999] px-4 py-2.5 rounded-2xl bg-surface border border-primary/30 shadow-xl text-xs font-semibold text-primary flex items-center gap-2 backdrop-blur-md pointer-events-none">
     <span>✨</span>
     <span>{checkinToast.msg}</span>
   </div>
 {/if}
 
 <style>
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-  .animate-fade-in {
-    animation: fadeIn 0.15s cubic-bezier(0.2, 0, 0, 1) forwards;
-  }
   .shirine-dropdown { max-width: calc(100vw - 2rem); max-height: calc(100dvh - 5rem); overflow-y: auto; overscroll-behavior: contain; }
   .shirine-dropdown button, .shirine-dropdown a { min-height: 44px; }
 </style>

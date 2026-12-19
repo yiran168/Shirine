@@ -371,7 +371,7 @@ const setup = () => {
 	swup.hooks.on('visit:start', (visit: { animation: { animate: boolean } }) => {
 		// Content has a short CSS entrance. Do not block replacement or history on animation frames.
 		visit.animation.animate = false;
-		progress.start(visit);
+		progress.start(visit, document.getElementById('swup-container'));
 	});
 	swup.hooks.before('content:replace', (visit: { to: { document?: Document } }) => {
 		visit.to.document?.getElementById('swup-container')?.setAttribute('data-swapped', '');
@@ -381,6 +381,7 @@ const setup = () => {
 	swup.hooks.on('visit:fail', progress.finish);
 	swup.hooks.on('fetch:error', progress.finish);
 	swup.hooks.on('fetch:timeout', progress.finish);
+	window.addEventListener('pagehide', progress.reset);
 	swup.hooks.on('page:view', () => {
 		document.body.dataset.liquidGlass = document.getElementById('config-carrier')?.dataset.liquidGlass || 'none';
 		if (document.querySelector('[data-no-swup-cache]')) {

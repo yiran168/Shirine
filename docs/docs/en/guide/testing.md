@@ -46,14 +46,27 @@ The size check also verifies hashed assets referenced by built scripts and style
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
-bun test test/tier2-boundaries/post-search.test.ts
+bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
+bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
+bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/navigation-progress.test.ts
+bun test test/tier2-boundaries/panel-motion.test.ts test/tier2-boundaries/cursor-effects.test.ts
+bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/mascot-preload.test.ts
 ```
+
+Check a long post at desktop and phone widths. Scroll the document, jump to a repeated heading and switch between source, split, preview and visual modes. Check title wrapping, slash commands at the end of the document, publishing after a reload and Back. At landscape height, scroll to and activate the last entry in both syntax menus.
 
 At desktop and phone widths, create a post, recover a working copy, compare revisions and publish two consecutive moments. Check old custom containers, images, code and equations. Edit the same article in two windows and verify a stale save reports a conflict. In a signed-out window, check member text, comments before and after review, and search totals. AI tests use a simulated provider without a real key.
 
-Start a new moment and immediately open the overview. Verify that the latest text appears in Continue writing. Delay the initial draft read, a save and an image upload separately. Return to Moments and verify the final edits, thumbnail and caption. Repeat with autosave disabled and confirm no automatic write. Pressing `Ctrl/⌘ + Enter` in the body should submit once. Pressing it inside a caption, location or AI input must never publish.
+Start a new moment, press Back and cancel leaving. Check that the text is intact. Save a working copy and open it from Continue writing in the overview. Delay the initial draft read, a save and an image upload separately. Return to Moments and verify the final edits, thumbnail and caption. Repeat with autosave disabled and confirm no automatic write. Pressing `Ctrl/⌘ + Enter` in the body should submit once. Pressing it inside a caption, location or AI input must never publish.
+
+Delay the first Moments list request, open the overview, return to Moments and release the first request last. The second result should remain visible. Make the second page of Posts fail. Verify that the last complete list remains visible with edit and delete disabled. Retry the list and check that new writing is intact. Add the same image twice with different captions, reorder, save a working copy and publish. Find the moment by its text and check both captions in the editor and the alt text on the public page.
 
 ## Browser checks
+
+- At a width of 320 pixels, check all five icons and their labels in each UI language. Open both the language and user menus with the keyboard. Close and reopen each menu quickly and check for invalid keyframe warnings.
+- In a local test, fail the settings request and check that saving is disabled. Delay the retry, visit Overview, return to Settings and choose an effect. Release the older response. The choice should remain unchanged and no write should occur before saving.
+- Set different site and dashboard effects. Use two reader tabs to check all five styles, intensity, opt-out, reload, the site default and navigation. Changing the site default must preserve an explicit opt-out. Test touch, text input, dragging and both motion preferences.
+- At phone width, restore a working copy from the overview. Check that the initial character position clears the undo action. Drag the character and confirm your placement persists across writing pages. Tab through the publishing panel and check that focus stays out of the covered document.
 
 - Open the home page and admin panel in both themes, including phone landscape and portrait. Confirm the animation fades when content is ready. Test skipping it with a tap, key or scroll. In-site navigation should show only the top progress bar. Check both the system and site settings for reduced motion.
 - Delay the admin script locally and skip the animation or wait two seconds. Verify that you can reload in the same language or return to the site. Resume the script and confirm the sign-in screen replaces the loading message. With JavaScript disabled, the return link should still work.

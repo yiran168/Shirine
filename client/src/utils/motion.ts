@@ -20,6 +20,38 @@ export function prefersReducedMotion(): boolean {
 	);
 }
 
+/** Refresh a long-lived panel without remounting its form, focus or scroll position. */
+export function panelChange(node: HTMLElement, key: string) {
+	let animation: Animation | undefined;
+	function enter(next: string) {
+		animation?.cancel();
+		if (!next || prefersReducedMotion() || !node.animate) return;
+		animation = node.animate([{ opacity: .72 }, { opacity: 1 }], {
+			duration: 150, easing: EASING_EMPHASIZED,
+		});
+	}
+	enter(key);
+	return { update: enter, destroy: () => animation?.cancel() };
+}
+
+/** Svelte reverses this transition in place when a menu is quickly reopened. */
+export function menuFade(_node: Element, { offset = -4 }: { offset?: number } = {}) {
+	return {
+		duration: prefersReducedMotion() ? 0 : 150,
+		easing: (t: number) => 1 - (1 - t) ** 3,
+		css: (t: number) => `opacity:${t};transform:translateY(${offset * (1 - t)}px)`,
+	};
+}
+
+/** Slide only the settings surface, leaving the reading column stationary. */
+export function sidePanel(_node: Element) {
+	return {
+		duration: prefersReducedMotion() ? 0 : 150,
+		easing: (t: number) => 1 - (1 - t) ** 3,
+		css: (t: number) => `opacity:${t};transform:translateX(${16 * (1 - t)}px)`,
+	};
+}
+
 /** Wait for layout-affecting CSS transitions on an element to settle. */
 export async function waitForLayoutTransitions(
 	el: HTMLElement | null,
@@ -150,7 +182,7 @@ export function reveal(node: HTMLElement, params: RevealParams = {}) {
 				duration: currentParams.duration ?? 250,
 				delay: currentParams.delay ?? 0,
 				easing: REVEAL_EASING,
-				fill: "both",
+				fill: "backwards",
 			},
 		);
 		anim.onfinish = () => {
@@ -201,7 +233,7 @@ export function revealIn(el: HTMLElement, params: RevealInParams = {}): void {
 			duration: params.duration ?? 250,
 			delay: params.delay ?? 0,
 			easing: EASING_DECELERATE,
-			fill: "both",
+			fill: "backwards",
 		},
 	);
 }

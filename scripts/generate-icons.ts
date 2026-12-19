@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const allIcons = new Map<string, Set<string>>();
+const overviewIcons = new Set<string>();
 const legacyIconNames: Record<string, Record<string, string>> = {
 	"material-symbols": { "push-pin-rounded": "keep-rounded", "smartphone-rounded": "smartphone" },
 	"simple-icons": { java: "openjdk" },
@@ -31,10 +32,12 @@ function addIcon(iconStr: string) {
 
 function scanFile(filePath: string) {
 	const content = fs.readFileSync(filePath, "utf8");
+	const overview = path.basename(filePath) === "AdminOverview.svelte";
 	const regex =
 		/["']((?:material-symbols|fa6-brands|fa6-regular|fa6-solid|simple-icons):[a-zA-Z0-9_-]+)["']/g;
 	for (const m of content.matchAll(regex)) {
 		addIcon(m[1]);
+		if (overview && m[1].startsWith("material-symbols:")) overviewIcons.add(m[1].split(":")[1]);
 	}
 }
 
@@ -296,6 +299,14 @@ for (const set of sets) {
 	const varName = varNames[set];
 	collectionsObj[varName] = subset;
 }
+
+// The overview is the first authenticated screen. Register only its symbols
+// there, leaving the larger offline library to the features that use it.
+fs.writeFileSync(
+	path.join(projectRoot, "client/src/generated/overview-icons.json"),
+	JSON.stringify(getIconsSubset(collectionsObj.materialSymbols, [...overviewIcons].sort())),
+	"utf8",
+);
 
 // Save local-icon-collections.json
 fs.writeFileSync(

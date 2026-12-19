@@ -96,6 +96,26 @@ test("draft and historical media are referenced for deletion checks but not publ
   expect((await env.requestMedia(url, { headers: { Cookie: reader } })).status).toBe(403);
 });
 
+test("tag operations from the list preserve concurrent edits and reject stale metadata", async () => {
+  expect((await save({ tags: ["journal", "photos"] })).status).toBe(200);
+  const list = (await api("posts?view=metadata")).data.data;
+  const { tags: previousTags, content } = list.find((row: { id: number }) => row.id === post);
+  expect(content).toBe("");
+  expect(previousTags).toEqual(["journal", "photos"]);
+  expect((await save({ content: "Another window edited the body" })).status).toBe(200);
+  expect((await save({ previousTags, tags: ["notes", "photos"] })).status).toBe(200);
+  const stale = await save({ previousTags, tags: ["journal"] });
+  expect(stale.status).toBe(409);
+  expect(stale.data.code).toBe("POST_CONFLICT");
+  expect((await save({ previousTags: {}, tags: [] })).status).toBe(400);
+  expect((await save({ previousTags: ["notes", 7], tags: [] })).status).toBe(400);
+  expect((await save({ previousTags })).status).toBe(400);
+  expect((await view()).data.post).toMatchObject({
+    tags: ["notes", "photos"], content: "Another window edited the body", requiresPassword: true,
+  });
+  expect((await api(path())).data.versions).toHaveLength(3);
+});
+
 test("editing creates bounded admin-only revisions without credentials or a change to access policy", async () => {
   const { data } = await view();
   expect(data.post.editToken).toBeTruthy();

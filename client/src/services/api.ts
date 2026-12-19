@@ -215,7 +215,7 @@ export const albumsApi = {
 // Moments API
 // -------------------------------------------------------------
 export const momentsApi = {
-  list: () => request("/moments"),
+  list: (signal?: AbortSignal) => request("/moments", { signal }),
   create: (body: any) => request("/moments", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/moments/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number) => request(`/moments/${id}`, { method: "DELETE" }),

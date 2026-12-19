@@ -1,12 +1,15 @@
 ---
 export const prerender = false;
 
-import AdminDashboard from "@components/admin/AdminDashboard.svelte";
+import AdminEntry from "@components/admin/AdminEntry.svelte";
 import AdminPending from "@components/admin/AdminPending.astro";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
 import EntryLoader from "@components/system/EntryLoader.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
-import { getAdminText } from "@i18n/adminI18n";
+import { getAdminText, SUPPORTED_LANGUAGES } from "@i18n/adminI18n";
+import I18nKey from "@i18n/i18nKey";
+import { cursorLabels } from "@i18n/cursor";
+import { i18n } from "@i18n/translation";
 import { normalizePermissionLang } from "@i18n/permission";
 import { getPublicSystemConfig } from "@utils/system-config";
 const publicSystemConfig = await getPublicSystemConfig(Astro.request);
@@ -18,6 +21,16 @@ const queryLang = Astro.url.searchParams.get("lang");
 const cookieLang = Astro.cookies.get("shirine_admin_lang")?.value || Astro.cookies.get("shirine_lang")?.value || "zh_CN";
 const currentAdminLang = normalizePermissionLang(queryLang || cookieLang);
 const htmlLang = currentAdminLang.replace("_", "-");
+// The Pages build resolves the entry's hashed filenames after bundling.
+const loginModules = import.meta.env.PROD ? "@@SHIRINE_ADMIN_PRELOAD@@".split(",").filter(Boolean) : [];
+// Only these shared labels are needed to switch languages on the admin page.
+const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
+	switchLanguage: i18n(I18nKey.switchLanguage, code),
+	cursor: cursorLabels(code),
+	message: i18n(I18nKey.pageAssetsFailed, code),
+	reload: i18n(I18nKey.reloadPage, code),
+	close: i18n(I18nKey.close, code),
+}]));
 ---
 
 <!doctype html>
@@ -25,8 +38,9 @@ const htmlLang = currentAdminLang.replace("_", "-");
 	<head>
 		<meta charset="UTF-8" />
     <AssetRecovery lang={currentAdminLang} />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
 		<title>Shirine {getAdminText(currentAdminLang).adminConsole}</title>
+		{loginModules.map(file => <link rel="modulepreload" href={url("/" + file)} />)}
 		<link rel="icon" href={url("/logo/icon.webp")} />
 		<script is:inline>
 			function readPreference(key) { try { const fallback = window[Symbol.for('shirine.browser.preferences')]; return fallback?.has(key) ? fallback.get(key) : localStorage.getItem(key); } catch { return null; } }
@@ -46,9 +60,9 @@ const htmlLang = currentAdminLang.replace("_", "-");
 	</head>
 	<body data-no-swup class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
 		<EntryLoader lang={currentAdminLang} admin />
-		<AdminDashboard client:only="svelte">
+		<AdminEntry client:only="svelte" {labels}>
 			<AdminPending slot="fallback" lang={currentAdminLang} />
-		</AdminDashboard>
+		</AdminEntry>
 		<Live2DControl client:load mode="admin" initialConfig={publicSystemConfig} />
 		<Live2DPreload config={publicSystemConfig} mode="admin" />
 	</body>

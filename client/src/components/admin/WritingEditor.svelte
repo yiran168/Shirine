@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onMount, onDestroy, tick, untrack } from "svelte";
+  import "./writing-page.css";
+  import { growText, readingOffset, readingPoint, sourceOffset, withLayout, type ReadingPoint } from "@utils/writing-position";
   import type { Editor } from "@tiptap/core";
   import Icon from "@components/atoms/display/Icon.svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
@@ -153,8 +155,9 @@
         mode = "source";
       }
       mounts++;
+      void tick().then(restorePosition);
     }).catch(() => {
-      if (!disposed) { mode = "source"; fault = cp.failed; }
+      if (!disposed) { mode = "source"; fault = cp.failed; void tick().then(restorePosition); }
     });
     return () => {
       disposed = true;
@@ -192,10 +195,15 @@
   });
   onDestroy(() => { stopped = true; clearTimeout(timer); });
   function setMode(next: Mode) {
-    if (next === "visual" && !allowedRich) return;
+    if (next === mode || (next === "visual" && !allowedRich)) return;
+    rememberPosition();
+    if (input) sourceSelection = { text: content, start: input.selectionStart, end: input.selectionEnd };
+    else if (next === "source" || next === "split") void tick().then(() => {
+      if (input && sourceSelection?.text === content) input.setSelectionRange(sourceSelection.start, sourceSelection.end);
+    });
     if (isVisual && next !== mode && rich && content !== visualStart) snapshot(visualStart);
     fault = ""; mode = next; slash = linkPanel = videoPanel = false; selectionLength = 0;
-    skipOffset = -1;
+    skipOffset = targetSection = -1;
     typing = false;
   }
   function snapshot(text: string) {
@@ -351,8 +359,137 @@
     const command = ({ b: "bold", i: "italic", k: "link" } as const)[key as "b" | "i" | "k"];
     if (command) { e.preventDefault(); void format(command); }
   }
+  const continuous = $derived(surface !== "page");
+  let canvas: HTMLDivElement;
+  let toolbar: HTMLDivElement;
+  let scrollRoot: HTMLElement | null = null;
+  let targetSection = -1;
+  let userScroll = -1;
+
+  let pendingPoint: ReadingPoint | undefined;
+  let sourceSelection: { text: string; start: number; end: number } | undefined;
+  let menu = $state<HTMLDivElement>();
+  function currentBody() {
+    return mode === "preview" ? previewPane : isVisual ? host : input;
+  }
+  // Record only on an explicit layout change. Ordinary typing, searching
+  // and scrolling must never wait for a Markdown parse or DOM measurement.
+  export function rememberPosition() {
+    if (!scrollRoot || stopped) return;
+    const element = currentBody();
+    if (!element || pendingPoint) return;
+    const offset = toolbarBottom() - element.getBoundingClientRect().top;
+    if (offset < -4 || !scrollRoot.scrollTop) return;
+    pendingPoint = withLayout(element, headings, layout => readingPoint(layout, offset));
+    void tick().then(restorePosition);
+  }
+  function restorePosition() {
+    if (!pendingPoint || stopped || !scrollRoot) return;
+    const element = currentBody();
+    if (!element || (isVisual && !rich) || (mode === "preview" && element.querySelector("[role=status]"))) return;
+    const point = pendingPoint;
+    pendingPoint = undefined;
+    const y = withLayout(element, headings, layout => readingOffset(layout, point));
+    scrollRoot.scrollTop += element.getBoundingClientRect().top + y - toolbarBottom();
+    if (mode === "split" && point.index >= 0 && point.fraction < .01) {
+      targetSection = point.index;
+      userScroll = scrollRoot.scrollTop;
+    }
+    scrollPreview();
+  }
+  export function focusBody() {
+    if (mode === "preview") setMode("source");
+    void tick().then(() => {
+      if (isVisual) rich?.commands.focus("start");
+      else if (input) {
+        input.focus({ preventScroll: true });
+        input.setSelectionRange(0, 0);
+        const delta = toolbarBottom() - input.getBoundingClientRect().top;
+        if (scrollRoot && delta > 0) scrollRoot.scrollTop -= delta;
+      }
+    });
+  }
+
+  function positionCommands() {
+    if (!scrollRoot || !menu || !slash) return;
+    const bounds = canvas.getBoundingClientRect();
+    const top = Math.max(bounds.top, toolbarBottom());
+    const lowerEdge = scrollRoot.getBoundingClientRect().bottom;
+    const phonePreview = mode === "split" && matchMedia("(max-width: 760px)").matches ? previewPane : null;
+    const bottom = (phonePreview ? Math.min(lowerEdge, phonePreview.getBoundingClientRect().top) : lowerEdge) - 6;
+    const anchor = rich?.view.coordsAtPos(rich.state.selection.from);
+    const cursor = anchor?.top ?? (input ? input.getBoundingClientRect().top + sourceOffset(input, slashStart) : top);
+    const after = (anchor?.bottom ?? cursor + 31) + 5;
+    const available = Math.max(cursor - top - 5, bottom - after);
+    menu.style.maxHeight = Math.min(272, Math.max(44, bottom - top), Math.max(84, available)) + "px";
+    const h = menu.offsetHeight;
+    const y = after + h <= bottom ? after : cursor - 5 - h;
+    const x = anchor?.left ?? input?.getBoundingClientRect().left ?? bounds.left;
+    menu.style.top = Math.max(top, Math.min(y, bottom - h)) - bounds.top + "px";
+    menu.style.left = Math.min(Math.max(0, x - bounds.left), Math.max(0, canvas.clientWidth - menu.offsetWidth)) + "px";
+  }
+  $effect(() => {
+    if (!continuous || !slash) return;
+    void slashQuery;
+    const frame = requestAnimationFrame(positionCommands);
+    return () => cancelAnimationFrame(frame);
+  });
+
+  function toolbarBottom() {
+    if (!scrollRoot) return 0;
+    const rootTop = scrollRoot.getBoundingClientRect().top;
+    const height = getComputedStyle(toolbar).position === "sticky" ? toolbar.offsetHeight : 0;
+    return rootTop + height + 12;
+  }
+  function bodyTop() {
+    if (!scrollRoot) return 0;
+    return scrollRoot.scrollTop + canvas.getBoundingClientRect().top - toolbarBottom();
+  }
+  function scrollPage() {
+    if (slash) positionCommands();
+    if (scrollRoot && Math.abs(scrollRoot.scrollTop - userScroll) > 1) targetSection = -1;
+    scrollPreview();
+  }
+  onMount(() => {
+    if (!continuous) return;
+    const scroller = canvas.closest<HTMLElement>("[data-writing-scroll]");
+    if (!scroller) return;
+    scrollRoot = scroller;
+    let frame = 0;
+    const measure = () => {
+      const h = getComputedStyle(toolbar).position === "sticky" ? toolbar.offsetHeight : 0;
+      scroller.style.setProperty("--tools-h", h + "px");
+      scroller.style.setProperty("--workspace-h", scroller.clientHeight + "px");
+      if (slash) positionCommands();
+      scrollPreview();
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(scroller);
+    resize.observe(toolbar);
+    resize.observe(canvas);
+    const update = () => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; scrollPage(); });
+    };
+    scroller.addEventListener("scroll", update, { passive: true });
+    measure();
+    return () => {
+      resize.disconnect();
+      scroller.removeEventListener("scroll", update);
+      cancelAnimationFrame(frame);
+      scrollRoot = null;
+    };
+  });
   function scrollPreview() {
     if (mode !== "split" || !input || !previewPane || !follow) return;
+    if (scrollRoot) {
+      if (targetSection >= 0) { jumpInPreview(targetSection); return; }
+      const offset = scrollRoot.scrollTop - bodyTop();
+      const room = Math.max(1, scrollRoot.clientHeight - (toolbarBottom() - scrollRoot.getBoundingClientRect().top)
+        - (matchMedia("(max-width: 760px)").matches ? previewPane.offsetHeight : 0));
+      const distance = Math.max(1, input.offsetHeight - room);
+      previewPane.scrollTop = Math.max(0, Math.min(1, offset / distance)) * (previewPane.scrollHeight - previewPane.clientHeight);
+      return;
+    }
     const skip = Math.abs(input.scrollTop - skipOffset) < 1;
     skipOffset = -1;
     if (skip) return;
@@ -363,46 +500,38 @@
   function jumpInPreview(index: number) {
     const node = previewPane?.querySelectorAll<HTMLElement>("h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]")[index];
     if (!node || !previewPane) return;
-    previewPane.scrollTop += node.getBoundingClientRect().top - previewPane.getBoundingClientRect().top - 14;
+    if (mode === "preview" && scrollRoot) {
+      scrollRoot.scrollTop += node.getBoundingClientRect().top - toolbarBottom();
+    } else {
+      previewPane.scrollTop += node.getBoundingClientRect().top - previewPane.getBoundingClientRect().top - 14;
+    }
   }
-
-  function goTo(index: number) {
+  async function goTo(index: number) {
     const heading = headings[index];
     if (!heading) return;
+    if (continuous && matchMedia("(max-width: 760px)").matches) { expanded = false; await tick(); }
     if (mode === "preview") return jumpInPreview(index);
     if (rich && isVisual) {
-      const nodes = host.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6");
-      const node = nodes[index];
+      const node = host.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6")[index];
       if (node) {
         rich.commands.setTextSelection(rich.view.posAtDOM(node, 0));
-        rich.commands.focus();
-        node.scrollIntoView({ block: "center" });
+        rich.commands.focus(undefined, { scrollIntoView: false });
+        if (scrollRoot) scrollRoot.scrollTop += node.getBoundingClientRect().top - toolbarBottom();
+        else node.scrollIntoView({ block: "center" });
       }
     } else {
-      void select(heading.start).then(() => {
-        if (!input) return;
-        // A single Markdown line can wrap many times on a small screen. Match
-        // the actual textarea width and font only when a heading is chosen.
-        const measure = document.createElement("textarea");
-        const style = getComputedStyle(input);
-        measure.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;height:0;min-height:0;overflow:hidden;border:0;box-sizing:border-box;";
-        measure.style.width = input.clientWidth + "px";
-        measure.style.padding = style.padding;
-        measure.style.font = style.font;
-        measure.style.lineHeight = style.lineHeight;
-        measure.style.letterSpacing = style.letterSpacing;
-        measure.style.overflowWrap = style.overflowWrap;
-        measure.style.tabSize = style.tabSize;
-        measure.value = input.value.slice(0, heading.start);
-        document.body.append(measure);
-        const height = measure.scrollHeight;
-        measure.remove();
-        input.scrollTop = Math.max(0, height - parseFloat(style.paddingBlockEnd) - (parseFloat(style.lineHeight) || 24) * 2);
-        if (mode === "split") {
-          skipOffset = input.scrollTop;
-          jumpInPreview(index);
-        }
-      });
+      await select(heading.start);
+      if (!input) return;
+      const height = sourceOffset(input, heading.start);
+      if (scrollRoot) {
+        scrollRoot.scrollTop += input.getBoundingClientRect().top + height - toolbarBottom();
+        targetSection = index;
+        userScroll = scrollRoot.scrollTop;
+      } else {
+        input.scrollTop = Math.max(0, height - 24);
+        skipOffset = input.scrollTop;
+      }
+      if (mode === "split") jumpInPreview(index);
     }
   }
   export async function accept(files: File[]) {
@@ -510,7 +639,8 @@
   }
 </script>
 
-<div class="writing" class:compact class:focus={focusMode}>
+<div class="writing" class:compact class:continuous class:focus={focusMode}>
+  <div class="tools-dock" bind:this={toolbar}>
   <div class="heading">
     <div class="modes">
       {#each modes as item}
@@ -522,13 +652,13 @@
       {#if mode === "split"}
         <button type="button" class="m3-state-layer" class:chosen={follow} aria-pressed={follow}
           aria-label={ui.editorView.follow} title={ui.editorView.follow}
-          onclick={() => { follow = !follow; skipOffset = -1; scrollPreview(); }}>
+          onclick={() => { follow = !follow; skipOffset = targetSection = -1; scrollPreview(); }}>
           <Icon icon="material-symbols:link-rounded" width="20"/>
         </button>
       {/if}
-      {#if headings.length && !compact}
+      {#if headings.length}
         <button type="button" class="m3-state-layer" class:chosen={expanded} aria-pressed={expanded}
-          onclick={() => expanded = !expanded} title={tr.outline}>
+          onclick={() => { rememberPosition(); expanded = !expanded; }} title={tr.outline}>
           <Icon icon="material-symbols:list-rounded" width="20"/>{tr.outline}
         </button>
       {/if}
@@ -536,7 +666,7 @@
         <Icon icon="material-symbols:auto-awesome-rounded" width="18"/>{tr.ai}
       </button>
       {#if onfocusmode}
-        <button type="button" class="m3-state-layer" aria-label={focusMode ? tr.exit : tr.focus} title={focusMode ? tr.exit : tr.focus} onclick={onfocusmode}>
+        <button type="button" class="m3-state-layer" aria-label={focusMode ? tr.exit : tr.focus} title={focusMode ? tr.exit : tr.focus} onclick={() => { rememberPosition(); onfocusmode?.(); }}>
           <Icon icon={focusMode ? "material-symbols:fullscreen-exit-rounded" : "material-symbols:fullscreen-rounded"} width="22" />
         </button>
       {/if}
@@ -596,12 +726,13 @@
       </form>
     {/if}
   {/if}
+  </div>
   {#if fault}<p role="alert">{fault}</p>{/if}
   {#if previousAI && previousAI.after === content && previousAI.metadata === metadataKey}
     <button type="button" class="chosen" onclick={revertAI}>{ui.assistant.undo}</button>
   {/if}
-  <div class="canvas" class:split={mode === "split"}>
-    {#if expanded && !compact && headings.length}
+  <div class="canvas" class:split={mode === "split"} bind:this={canvas}>
+    {#if expanded && headings.length}
       <nav aria-label={tr.outline}>
         {#each headings as item, index}
           <button type="button" style:padding-inline-start={Math.min(item.depth, 4)*.6 + "rem"} onclick={() => goTo(index)}>{item.title}</button>
@@ -609,7 +740,7 @@
       </nav>
     {/if}
     {#if slash}
-      <div class="commands">
+      <div class="commands" bind:this={menu}>
         <small>{ui.library.commands} · /{slashQuery}</small>
         {#each commands as key, index}
           <button type="button" class="m3-state-layer" id={id + "-option-" + index} class:chosen={index === slashIndex}
@@ -620,16 +751,16 @@
     {#if isVisual}
       <div class="rich custom-md" id={id + "-visual"} bind:this={host}></div>
     {:else if mode !== "preview"}
-      <textarea {id} bind:this={input} aria-label={tr.body} bind:value={content} placeholder={hint}
+      <textarea {id} bind:this={input} use:growText={content} aria-label={tr.body} bind:value={content} placeholder={hint}
         onselect={e => selectionLength = e.currentTarget.selectionEnd - e.currentTarget.selectionStart}
         onbeforeinput={beforeInput} oninput={syncSlash} onkeydown={keyboard} onpaste={receive} onscroll={scrollPreview}
         ondragover={e => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} ondrop={receive}
-        rows={compact ? 5 : 20} spellcheck="false"></textarea>
+        rows={continuous ? 1 : 20} spellcheck="false"></textarea>
     {/if}
     {#if mode === "preview" || mode === "split"}
       <div class="preview prose dark:prose-invert max-w-none custom-md" bind:this={previewPane}>
         {#if preview}
-          <MarkdownContent content={preview} onRendered={scrollPreview} />
+          <MarkdownContent content={preview} onRendered={() => { restorePosition(); scrollPreview(); }} />
         {:else}<p class="note">{tr.none}</p>{/if}
       </div>
     {/if}
@@ -724,5 +855,62 @@
     .modes button { padding: .35rem .6rem; min-height: 38px; }
     .actions button { min-height: 40px; }
     .meta { flex-wrap: wrap; }
+  }
+  /* Independent pages use a reading column. Only a second, synchronized
+     preview can scroll independently. The body never captures a wheel. */
+  .continuous { --editor-room: calc(var(--workspace-h, 75dvh) - var(--tools-h, 7rem) - 1.5rem); }
+  .continuous .tools-dock {
+    position: sticky; top: 0; z-index: 4; background: var(--surface); padding-bottom: .45rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
+  }
+  .continuous .bar { background: transparent; border: 0; padding: .05rem 0; }
+  .continuous .heading { padding-block: .42rem; }
+  .continuous .canvas { flex: none; align-items: start; margin-block: .5rem 1rem; }
+  .continuous .canvas :is(textarea, .rich, .preview) {
+    height: auto; min-height: clamp(16rem, 48dvh, 40rem); overflow: visible; overscroll-behavior: auto;
+    border: none; border-radius: 0; padding: 0; background: transparent;
+  }
+  .continuous .canvas textarea {
+    field-sizing: content; overflow: hidden; resize: none; padding-block: .6rem;
+    white-space: pre-wrap; font: 1rem/1.95 ui-monospace, monospace; color: inherit;
+  }
+  .continuous .rich :global(.tiptap), .continuous .canvas .preview {
+    min-height: clamp(16rem, 48dvh, 40rem); padding: .6rem 0;
+    font-size: clamp(1rem, 1.2vw, 1.12rem); line-height: 1.92; letter-spacing: .012em;
+  }
+  .continuous .rich :global(.tiptap > p) { margin-block: 0 1.05em; }
+  .continuous .rich :global(.tiptap > :is(h1,h2,h3,h4,h5,h6)) { margin-block: 1.4em .6em; line-height: 1.45; }
+  .continuous .rich :global(.tiptap > :first-child) { margin-top: 0; }
+  .continuous .rich :global(.tiptap img), .continuous .preview :global(img) { max-height: none; }
+  .continuous .rich :global(.tiptap > :last-child) { margin-bottom: 0; }
+  .continuous .meta { border-top: 1px solid var(--outline-variant); padding-block: .85rem; }
+  .continuous.compact :is(.canvas textarea, .canvas .preview, .canvas .rich, .rich :global(.tiptap)) { min-height: clamp(9rem, 28dvh, 21rem); }
+  .continuous.focus :is(.canvas textarea, .canvas .preview, .canvas .rich, .rich :global(.tiptap)) { min-height: 65dvh; }
+  .continuous .canvas.split .preview {
+    position: sticky; top: calc(var(--tools-h) + .6rem); height: max(10rem, var(--editor-room));
+    min-height: 0; overflow: auto; padding: .65rem 1rem; border-inline-start: 1px solid var(--outline-variant);
+  }
+  .continuous .canvas.split textarea { min-height: max(10rem, var(--editor-room)); }
+  .continuous nav {
+    position: sticky; top: calc(var(--tools-h) + .6rem); max-height: max(8rem, var(--editor-room));
+    flex-shrink: 0; scroll-padding-block: .5rem;
+  }
+  .continuous .commands { max-height: min(17rem, var(--editor-room)); }
+  .continuous .canvas:has(.commands) { isolation: isolate; }
+  .continuous .preview :global(:first-child:is(h1,h2,h3,h4,h5,h6)) { margin-top: 0; }
+  @media (max-width: 760px) {
+    .continuous .heading { gap: .2rem; }
+    .continuous .actions { gap: .22rem; }
+    .continuous .actions button { padding-inline: .5rem; }
+    .continuous .modes button { font-size: .81rem; padding-inline: .5rem; }
+    .continuous .canvas.split .preview {
+      top: auto; bottom: 0; height: var(--phone-preview); flex: none; background: var(--surface);
+      border: 0; border-top: 1px solid var(--outline-variant); padding-inline: .15rem;
+    }
+    .continuous nav { position: sticky; z-index: 2; max-height: min(32dvh, 14rem); }
+  }
+  @media (max-height: 540px) {
+    .continuous .tools-dock { position: static; }
+    .continuous nav { position: static; }
   }
 </style>

@@ -8,6 +8,7 @@ const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", im
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
 const loader = host.match(/<script>([\s\S]*?)<\/script>/)![1];
 const hintsScript = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
+const resources = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][2][1];
 const bootstrap = preload.match(/<script is:inline data-mascot-mode=\{mode\}>([\s\S]*?)<\/script>/)![1];
 const origin = "https://shirine.example";
 const original = "/pio/models/NOIR/noir.moc3";
@@ -63,6 +64,74 @@ test("custom models, unsupported browsers and explicit fetch options use the ren
   for (const other of [renderer(archive, packed, false), renderer(archive, ""), renderer(archive, origin + packed)]) {
     await other.fetch(original);
     expect(other.calls).toEqual([original]);
+  }
+});
+
+const sampleBase = "https://models.example/one/";
+const manifest = sampleBase + "one.model3.json";
+const sampleData = {
+  FileReferences: {
+    Moc: "one.moc3", Textures: ["one.png"], Physics: "one.physics.json", Pose: "one.pose.json",
+    Expressions: [{ File: "expressions/smile.json" }],
+    Motions: { Idle: [{ File: "idle.json" }, { File: "idle.json" }, { File: "../ignored.json" }] },
+  },
+};
+
+function modelFrame(sample: boolean, respond: (url: string) => Response) {
+  const calls: string[] = [];
+  const errors: string[] = [];
+  const hints: string[] = [];
+  const listeners = new Map<string, (event: object) => void>();
+  const parent = { postMessage(data: { type: string }, target: string) {
+    expect(target).toBe(origin);
+    errors.push(data.type);
+  } };
+  const window = {
+    frameElement: { hasAttribute: (key: string) => key === "data-sample" && sample },
+    addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
+    fetch: async (url: string) => { calls.push(url); return respond(url); },
+  };
+  runInNewContext(resources, {
+    window, parent, Response, URL, location: { origin, href: origin + "/pio/live2d-host" },
+    document: { createElement: () => ({}), head: { append: (hint: { href: string }) => hints.push(hint.href) } },
+  });
+  listeners.get("message")!({ origin, source: parent, data: { type: "l2d-init", config: { model: { path: manifest } } } });
+  return { calls, errors, hints, fetch: window.fetch, listeners };
+}
+
+test("concurrent Cubism reads share one descriptor and only pinned examples warm optional files", async () => {
+  for (const sample of [true, false]) {
+    const frame = modelFrame(sample, url => url === manifest ? Response.json(sampleData) : new Response(url));
+    const results = await Promise.all([frame.fetch(manifest), frame.fetch(manifest)]);
+    for (const result of results) expect(await result.json()).toEqual(sampleData);
+    const assets = ["one.moc3", "one.physics.json", "one.pose.json", "expressions/smile.json", "idle.json"];
+    const expected = assets.map(file => sampleBase + file);
+    expect(frame.calls).toEqual(sample ? [manifest, ...expected] : [manifest]);
+    expect(frame.hints).toEqual([sampleBase + "one.png"]);
+    for (const url of expected) expect(await (await frame.fetch(url)).text()).toBe(url);
+    expect(frame.calls).toEqual([manifest, ...expected]);
+    expect(frame.errors).toEqual([]);
+  }
+});
+
+test("a missing manifest, broken model or failed texture signals fallback only once per frame", async () => {
+  for (const response of [new Response(null, { status: 404 }), new Response("bad"), Response.json({})]) {
+    const frame = modelFrame(true, () => response);
+    expect((await frame.fetch(manifest)).status).toBe(502);
+    expect((await frame.fetch(manifest)).status).toBe(502);
+    expect(frame.calls).toEqual([manifest]);
+    expect(frame.errors).toEqual(["l2d-error"]);
+  }
+  for (const asset of ["one.moc3", "one.png"]) {
+    const frame = modelFrame(true, url => url === manifest ? Response.json(sampleData) : new Response(null, { status: 404 }));
+    await frame.fetch(manifest);
+    await frame.fetch(sampleBase + "idle.json");
+    expect(frame.errors).toEqual([]);
+    if (asset === "one.moc3") await frame.fetch(sampleBase + asset);
+    else frame.listeners.get("shirine-texture-error")!({});
+    expect(frame.errors).toEqual(["l2d-error"]);
+    frame.listeners.get("unhandledrejection")!({});
+    expect(frame.errors).toEqual(["l2d-error"]);
   }
 });
 

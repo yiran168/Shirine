@@ -252,6 +252,16 @@ enum I18nKey {
 	systemMode = "systemMode",
 
 	reduceMotion = "reduceMotion",
+	cursorEffect = "cursorEffect",
+	cursorWhite = "cursorWhite",
+	cursorTheme = "cursorTheme",
+	cursorStars = "cursorStars",
+	cursorRipple = "cursorRipple",
+	cursorFireflies = "cursorFireflies",
+	cursorIntensity = "cursorIntensity",
+	cursorFollow = "cursorFollow",
+	cursorPaused = "cursorPaused",
+	cursorMouseOnly = "cursorMouseOnly",
 
 	wallpaperMode = "wallpaperMode",
 	wallpaperModeBanner = "wallpaperModeBanner",

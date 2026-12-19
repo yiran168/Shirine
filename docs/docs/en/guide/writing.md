@@ -2,6 +2,10 @@
 
 Open **Posts** or **Moments** in `/admin/`. The overview lists your recent working copies under **Continue writing**. Open a copy to compare changes before restoring it.
 
+Bookmark `/admin/write/post/new/` or `/admin/write/moment/new/` to open a dedicated writing page after sign-in. An existing document uses its numeric ID in place of `new`. The URL contains no unsaved text. Press `Ctrl/⌘ + S` and wait for confirmation before leaving.
+
+Long titles wrap. Press Enter to move into the body. The text grows with the document so you can scroll from the title to the last line. Switching views or entering focus mode keeps your place within the current section when possible.
+
 ## Publish a post
 
 1. Create a post and enter a title. Type `/` in the visual editor for commands or use the toolbar for headings, quotes, lists, tables, images and code.
@@ -11,18 +15,26 @@ Open **Posts** or **Moments** in `/admin/`. The overview lists your recent worki
 
 ### Formatting and media
 
+Open **Syntax Manual → Post editor** and select an example from the outline. On a phone, tap **Outline** to expand the list. Copy an example into the Markdown source, or open its preview in the manual. The example for a members-only section shows both guest and signed-in views. Opening a video preview contacts the video provider.
+
+**Legacy templates** keeps examples from the static build. When publishing in the dashboard, set the title, cover and reading access in the publishing panel. Pasting front matter or file includes into the body will not import settings or read files.
+
 - Import UTF-8 `.md`, `.markdown` or `.txt` files up to 1,000,000 bytes. The editor asks before replacing existing text. Markdown downloads include the current body. Keep separate copies of media files and publication settings.
 - When the visual editor cannot preserve custom syntax, a member section or existing formatting, the document stays in Markdown source mode. You can still use the toolbar and preview. No bulk conversion is necessary.
 - Specify a language on a fenced code block for syntax highlighting. Use a `mermaid` fence for diagrams. Write inline math with `$…$` or use separate `$$` lines for a display equation. The video tool accepts Bilibili and YouTube URLs or video IDs.
 - Choose the bound private R2 bucket or a configured S3-compatible destination before uploading. Paste or drop images or search the media library. If the body changes during an upload, insert the saved file from the library to choose the right position.
 
+## Manage post tags
+
+Go to **Posts → Manage tags**. A new tag is available in this dashboard session. Save a post with the tag to keep it. Renaming or removing a tag updates each affected post in turn, preserving its body. If another window changed a post’s tags, the update stops and shows how many posts were saved. Review the refreshed list before updating the remaining posts.
+
 ## Publish a moment
 
-The same composer handles new and existing moments. Add a mood, location, tags or photos. Drag photos or use the move buttons to reorder them. Each photo has its own optional caption, preserved when reordering or saving a draft. After pasting an image URL, add it and check the thumbnail.
+Choose **New moment** or **Edit** in the Moments list. Both open a dedicated writing page. Returning to the list preserves your filter when you edit an existing moment. Add a mood, location, tags or photos. Drag photos or use the move buttons to reorder them. Each photo has its own optional caption, preserved when reordering or saving a draft. After pasting an image URL, add it and check the thumbnail.
 
 Press `Ctrl/⌘ + S` to save a working copy. With the cursor in the moment body, press `Ctrl/⌘ + Enter` to submit using the current draft or publish setting. The shortcut does not publish from captions, location, tags or the AI dialog. Readers can share a link to a specific moment from its card.
 
-Switching dashboard tabs keeps a new moment open in memory. With autosave on, leaving Moments triggers a save and pending uploads join the working copy when they finish. With autosave off, save manually before refreshing or signing out. If another window saved first, return to Moments and back up local edits before merging.
+Use the back arrow in the header or your browser’s Back button. Cancel the discard prompt to keep editing. Wait for uploads and submissions to finish. After a reload you can compare a saved working copy and restore it. With autosave disabled, save your copy manually before leaving.
 
 ## Working copies, drafts and revisions
 

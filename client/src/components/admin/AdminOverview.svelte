@@ -1,4 +1,8 @@
 <script module lang="ts">
+  import { addCollection } from "@iconify/svelte/dist/offline-functions";
+  import overviewIcons from "@/generated/overview-icons.json";
+  addCollection(overviewIcons);
+
   export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published";
   type Series = "posts" | "moments" | "comments" | "users";
   type Draft = { slot: string; updatedAt: number; title: string };
@@ -8,7 +12,7 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "@shirine/iconify-offline";
   import { adminApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
 

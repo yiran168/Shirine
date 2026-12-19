@@ -1,0 +1,11 @@
+---
+export const prerender = false;
+
+import { writingPage, writingPath } from "@utils/writing-page";
+
+// Reuse the admin login and deferred workspace. Only the authenticated
+// dashboard reads the requested draft or record after hydration.
+const target = writingPage(Astro.url.pathname) && writingPath(null, Astro.url.search);
+if (target) return Astro.rewrite(target);
+return Astro.rewrite("/404/");
+---

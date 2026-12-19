@@ -36,6 +36,7 @@ function api(request) {
     return Response.json({ success: true, data: {
       profile: { links: snapshot === "a" ? profileLinks : profileLinks.slice(0, 1) },
       liquidGlassMode: snapshot === "a" ? "crystal" : "none",
+      cursorEffect: { enabled: snapshot === "a", style: snapshot === "a" ? "stars" : "ripple", intensity: 37 },
     } });
   }
   if (snapshot && path === "/api/posts") {
@@ -104,13 +105,16 @@ try {
   for (const visible of [true, false]) {
     enabled = visible;
     const routes = visible ? ["/", "/moments/", "/albums/", "/archive/", "/about/", "/admin/",
+      "/admin/write/post/new/", "/admin/write/moment/42/",
       "/posts/qa-enabled/", "/posts/qa-disabled/", "/posts/qa-locked/"] : ["/", "/admin/"];
     for (const route of routes) {
-      const mode = route === "/admin/" ? "admin" : "guest";
+      const mode = route.startsWith("/admin/") ? "admin" : "guest";
       const response = await runtime.dispatchFetch("https://shirine.example" + route);
       assert.equal(response.status, 200, route);
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
       const html = await response.text();
+      assert.ok(!html.includes("@@SHIRINE_ADMIN_PRELOAD@@"), "Unresolved admin script names");
+      assert.equal(html.includes("/_astro/AdminEntry."), mode === "admin", route + " unexpected admin code");
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
       assert.ok(html.includes("data-asset-recovery"), route + " lacks the asset recovery script");
       const kind = mode === "admin" ? "admin" : "site";
@@ -155,7 +159,30 @@ try {
         assert.ok(!html.includes('id="page-height-extend"') && !html.includes("transition-swup-fade"),
           route + " must remain readable while fetching the next page");
       } else {
-        assert.ok(html.includes("AdminDashboard.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
+        assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
+        assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
+        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|writing-tools|account-settings|DiscussionModeration|StorageSettings|WritingGuide)\./,
+          "No editor scripts or styles before authentication");
+        const entry = html.match(/component-url="(\/_astro\/AdminEntry\.[\w-]+\.js)"/)?.[1];
+        const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
+        assert.ok(entry && hints.includes(entry) && hints.some(path => path.startsWith("/_astro/client.svelte.")),
+          "Preload the admin login and Svelte renderer");
+        assert.equal(new Set(hints).size, hints.length, "Duplicate admin module hints");
+        const loginScript = readFileSync(join(dist, entry), "utf8");
+        const workspace = loginScript.match(/import\(["'`]\.\/(AdminDashboard\.[\w-]+\.js)["'`]\)/)?.[1];
+        assert.ok(workspace, "The dashboard must be dynamically imported");
+        assert.match(loginScript, /_astro\/AdminDashboard\.[\w-]+\.css/);
+        assert.ok(!loginScript.includes("config-system-ai-enabled"), "Settings are part of the private workspace");
+        const dashboard = readFileSync(join(dist, "_astro", workspace), "utf8");
+        for (const section of ["writing-tools", "account-settings", "DiscussionModeration", "StorageSettings", "WritingGuide"]) {
+          assert.ok(["'", '"', "`"].some(q => dashboard.includes("import(" + q + "./" + section + ".")), section + " must be loaded on demand");
+        }
+        assert.ok(!dashboard.includes("/admin/editor/draft/"), "Writing tools must not be part of the overview");
+        for (const path of hints) {
+          assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
+          assert.doesNotMatch(path, /AdminDashboard|editor-markdown|video-directive|translation\.|Icon\./);
+          readFileSync(join(dist, path));
+        }
       }
       const marker = 'data-mascot-mode="' + mode + '"';
       assert.equal(html.includes(marker), visible, route + " unexpected bootstrap state");
@@ -290,6 +317,11 @@ try {
     assert.equal(calls.get("/api/posts"), 1, "sidebars and category strip must share a single post index");
     assert.equal(calls.get("/api/config/site"), 1, "read configuration once per request");
     assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "crystal" : "none") + '"'));
+    const pointer = html.match(/\bdata-cursor-effect="([^"]+)"/)?.[1];
+    assert.ok(pointer, "the palette must receive a site preference");
+    assert.deepEqual(JSON.parse(pointer.replace(/&quot;|&#34;/g, '"')), {
+      enabled: snapshot === "a", style: snapshot === "a" ? "stars" : "ripple", intensity: 37,
+    }, "cursor effect must be read from this request");
     assert.ok(html.includes("ホーム") && html.includes("アーカイブ"), "Japanese navigation needs translated labels");
     for (const field of ["Category-", "Tag-", "Title-"]) {
       assert.ok(html.includes(field + snapshot) && !html.includes(field + other), field + " must use the current index");

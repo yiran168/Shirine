@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getCurrentLang } from "@i18n/translation";
+  import { getCurrentLang } from "@i18n/current-language";
   import { getUserMenuText } from "@i18n/userMenu";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import type ProviderIcon from "@components/atoms/display/Icon.svelte";
   import { oauthApi, type OAuthProviderInfo } from "../../services/oauth";
   let { ready = false, token = "", busy = $bindable(false), onfailure = () => {}, mode = "login" }:
     { ready?: boolean; token?: string; busy?: boolean; onfailure?: () => void; mode?: "login" | "register" } = $props();
   let providers = $state<OAuthProviderInfo[]>([]);
+  let Icon = $state.raw<typeof ProviderIcon>();
   let error = $state("");
   let pending = $state("");
   let alive = false;
@@ -26,7 +27,15 @@
     language = getCurrentLang();
     const observer = new MutationObserver(() => { language = getCurrentLang(); });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["lang", "data-ui-lang"] });
-    oauthApi.providers().then(result => { if (alive) providers = result.providers; }).catch(() => {});
+    oauthApi.providers().then(async result => {
+      if (!alive) return;
+      providers = result.providers;
+      // Keep provider names usable even if the optional offline icons fail to load.
+      if (providers.some(provider => provider.id !== "feishu")) {
+        const icons = await import("@components/atoms/display/Icon.svelte");
+        if (alive) Icon = icons.default;
+      }
+    }).catch(() => {});
     const restore = () => { if (busy) { busy = false; pending = ""; onfailure(); } };
     window.addEventListener("pageshow", restore);
     return () => { alive = false; busy = false; observer.disconnect(); window.removeEventListener("pageshow", restore); };
@@ -57,8 +66,10 @@
           aria-label={pending === provider.id ? text.progress : label(name)} title={label(name)}>
           {#if provider.id === "feishu"}
             <span class="feishu" aria-hidden="true"></span>
-          {:else}
+          {:else if Icon}
             <Icon icon={provider.icon} width="18" height="18" aria-hidden="true" />
+          {:else}
+            <span class="icon-space" aria-hidden="true"></span>
           {/if}
           <span>{pending === provider.id ? text.progress : name}</span>
         </button>
@@ -72,6 +83,7 @@
   .oauth-divider { display: flex; align-items: center; gap: 10px; font-size: 11px; color: var(--on-surface-variant); margin: 12px 0; }
   .oauth-divider::before, .oauth-divider::after { content: ""; height: 1px; flex: 1; background: color-mix(in srgb, var(--outline-variant) 50%, transparent); }
   .oauth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 76px), 1fr)); gap: 8px; }
+  .icon-space { width: 18px; height: 18px; }
   .feishu { width: 18px; height: 18px; background: currentColor; mask: url("../../icons/feishu.svg") center / contain no-repeat; }
   button span { min-width: 0; overflow-wrap: anywhere; }
   button :global(svg) { flex-shrink: 0; }

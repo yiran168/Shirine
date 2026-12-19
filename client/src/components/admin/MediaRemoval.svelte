@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import type { MediaReport } from "../../../../shared/media-references";
   import { getAdminText } from "../../i18n/adminI18n";
   import { mediaApi } from "../../services/api";
@@ -67,7 +67,7 @@
   onDestroy(() => controller?.abort());
 </script>
 
-<dialog use:showModalDialog aria-labelledby="media-action-title" oncancel={e => { e.preventDefault(); close(); }}
+<dialog use:showModalDialog out:dialogExit aria-labelledby="media-action-title" oncancel={e => { e.preventDefault(); close(); }}
   class="media-preview flex items-center justify-center p-3 bg-black/50 backdrop-blur-sm">
   <button type="button" tabindex="-1" aria-hidden="true" class="fixed inset-0 cursor-default" onclick={close}></button>
   <section class="relative max-w-md w-full max-h-[92dvh] overflow-y-auto overscroll-contain p-5 rounded-3xl shadow-2xl bg-[var(--surface)] text-sm space-y-3">

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { browserStorage } from "@utils/browser-storage";
   import { onMount } from "svelte";
+  import { menuFade } from "@utils/motion";
   import { navigationMenu } from "@utils/navigation-menu";
   import { SUPPORTED_LANGUAGES, type LanguageOption } from "../../i18n/adminI18n";
   import { getCurrentLang, i18n, setSiteLang } from "../../i18n/translation";
@@ -89,7 +90,8 @@
 
   {#if open}
     <div
-      class="shirine-dropdown absolute right-0 mt-2 w-44 rounded-2xl bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 shadow-2xl p-1.5 z-[100] animate-fade-in backdrop-blur-xl text-zinc-900 dark:text-zinc-100"
+      transition:menuFade
+      class="shirine-dropdown absolute right-0 mt-2 w-44 rounded-2xl bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/30 shadow-2xl p-1.5 z-[100] backdrop-blur-xl text-zinc-900 dark:text-zinc-100"
       role="menu"
       aria-label={i18n(I18nKey.switchLanguage)}
     >
@@ -124,18 +126,5 @@
     #shirine-lang-switch-container > button > :is(span, svg:last-child) { display: none; }
     #shirine-lang-switch-container > button > svg:first-child { width: 18px; height: 18px; }
     .shirine-dropdown { right: 50%; translate: 50% 0; }
-  }
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(-4px) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-  .animate-fade-in {
-    animation: fadeIn 0.15s cubic-bezier(0.2, 0, 0, 1) forwards;
   }
 </style>

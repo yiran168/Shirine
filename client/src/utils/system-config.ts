@@ -3,6 +3,7 @@ export interface PublicSystemConfig {
   live2dGuestEnabled?: boolean;
   live2dAdminEnabled?: boolean;
   live2dModel?: string;
+  live2dLang?: string;
   live2dQuotes?: string[] | string;
 }
 const requests = new WeakMap<Request, Promise<PublicSystemConfig | null>>();

@@ -64,6 +64,20 @@ test("the default admin position keeps the login button centre and the header ac
   }
 });
 
+test("a new writer keeps the draft shelf free and manual dragging can still reach the bottom", () => {
+  for (const view of [{ width: 320, height: 568 }, { width: 375, height: 740 }, { width: 1440, height: 900 }]) {
+    const bounds = scaledMascotBounds(model, mascotScale(view, "admin"));
+    for (const bar of [52, 86]) {
+      const p = adminMascotPosition(bounds, 360, view, bar);
+      const top = view.height - p.y - 360 + bounds.y;
+      expect(top + bounds.height).toBeCloseTo(view.height - bar - 12);
+      expect(mascotToolbarTop(top, bounds.height, view.height, true) + 176).toBeLessThan(view.height - bar);
+      const manual = clampMascotPosition({ x: p.x, y: -1000 }, bounds, 360, view);
+      expect(view.height - manual.y - 360 + bounds.y + bounds.height).toBeCloseTo(view.height);
+    }
+  }
+});
+
 test("speech clears the head and all three icons even when the toolbar is taller on a phone", () => {
   for (const [width, height] of [[320, 568], [375, 740], [760, 320], [1280, 800]]) {
     for (const mode of ["guest", "admin"] as const) {
@@ -79,6 +93,18 @@ test("speech clears the head and all three icons even when the toolbar is taller
     }
   }
   expect(mascotSpeechTop(0, 90, 300, 260)).toBe(0);
+});
+
+test("the fourth recovery button and the speech bubble fit on either edge of a small screen", () => {
+  const stack = 4 * 44;
+  const height = 380;
+  const speech = 54;
+  for (const top of [0, 290]) {
+    const buttons = mascotToolbarTop(top, 90, height, true);
+    expect(buttons).toBe(top ? height - stack : 0);
+    const message = mascotSpeechTop(top, 90, speech, height, true);
+    expect(message).toBe(top ? buttons - speech - 8 : stack + 8);
+  }
 });
 
 test("transparent Live2D padding does not prevent reaching any viewport corner", () => {

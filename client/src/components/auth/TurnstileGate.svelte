@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { getUserMenuText } from "@i18n/userMenu";
-  import { getCurrentLang } from "@i18n/translation";
+  import { getCurrentLang } from "@i18n/current-language";
   import { configApi } from "../../services/api";
   import { loadTurnstile, type TurnstileClient } from "../../utils/turnstile-client";
   let { token = $bindable(""), ready = $bindable(false), resetKey = 0, lang = getCurrentLang() }:

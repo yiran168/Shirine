@@ -20,6 +20,24 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
 
 export const adminI18n = {
   zh_CN: {
+    syntax: {
+      active: "后台写作",
+      legacy: "旧版模板",
+      intro: "复制示例到博文的源码区，切换到预览检查效果。标题、封面和权限在发布设置中填写。",
+      legacyHint: "以下为旧版静态构建模板和效果示意。后台发布的文章不会处理文件头、文件引用等构建指令。",
+      basic: "基础排版",
+      kbd: "键盘快捷键与上下标",
+      details: "折叠内容",
+      memberHint: "登录片段仅适用于博文。请把开始和结束标记各放一行，发布前检查访客视图。",
+      videoHint: "粘贴自己的视频编号。展开预览会连接视频平台。",
+      public: "访客视图",
+      member: "登录后",
+      sample: "示例",
+      code: "代码",
+      result: "效果",
+      failed: "复制失败，请手动选择复制",
+      language: "此页的旧版模板以简体中文展示。",
+    },
     momentPhoto: {
       description: "图片说明",
       hint: "添加说明",
@@ -87,6 +105,7 @@ export const adminI18n = {
       allTags: "所有标签",
       reset: "清除筛选",
       noMatch: "未找到匹配的内容",
+      listFailed: "未能更新列表，请重新加载后再编辑或删除。",
       postHint: "支持可视化与 Markdown 编辑，自动暂存并保留最近 10 个历史版本。",
     },
     library: {
@@ -429,6 +448,24 @@ export const adminI18n = {
     anime: "番剧追番",
   },
   zh_TW: {
+    syntax: {
+      active: "後台寫作",
+      legacy: "舊版範本",
+      intro: "將範例複製到文章原始碼區，切換到預覽檢查效果。在發佈設定中填寫標題、封面與權限。",
+      legacyHint: "以下為舊版靜態建置範本與效果示意。後台發佈的文章不會處理檔頭、檔案引用等建置指令。",
+      basic: "基本排版",
+      kbd: "鍵盤快速鍵與上下標",
+      details: "摺疊內容",
+      memberHint: "登入區塊僅適用於文章。請將開始和結束標記各放一行，發佈前檢查訪客畫面。",
+      videoHint: "貼入自己的影片編號。展開預覽會連線至影片平台。",
+      public: "訪客畫面",
+      member: "登入後",
+      sample: "範例",
+      code: "程式碼",
+      result: "效果",
+      failed: "複製失敗，請手動選取並複製",
+      language: "此頁的舊版範本以簡體中文顯示。",
+    },
     momentPhoto: {
       description: "圖片說明",
       hint: "新增說明",
@@ -496,6 +533,7 @@ export const adminI18n = {
       allTags: "所有標籤",
       reset: "清除篩選",
       noMatch: "找不到符合的內容",
+      listFailed: "無法更新清單，請重新載入後再編輯或刪除。",
       postHint: "支援視覺化與 Markdown 編輯，自動暫存並保留最近 10 個歷史版本。",
     },
     library: {
@@ -838,6 +876,24 @@ export const adminI18n = {
     anime: "番劇追番",
   },
   en: {
+    syntax: {
+      active: "Post editor",
+      legacy: "Legacy templates",
+      intro: "Copy an example into the Markdown source and check the preview. Set the title, cover and access in the publishing panel.",
+      legacyHint: "These examples illustrate the old static build. Posts published here do not process build directives such as front matter or file includes.",
+      basic: "Formatting",
+      kbd: "Keyboard shortcuts, superscript and subscript",
+      details: "Collapsible section",
+      memberHint: "Member sections are for posts only. Put each marker on its own line and check the guest view before publishing.",
+      videoHint: "Use your own video ID. Opening the preview contacts the video provider.",
+      public: "Guest view",
+      member: "Signed in",
+      sample: "Example",
+      code: "Code",
+      result: "Result",
+      failed: "Copy failed. Select and copy the text manually.",
+      language: "The legacy examples are in Simplified Chinese.",
+    },
     momentPhoto: {
       description: "Image description",
       hint: "Add a caption",
@@ -905,6 +961,7 @@ export const adminI18n = {
       allTags: "All tags",
       reset: "Clear filters",
       noMatch: "No matching entries",
+      listFailed: "The list couldn’t be updated. Reload it before editing or deleting entries.",
       postHint: "Write visually or in Markdown, with autosave and up to 10 previous revisions.",
     },
     library: {
@@ -1247,6 +1304,24 @@ export const adminI18n = {
     anime: "Anime",
   },
   ja: {
+    syntax: {
+      active: "記事の編集",
+      legacy: "旧テンプレート",
+      intro: "例を記事のソースに貼り付け、プレビューで確認します。タイトル、カバー、閲覧権限は公開設定で指定します。",
+      legacyHint: "旧版の静的ビルド用の例です。管理画面から投稿した記事では、フロントマターやファイルの読み込み指示は処理されません。",
+      basic: "基本書式",
+      kbd: "キーボードと上付き・下付き文字",
+      details: "折りたたみ",
+      memberHint: "ログイン限定の段落は記事専用です。開始と終了の記号をそれぞれ独立した行に置き、公開前にゲスト表示を確認してください。",
+      videoHint: "動画 ID を差し替えてください。プレビューを開くと動画配信元に接続します。",
+      public: "ゲスト表示",
+      member: "ログイン後",
+      sample: "例",
+      code: "コード",
+      result: "結果",
+      failed: "コピーできませんでした。テキストを選択してコピーしてください。",
+      language: "旧テンプレートは簡体字中国語で表示されます。",
+    },
     momentPhoto: {
       description: "画像の説明",
       hint: "説明を追加",
@@ -1314,6 +1389,7 @@ export const adminI18n = {
       allTags: "すべてのタグ",
       reset: "絞り込みを解除",
       noMatch: "該当するものはありません",
+      listFailed: "一覧を更新できませんでした。編集や削除の前に再読み込みしてください。",
       postHint: "ビジュアル編集と Markdown に対応し、自動保存と直近10件の履歴を利用できます。",
     },
     library: {

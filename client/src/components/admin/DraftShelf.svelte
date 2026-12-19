@@ -9,11 +9,11 @@
   import { getAdminText } from "@i18n/adminI18n";
   import { changedLines } from "@utils/editor-tools";
   import { editorDocument } from "@utils/media-library";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { writingBarResize } from "@utils/mascot-position";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
 
-  let { lang, slot, doc, restore, disabled, moment = false, onimport, resume = false, active = true, onbackground }: {
+  let { lang, slot, doc, restore, disabled, moment = false, onimport, resume = false }: {
     lang: string; slot: string; doc: WorkDoc; restore: (doc: WorkDoc) => void; disabled: boolean; moment?: boolean; resume?: boolean; onimport?: (file: File) => void;
-    active?: boolean; onbackground?: (error: string) => void;
   } = $props();
   type Saved = { version: string; document: WorkDoc; updatedAt: number };
   type Revision = { id: number; title: string; size: number; createdAt: number };
@@ -52,7 +52,6 @@
     if (stopped) return;
     if (!res.success) {
       issue = res.error || tr.error;
-      if (!active && changed) onbackground?.(issue);
       return;
     }
     pending = res.draft ? { ...res.draft, document: editorDocument(res.draft.document) } : null;
@@ -64,9 +63,21 @@
       pending = null;
     }
     ready = true;
-    if (pending && resume && active) { modal = "draft"; target = pending.document; }
+    if (pending && resume) { modal = "draft"; target = pending.document; }
   }
-  onMount(() => { void retrieve(); return () => { stopped = true; lastRequest++; }; });
+  let shelf: HTMLDivElement;
+  onMount(() => {
+    void retrieve();
+    const notify = () => window.dispatchEvent(new Event(writingBarResize));
+    const observer = new ResizeObserver(notify);
+    observer.observe(shelf.closest("footer") ?? shelf);
+    return () => {
+      stopped = true;
+      lastRequest++;
+      observer.disconnect();
+      notify();
+    };
+  });
 
   export function save() {
     if (locked || pending) return;
@@ -85,21 +96,15 @@
           issue = res.error || tr.error;
           auto = false;
         }
-        if (!stopped && !active && (issue || !changed)) onbackground?.(issue);
       }).finally(() => saving = false);
     return write;
   }
   $effect(() => {
     if (!auto || !changed || locked || pending || issue) return;
     serialized;
-    // Flush the inline moment when leaving its tab. If a read, upload or
-    // previous write is in flight, the effect retries once it has settled.
-    const timeout = setTimeout(save, active ? 3200 : 0);
+    const timeout = setTimeout(save, 3200);
     return () => clearTimeout(timeout);
   });
-  export function keepOpen() {
-    return !auto || changed || saving || busy;
-  }
   export async function complete() {
     stopped = true;
     await write;
@@ -171,7 +176,7 @@
   }
 </script>
 
-<div class="shelf">
+<div class="shelf" bind:this={shelf}>
   <label title={draftHint}><input type="checkbox" bind:checked={auto} disabled={!ready || !!pending} />{tr.autosave}</label>
   {#if pending}
     <button type="button" class="restore" disabled={disabled} onclick={() => { modal = "draft"; target = pending?.document; modalIssue = ""; }}>
@@ -211,7 +216,7 @@
 </div>
 
 {#if modal}
-  <dialog use:showModalDialog oncancel={e => { e.preventDefault(); close(); }} aria-label={tr.compare}>
+  <dialog use:showModalDialog out:dialogExit oncancel={e => { e.preventDefault(); close(); }} aria-label={tr.compare}>
     <header>
       <h2>{modal === "draft" ? tr.pending : tr.history}</h2>
       <button type="button" data-dialog-close onclick={close} aria-label={tr.close}><Icon icon="material-symbols:close-rounded" width="21"/></button>

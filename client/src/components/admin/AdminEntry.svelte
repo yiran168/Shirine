@@ -1,0 +1,497 @@
+<script lang="ts">
+  import { browserStorage } from "@utils/browser-storage";
+  import { onMount, onDestroy } from "svelte";
+  import { menuFade } from "@utils/motion";
+  import TurnstileGate from "@components/auth/TurnstileGate.svelte";
+  import OAuthButtons from "@components/auth/OAuthButtons.svelte";
+  import { authStore, initialSession } from "../../stores/auth";
+  import { authApi } from "../../services/api";
+  import { SUPPORTED_LANGUAGES, getAdminText } from "@i18n/adminI18n";
+  import { normalizePermissionLang } from "@i18n/permission";
+  import { getUserMenuText } from "@i18n/userMenu";
+  import type AdminDashboard from "./AdminDashboard.svelte";
+  import type { CursorLabels } from "@i18n/cursor";
+
+  let { labels }: {
+    labels: Record<string, { switchLanguage: string; message: string; reload: string; close: string; cursor: CursorLabels }>;
+  } = $props();
+  let errorMsg = $state("");
+  let successMsg = $state("");
+
+  // Admin Language i18n State
+  // The dashboard is client-only. Use the server's cookie selection when
+  // browser storage is unavailable, including on the first login screen.
+  function initialAdminLang() {
+    if (typeof window === "undefined") return "zh_CN";
+    return normalizePermissionLang(new URL(location.href).searchParams.get("lang")
+      || browserStorage.getItem("shirine_admin_lang") || browserStorage.getItem("shirine_lang")
+      || document.documentElement.lang);
+  }
+  let adminLang = $state(initialAdminLang());
+  let adminLangOpen = $state(false);
+  let languageButton: HTMLButtonElement;
+  const at = $derived(getAdminText(adminLang));
+  const accountText = $derived(getUserMenuText(adminLang));
+  const shared = $derived(labels[adminLang]);
+  $effect(() => {
+    document.documentElement.lang = adminLang.replace("_", "-");
+    document.title = `Shirine ${at.adminConsole}`;
+    const recovery = document.querySelector<HTMLScriptElement>("script[data-asset-recovery]");
+    if (recovery) {
+      recovery.dataset.message = shared.message;
+      recovery.dataset.reload = shared.reload;
+      recovery.dataset.close = shared.close;
+    }
+  });
+  const currentAdminLangOption = $derived(
+    SUPPORTED_LANGUAGES.find((l) => l.code === adminLang) || SUPPORTED_LANGUAGES[0]
+  );
+
+  function setAdminLanguage(langCode: string) {
+    adminLang = normalizePermissionLang(langCode);
+    adminLangOpen = false;
+    languageButton?.focus({ preventScroll: true });
+    if (typeof window !== "undefined") {
+      browserStorage.setItem("shirine_admin_lang", langCode);
+      browserStorage.setItem("shirine_lang", langCode);
+      document.cookie = `shirine_admin_lang=${langCode}; path=/; max-age=31536000; SameSite=Lax`;
+      document.cookie = `shirine_lang=${langCode}; path=/; max-age=31536000; SameSite=Lax`;
+      const current = new URL(location.href);
+      if (current.searchParams.has("lang")) {
+        current.searchParams.set("lang", adminLang);
+        history.replaceState(history.state, "", current);
+      }
+      const selected = SUPPORTED_LANGUAGES.find((l) => l.code === langCode);
+      showMessage(`${at.languageSwitched}: ${selected ? selected.name : langCode}`);
+    }
+  }
+
+  // Auth & Permissions
+  let isAdmin = $derived(
+    authStore.user && (authStore.user.role === "superadmin" || authStore.user.role === "admin")
+  );
+
+  // Quick login state if visitor not admin
+  let loginUsername = $state("");
+  let loginPassword = $state("");
+  let loginLoading = $state(false);
+  let oauthLoginBusy = $state(false);
+  let loginVerificationReady = $state(false);
+  let loginVerificationToken = $state("");
+  let loginVerificationReset = $state(0);
+
+  // Initial Setup Wizard State
+  let needsSetup = $state(false);
+  let setupUsername = $state("");
+  let setupPassword = $state("");
+  let setupConfirmPassword = $state("");
+  let setupNickname = $state("");
+  let setupToken = $state("");
+  let setupLoading = $state(false);
+
+  async function handleSetupAdmin() {
+    if (setupLoading) return;
+    if (setupPassword !== setupConfirmPassword) {
+      showMessage(at.passwordMismatch, true);
+      return;
+    }
+    setupLoading = true;
+    errorMsg = "";
+    try {
+      const res = await authApi.setupAdmin({
+        username: setupUsername,
+        password: setupPassword,
+        nickname: setupNickname,
+        setupToken: setupToken ? setupToken : undefined,
+      });
+      if (res.success && res.user) {
+        authStore.setUser(res.user);
+        needsSetup = false;
+        setupPassword = setupConfirmPassword = setupToken = "";
+        showMessage(at.setupSuccess);
+      } else {
+        showMessage(res.error || at.setupFailure, true);
+      }
+    } catch (err: any) {
+      showMessage(err.message || accountText.networkError, true);
+    } finally {
+      setupLoading = false;
+    }
+  }
+
+  let messageTimer: ReturnType<typeof setTimeout>;
+  onDestroy(() => clearTimeout(messageTimer));
+  function showMessage(msg: string, isError = false) {
+    clearTimeout(messageTimer);
+    errorMsg = isError ? msg : "";
+    successMsg = isError ? "" : msg;
+    messageTimer = setTimeout(() => {
+      errorMsg = "";
+      successMsg = "";
+    }, isError ? 5000 : 4000);
+  }
+
+  async function handleAdminLogin() {
+    if (loginLoading || oauthLoginBusy) return;
+    if (!loginVerificationReady) { showMessage(accountText.captcha, true); return; }
+    loginLoading = true;
+    errorMsg = "";
+    try {
+      const res = await authApi.login({ username: loginUsername, password: loginPassword, turnstileToken: loginVerificationToken || undefined });
+      if (res.success && res.user) {
+        loginPassword = "";
+        authStore.setUser(res.user);
+        if (!isAdmin) showMessage(at.adminOnly, true);
+      } else {
+        showMessage(res.error || accountText.loginFailed, true);
+      }
+    } catch (err: any) {
+      showMessage(err.message || accountText.networkError, true);
+    } finally {
+      loginLoading = false;
+      if (!isAdmin) loginVerificationReset++;
+    }
+  }
+
+  let dashboard = $state<AdminDashboard>();
+  let signingOut = $state(false);
+  async function signOut() {
+    if (signingOut || (dashboard && !dashboard.canSignOut())) return;
+    signingOut = true;
+    try {
+      await authStore.logout();
+    } catch (err) {
+      signingOut = false;
+      showMessage(err instanceof Error ? err.message : at.signOut, true);
+    }
+  }
+
+  onMount(() => {
+    const events = new AbortController();
+    if (typeof window !== "undefined") {
+      // The Astro integration runs on every page. data-no-swup on the body
+      // skips links, but not the native Back/Forward events of the studio.
+      const ownHistory = () => {
+        if (window.swup) window.swup.options.skipPopStateHandling = () => true;
+      };
+      ownHistory();
+      document.addEventListener("swup:enable", ownHistory, { once: true, signal: events.signal });
+      const dismissLanguage = (e: Event) => {
+        if (adminLangOpen && e.target instanceof Element && !e.target.closest("#shirine-admin-lang-container")) adminLangOpen = false;
+      };
+      document.addEventListener("click", dismissLanguage, { signal: events.signal });
+      document.addEventListener("focusin", dismissLanguage, { signal: events.signal });
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Escape" || !adminLangOpen) return;
+        adminLangOpen = false;
+        languageButton.focus({ preventScroll: true });
+      }, { signal: events.signal });
+    }
+
+    // Login and setup can be checked together without a second /auth/me call.
+    void Promise.all([authApi.getSetupStatus(), initialSession]).then(([setup]) => {
+      if (events.signal.aborted) return;
+      needsSetup = Boolean(setup.success && setup.needsSetup && !isAdmin);
+    });
+    return () => events.abort();
+  });
+</script>
+
+<div data-protected-content={isAdmin ? "admin" : undefined}
+  class="h-screen supports-[height:100dvh]:h-dvh overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
+  <!-- Toast Messages -->
+  {#if errorMsg}
+    <div transition:menuFade={{ offset: 4 }} role="alert" class="admin-toast fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-rose-600 text-white shadow-2xl flex items-center gap-3 border border-white/20">
+      <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      <span class="text-sm font-medium">{errorMsg}</span>
+    </div>
+  {/if}
+  {#if successMsg}
+    <div transition:menuFade={{ offset: 4 }} role="status" class="admin-toast fixed top-5 right-5 z-[100] px-5 py-3 rounded-2xl bg-emerald-600 text-white shadow-2xl flex items-center gap-3 border border-white/20">
+      <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+      <span class="text-sm font-medium">{successMsg}</span>
+    </div>
+  {/if}
+
+  <!-- Admin Header -->
+  <header class="h-16 shrink-0 px-3 sm:px-6 border-b border-[var(--outline-variant)]/20 bg-[var(--surface)]/80 backdrop-blur-md flex items-center justify-between gap-2 z-30">
+    <div class="flex items-center gap-4 min-w-0">
+      <a href="/" aria-label={at.adminTitle} class="flex items-center gap-2 whitespace-nowrap text-primary font-bold text-lg hover:opacity-80 transition-opacity">
+        <span class="w-8 h-8 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black">S</span>
+        <span class="hidden sm:inline">{at.adminTitle}</span><span class="sm:hidden">Shirine</span>
+      </a>
+      <span class="text-xs px-2.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium hidden sm:inline-block">
+        {at.adminConsole}
+      </span>
+    </div>
+
+    <div class="flex items-center gap-1 sm:gap-3 shrink-0">
+      <!-- Admin Language Switcher -->
+      <div id="shirine-admin-lang-container" class="relative inline-block text-left">
+        <button
+          bind:this={languageButton}
+          type="button"
+          onclick={(e) => { e.stopPropagation(); adminLangOpen = !adminLangOpen; }}
+          class="text-xs font-medium min-w-11 min-h-11 sm:min-h-0 px-3 py-1.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] transition-all flex items-center justify-center gap-1.5"
+          title={shared.switchLanguage}
+          aria-label={`${shared.switchLanguage} · ${currentAdminLangOption.name}`}
+          aria-expanded={adminLangOpen}
+        >
+          <svg class="w-3.5 h-3.5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
+          </svg>
+          <span class="font-semibold hidden sm:inline whitespace-nowrap">{currentAdminLangOption.name}</span>
+          <svg class="hidden sm:block w-3 h-3 opacity-60 transition-transform duration-200 {adminLangOpen ? 'rotate-180' : ''}" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        {#if adminLangOpen}
+          <div transition:menuFade class="absolute right-0 mt-2 w-36 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-xl py-1.5 z-50 backdrop-blur-lg">
+            {#each SUPPORTED_LANGUAGES as lang}
+              <button
+                type="button"
+                onclick={() => setAdminLanguage(lang.code)}
+                lang={lang.code.replace("_", "-")}
+                aria-pressed={adminLang === lang.code}
+                class="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-left transition-colors {adminLang === lang.code ? 'bg-primary/10 text-primary font-bold' : 'text-[var(--on-surface)] hover:bg-[var(--surface-container)]'}"
+              >
+                <span>{lang.name}</span>
+                {#if adminLang === lang.code}
+                  <svg class="w-3.5 h-3.5 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+                  </svg>
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <a
+        href="/"
+        aria-label={at.backToSite}
+        title={at.backToSite}
+        class="text-xs font-medium min-w-11 min-h-11 sm:min-h-0 px-3 sm:px-3.5 py-1.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] transition-all flex items-center justify-center gap-1.5"
+      >
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+        <span class="hidden sm:inline whitespace-nowrap">{at.backToSite}</span>
+      </a>
+
+      {#if authStore.user}
+        <div class="flex items-center gap-1 sm:gap-2 pl-1 sm:pl-2 border-l border-[var(--outline-variant)]/20">
+          <img src={authStore.user.avatar || "/assets/avatars/frieren.webp"} alt="Admin" class="w-8 h-8 rounded-full ring-2 ring-primary/20 object-cover" />
+          <div class="hidden md:flex flex-col text-left">
+            <span class="text-xs font-semibold">{authStore.user.nickname || authStore.user.username}</span>
+            <span class="text-[10px] text-primary capitalize font-medium">{authStore.user.role}</span>
+          </div>
+          <button
+            onclick={signOut} disabled={signingOut}
+            class="text-xs text-[var(--on-surface-variant)] hover:text-error sm:ml-2 min-w-11 min-h-11 p-1.5 rounded-lg hover:bg-[var(--surface-container)] flex items-center justify-center"
+            title={at.signOut} aria-label={at.signOut}
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          </button>
+        </div>
+      {/if}
+    </div>
+  </header>
+
+  <!-- Content Container -->
+  {#if !isAdmin}
+    <main data-admin-scroll class="admin-access flex-1 min-h-0 overflow-y-auto flex flex-col items-center p-3 sm:p-6">
+    {#if needsSetup}
+      <!-- Setup Wizard: Bootstrap Initial SuperAdmin -->
+        <div class="w-full max-w-md my-auto shrink-0 p-4 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">
+          <div class="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
+            <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+          </div>
+          <h1 class="text-2xl font-bold mb-2">{at.setupTitle}</h1>
+          <p class="text-sm text-[var(--on-surface-variant)] mb-6">
+            {at.setupDescription}
+          </p>
+          <form onsubmit={(e) => { e.preventDefault(); handleSetupAdmin(); }} class="space-y-4 text-left">
+            <div>
+              <label for="setup-account" class="text-xs font-medium block mb-1.5">{at.setupUsername}</label>
+              <input
+                id="setup-account"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                type="text"
+                bind:value={setupUsername}
+                placeholder={accountText.usernameHint}
+                required
+                minlength="3"
+                maxlength="32"
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+            </div>
+            <div>
+              <label for="setup-nickname" class="text-xs font-medium block mb-1.5">{accountText.nickname}</label>
+              <input
+                id="setup-nickname"
+                maxlength="64"
+                autocomplete="nickname"
+                type="text"
+                bind:value={setupNickname}
+                placeholder="Shirine Admin"
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+            </div>
+            <div>
+              <label for="setup-password" class="text-xs font-medium block mb-1.5">{accountText.password}</label>
+              <input
+                id="setup-password"
+                autocomplete="new-password"
+                type="password"
+                bind:value={setupPassword}
+                placeholder={accountText.newPassword}
+                required
+                minlength="6"
+                maxlength="128"
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+            </div>
+            <div>
+              <label for="setup-confirm" class="text-xs font-medium block mb-1.5">{at.confirmPassword}</label>
+              <input
+                id="setup-confirm"
+                autocomplete="new-password"
+                type="password"
+                bind:value={setupConfirmPassword}
+                placeholder={at.confirmPassword}
+                required
+                minlength="6"
+                maxlength="128"
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+            </div>
+            <div>
+              <label for="setup-key" class="text-xs font-medium block mb-1.5">{at.setupKey}</label>
+              <input
+                id="setup-key"
+                type="password"
+                autocomplete="off"
+                aria-describedby="setup-help"
+                bind:value={setupToken}
+                placeholder="SETUP_TOKEN"
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+              <p id="setup-help" class="mt-1.5 text-xs text-[var(--on-surface-variant)]">{at.setupKeyHelp}</p>
+            </div>
+            <button
+              type="submit"
+              disabled={setupLoading}
+              class="w-full py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all disabled:opacity-50 mt-4"
+            >
+              {setupLoading ? accountText.busy : at.setupAction}
+            </button>
+          </form>
+        </div>
+    {:else}
+      <!-- Auth Gate / Admin Login -->
+        <div class="w-full max-w-md my-auto shrink-0 p-4 sm:p-8 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-2xl text-center">
+          <div class="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mx-auto mb-4">
+            <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          </div>
+          <h1 class="text-2xl font-bold mb-2">{at.loginTitle}</h1>
+          <p class="text-sm text-[var(--on-surface-variant)] mb-6">
+            {at.adminOnly}
+          </p>
+          <form onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
+            <div>
+              <label for="admin-account" class="text-xs font-medium block mb-1.5">{accountText.loginName}</label>
+              <input
+                id="admin-account"
+                autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
+                type="text"
+                bind:value={loginUsername}
+                placeholder={accountText.loginHint}
+                required
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+            </div>
+            <div>
+              <label for="admin-password" class="text-xs font-medium block mb-1.5">{accountText.password}</label>
+              <input
+                id="admin-password"
+                autocomplete="current-password"
+                type="password"
+                bind:value={loginPassword}
+                placeholder={accountText.passwordHint}
+                required
+                class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
+              />
+            </div>
+            <TurnstileGate lang={adminLang} bind:token={loginVerificationToken} bind:ready={loginVerificationReady} resetKey={loginVerificationReset} />
+            <OAuthButtons ready={loginVerificationReady && !loginLoading} token={loginVerificationToken} bind:busy={oauthLoginBusy} onfailure={() => { loginVerificationReset++; }} />
+            <button
+              type="submit"
+              disabled={loginLoading || oauthLoginBusy || !loginVerificationReady}
+              class="w-full py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all disabled:opacity-50 mt-4"
+            >
+              {loginLoading ? at.verifying : at.loginAction}
+            </button>
+
+          </form>
+        </div>
+    {/if}
+    </main>
+  {:else}
+    <!-- Keep the workspace, writing tools and private data requests off the login path. -->
+    {#await import("./AdminDashboard.svelte")}
+      <main data-admin-scroll class="flex-1 grid place-content-center p-4 text-center">
+        <p role="status">{accountText.loadingPanel}</p>
+      </main>
+    {:then { default: Dashboard }}
+      {#key authStore.user?.id}
+        <Dashboard bind:this={dashboard} {adminLang} {signingOut} {errorMsg} {successMsg} {showMessage} assetLabels={shared} />
+      {/key}
+    {:catch}
+      <main data-admin-scroll class="flex-1 overflow-y-auto p-4 text-center">
+        <p role="alert" class="mt-8 mb-4">{shared.message}</p>
+        <button type="button" data-asset-retry class="m3-state-layer min-h-11 rounded-full bg-primary px-5 text-on-primary"
+          onclick={() => location.reload()}>{shared.reload}</button>
+      </main>
+    {/await}
+  {/if}
+</div>
+
+<style>
+  [data-protected-content="admin"]:has(:global([data-writing-page])) > header,
+  [data-protected-content="admin"]:has(:global([data-writing-page])) > .admin-toast { display: none; }
+  .admin-access {
+    padding-bottom: max(clamp(.75rem, 3vw, 1.5rem), env(safe-area-inset-bottom));
+    scroll-padding-block: 1rem;
+    overflow-wrap: anywhere;
+  }
+  /* Leave enough scroll room for the last button to clear the fixed character
+     and its three touch targets when the login card fills the screen. */
+  @media (max-width: 920px) {
+    :global(body:has(#shirine-mascot[aria-hidden="false"])) .admin-access {
+      padding-bottom: max(156px, min(190px, 26vh));
+      scroll-padding-bottom: max(156px, min(190px, 26vh));
+    }
+  }
+  .admin-access input:focus-visible,
+  #shirine-admin-lang-container button:focus-visible,
+  .admin-access button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 3px;
+  }
+  @media (pointer: coarse), (max-width: 767px) {
+    .admin-access input { min-height: 44px; font-size: 16px; }
+    #shirine-admin-lang-container button { min-height: 44px; }
+  }
+  .admin-toast {
+    pointer-events: none;
+    top: 4.5rem;
+    max-width: min(30rem, 100vw - 2.5rem);
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 767px) {
+    .admin-toast { top: auto; bottom: max(.8rem, env(safe-area-inset-bottom)); left: .75rem; right: auto; max-width: calc(100% - 1.5rem); }
+  }
+</style>

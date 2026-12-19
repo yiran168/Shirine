@@ -1,7 +1,9 @@
 import type { PublicSystemConfig } from "./system-config";
+import { defaultMascotModel } from "../../../shared/mascot-models";
 
 export type MascotMode = "guest" | "admin";
-export const defaultMascotModel = "/pio/models/NOIR/noir.model3.json";
+export { defaultMascotModel };
+export const mascotConfigKey = "shirine_mascot_updated";
 export type PreviewState = "pending" | "ready" | "error";
 
 /** Keep a decoded preview draggable through slow or failed renderer loads.

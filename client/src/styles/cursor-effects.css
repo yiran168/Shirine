@@ -1,0 +1,72 @@
+/* The native pointer and text hit testing stay untouched. Only the small
+   gradient or the individual sparkles move. No screen capture or blur. */
+.cursor-layer, .cursor-layer > i {
+  pointer-events: none !important;
+  user-select: none;
+}
+.cursor-layer {
+  position: fixed;
+  z-index: 64;
+  inset: 0;
+  overflow: clip;
+  contain: strict;
+}
+.cursor-layer > i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  opacity: 0;
+  border-radius: 50%;
+}
+.cursor-layer:is([data-effect="theme"], [data-effect="white"]) > i {
+  width: 8.25rem;
+  height: 8.25rem;
+  transition: opacity 310ms ease-out;
+}
+.cursor-layer[data-moving] > i {
+  opacity: var(--cursor-alpha);
+  transition-duration: 115ms;
+}
+.cursor-layer[data-effect="white"] > i {
+  background: radial-gradient(circle, #fff 0%, #ffffffce 18%, #ffffff51 49%, transparent 71%);
+}
+.cursor-layer[data-effect="theme"] > i {
+  background: radial-gradient(circle, var(--primary) 0%, color-mix(in srgb, var(--primary) 48%, transparent) 36%, transparent 71%);
+}
+.cursor-layer:is([data-effect="stars"], [data-effect="fireflies"], [data-effect="ripple"]) > i {
+  color: color-mix(in srgb, var(--primary) calc(var(--cursor-alpha) * 100%), transparent);
+}
+.cursor-layer[data-effect="stars"] > i {
+  width: .77rem;
+  height: .77rem;
+  border-radius: 0;
+  background: currentColor;
+  clip-path: polygon(50% 0%, 65% 32%, 100% 38%, 74% 63%, 80% 99%, 50% 82%, 20% 99%, 26% 63%, 0% 38%, 35% 32%);
+}
+.cursor-layer[data-effect="stars"] > i:nth-child(3n) {
+  background: color-mix(in srgb, var(--secondary) calc(var(--cursor-alpha) * 100%), transparent);
+}
+.cursor-layer[data-effect="stars"] > i:nth-child(3n + 2) {
+  background: color-mix(in srgb, var(--tertiary) calc(var(--cursor-alpha) * 100%), transparent);
+}
+.cursor-layer[data-effect="ripple"] > i {
+  width: 2.65rem;
+  height: 2.65rem;
+  border: 1.2px solid currentColor;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / calc(var(--cursor-alpha) * .52));
+}
+.cursor-layer[data-effect="fireflies"] > i {
+  width: 1.25rem;
+  height: 1.25rem;
+  background: radial-gradient(circle, #fffcd2 0%, #ffe67c 12%, #edaf3999 25%, transparent 66%);
+  /* A separate layer for brightness so the WAAPI fade can run independently. */
+  filter: opacity(var(--cursor-alpha));
+}
+.cursor-layer[data-effect="fireflies"] > i:nth-child(even) {
+  background: radial-gradient(circle, #f1ffff 0%, #a4ffe9 12%, #38cdaa99 25%, transparent 66%);
+}
+@media print, (forced-colors: active), (prefers-contrast: more), (prefers-reduced-motion: reduce) {
+  .cursor-layer { display: none !important; }
+}
+html.motion-reduced .cursor-layer { display: none !important; }

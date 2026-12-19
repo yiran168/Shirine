@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getCurrentLang } from "@i18n/translation";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { onMount } from "svelte";
   import presetAvatars from "../../data/avatar-presets.json";
   import { authStore } from "../../stores/auth";
@@ -56,8 +56,8 @@
 </script>
 
 {#if open}
-  <dialog use:showModalDialog aria-label={t.selectAvatar} oncancel={onClose}
-    class="account-modal flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm transition-opacity animate-fade-in">
+  <dialog use:showModalDialog out:dialogExit aria-label={t.selectAvatar} oncancel={onClose}
+    class="account-modal flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
     <!-- Click backdrop to close -->
     <button
       type="button"

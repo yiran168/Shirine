@@ -1,4 +1,5 @@
 import type { SiteConfig } from "@/types/config";
+import { defaultCursorEffect } from "../../../shared/cursor-effect.ts";
 import type {
 	ResolvedTextureOptions,
 	TextureConfig,
@@ -29,6 +30,7 @@ export const siteConfig: SiteConfig = withUserConfig("site", {
 		texture: true, // 是否展示背景纹理选择
 	},
 	liquidGlassMode: "none",
+	cursorEffect: defaultCursorEffect(),
 	lang: "zh_CN", // Language code, e.g. 'zh_CN', 'zh_TW', 'en', 'ja', etc.
 	// IANA time zone for precise post and moment timestamps. It is independent of lang.
 	timeZone: "Asia/Shanghai",

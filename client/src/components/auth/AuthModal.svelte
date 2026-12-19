@@ -1,7 +1,8 @@
 <script lang="ts">
   import { getCurrentLang } from "@i18n/translation";
   import { getUserMenuText } from "@i18n/userMenu";
-  import { showModalDialog } from "@utils/modal-dialog";
+  import { dialogExit, showModalDialog } from "@utils/modal-dialog";
+  import { panelChange } from "@utils/motion";
   import { fitAuthViewport } from "@utils/auth-viewport";
   import { RegistrationReceipts } from "@utils/registration-receipts";
   import TurnstileGate from "./TurnstileGate.svelte";
@@ -135,9 +136,9 @@
 </script>
 
 {#if authStore.authModalOpen}
-  <dialog use:showModalDialog use:fitAuthViewport oncancel={dismiss}
+  <dialog use:showModalDialog out:dialogExit use:fitAuthViewport oncancel={dismiss}
     aria-label={authStore.authModalTab === "login" ? t.signIn : t.signUp}
-    class="account-modal auth-dialog flex items-center justify-center bg-black/60 backdrop-blur-md animate-fade-in">
+    class="account-modal auth-dialog flex items-center justify-center bg-black/60 backdrop-blur-md">
     <div class="auth-card w-full max-w-md bg-white/90 dark:bg-zinc-900/90 border border-black/10 dark:border-white/10 rounded-3xl shadow-2xl backdrop-blur-2xl text-[var(--on-surface)]">
       <div class="auth-heading">
         <h2 class="text-2xl font-black bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">Shirine</h2>
@@ -187,7 +188,7 @@
         {/if}
 
         <!-- Form -->
-        <form onsubmit={handleSubmit}>
+        <form use:panelChange={authStore.authModalTab} onsubmit={handleSubmit}>
           {#if authStore.authModalTab === "register" && phoneAvailable}
             <div class="flex gap-2" role="group" aria-label={t.method}>
               <button type="button" class="flex-1 rounded-xl min-h-11 border border-[var(--outline-variant)] text-sm" class:font-bold={registrationMethod === "email"} aria-pressed={registrationMethod === "email"} disabled={busy} onclick={() => { registrationMethod = "email"; errorMsg = ""; }}>{t.withEmail}</button>

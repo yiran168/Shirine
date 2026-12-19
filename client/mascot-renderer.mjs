@@ -30,5 +30,10 @@ export function prepareMascotRenderer(source) {
   replaceOnce("this.generateBlendShader(n,a,r)," + register + "r)", register + "{base:r,color:n,alpha:a})");
   const program = "this._shaderSets[e].shaderProgram";
   replaceOnce("this.gl.deleteProgram(" + program + ")", program + "&&this.gl.deleteProgram(" + program + ")");
+  // Detached texture images do not bubble load failures up to the document.
+  // Forward the failure in both runtime versions, without sharing asset URLs.
+  const signal = '()=>window.dispatchEvent(new Event("shirine-texture-error"))';
+  replaceOnce("i.onerror=()=>{}", "i.onerror=" + signal);
+  replaceOnce("r.src=e}releaseTextures()", "r.onerror=" + signal + ",r.src=e}releaseTextures()");
   return source;
 }

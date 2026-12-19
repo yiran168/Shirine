@@ -139,6 +139,7 @@ onMount(() => {
 <div
 	class="site-drawer"
 	class:site-drawer--open={open}
+	inert={!open}
 >
 	<div class="site-drawer__scrim" aria-hidden="true" onclick={dismiss}></div>
 	<div
@@ -193,17 +194,19 @@ onMount(() => {
 	z-index: 60
 	visibility: hidden
 	pointer-events: none
+	transition: visibility 0s linear var(--m3e-duration-short)
 
 	&--open
 		visibility: visible
 		pointer-events: auto
+		transition-delay: 0s
 
 	&__scrim
 		position: absolute
 		inset: 0
 		background: unquote("color-mix(in oklab, var(--scrim, #000) 32%, transparent)")
 		opacity: 0
-		transition: opacity var(--m3e-duration-medium) var(--m3e-easing-standard)
+		transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard)
 
 	&--open &__scrim
 		opacity: 1
@@ -223,10 +226,11 @@ onMount(() => {
 		color: var(--on-surface)
 		border-radius: 0 var(--shape-corner-l) var(--shape-corner-l) 0
 		transform: translateX(-100%)
-		transition: transform var(--m3e-duration-long) var(--m3e-easing-emphasized-decelerate)
+		transition: transform var(--m3e-duration-short) var(--m3e-easing-emphasized-accelerate)
 
 	&--open &__panel
 		transform: translateX(0)
+		transition: transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
 
 	&__brand
 		padding: 20px 28px 12px

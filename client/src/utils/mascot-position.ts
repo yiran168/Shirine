@@ -3,6 +3,7 @@ export interface MascotBounds { x: number; y: number; width: number; height: num
 type Viewport = { width: number; height: number };
 
 export const toolbarHeight = 3 * 44;
+export const writingBarResize = "shirine-writing-bar-resize";
 
 export function mascotScale(viewport: Viewport, mode: "guest" | "admin") {
   if (mode === "admin") {
@@ -33,27 +34,29 @@ export function guestMascotPosition(
   };
 }
 
-/** The right edge keeps the dashboard's left navigation accessible. */
-export function adminMascotPosition(bounds: MascotBounds, canvasHeight: number, viewport: Viewport) {
+/** Keep the default position clear of the sidebar and the writing controls.
+ * A manual placement uses clampMascotPosition directly, with no excluded area. */
+export function adminMascotPosition(bounds: MascotBounds, canvasHeight: number, viewport: Viewport, footerHeight = 0) {
   return {
     x: viewport.width - bounds.x - bounds.width - 18,
-    y: bounds.y + bounds.height - canvasHeight + 12,
+    y: bounds.y + bounds.height - canvasHeight + 12 + footerHeight,
   };
 }
 
-/** The three touch targets stay full size even when the model is scaled down. */
-export function mascotToolbarTop(bodyTop: number, bodyHeight: number, viewportHeight: number) {
-  const offset = Math.min((bodyHeight - toolbarHeight) / 2, bodyHeight - toolbarHeight);
-  return Math.max(0, Math.min(viewportHeight - toolbarHeight, bodyTop + offset));
+/** All touch targets, including optional recovery, stay full size even on phones. */
+export function mascotToolbarTop(bodyTop: number, bodyHeight: number, viewportHeight: number, recovery = false) {
+  const height = toolbarHeight + (recovery ? 44 : 0);
+  const offset = Math.min((bodyHeight - height) / 2, bodyHeight - height);
+  return Math.max(0, Math.min(viewportHeight - height, bodyTop + offset));
 }
 
 /** On phones the three buttons can be taller than the character. Keep the
  * message outside both without moving a character the reader has placed. */
-export function mascotSpeechTop(bodyTop: number, bodyHeight: number, speechHeight: number, viewportHeight: number) {
-  const buttons = mascotToolbarTop(bodyTop, bodyHeight, viewportHeight);
+export function mascotSpeechTop(bodyTop: number, bodyHeight: number, speechHeight: number, viewportHeight: number, recovery = false) {
+  const buttons = mascotToolbarTop(bodyTop, bodyHeight, viewportHeight, recovery);
   const above = Math.min(bodyTop, buttons) - speechHeight - 8;
   if (above >= 0) return above;
-  const below = Math.max(bodyTop + bodyHeight, buttons + toolbarHeight) + 8;
+  const below = Math.max(bodyTop + bodyHeight, buttons + toolbarHeight + (recovery ? 44 : 0)) + 8;
   return Math.max(0, Math.min(viewportHeight - speechHeight - 8, below));
 }
 

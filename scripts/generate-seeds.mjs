@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { defaultProfileLinks } from "../shared/profile-links.ts";
+import { defaultMascotLibrary, defaultMascotModel } from "../shared/mascot-models.ts";
 
 const ROOT_DIR = process.cwd();
 const POSTS_DIR = path.resolve(ROOT_DIR, "client/src/content/posts");
@@ -746,9 +747,9 @@ const defaultConfigs = {
   system: {
     turnstile: { siteKey: "", secretKey: "" },
     live2d: {
-      guestEnable: true,
-      adminEnable: true,
-      model: "/pio/models/NOIR/noir.model3.json",
+      guestEnabled: true,
+      adminEnabled: true,
+      model: defaultMascotModel,
       lang: "zh_CN",
       quotes: [
         "欢迎来到 Shirine！",
@@ -758,10 +759,7 @@ const defaultConfigs = {
         "点击右下角按钮可以返回顶部哦～",
         "我会一直在这里陪着你的！"
       ],
-      models: [
-        { name: "NOIR (默认)", url: "/pio/models/NOIR/noir.model3.json" },
-        { name: "Hiyori", url: "https://fastly.jsdelivr.net/gh/evpt/live2d-models/hiyori/hiyori.model3.json" }
-      ]
+      models: defaultMascotLibrary()
     },
     ai: { apiUrl: "https://api.openai.com/v1", apiKey: "", model: "gpt-4o-mini" },
     checkin_rule: { enabled: true, fixedPoints: 10, rewardRange: 15 }

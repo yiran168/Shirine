@@ -1,4 +1,5 @@
 import { siteConfig } from "@/config/siteConfig";
+import { readCursorEffect } from "../../../shared/cursor-effect";
 import { profileConfig } from "@/config/profileConfig";
 import { musicConfig } from "@/config/musicConfig";
 import { announcementConfig } from "@/config/announcementConfig";
@@ -61,6 +62,7 @@ export async function getDynamicSiteConfig(request?: Request): Promise<DynamicSi
         const rawSite = data.site || {};
         const mergedSite = deepMerge(siteConfig, {
           ...rawSite,
+          cursorEffect: readCursorEffect(data.cursorEffect ?? rawSite.cursorEffect ?? siteConfig.cursorEffect),
           liquidGlassMode: data.liquidGlassMode || rawSite.liquidGlassMode || siteConfig.liquidGlassMode || "none",
         });
         if (mergedSite.title && (!mergedSite.banner?.homeText?.title || mergedSite.banner.homeText.title === siteConfig.title)) {
