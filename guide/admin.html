@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.451ecaaada.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.84e0ecfaa8.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9d6c6095b7.js"></script>
+<script defer src="/Shirine/static/js/index.4069b38269.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -91,7 +91,9 @@
 </ul>
 <h4 class="rp-toc-include" id="鼠标特效"><a href="#鼠标特效" class="rp-header-anchor rp-link" aria-hidden="true">#</a>鼠标特效</h4>
 <p>在后台「系统与设置 → 鼠标特效」选择<strong>前台默认效果</strong>，再点击「保存所有外观与系统设定」。新访客和选择「跟随站点」的读者会使用这一设置。右侧的<strong>我的后台效果</strong>只影响本浏览器的管理界面，调整后立即生效，不用保存全站设置。</p>
+<p>系统设置只会提交改过的项目。若其他窗口更改了前台默认效果，本页尚未编辑时会自动同步。两边都修改时，点击「采用最新效果」或「保留我的选择」，再保存。其他已填内容会保留。</p>
 <p>读者点开右上角调色板，在「鼠标特效」里点击图标即可启用透明白光、主题柔光、星星、涟漪或萤火。强度可以从 1% 调到 100%。关闭开关会记住这次选择。点击「跟随站点」就能重新使用站长的设置。</p>
+<p>使用键盘时，聚焦调色板按钮，按 Enter 或空格展开，再按 Tab 进入面板。按 Esc 可关闭面板并返回按钮。页面仍在加载时，点一次即可等待展开，再点一次可以取消。</p>
 <p>初始状态为关闭，预选透明白光，强度 40%。只有鼠标移动时才出现效果。触屏滑动、拖动、输入和减少动态效果模式下不显示。偏好保存在当前浏览器，清除网站数据后恢复默认。</p>
 <h3 class="rp-toc-include" id="8-站长名片的社交链接"><a href="#8-站长名片的社交链接" class="rp-header-anchor rp-link" aria-hidden="true">#</a>8. 站长名片的社交链接</h3>
 <p>进入 <strong>系统与设置 → 站长名片与个人资料 → 社交平台与外链跳转</strong>。新站默认显示 Twitter、Steam、GitHub、B 站、QQ 和飞书。B 站、QQ 和飞书先指向各自的官网。</p>

@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.c9588e0b6d.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.5f5f78acac.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9d6c6095b7.js"></script>
+<script defer src="/Shirine/static/js/index.4069b38269.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/changelog.html">
@@ -28,6 +28,8 @@
 <h2 class="rp-toc-include" id="2026-12-20-鼠标特效与写作细节"><a href="#2026-12-20-鼠标特效与写作细节" class="rp-header-anchor rp-link" aria-hidden="true">#</a>2026-12-20 鼠标特效与写作细节</h2>
 <ul>
 <li><a href="/Shirine/guide/admin.html" class="rp-link">鼠标特效</a>提供透明白光、主题柔光、星星、涟漪和萤火。调色板可切换样式、强度或跟随站点。站点默认值与后台个人效果可以分别设置。</li>
+<li>手机打开搜索后可直接输入，键盘焦点移到搜索结果时列表会保持展开。按 Esc 返回搜索按钮。</li>
+<li>调色板在慢网下能记住首次点击，支持按 Tab 进入和按 Esc 返回。后台只提交已修改的设置，两个窗口修改同一默认光效时会提示选择。</li>
 <li>写作页的看板娘默认位置避开暂存底栏，手动拖动后保留选择。发布设置支持键盘操作，关闭后保留正文位置。</li>
 </ul>
 <h2 class="rp-toc-include" id="2026-12-19-连续写作和看板娘换模"><a href="#2026-12-19-连续写作和看板娘换模" class="rp-header-anchor rp-link" aria-hidden="true">#</a>2026-12-19 连续写作和看板娘换模</h2>

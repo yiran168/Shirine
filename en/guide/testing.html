@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-39bea76504d6.f3a5414905.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-39bea76504d6.48892976f3.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9d6c6095b7.js"></script>
+<script defer src="/Shirine/static/js/index.4069b38269.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -54,6 +54,7 @@
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/post-search.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/admin-content-list.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/writing-guide.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/asset-recovery.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/writing-page.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/navigation-progress.test.ts</span></span>
+<span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/toolbar-intent.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/settings-patch.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/panel-motion.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/cursor-effects.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/mascot-models.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/mascot-preload.test.ts</span></span></code></pre></div><div class="rp-code-button-group"><button class="rp-code-button-group__button rp-code-wrap-button" title="Toggle code wrap" aria-label="Toggle code wrap"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-button-group__icon--wrapped"><path fill="currentColor" d="M21 5H3v2h18zM3 19h7v-2H3zm0-6h15c1 0 2 .43 2 2s-1 2-2 2h-2v-2l-4 3 4 3v-2h2c2.95 0 4-1.27 4-4 0-2.72-1-4-4-4H3z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-button-group__icon--wrap"><path fill="currentColor" d="M16 7H3V5h13zM3 19h13v-2H3zm19-7-4-3v2H3v2h15v2z"></path></svg></button><button class="rp-code-button-group__button rp-code-copy-button" title="Copy code"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-copy-button__icon rp-code-copy-button__icon--copy"><path fill="currentColor" d="M20 8v12H8V8zm0-2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2"></path><path fill="currentColor" d="M4 16H2V4a2 2 0 0 1 2-2h12v2H4Z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-copy-button__icon rp-code-copy-button__icon--success"><path fill="currentColor" d="m9.55 18-5.7-5.7 1.425-1.425L9.55 15.15l9.175-9.175L20.15 7.4z"></path></svg></button></div></div></div>
 <p>Check a long post at desktop and phone widths. Scroll the document, jump to a repeated heading and switch between source, split, preview and visual modes. Check title wrapping, slash commands at the end of the document, publishing after a reload and Back. At landscape height, scroll to and activate the last entry in both syntax menus.</p>
@@ -62,6 +63,21 @@
 <p>Delay the first Moments list request, open the overview, return to Moments and release the first request last. The second result should remain visible. Make the second page of Posts fail. Verify that the last complete list remains visible with edit and delete disabled. Retry the list and check that new writing is intact. Add the same image twice with different captions, reorder, save a working copy and publish. Find the moment by its text and check both captions in the editor and the alt text on the public page.</p>
 <h2 class="rp-toc-include" id="browser-checks"><a href="#browser-checks" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Browser checks</h2>
 <ul>
+<li>
+<p>With reduced motion both on and off, open search on desktop and mobile. Type immediately, press Tab or the down arrow, wait on a result and press Enter to open it. Escape should return focus to the search button. Moving focus outside should close the panel.</p>
+</li>
+<li>
+<p>Set the browser default font size to 14, 16 and 20 pixels. Check both sides of the corresponding 896, 1024 and 1280 pixel breakpoints. When results appear, only one search field should be visible. Resizing across a breakpoint should close the previous panel.</p>
+</li>
+<li>
+<p>In portrait and landscape, search for a post with a long, unbroken title. Check that it wraps without hiding the arrow or requiring horizontal scrolling.</p>
+</li>
+<li>
+<p>Delay the palette script, tap once and release the response. The panel should open. Repeat with a double tap, Escape, an outside tap and navigation. These should cancel the pending request. Tab into and out of the panel, then check that Escape restores focus.</p>
+</li>
+<li>
+<p>Open two dashboard tabs. Change the site effect in one and the title in the other. Both should persist. Change the effect in both tabs and test each conflict choice. Simulate a failed system save and verify that retrying skips the site fields already saved.</p>
+</li>
 <li>
 <p>At a width of 320 pixels, check all five icons and their labels in each UI language. Open both the language and user menus with the keyboard. Close and reopen each menu quickly and check for invalid keyframe warnings.</p>
 </li>

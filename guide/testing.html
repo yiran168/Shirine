@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.8cf679a49f.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-7af66bda62ab.95b6e6b654.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9d6c6095b7.js"></script>
+<script defer src="/Shirine/static/js/index.4069b38269.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/testing.html">
@@ -54,6 +54,7 @@
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/post-search.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/admin-content-list.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/writing-guide.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/asset-recovery.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/writing-page.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/navigation-progress.test.ts</span></span>
+<span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/toolbar-intent.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/settings-patch.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/panel-motion.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/cursor-effects.test.ts</span></span>
 <span class="line"><span style="color:var(--shiki-token-function)">bun</span><span style="color:var(--shiki-token-string)"> test</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/mascot-models.test.ts</span><span style="color:var(--shiki-token-string)"> test/tier2-boundaries/mascot-preload.test.ts</span></span></code></pre></div><div class="rp-code-button-group"><button class="rp-code-button-group__button rp-code-wrap-button" title="切换代码换行" aria-label="切换代码换行"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-button-group__icon--wrapped"><path fill="currentColor" d="M21 5H3v2h18zM3 19h7v-2H3zm0-6h15c1 0 2 .43 2 2s-1 2-2 2h-2v-2l-4 3 4 3v-2h2c2.95 0 4-1.27 4-4 0-2.72-1-4-4-4H3z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-button-group__icon--wrap"><path fill="currentColor" d="M16 7H3V5h13zM3 19h13v-2H3zm19-7-4-3v2H3v2h15v2z"></path></svg></button><button class="rp-code-button-group__button rp-code-copy-button" title="复制代码"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-copy-button__icon rp-code-copy-button__icon--copy"><path fill="currentColor" d="M20 8v12H8V8zm0-2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2"></path><path fill="currentColor" d="M4 16H2V4a2 2 0 0 1 2-2h12v2H4Z"></path></svg><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" class="rp-code-button-group__icon rp-code-copy-button__icon rp-code-copy-button__icon--success"><path fill="currentColor" d="m9.55 18-5.7-5.7 1.425-1.425L9.55 15.15l9.175-9.175L20.15 7.4z"></path></svg></button></div></div></div>
 <p>在桌面和手机写作页连续输入长文，检查正文内没有第二条滚动条。跳到重名标题，依次切换源码、对照、预览和可视化，核对阅读位置。检查长标题回车、文末斜杠命令、草稿对比、刷新后发布与后退。横屏打开语法手册的两套目录，滚到底部并点击最后一项。</p>
@@ -62,6 +63,21 @@
 <p>延迟第一次动态列表请求，切到概览再切回，最后释放第一次请求。列表应保留第二次的结果。让博文列表的第二页读取失败，确认未显示不完整的新列表，旧行的编辑和删除不可点。点列表中的「重新加载」恢复，确认新写的内容仍在。把同一张图添加两次，填写不同说明，换序、暂存并发布。按正文找到对应动态，核对独立写作页的说明和前台图片的替代文字。</p>
 <h2 class="rp-toc-include" id="浏览器回归"><a href="#浏览器回归" class="rp-header-anchor rp-link" aria-hidden="true">#</a>浏览器回归</h2>
 <ul>
+<li>
+<p>在桌面与手机上分别开启和关闭减少动态效果，打开搜索，确认输入框能直接输入。按 Tab 或向下方向键选中结果，停留片刻，再按回车打开文章。按 Esc 应返回搜索按钮，焦点移出后应关闭列表。</p>
+</li>
+<li>
+<p>将浏览器默认字号设为 14、16 和 20 像素，分别在 896、1024 和 1280 像素的窗口宽度前后打开搜索。输入关键词后，应只看到一个可输入的搜索框。跨过分界宽度时，旧面板应收起。</p>
+</li>
+<li>
+<p>在手机竖屏和横屏上搜索含连续英文长标题的文章，检查标题能换行，箭头完整可见，列表不需要横向滚动。</p>
+</li>
+<li>
+<p>延迟加载调色板，单击按钮后恢复加载，确认面板能自动展开。重复测试双击、Esc、点空白处和页面跳转，确认取消后不会重新弹出。用 Tab 进入和离开面板，用 Esc 返回按钮。</p>
+</li>
+<li>
+<p>同时打开两个后台窗口。在一处修改默认光效，另一处只改站名，确认两项都保留。再让两边都改光效，分别测试采用最新效果和保留本页选择。模拟系统保存失败，重试时不应重复写入已成功保存的站点字段。</p>
+</li>
 <li>
 <p>用 320 像素宽的窗口逐一切换界面语言，检查调色板的五个图标和名称是否完整。用键盘展开语言菜单与用户菜单，快速关闭再打开，确认控制台中没有无效动画帧的警告。</p>
 </li>

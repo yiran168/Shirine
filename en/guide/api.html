@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-2bc5ab7c9936.e98c16c600.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-2bc5ab7c9936.d2169d66a3.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9d6c6095b7.js"></script>
+<script defer src="/Shirine/static/js/index.4069b38269.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/api.html">
@@ -91,6 +91,9 @@
 </li>
 <li>
 <p>Administrators can send <code>{&quot;cursorEffect&quot;:{&quot;enabled&quot;:true,&quot;style&quot;:&quot;stars&quot;,&quot;intensity&quot;:40}}</code> to <code>PUT /api/config/site</code>. Supported styles are <code>white</code>, <code>theme</code>, <code>stars</code>, <code>ripple</code> and <code>fireflies</code>. Intensity is an integer from 1 through 100. Invalid settings return <code>400 INVALID_CURSOR_EFFECT</code>. The public response contains the site default. Personal reader and dashboard choices stay in the browser.</p>
+</li>
+<li>
+<p>When changing the site default, include the last known <code>cursorEffect</code> object as <code>previousCursorEffect</code>. If another window saved a different effect, the server returns <code>409 CURSOR_CONFLICT</code> with the current default in <code>current</code> before writing any fields. Ask the administrator which effect to keep, then use the latest value for comparison. Omit both objects when editing unrelated fields.</p>
 </li>
 <li>
 <p>For Live2D, the public response includes the current <code>live2dModel</code> address, quotes, language and visibility switches. Only <code>GET /api/config/system/admin</code> returns the <code>live2dModels</code> library. With <code>PUT /api/config/system</code>, send only the fields you need to change, such as <code>{&quot;live2dAdminEnable&quot;:false}</code>. Each library entry needs a <code>name</code> and a unique JSON manifest <code>url</code>. An invalid path or library returns <code>400 INVALID_MASCOT</code> before any settings in that request are written. Use public model addresses without storage credentials or signed tokens. See <a href="/Shirine/en/guide/live2d.html" class="rp-link">Live2D settings</a>.</p>
