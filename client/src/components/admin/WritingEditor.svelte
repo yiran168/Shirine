@@ -2,7 +2,7 @@
   import { onMount, onDestroy, tick, untrack } from "svelte";
   import "./writing-page.css";
   import { growText, readingOffset, readingPoint, sourceOffset, withLayout, type ReadingPoint } from "@utils/writing-position";
-  import type { Editor } from "@tiptap/core";
+  import type { Editor, JSONContent } from "@tiptap/core";
   import Icon from "@components/atoms/display/Icon.svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { getAdminText } from "@i18n/adminI18n";
@@ -13,6 +13,7 @@
   import { stableEditorMedia } from "@utils/media-library";
   import { specialSyntax, type Surface, type Suggestion, type Task, type TopicFields } from "@utils/writing-assistant";
   import StoragePicker from "./StoragePicker.svelte";
+  import { audioMarkdown, type AudioClip } from "@utils/audio-embed";
   import ImageLibrary from "./ImageLibrary.svelte";
   import WritingAssistant from "./WritingAssistant.svelte";
 
@@ -551,6 +552,21 @@
     } catch (e) { fault = e instanceof Error ? e.message : tr.error; }
     finally { sending = false; }
   }
+  async function insertAudio(clips: AudioClip[]) {
+    if (!clips.length) return;
+    if (rich) {
+      const at = rich.state.selection.to;
+      const blocks: JSONContent[] = clips.map(attrs => ({ type: "audioClip", attrs: { ...attrs } }));
+      if (at >= rich.state.doc.content.size - 1) blocks.push({ type: "paragraph" });
+      rich.chain().focus().insertContentAt(at, blocks).run();
+      return;
+    }
+    const at = input?.selectionEnd ?? content.length;
+    const block = (at ? "\n\n" : "") + clips.map(audioMarkdown).join("\n\n") + "\n\n";
+    snapshot(content);
+    content = content.slice(0, at) + block + content.slice(at);
+    await select(at + block.length);
+  }
   async function insertImages(urls: string[], at = rich?.state.selection.to ?? input?.selectionEnd ?? content.length) {
     if (onattach) return onattach(urls);
     if (rich) {
@@ -775,7 +791,11 @@
   </div>
 </div>
 {#if library}
-  <ImageLibrary {lang} storage={mediaStorage} oninsert={urls => void insertImages(urls)} onclose={() => library = false}/>
+  <ImageLibrary {lang} storage={mediaStorage}
+    oninserted={() => {
+      if (rich && !rich.isDestroyed) rich.view.focus();
+      else input?.focus({ preventScroll: true });
+    }} oninsert={urls => void insertImages(urls)} onaudio={clips => void insertAudio(clips)} onclose={() => library = false}/>
 {/if}
 {#if ai}
   <WritingAssistant {lang} {surface} source={ai.source} selected={ai.selected} {title} initial={ai.task}

@@ -8,6 +8,7 @@ export interface MockR2ObjectMetadata {
 export class MockR2ObjectBody {
   public key: string;
   public size: number;
+  public range?: { offset: number; length: number };
   public httpEtag: string;
   public uploaded: Date;
   public customMetadata: Record<string, string>;
@@ -66,10 +67,19 @@ export class MockR2ObjectBody {
 export class MockR2Bucket {
   private storage = new Map<string, { data: Uint8Array; metadata?: MockR2ObjectMetadata; uploaded: Date }>();
 
-  async get(key: string): Promise<MockR2ObjectBody | null> {
+  async get(key: string, options?: { range?: Headers }): Promise<MockR2ObjectBody | null> {
     const item = this.storage.get(key);
     if (!item) return null;
-    return new MockR2ObjectBody(key, item.data, item.metadata, item.uploaded);
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(options?.range?.get("Range") ?? "");
+    if (!match) return new MockR2ObjectBody(key, item.data, item.metadata, item.uploaded);
+    const size = item.data.byteLength;
+    const offset = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+    const end = match[1] && match[2] ? Math.min(size, Number(match[2]) + 1) : size;
+    if (offset >= end) throw new Error("unsatisfiable (10039)");
+    const partial = new MockR2ObjectBody(key, item.data.slice(offset, end), item.metadata, item.uploaded);
+    partial.range = { offset, length: end - offset };
+    partial.size = size;
+    return partial;
   }
 
   async put(

@@ -427,6 +427,12 @@ const jsonLd = {
 				</Markdown>
 			)}
 
+			{postCommentEnabled && dbId > 0 && (
+				<div id="comments" data-comment-section class="mb-6">
+					<Discussion client:load target={`post:${dbId}`} title={entry.data.title} initial={dynamicDetail?.interaction} />
+				</div>
+			)}
+
 			{licenseConfig.enable && <License title={entry.data.title} slug={entry.id} pubDate={entry.data.published} class="mb-6 rounded-xl license-container onload-animation"></License>}
 
 			{shareOptions && (
@@ -455,7 +461,7 @@ const jsonLd = {
     </div>
 
     {!isLocked && containsMemberBlock && dbId > 0 && <MemberContentAccess client:load {authenticated} />}
-    {postCommentEnabled && (dbId > 0 ? <div id="comments" data-comment-section><Discussion client:load target={`post:${dbId}`} /></div> : <CommentSection
+    {postCommentEnabled && !dbId && (<CommentSection
         context={{
             key: `post:${entry.id}`,
             path: canonicalPostUrl,

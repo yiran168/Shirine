@@ -29,13 +29,19 @@ export function commentInsert(
       staff ? null : user?.id ?? null);
 }
 
-export function removeComments(db: D1Database, ids: number[]) {
+export function removeComments(db: D1Database, ids: number[], owner?: { userId: number; key: string }) {
   const places = ids.map(() => "?").join(",");
+  // Clear dependent metadata only for the rows we actually own. Execute these
+  // statements in the same atomic batch as the write that erases the author.
+  const scope = owner ? " AND user_id=? AND thread_key=?" : "";
+  const bind = owner ? [...ids, owner.userId, owner.key] : ids;
+  const removed = `SELECT id FROM discussion_comments WHERE id IN (${places}) AND deleted=1`;
+  // Once deleted there is no author to compare. Only tombstones may be cleaned.
   return [
     db.prepare(`UPDATE discussion_comments SET deleted=1,content='',images='[]',pinned=0,user_id=NULL,guest_name=''
-      WHERE id IN (${places}) AND deleted=0`).bind(...ids),
-    db.prepare(`DELETE FROM discussion_likes WHERE comment_id IN (${places})`).bind(...ids),
-    db.prepare(`DELETE FROM discussion_handled WHERE comment_id IN (${places})`).bind(...ids),
+      WHERE id IN (${places}) AND deleted=0${scope}`).bind(...bind),
+    db.prepare(`DELETE FROM discussion_likes WHERE comment_id IN (${removed})`).bind(...ids),
+    db.prepare(`DELETE FROM discussion_handled WHERE comment_id IN (${removed})`).bind(...ids),
   ];
 }
 

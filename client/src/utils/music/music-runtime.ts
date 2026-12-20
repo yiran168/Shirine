@@ -194,6 +194,11 @@ export function createMusicRuntime(
 					audio.pause();
 					return;
 				}
+				if (typeof document !== "undefined") {
+					for (const clip of document.querySelectorAll?.("audio") ?? []) {
+						if (clip !== audio && !clip.paused) clip.pause();
+					}
+				}
 				patch({ status: "playing", error: null });
 			},
 			pause: () => {
@@ -435,7 +440,7 @@ export function createMusicRuntime(
 						// The control's own click/keyboard handler already requests playback.
 						// Starting in capture would make the very first click pause it again.
 						if (typeof Element !== "undefined" && event.target instanceof Element &&
-							event.target.closest("[data-music-player], .floating-music-wrapper")) {
+							event.target.closest("[data-music-player], .floating-music-wrapper, audio, [data-audio-reader]")) {
 							cancelAutoplayResume();
 							return;
 						}
@@ -684,10 +689,21 @@ export function createMusicController(dependencies: MusicRuntimeDependencies = {
       }
       return controller;
     },
+    pauseForClip() {
+      const snapshot = player?.getSnapshot();
+      if (snapshot && (snapshot.status === "playing" || snapshot.status === "loading" || snapshot.error === "autoplay-blocked")) {
+        player?.pause();
+      }
+    },
     destroy: () => controller.destroy(),
   };
 }
 
 const sharedController = createMusicController();
+if (typeof document !== "undefined") {
+  document.addEventListener("play", event => {
+    if (event.target instanceof HTMLAudioElement) sharedController.pauseForClip();
+  }, true);
+}
 export function getMusicRuntime(options: ResolvedMusicOptions): MusicRuntime { return sharedController.get(options); }
 export function destroyMusicRuntime(): void { sharedController.destroy(); }

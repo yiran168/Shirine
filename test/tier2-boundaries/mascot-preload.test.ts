@@ -7,6 +7,8 @@ import { defaultMascotLibrary } from "../../shared/mascot-models";
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
+const connection = readFileSync(new URL("../../client/src/components/features/pio/Live2DConnection.astro", import.meta.url), "utf8")
+  .match(/<script is:inline [^>]*>([\s\S]*?)<\/script>/)![1];
 const loader = host.match(/<script>([\s\S]*?)<\/script>/)![1];
 const hintsScript = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
 const resources = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][2][1];
@@ -79,12 +81,13 @@ const sampleData = {
   },
 };
 
-function modelFrame(sample: boolean, respond: (url: string) => Response | Promise<Response>, initial?: string) {
+function modelFrame(sample: boolean, respond: (url: string) => Response | Promise<Response>, initial?: string,
+  script?: object) {
   const calls: string[] = [];
   const errors: string[] = [];
   const hints: string[] = [];
   const listeners = new Map<string, (event: object) => void>();
-  const parent = { postMessage(data: { type: string }, target: string) {
+  const parent = { document: { querySelector: () => script }, postMessage(data: { type: string }, target: string) {
     expect(target).toBe(origin);
     errors.push(data.type);
   } };
@@ -102,6 +105,41 @@ function modelFrame(sample: boolean, respond: (url: string) => Response | Promis
   if (initial === undefined) init();
   return { calls, errors, hints, fetch: window.fetch, listeners, init };
 }
+
+test("a visible sample starts in the page head, frames reuse it once and retries always refetch", async () => {
+  for (const mode of ["guest", "admin"]) {
+    for (const held of ["hide", "save", "prerender", "show", "offline"]) {
+      const calls: string[] = [];
+      const script = { dataset: { modelConnection: mode, sampleUrl: manifest } };
+      runInNewContext(connection, {
+        window: {},
+        document: { currentScript: script, prerendering: held === "prerender" },
+        navigator: { connection: { saveData: held === "save" } },
+        sessionStorage: { getItem: (key: string) => key === "shirine_mascot_visible_" + mode && held === "hide" ? "false" : null },
+        fetch: async (url: string, init: RequestInit) => {
+          calls.push(url);
+          if (held === "offline") throw Error("offline");
+          return init.credentials === "omit" && init.referrerPolicy === "no-referrer"
+            ? Response.json(sampleData) : new Response(null, { status: 400 });
+        },
+      });
+      if (held !== "show" && held !== "offline") {
+        expect(calls).toHaveLength(0);
+        continue;
+      }
+      expect(calls).toEqual([manifest]);
+      const other = modelFrame(true, () => Response.json(sampleData), hiyori.url, script);
+      expect(other.calls).toEqual([hiyori.url]);
+      const first = modelFrame(true, () => new Response(), manifest, script);
+      first.init();
+      expect((await first.fetch(manifest)).status).toBe(held === "offline" ? 502 : 200);
+      expect(first.calls).not.toContain(manifest);
+      expect(first.errors).toEqual(held === "offline" ? ["l2d-error"] : []);
+      const retry = modelFrame(true, () => Response.json(sampleData), manifest, script);
+      expect(retry.calls).toEqual([manifest]);
+    }
+  }
+});
 
 test("both pinned samples start before renderer init and reuse the response across repeated init", async () => {
   for (const { url } of [hiyori, mao]) {

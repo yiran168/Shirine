@@ -5,6 +5,7 @@ import { fetchApi, needsLiveContent } from "./content-utils";
 
 export type AlbumPageData = Omit<AlbumGroup, "password"> & {
 	dbId?: number;
+	interaction?: AlbumDetailDto["interaction"];
 	draft: boolean;
 	protected: boolean;
 	permissionType: PermissionType;
@@ -42,6 +43,7 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 	return {
 		id: album.slug || String(album.id),
 		dbId: album.id,
+		interaction: isLocked ? undefined : album.interaction,
 		title: album.title,
 		description: album.description || "",
 		cover: album.cover || "",

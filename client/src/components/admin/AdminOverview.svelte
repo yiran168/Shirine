@@ -4,7 +4,7 @@
   addCollection(overviewIcons);
 
   export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published";
-  type Series = "posts" | "moments" | "comments" | "users";
+  type Series = "posts" | "moments" | "comments" | "likes" | "users";
   type Draft = { slot: string; updatedAt: number; title: string };
   type Activity = { last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending", number>;
     drafts: Draft[]; activity: { kind: Series; day: number; total: number }[] };
@@ -16,8 +16,9 @@
   import { adminApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
 
-  let { lang, name, navigate, resume, onpending }: {
+  let { lang, manager, editor, name, navigate, resume, onpending }: {
     lang: string; name: string; navigate: (item: OverviewLink) => void; resume: (slot: string) => void;
+    manager: boolean; editor: boolean;
     onpending: (total: number) => void;
   } = $props();
   const ui = $derived(getAdminText(lang));
@@ -33,7 +34,7 @@
   let hover = $state<number>();
   let sequence = 0;
   const locale = $derived(lang.replace("_","-"));
-  const labels = $derived({ posts: ui.inbox.post, moments: ui.inbox.moment, comments: tr.comments, users: tr.newUsers });
+  const labels = $derived({ posts: ui.inbox.post, moments: ui.inbox.moment, comments: tr.comments, likes: tr.likes, users: tr.newUsers });
   const tasks = $derived([
     { link: "pending", label: ui.inbox.pending, icon: "material-symbols:fact-check-outline-rounded" },
     { link: "unanswered", label: ui.inbox.unanswered, icon: "material-symbols:forum-outline-rounded" },
@@ -48,13 +49,13 @@
     { key: "totalPoints", label: tr.points, link: "users" },
     { key: "checkinToday", label: tr.checkin, link: "users" },
   ] as const);
-  const kinds = ["posts","moments","comments","users"] as const;
+  const kinds = ["posts","moments","comments","likes","users"] as const;
   const days = $derived.by(() => {
     if (!details) return [];
     const last = details.last;
     const formatter = new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "numeric", day: "numeric" });
     const calendar = Array.from({length:range}, (_,i) => ({
-      label: formatter.format((last - range + i + 1) * 86400000), posts: 0, moments: 0, comments: 0, users: 0,
+      label: formatter.format((last - range + i + 1) * 86400000), posts: 0, moments: 0, comments: 0, likes: 0, users: 0,
     }));
     for (const item of details.activity) {
       const day = calendar[item.day - last + range - 1];
@@ -91,7 +92,7 @@
       stats = res.data;
       details = res.overview;
       if (details?.inbox) onpending(details.inbox.pending);
-      if (details?.inbox?.searchPending) void indexOlderPosts(id, details.inbox.searchPending);
+      if (manager && details?.inbox?.searchPending) void indexOlderPosts(id, details.inbox.searchPending);
     } else error = res.error || ui.inbox.failed;
   }
   onMount(() => { void refresh(); return () => { sequence++; }; });
@@ -109,14 +110,14 @@
   {/if}
   <section class="totals" aria-label={ui.overview}>
     {#each totals as item}
-      <button type="button" class="m3-state-layer" onclick={() => navigate(item.link)}>
+      <button disabled={!manager && item.link === "users"} type="button" class="m3-state-layer" onclick={() => navigate(item.link)}>
         <small>{item.label}</small><strong>{stats ? number.format(stats[item.key] || 0) : "–"}</strong>
       </button>
     {/each}
   </section>
   {#if details}
     <section class="tasks" aria-label={tr.tasks}>
-      {#each tasks as task}
+      {#each tasks.filter(task => manager || task.link !== "friends") as task}
         <button type="button" class="m3-state-layer" onclick={() => navigate(task.link)}>
           <Icon icon={task.icon} width="22" /><span>{task.label}</span>
           <b class:accent={details.inbox[task.link] > 0}>{details.inbox[task.link]}</b>
@@ -156,27 +157,29 @@
         <div class="row"><small>{days[0]?.label}</small><small>{days.at(-1)?.label}</small></div>
         <p class="caption">{tr.hint}</p>
       </section>
-      <section class="panel">
-        <h2>{tr.resume}</h2>
-        <p class="caption">{tr.privateDraft}</p>
-        <div class="copies">
-          {#each details.drafts as draft (draft.slot)}
-            {@const moment = draft.slot.startsWith("moment-")}
-            <button type="button" class="copy m3-state-layer" onclick={() => resume(draft.slot)}>
-              <Icon icon={moment ? "material-symbols:chat-bubble-outline-rounded" : "material-symbols:article-outline-rounded"} width="21"/>
-              <span><b>{draft.title || (moment ? ui.composer.newMoment : ui.composer.post)}</b>
-                <small>{moment ? ui.inbox.moment : ui.inbox.post} · {new Date(draft.updatedAt * 1000).toLocaleString(locale,{dateStyle:"short",timeStyle:"short"})}</small>
-              </span>
-              <Icon icon="material-symbols:chevron-right-rounded" width="20"/>
-            </button>
-          {:else}
-            <div class="none">
-              <Icon icon="material-symbols:edit-note-rounded" width="36"/>
-              <p>{tr.empty}</p>
-            </div>
-          {/each}
-        </div>
-      </section>
+      {#if editor}
+        <section class="panel">
+          <h2>{tr.resume}</h2>
+          <p class="caption">{tr.privateDraft}</p>
+          <div class="copies">
+            {#each details.drafts as draft (draft.slot)}
+              {@const moment = draft.slot.startsWith("moment-")}
+              <button type="button" class="copy m3-state-layer" onclick={() => resume(draft.slot)}>
+                <Icon icon={moment ? "material-symbols:chat-bubble-outline-rounded" : "material-symbols:article-outline-rounded"} width="21"/>
+                <span><b>{draft.title || (moment ? ui.composer.newMoment : ui.composer.post)}</b>
+                  <small>{moment ? ui.inbox.moment : ui.inbox.post} · {new Date(draft.updatedAt * 1000).toLocaleString(locale,{dateStyle:"short",timeStyle:"short"})}</small>
+                </span>
+                <Icon icon="material-symbols:chevron-right-rounded" width="20"/>
+              </button>
+            {:else}
+              <div class="none">
+                <Icon icon="material-symbols:edit-note-rounded" width="36"/>
+                <p>{tr.empty}</p>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
     </div>
   {/if}
 </div>
@@ -195,7 +198,11 @@
   .totals button { padding: .45rem .7rem; }
   strong, .copy b, .copy small { display: block; }
   strong { font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; color: var(--primary); }
-  .tasks, .choices { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .totals button:disabled { pointer-events: none; }
+  .tasks:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .panels:has(> :only-child) { grid-template-columns: 1fr; }
+  .tasks { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .choices { grid-template-columns: repeat(5,minmax(0,1fr)); }
   .tasks button { padding: 1rem; color: var(--on-surface-variant); font-weight: 600; background: var(--surface-container); }
   .tasks b { display: inline-flex; align-items: center; justify-content: center; padding-inline: .45rem; min-width: 1.6rem; min-height: 1.6rem; margin-left: auto; border-radius: 1rem; }
   .accent { background: var(--primary-container); color: var(--on-primary-container); }
@@ -229,6 +236,9 @@
     .panel { padding: 1rem; }
   }
   @container (max-width: 430px) {
+    .choices { grid-template-columns: repeat(6,minmax(0,1fr)); gap: .4rem; }
+    .choices button { grid-column: span 2; }
+    .choices button:nth-last-child(-n+2) { grid-column: span 3; }
     .totals { gap: .1rem; }
     .totals button { padding: .4rem; }
     strong { font-size: 1.25rem; }

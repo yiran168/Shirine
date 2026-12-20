@@ -270,8 +270,10 @@ export const adminApi = {
   },
   updateUserPoints: (id: number, body: { exactPoints?: number; delta?: number }) =>
     request(`/admin/users/${id}/points`, { method: "PUT", body: JSON.stringify(body) }),
-  updateUserRole: (id: number, role: "superadmin" | "admin" | "user") =>
-    request(`/admin/users/${id}/role`, { method: "PUT", body: JSON.stringify({ role }) }),
+  updateUserRole: (id: number, level: "user" | import("../../../shared/workspace-access").WorkspaceAccess, previous: string) =>
+    request(`/admin/users/${id}/role`, { method: "PUT", body: JSON.stringify({
+      role: level === "user" ? "user" : "admin", workspaceAccess: level === "user" ? undefined : level, previous,
+    }) }),
   updateUserStatus: (id: number, status: "active" | "banned") =>
     request(`/admin/users/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
   deleteUser: (id: number) =>

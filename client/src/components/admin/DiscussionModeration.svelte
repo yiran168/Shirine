@@ -3,6 +3,8 @@
   import Icon from "@components/atoms/display/Icon.svelte";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { getAdminText } from "@i18n/adminI18n";
+  import { getDiscussionText } from "@i18n/discussion";
+  import { commentLink } from "../../../../shared/discussion";
   import { request } from "@/services/api";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
   import WritingAssistant from "./WritingAssistant.svelte";
@@ -18,16 +20,19 @@
     id: number; name: string; title: string; target: string; createdAt: number;
     slug: string | null; userId: number | null; role: string; mutedUntil: number | null;
     content: string; images: string[]; replyTo: string | null; parentText: string | null;
-    deleted: boolean; pinned: boolean; pending: boolean; handled: boolean;
+    deleted: boolean; parentDeleted: boolean; pinned: boolean; pending: boolean; handled: boolean;
     answered: boolean; likes: number; policy: Policy;
   }
 
-  let { lang, initial = "published", drafts = $bindable({}), sending = $bindable(false), onpending }: {
+  let { lang, manager, editor, sourceFilter = $bindable(), initial = "published", drafts = $bindable({}), sending = $bindable(false), onpending }: {
     lang: string; initial?: View; drafts?: Record<number,string>; sending?: boolean;
+    manager: boolean; editor: boolean;
+    sourceFilter?: { target: string; title: string };
     onpending: (total: number) => void;
   } = $props();
+  const labels = $derived(getDiscussionText(lang));
   const tr = $derived(getAdminText(lang).inbox);
-  const mainViews = ["published", "unanswered", "pending", "pinned", "muted"] as const;
+  const mainViews = $derived((["published", "unanswered", "pending", "pinned", "muted"] as const).filter(view => manager || view !== "muted"));
   const extraViews = ["all", "answered", "handled", "deleted"] as const;
   const base = "/discussions/moderation";
   let stats = $state<Stats>();
@@ -67,12 +72,12 @@
   const date = (stamp: number) => new Date(stamp * 1000).toLocaleString(lang.replace("_", "-"), {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
   });
-  function original(row: Row) {
-    const [type, id] = row.target.split(":");
-    const url = type === "moment" ? "/moments/" : type === "album" ? `/albums/id/${id}/` :
-      `/posts/${(row.slug || "").split("/").map(encodeURIComponent).join("/")}/`;
-    return url + (row.pending || row.deleted ? (type === "moment" ? `#discussion-${row.target}` : "") :
-      `#discussion-${row.target}-comment-${row.id}`);
+  async function narrow(row?: Row) {
+    if (busy) return;
+    sourceFilter = row ? { target: row.target, title: row.title || row.target } : undefined;
+    query = search = "";
+    kind = "all";
+    await load(1);
   }
 
   async function load(next = page, keep = false, result = "") {
@@ -82,6 +87,7 @@
     notice = result;
     chosen = [];
     const queryString = new URLSearchParams({ view, kind, q: search, page: String(next) });
+    if (sourceFilter) queryString.set("target", sourceFilter.target);
     const [counts, response] = await Promise.all([
       request(base + "/summary"),
       view === "muted" ? request<Muted[]>(base + "/mutes?page=" + next) : request<Row[]>(base + "?" + queryString),
@@ -109,6 +115,7 @@
   async function filter(to: View, group = kind) {
     if (busy) return;
     search = query.trim();
+    if (kind !== group || to === "muted") sourceFilter = undefined;
     kind = group;
     view = to;
     await load(1);
@@ -167,14 +174,16 @@
 <section class="inbox" aria-busy={busy}>
   <header>
     <div><h2>{tr.title}</h2><p>{tr.description}</p></div>
-    <div class="review">
-      <label>{tr.mode}
-        <select value={stats?.mode} disabled={busy || !stats} onchange={e => review(e.currentTarget)}>
-          <option value="direct">{tr.direct}</option><option value="guests">{tr.guests}</option><option value="all">{tr.allReview}</option>
-        </select>
-      </label>
-      <p>{tr.modeHelp}</p>
-    </div>
+    {#if manager}
+      <div class="review">
+        <label>{tr.mode}
+          <select value={stats?.mode} disabled={busy || !stats} onchange={e => review(e.currentTarget)}>
+            <option value="direct">{tr.direct}</option><option value="guests">{tr.guests}</option><option value="all">{tr.allReview}</option>
+          </select>
+        </label>
+        <p>{tr.modeHelp}</p>
+      </div>
+    {/if}
   </header>
 
   <div class="filters">
@@ -212,7 +221,13 @@
             oninput={e => { if (search && !e.currentTarget.value) { query = ""; void filter(view); } }} disabled={busy}/>
           <button type="submit" class="m3-state-layer" aria-label={tr.search} disabled={busy}><Icon icon="material-symbols:search-rounded" width="20"/></button>
         </form>
-        {#if eligible.length}
+        {#if sourceFilter}
+          <button class="source-filter m3-state-layer" type="button" aria-label={labels.clearThread} title={labels.clearThread}
+            disabled={busy} onclick={() => narrow()}>
+            <span>{labels.source} · {sourceFilter.title}</span><Icon icon="material-symbols:close-rounded" width="17"/>
+          </button>
+        {/if}
+        {#if manager && eligible.length}
           <div class="bulk">
             <label><input type="checkbox" checked={chosen.length === eligible.length} indeterminate={chosen.length > 0 && chosen.length < eligible.length}
               disabled={busy} onchange={e => chosen = e.currentTarget.checked ? [...eligible] : []}/>
@@ -233,7 +248,7 @@
         <div class="feed" bind:this={feed}>
           {#each rows as row ((row.pending ? "q" : "c") + row.id)}
             <div class="row" class:active={current === row.id}>
-              {#if !row.deleted}
+              {#if manager && !row.deleted}
                 <label><input type="checkbox" aria-label={tr.choose + " #" + row.id} value={row.id} bind:group={chosen} disabled={busy}/></label>
               {/if}
               <button class="row-action m3-state-layer" disabled={busy} type="button" onclick={() => select(row)} aria-pressed={row.id === current}>
@@ -245,6 +260,7 @@
                 </span>
                 <span class="excerpt">{row.content || (row.images.length ? tr.images : "—")}</span>
                 <span class="line meta"><span>{source(row)} · {row.title || row.target}</span>
+                  {#if row.likes}<small>♡ {row.likes}</small>{/if}
                   {#if row.answered}<em>{tr.answered}</em>{:else if row.handled}<em>{tr.handled}</em>{:else if needsReply(row)}<em>{tr.unanswered}</em>{/if}
                 </span>
               </button>
@@ -267,10 +283,17 @@
               {#if staff(row)}<em>{tr.staff}</em>{/if}
               <small>#{row.id}</small><time>{date(row.createdAt)}</time>
             </div>
-            <a class="source" href={original(row)} target="_blank" rel="noopener noreferrer" title={tr.original}>
+            <a class="source" href={commentLink(row)} target="_blank" rel="noopener noreferrer" title={tr.original}>
               {source(row)} · {row.title || row.target} <Icon icon="material-symbols:open-in-new-rounded" width="15"/>
             </a>
-            {#if row.replyTo}<blockquote>{tr.replyTo} @{row.replyTo} {row.parentText || ""}</blockquote>{/if}
+            {#if !sourceFilter}
+              <button type="button" class="narrow m3-state-layer" disabled={busy} onclick={() => narrow(row)}>{labels.sameThread}</button>
+            {/if}
+            {#if row.parentDeleted}
+              <blockquote>{labels.deleted}</blockquote>
+            {:else if row.replyTo}
+              <blockquote>{tr.replyTo} @{row.replyTo} {row.parentText || ""}</blockquote>
+            {/if}
             {#if !row.deleted}
               <p class="body">{row.content}</p>
               {#if row.images.length}
@@ -287,23 +310,25 @@
                 </details>
               {/if}
               <div class="actions">
-                {#if row.pending}
+                {#if manager && row.pending}
                   <button type="button" class="primary m3-state-layer" disabled={busy} onclick={() => batch("approve",[row.id])}>{tr.approve}</button>
                   <button type="button" class="danger m3-state-layer" disabled={busy} onclick={() => batch("reject",[row.id])}>{tr.reject}</button>
-                {:else}
+                {:else if !row.pending}
                   <small>{row.likes} {tr.like}</small>
-                  <button type="button" class="m3-state-layer" disabled={busy} onclick={() => act(base + "/" + row.id, { pinned: !row.pinned })}>
-                    {row.pinned ? tr.unpin : tr.pin}
-                  </button>
-                  {#if needsReply(row) || row.handled}
-                    <button type="button" class="m3-state-layer" disabled={busy}
-                      onclick={() => batch(row.handled ? "reopen" : "handled",[row.id])}>{row.handled ? tr.reopen : tr.resolve}</button>
+                  {#if manager}
+                    <button type="button" class="m3-state-layer" disabled={busy} onclick={() => act(base + "/" + row.id, { pinned: !row.pinned })}>
+                      {row.pinned ? tr.unpin : tr.pin}
+                    </button>
+                    {#if needsReply(row) || row.handled}
+                      <button type="button" class="m3-state-layer" disabled={busy}
+                        onclick={() => batch(row.handled ? "reopen" : "handled",[row.id])}>{row.handled ? tr.reopen : tr.resolve}</button>
+                    {/if}
+                    <button type="button" class="danger m3-state-layer" disabled={busy} onclick={() => batch("remove",[row.id])}>{tr.remove}</button>
                   {/if}
-                  <button type="button" class="danger m3-state-layer" disabled={busy} onclick={() => batch("remove",[row.id])}>{tr.remove}</button>
                 {/if}
               </div>
 
-              {#if !row.pending && row.policy !== "off"}
+              {#if editor && !row.pending && row.policy !== "off"}
                 <div class="reply">
                   <textarea aria-label={tr.reply} placeholder={tr.reply} maxlength="2000" rows="4"
                     disabled={busy} value={drafts[row.id] || ""} oninput={e => drafts[row.id] = e.currentTarget.value}
@@ -329,7 +354,7 @@
                     }} onclose={() => assistant = false}/>
                 {/if}
               {/if}
-              {#if row.userId && row.role === "user"}
+              {#if manager && row.userId && row.role === "user"}
                 <div class="actions mute">
                   {#if row.mutedUntil}
                     <small>{tr.until} {date(row.mutedUntil)}</small>
@@ -343,11 +368,13 @@
                 </div>
               {/if}
             {/if}
-            <details>
-              <summary>{tr.permissions} · {tr[row.policy]}</summary>
-              <DiscussionPolicy {lang} target={row.target} initialPolicy={row.policy}
-                onsaved={policy => { for (const r of rows) if (r.target === row.target) r.policy = policy; }}/>
-            </details>
+            {#if editor}
+              <details>
+                <summary>{tr.permissions} · {tr[row.policy]}</summary>
+                <DiscussionPolicy {lang} target={row.target} initialPolicy={row.policy}
+                  onsaved={policy => { for (const r of rows) if (r.target === row.target) r.policy = policy; }}/>
+              </details>
+            {/if}
           </article>
         {/key}
       {/if}
@@ -412,6 +439,10 @@
   .author { margin: .35rem 0; flex-wrap: wrap; }
   .author strong { font-size: 1.12rem; }
   .source, summary { color: var(--primary); padding-block: .65rem; cursor: pointer; }
+  .source-filter { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .4rem; }
+  .source-filter span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta small { flex-shrink: 0; color: var(--on-surface-variant); }
+  .narrow { font-size: .8rem; color: var(--primary); margin-block: .3rem; }
   .source { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; }
   .source:hover { text-decoration: underline; }
   blockquote { border-inline-start: 3px solid var(--primary); padding: .55rem .85rem; background: var(--surface-container); border-radius: 0 12px 12px 0; }

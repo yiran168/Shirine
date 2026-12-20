@@ -1,3 +1,4 @@
+import { momentInteractions, interaction } from "../core/interaction";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, count, and, sql } from "drizzle-orm";
@@ -5,7 +6,7 @@ import { digest } from "../core/oauth-config";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
-import { requireAdmin } from "../core/middleware";
+import { requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import type { MomentDto, MomentImageDto } from "../types/dto";
 
@@ -81,14 +82,25 @@ momentsRouter.get("/", async (c) => {
     }
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
-    const allMoments = await db.query.moments.findMany({
-      where: !isAdmin ? eq(schema.moments.draft, 0) : undefined,
-      orderBy: [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)],
-    });
+    if (c.req.query("view") === "interactions") {
+      // One request for all mounted and as-yet unmounted cards on account change.
+      const summaries = await momentInteractions(c);
+      return c.json({ success: true, data: Object.fromEntries(summaries), authenticated: !!user },
+        200, { "Cache-Control": "private, no-store" });
+    }
+
+    const [allMoments, summaries] = await Promise.all([
+      db.query.moments.findMany({
+        where: !isAdmin ? eq(schema.moments.draft, 0) : undefined,
+        orderBy: [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)],
+      }),
+      momentInteractions(c),
+    ]);
 
     const formatted: MomentDto[] = await Promise.all(allMoments.map(async (m) => {
       return {
         id: m.id,
+        interaction: summaries.get("moment:" + m.id) ?? interaction(null, !!user),
         editToken: isAdmin ? await momentToken(m) : undefined,
         content: m.content,
         location: m.location || "",
@@ -109,7 +121,7 @@ momentsRouter.get("/", async (c) => {
 });
 
 // Admin: Create moment (accepts photos or images #25, #26, #51)
-momentsRouter.post("/", requireAdmin, async (c) => {
+momentsRouter.post("/", requireEditor, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
@@ -164,7 +176,7 @@ momentsRouter.post("/", requireAdmin, async (c) => {
 });
 
 // Admin: Update moment
-momentsRouter.put("/:id", requireAdmin, async (c) => {
+momentsRouter.put("/:id", requireEditor, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));

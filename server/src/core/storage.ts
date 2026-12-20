@@ -121,10 +121,11 @@ export function parseS3List(xml: string) {
   const encoded = tag(xml, "EncodingType") === "url";
   const objects = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => {
     const key = encoded ? decodeURIComponent(tag(m[1], "Key")) : tag(m[1], "Key");
+    const modified = Date.parse(tag(m[1], "LastModified"));
     return {
       key,
       size: Number(tag(m[1], "Size")) || 0,
-      uploaded: new Date(tag(m[1], "LastModified")),
+      uploaded: Number.isFinite(modified) ? new Date(modified) : undefined,
       httpMetadata: { contentType: mediaMimeType(key) },
       customMetadata: { originalName: "" },
     };
@@ -246,7 +247,7 @@ export async function storageAdapter(env: Env, id?: string) {
       if (result.objects.length) {
         const keys = result.objects.map((o) => storageObjectKey(selected, o.key));
         const names = await env.DB.prepare(
-          `SELECT key,original_name,content_type FROM storage_media WHERE key IN (${keys.map(() => "?").join(",")})`,
+          `SELECT key,original_name,content_type,uploaded FROM storage_media WHERE key IN (${keys.map(() => "?").join(",")})`,
         )
           .bind(...keys)
           .all<any>();
@@ -256,6 +257,11 @@ export async function storageAdapter(env: Env, id?: string) {
           if (metadata) {
             object.customMetadata.originalName = metadata.original_name;
             object.httpMetadata.contentType = metadata.content_type;
+            // Some S3-compatible catalogs omit LastModified. Use the original
+            // upload record when available and keep undated files last.
+            if (!object.uploaded && Number.isFinite(Date.parse(metadata.uploaded))) {
+              object.uploaded = new Date(metadata.uploaded);
+            }
           }
         }
       }

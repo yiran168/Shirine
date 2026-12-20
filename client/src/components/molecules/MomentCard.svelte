@@ -14,7 +14,7 @@ import type { MomentItem } from "@utils/content-utils";
 import { formatDateToYYYYMMDDHHmm } from "@utils/date-utils";
 import { reveal } from "@utils/motion";
 import { enhancePreview } from "@utils/formula-runtime";
-import { tick } from "svelte";
+import { tick, type Snippet } from "svelte";
 import { showSnackbar } from "@utils/snackbar";
 
 function enhanceContent(node: HTMLElement, _html: string) {
@@ -38,11 +38,13 @@ let {
 	/** stagger 入场延迟 ms（由列表传入：第 i 项 i × step） */
 	delay = 0,
 	class: className = "",
+	interactions,
 }: {
 	moment: MomentItem;
 	author: MomentAuthor;
 	delay?: number;
 	class?: string;
+	interactions?: Snippet<[Snippet]>;
 } = $props();
 
 const publishedAt = $derived(new Date(moment.published));
@@ -117,6 +119,14 @@ async function shareMoment() {
 		<MomentGallery images={moment.images} />
 	{/if}
 
+	{#snippet shareButton()}
+		<button type="button" class="moment-card__share m3-state-layer"
+			title={i18n(I18nKey.sharePageLink)} aria-label={i18n(I18nKey.sharePageLink)}
+			onclick={shareMoment}>
+			<Icon icon="material-symbols:share-outline-rounded" width="18" />
+		</button>
+	{/snippet}
+	{#if moment.location || moment.tags.length || !interactions}
 		<footer class="moment-card__footer">
 			{#if moment.location}
 				<span class="moment-card__location">
@@ -131,12 +141,10 @@ async function shareMoment() {
 					{/each}
 				</div>
 			{/if}
-			<button type="button" class="moment-card__share m3-state-layer"
-				title={i18n(I18nKey.sharePageLink)} aria-label={i18n(I18nKey.sharePageLink)}
-				onclick={shareMoment}>
-				<Icon icon="material-symbols:share-outline-rounded" width="18" />
-			</button>
+			{#if !interactions}{@render shareButton()}{/if}
 		</footer>
+	{/if}
+	{@render interactions?.(shareButton)}
 </article>
 
 <style lang="stylus">

@@ -4,6 +4,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 ---
 
+下表中的「管理员」指管理权限和站长。只读和编辑账号能使用的接口另行标明。详见[权限说明](./permissions)。
+
 ## 统一响应格式
 
 ```json
@@ -41,8 +43,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/posts/slug/:slug` | `GET` | 智能权限 | 优先匹配别名，包括纯数字别名。没有匹配时再尝试编号 |
 | `/api/posts/:id/unlock` | `POST` | 登录用户 | 使用账户积分永久解锁指定文章 |
 | `/api/posts/:id/password/verify` | `POST` | 公开 | 验证博文密码，其他访问要求仍生效 |
-| `/api/posts` | `POST` | 管理员 | 发布新博文 |
-| `/api/posts/:id` | `PUT` | 管理员 | 更新博文内容与权限设定 |
+| `/api/posts` | `POST` | 编辑及以上 | 发布新博文 |
+| `/api/posts/:id` | `PUT` | 编辑及以上 | 更新博文内容与权限设定 |
 | `/api/posts/:id` | `DELETE` | 管理员 | 删除指定博文 |
 
 详情、解锁和密码验证均可用 `?by=id` 限定为数据库编号。读者按别名打开博文时使用 `/api/posts/slug/:slug`，拿到编号后可用 `POST /api/posts/1/unlock?by=id` 解锁。若原文已被删除，此请求会失败，积分不会花到同名文章上。
@@ -57,8 +59,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/albums/:id` | `GET` | 智能权限 | 获取相册详情及照片列表 |
 | `/api/albums/:id/unlock` | `POST` | 登录用户 | 使用账户积分永久解锁相册 |
 | `/api/albums/:id/password/verify` | `POST` | 公开 | 验证相册密码，其他访问要求仍生效 |
-| `/api/albums` | `POST` | 管理员 | 新建相册 |
-| `/api/albums/:id` | `PUT` | 管理员 | 更新相册信息 |
+| `/api/albums` | `POST` | 编辑及以上 | 新建相册 |
+| `/api/albums/:id` | `PUT` | 编辑及以上 | 更新相册信息 |
 | `/api/albums/:id` | `DELETE` | 管理员 | 删除指定相册 |
 
 相册详情、积分解锁和密码验证默认优先匹配分享别名。已知数据库编号时，使用 `GET /api/albums/1?by=id`、`POST /api/albums/1/unlock?by=id` 或 `POST /api/albums/1/password/verify?by=id`，避免选中别名恰好为 `1` 的其他相册。更新和删除必须使用编号。
@@ -74,7 +76,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
 | `/api/moments` | `GET` | 公开 | 获取动态日记列表 |
-| `/api/moments` | `POST` | 管理员 | 发布新动态日记（支持心情、位置与图片） |
+| `/api/moments` | `POST` | 编辑及以上 | 发布新动态日记（支持心情、位置与图片） |
+| `/api/moments/:id` | `PUT` | 编辑及以上 | 更新动态内容 |
 | `/api/moments/:id` | `DELETE` | 管理员 | 删除动态日记 |
 
 ---
@@ -94,16 +97,18 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
-| `/api/admin/stats` | `GET` | 管理员 | 获取全站概览统计数据 |
+| `/api/admin/stats` | `GET` | 只读及以上 | 获取全站概览统计数据 |
 | `/api/admin/users` | `GET` | 管理员 | 分页获取所有注册用户列表 |
 | `/api/admin/users/:id/points` | `PUT` | 管理员 | 调整指定用户的积分余额（支持正负增减） |
-| `/api/admin/users/:id/role` | `PUT` | 超级管理员 | 变更用户角色 (`superadmin`/`admin`/`user`) |
+| `/api/admin/users/:id/role` | `PUT` | 管理员 | 指定 `role` 为 `admin` 并传 `workspaceAccess`（`read`、`edit`、`manage`），或传 `role: "user"` 撤销后台权限。仅站长可变更管理权限 |
 | `/api/admin/users/:id/status` | `PUT` | 管理员 | 封禁或解封用户 |
 | `/api/config/site` | `GET` | 公开 | 获取全站视觉与基础配置 |
 | `/api/config/site` | `PUT` | 管理员 | 更新全站视觉配置 |
 | `/api/config/system` | `GET` | 公开 | 获取公开系统配置 (Turnstile 开关等) |
 | `/api/config/system/admin` | `GET` | 管理员 | 读取系统设置与签到规则，已设置的密钥会被遮蔽 |
 | `/api/config/system` | `PUT` | 管理员 | 保存签到规则、Turnstile 密钥及看板娘配置 |
+
+账号接口返回的 `workspaceAccess` 对普通用户为 `null`。更新时可带上 `previous`（原权限或 `user`），原值变化时返回 `409`。更改成功后目标账号须重新登录。
 
 管理员可以向 `PUT /api/config/site` 提交 `{"cursorEffect":{"enabled":true,"style":"stars","intensity":40}}`。样式可选 `white`、`theme`、`stars`、`ripple` 或 `fireflies`，强度为 1 到 100 的整数。无效配置返回 `400 INVALID_CURSOR_EFFECT`。`GET /api/config/site` 返回前台默认值，读者和管理员的个人偏好仅保存在浏览器。
 
@@ -117,11 +122,11 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
-| `/api/storage` | `GET` | 管理员 | 读取可用的存储桶和默认上传位置，响应不含密钥 |
+| `/api/storage` | `GET` | 只读及以上 | 读取可用的存储桶和默认上传位置，响应不含密钥 |
 | `/api/storage` | `PUT` | 管理员 | 保存 `channel` 配置或 `defaultId` |
 | `/api/storage/:id/test` | `POST` | 管理员 | 测试当前存储桶的列举权限 |
-| `/api/upload` | `POST` | 管理员 | 以 multipart 表单上传图片或音频，字段为 `file` 和可选的 `storage` 桶标识 |
-| `/api/upload` | `GET` | 管理员 | 用 `storage` 指定存储桶，使用 `cursor` 读取下一页 |
+| `/api/upload` | `POST` | 编辑及以上 | 以 multipart 表单上传图片或音频，字段为 `file` 和可选的 `storage` 桶标识 |
+| `/api/upload` | `GET` | 只读及以上 | 用 `storage` 指定存储桶，使用 `cursor` 读取下一页 |
 | `/api/upload/references?key=…` | `GET` | 管理员 | 传入完整对象键，返回引用总数 `report.count`、前 25 条 `report.examples` 和当前引用版本 `report.revision` |
 | `/api/upload/:key` | `DELETE` | 管理员 | 对完整对象键使用 `encodeURIComponent`。如果有引用，需要在管理员确认后传入 `?confirmedReferences=当前版本`。未确认或引用记录发生变化会返回 `409 MEDIA_IN_USE` 及更新后的清单 |
 | `/api/blob/:key` | `GET` | 按引用内容授权 | 读取媒体，支持单段 Range 请求，访客需要有效短期签名 |
@@ -134,25 +139,32 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | :--- | :--- | :--- | :--- |
 | `/api/discussions/:key` | `GET` | 具备内容访问权限 | 每页 20 条。传入 `focus` 评论编号可定位到该评论所在页，返回的 `page` 是实际页码。若本站当前评论区中找不到该编号，则使用请求的 `page`，默认第 1 页 |
 | `/api/discussions/:key` | `POST` | 按评论设置 | 提交 `content`、`images`，回复时带上 `parentId`，访客填写 `name` |
+| `/api/discussions/:key?view=summary` | `GET` | 具备内容访问权限 | 只取原文信息和 `interaction`，包含评论数、原文获赞数及当前点赞状态 |
+| `/api/moments?view=interactions` | `GET` | 按动态权限 | 按 `moment:数字ID` 返回已有讨论的汇总，供登录后批量更新 |
+| `/api/discussions/:key/reaction` | `PUT` | 按评论设置 | 传入布尔值 `liked` 设置原文点赞状态，重复提交同一状态不会重复计数 |
+| `/api/discussions/:key/comments/:id` | `DELETE` | 已登录的评论作者 | 删除自己的评论，保留已有回复。只读账号不可用 |
+| `/api/discussions/activity` | `GET` | 已登录 | `view=mine` 或 `view=replies`，将返回的 `cursor` 作为 `before` 查看更早的记录 |
 | `/api/discussions/:key/likes/:id` | `PUT` | 按评论设置 | 将 `liked` 设为布尔值以点赞或取消点赞 |
-| `/api/discussions/:key/policy` | `GET`、`PUT` | 管理员 | 读取或保存当前内容的 `policy` |
-| `/api/discussions/moderation` | `GET` | 管理员 | 分页查询全站评论 |
+| `/api/discussions/:key/policy` | `GET`、`PUT` | 只读可查，编辑及以上可写 | 读取或保存当前内容的 `policy` |
+| `/api/discussions/moderation` | `GET` | 只读及以上 | 分页查询全站评论，传 `target=post:15` 可按原文精确筛选 |
 | `/api/discussions/moderation/:id` | `PUT`、`DELETE` | 管理员 | 更新 `pinned` 或删除评论 |
-| `/api/discussions/moderation/summary` | `GET` | 管理员 | 获取审核模式及待办统计 |
+| `/api/discussions/moderation/summary` | `GET` | 只读及以上 | 获取审核模式及待办统计 |
 | `/api/discussions/moderation/settings` | `PUT` | 管理员 | `mode` 可选 `direct`、`guests`、`all` |
 | `/api/discussions/moderation/batch` | `POST` | 管理员 | 提交 1 至 30 个 `ids`，`action` 支持 `approve`、`reject`、`handled`、`reopen`、`remove` |
 | `/api/discussions/moderation/mutes` | `GET` | 管理员 | 查看当前受限账号 |
 | `/api/discussions/moderation/mutes/:id` | `PUT` | 管理员 | 按用户 ID 设置 `days`，支持 1、7、30，填 0 解除 |
 
+使用 `conversation=评论编号` 可读取该条评论所在的整段对话，按时间升序分页，`total` 是对话内条数，`interaction.comments` 仍为整篇内容的有效评论数。支持 `focus` 跨页定位。
+
 前台评论列表支持 `sort=latest`、`oldest`、`popular`，同一排序下可带 `focus`。提交成功返回 `201` 和评论 ID，进入审核队列返回 `202` 和 `pending: true`。后台列表支持 `kind`、`view`、`q` 和 `page`。待审核 ID 只用于通过和拒绝。
 
 ## 九、写作与概览
 
-以下接口需要管理员登录。使用说明见[文章与动态写作](./writing)。
+概览允许只读账号访问。搜索索引维护需要管理权限，其他写作接口需要编辑或管理权限。使用说明见[文章与动态写作](./writing)。
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| `GET /api/admin/stats?activity=1` | 获取统计、待办、个人暂存稿入口和 30 天活动 |
+| `GET /api/admin/stats?activity=1` | 获取统计、待办、个人暂存稿入口和 30 天活动，`kind=likes` 表示正文获赞 |
 | `GET /api/admin/editor/draft/:slot` | 本人的暂存稿。文章位置为 `new` 或文章 ID，动态位置为 `moment-new` 或 `moment-数字ID` |
 | `PUT /api/admin/editor/draft/:slot` | 提交 `document` 和 `version`。新建时版本传空字符串，后续传上次返回的版本 |
 | `DELETE /api/admin/editor/draft/:slot?version=…` | 删除指定版本的个人暂存稿 |

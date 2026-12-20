@@ -45,6 +45,11 @@
     menuOpen = false;
   }
 
+  function openProfile() {
+    dismissForDialog();
+    authStore.openUserDrawer();
+  }
+
   function handleLogin() {
     dismissForDialog();
     authStore.openAuthModal("login");
@@ -160,10 +165,13 @@
       <!-- STATE 2: NORMAL LOGGED-IN USER -->
       {#if isNormalUser}
         <!-- User summary header -->
-        <div class="px-3.5 py-2 rounded-xl bg-[var(--surface-container)]/40 mb-1">
-          <div class="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{authStore.user?.nickname || authStore.user?.username}</div>
-          <div class="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">{authStore.user?.points ?? 0} {pointUnit(currentLang, authStore.user?.points ?? 0)}</div>
-        </div>
+        <button type="button" role="menuitem" onclick={openProfile} title={t.profile}
+          class="m3-state-layer relative text-left block w-full px-3.5 pr-8 py-2 rounded-xl bg-[var(--surface-container)]/40 mb-1">
+          <span class="block text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{authStore.user?.nickname || authStore.user?.username}</span>
+          <span class="block text-[11px] text-purple-600 dark:text-purple-400 font-semibold">{authStore.user?.points ?? 0} {pointUnit(currentLang, authStore.user?.points ?? 0)}</span>
+          <span class="absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true">›</span>
+          <span class="sr-only">{t.profile}</span>
+        </button>
 
         <!-- ① Daily checkin -->
         <button
@@ -220,10 +228,13 @@
       <!-- STATE 3: ADMIN LOGGED-IN -->
       {#if isAdmin}
         <!-- Admin summary header -->
-        <div class="px-3.5 py-2 rounded-xl bg-[var(--surface-container)]/40 mb-1">
-          <div class="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{authStore.user?.nickname || authStore.user?.username}</div>
-          <div class="text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">{authStore.user?.role === "superadmin" ? t.superadmin : t.admin}</div>
-        </div>
+        <button type="button" role="menuitem" onclick={openProfile} title={t.profile}
+          class="m3-state-layer relative text-left block w-full px-3.5 pr-8 py-2 rounded-xl bg-[var(--surface-container)]/40 mb-1">
+          <span class="block text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{authStore.user?.nickname || authStore.user?.username}</span>
+          <span class="block text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">{authStore.user?.role === "superadmin" ? t.superadmin : t.admin}</span>
+          <span class="absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true">›</span>
+          <span class="sr-only">{t.profile}</span>
+        </button>
 
         <!-- ① Admin panel -->
         <a

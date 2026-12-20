@@ -1,5 +1,6 @@
 ---
 import Snackbar from "@components/atoms/overlay/Snackbar.svelte";
+import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getPublicSystemConfig } from "@utils/system-config";
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
@@ -123,6 +124,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 	<head>
 		<meta charset="UTF-8" />
 		<AssetRecovery lang={uiLang} />
+		<Live2DConnection config={publicSystemConfig} mode="guest" />
 		<script is:inline data-gallery-hydration set:html={galleryHydration}></script>
 		<style is:inline>@layer properties, theme, base, components, utilities;</style>
 
@@ -165,7 +167,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		)}
 				{favicons.map(favicon => (
 			<link rel="icon"
-				href={favicon.src.startsWith('/') ? url(favicon.src) : favicon.src}
+				href={favicon.src === "/logo/icon.webp" ? ownerImage("loading").src : favicon.src.startsWith('/') ? url(favicon.src) : favicon.src}
 				sizes={favicon.sizes}
 				media={favicon.theme && `(prefers-color-scheme: ${favicon.theme})`}
 			/>

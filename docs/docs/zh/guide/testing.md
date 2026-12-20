@@ -52,7 +52,16 @@ bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/naviga
 bun test test/tier2-boundaries/toolbar-intent.test.ts test/tier2-boundaries/settings-patch.test.ts
 bun test test/tier2-boundaries/panel-motion.test.ts test/tier2-boundaries/cursor-effects.test.ts
 bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/mascot-preload.test.ts
+bun test test/tier2-boundaries/audio-embed.test.ts test/tier2-boundaries/storage-channels.test.ts
+bun test test/tier2-boundaries/workspace-access.test.ts test/tier2-boundaries/protected-history.test.ts
+bun test test/tier2-boundaries/discussion-activity.test.ts
 ```
+
+用本地测试数据检查三条跨页面流程。
+
+- 给协作者分配只读权限，确认可以查阅草稿，但无法发布、上传、点赞或修改配置。改为编辑后，用旧会话尝试保存，确认需要重新登录。重新登录后检查发布功能，确认该账号仍无法修改后台权限。
+- 在博文、动态和独立页中分别插入一段媒体库音频和一段站内预设。切换编辑模式后核对顺序与名称，发布后检查拖动播放进度、与站点音乐互斥播放，以及退出登录后的受限音频访问。
+- 在慢网下点赞后立即展开评论，让较早的评论列表在点赞成功后返回。爱心和获赞数应保持最新状态。再给一条评论点赞，确认正文获赞数不变。用跨两页的回复检查「查看对话」、返回原楼层和个人中心的原文链接。
 
 在桌面和手机写作页连续输入长文，检查正文内没有第二条滚动条。跳到重名标题，依次切换源码、对照、预览和可视化，核对阅读位置。检查长标题回车、文末斜杠命令、草稿对比、刷新后发布与后退。横屏打开语法手册的两套目录，滚到底部并点击最后一项。
 

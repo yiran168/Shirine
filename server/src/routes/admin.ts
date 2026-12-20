@@ -3,7 +3,8 @@ import { eq, desc, sql, or } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
-import { requireAdmin } from "../core/middleware";
+import { canManage, validWorkspaceAccess, workspaceAccess } from "../../../shared/workspace-access";
+import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { editorRouter } from "./editor";
 import { pendingPublicText } from "../core/post-search";
 import { inboxStats } from "../core/inbox";
@@ -13,8 +14,13 @@ import type { AdminStatsDto, UserDto } from "../types/dto";
 
 export const adminRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
-// All admin routes require admin or superadmin role
-adminRouter.use("*", requireAdmin);
+// Every route requires a workspace account. Sensitive operations remain
+// restricted to management, including the legacy /admin/config aliases.
+adminRouter.use("*", requireReader);
+adminRouter.use("/config/*", requireAdmin);
+adminRouter.use("/editor/*", requireEditor);
+adminRouter.use("/ai/*", requireEditor);
+adminRouter.use("/users/*", requireAdmin);
 
 // Mount config router for admin/config endpoints (V10-P0-04)
 adminRouter.route("/config", configRouter);
@@ -54,8 +60,10 @@ adminRouter.get("/stats", async (c) => {
           WHERE draft=0 AND created_at>=? GROUP BY day
         UNION ALL SELECT 'comments', (created_at+28800)/86400 day, count(*) FROM discussion_comments
           WHERE deleted=0 AND created_at>=? GROUP BY day
+        UNION ALL SELECT 'likes', (created_at+28800)/86400 day, count(*) FROM discussion_reactions
+          WHERE created_at>=? GROUP BY day
         UNION ALL SELECT 'users', (created_at+28800)/86400 day, count(*) FROM users
-          WHERE role='user' AND created_at>=? GROUP BY day`).bind(start, start, start, start),
+          WHERE role='user' AND created_at>=? GROUP BY day`).bind(start, start, start, start, start),
     );
     const [countResult, inbox, drafts, activity] = await db.batch(queries);
     const totals = countResult.results[0] as Record<string, number> | undefined;
@@ -114,6 +122,7 @@ adminRouter.get("/users", async (c) => {
         nickname: true,
         avatar: true,
         role: true,
+        workspaceAccess: true,
         points: true,
         status: true,
         lastCheckinDate: true,
@@ -130,7 +139,7 @@ adminRouter.get("/users", async (c) => {
 
     return c.json({
       success: true,
-      data: usersList,
+      data: usersList.map(user => ({ ...user, workspaceAccess: workspaceAccess(user) })),
       pagination: {
         page: p,
         pageSize: limit,
@@ -208,6 +217,13 @@ const handleAdjustUserPoints = async (c: any) => {
 adminRouter.put("/users/:id/points", handleAdjustUserPoints);
 adminRouter.post("/users/:id/points", handleAdjustUserPoints);
 
+// Recheck the authorization snapshot in the write, in case another
+// manager changed this account after the role hierarchy check.
+function sameAccount(account: typeof schema.users.$inferSelect) {
+  return sql`${schema.users.id}=${account.id} AND ${schema.users.sessionVersion}=${account.sessionVersion}
+    AND ${schema.users.role}=${account.role} AND ${schema.users.workspaceAccess}=${account.workspaceAccess}`;
+}
+
 // Change User Role (supports superadmin, admin, user #67, #68)
 adminRouter.put("/users/:id/role", async (c) => {
   try {
@@ -218,16 +234,20 @@ adminRouter.put("/users/:id/role", async (c) => {
       return c.json({ success: false, error: "Invalid user ID" }, 400);
     }
 
-    const body = await c.req.json();
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ success: false, error: "Invalid request body" }, 400);
+    }
     const { role } = body;
 
     if (id === currentUser.id) {
       return c.json({ success: false, error: "Cannot change your own role" }, 400);
     }
 
-    // Only superadmin can promote/demote
-    if (currentUser.role !== "superadmin") {
-      return c.json({ success: false, error: "Only superadmin can change user roles" }, 403);
+    const owner = currentUser.role === "superadmin";
+    const level = body.workspaceAccess;
+    if (!owner && (role === "superadmin" || (role === "admin" && level !== "read" && level !== "edit"))) {
+      return c.json({ success: false, error: "Only superadmin can change user roles to management" }, 403);
     }
 
     const targetUser = await db.query.users.findFirst({
@@ -241,15 +261,24 @@ adminRouter.put("/users/:id/role", async (c) => {
       return c.json({ success: false, error: "Invalid role. Must be 'superadmin', 'admin', or 'user'" }, 400);
     }
 
-    await db
-      .update(schema.users)
-      .set({
-        role,
-        sessionVersion: sql`${schema.users.sessionVersion} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(schema.users.id, id));
-
+    if (targetUser.role === "superadmin" || (!owner && canManage(targetUser))) {
+      return c.json({ success: false, error: "Cannot change management account" }, 403);
+    }
+    if (level !== undefined && (role !== "admin" || !validWorkspaceAccess(level))) {
+      return c.json({ success: false, error: "Invalid workspace access" }, 400);
+    }
+    // A stale user list must never elevate another manager or undo a newer decision.
+    const previous = targetUser.role === "admin" ? workspaceAccess(targetUser) : targetUser.role;
+    if (body.previous !== undefined && body.previous !== previous) {
+      return c.json({ success: false, error: "Account access changed. Reload the user list." }, 409);
+    }
+    const access = role === "admin" ? level ?? (targetUser.role === "admin" ? previous : "manage") : "manage";
+    if (!validWorkspaceAccess(access)) return c.json({ success: false, error: "Invalid workspace access" }, 400);
+    const [updated] = await db.update(schema.users).set({
+      role, workspaceAccess: access, sessionVersion: sql`${schema.users.sessionVersion} + 1`, updatedAt: new Date(),
+    }).where(sameAccount(targetUser))
+      .returning({ id: schema.users.id });
+    if (!updated) return c.json({ success: false, error: "User changed. Please refresh." }, 409);
     return c.json({ success: true, message: `User role changed to ${role}` });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to change role" }, 500);
@@ -266,7 +295,10 @@ adminRouter.put("/users/:id/status", async (c) => {
       return c.json({ success: false, error: "Invalid user ID" }, 400);
     }
 
-    const body = await c.req.json();
+    const body = await c.req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ success: false, error: "Invalid request body" }, 400);
+    }
     const { status } = body;
 
     if (id === currentUser.id) {
@@ -292,14 +324,15 @@ adminRouter.put("/users/:id/status", async (c) => {
       return c.json({ success: false, error: "Invalid status. Must be 'active' or 'banned'" }, 400);
     }
 
-    await db
+    const [updated] = await db
       .update(schema.users)
       .set({
         status,
         sessionVersion: sql`${schema.users.sessionVersion} + 1`,
         updatedAt: new Date(),
       })
-      .where(eq(schema.users.id, id));
+      .where(sameAccount(targetUser)).returning({ id: schema.users.id });
+    if (!updated) return c.json({ success: false, error: "User changed. Please refresh." }, 409);
 
     return c.json({ success: true, message: `User account status changed to ${status}` });
   } catch (err: any) {
@@ -308,7 +341,7 @@ adminRouter.put("/users/:id/status", async (c) => {
 });
 
 // Seed or Reset Preset Demo Data
-adminRouter.post("/seed", async (c) => {
+adminRouter.post("/seed", requireAdmin, async (c) => {
   try {
     const currentUser = c.get("user")!;
     if (currentUser.role !== "superadmin") {
@@ -355,7 +388,8 @@ adminRouter.delete("/users/:id", async (c) => {
       return c.json({ success: false, error: "Only superadmin can delete admin accounts" }, 403);
     }
 
-    await db.delete(schema.users).where(eq(schema.users.id, id));
+    const [removed] = await db.delete(schema.users).where(sameAccount(targetUser)).returning({ id: schema.users.id });
+    if (!removed) return c.json({ success: false, error: "User changed. Please refresh." }, 409);
     return c.json({ success: true, message: `用户 ${targetUser.username} 已成功删除` });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete user" }, 500);

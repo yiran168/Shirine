@@ -137,13 +137,25 @@
       prepareSample(files);
     }
   }
-  // Start the sample while the renderer downloads. Report failures only
-  // when it consumes the descriptor, after the parent can receive errors.
+  // Consume the parent page's pinned manifest at most once. A manual retry,
+  // a model change or a custom manifest always gets an independent request.
+  function takeSample(url) {
+    if (!knownSample || url !== sample) return;
+    try {
+      const script = parent.document.querySelector("script[data-model-connection]");
+      const early = script?.shirineSample;
+      if (early?.url !== url) return;
+      delete script.shirineSample;
+      return early.text;
+    } catch { /* Standalone frame or unavailable parent. */ }
+  }
+  // Report failures only when the renderer consumes the descriptor, after
+  // the parent can receive errors.
   async function readDescriptor(url) {
     try {
-      const response = await request(url);
-      if (!response.ok) return null;
-      const text = await response.text();
+      const early = takeSample(url);
+      const text = early ? await early : await request(url).then(response => response.ok ? response.text() : null);
+      if (typeof text !== "string") return null;
       if (manifest !== url) return null;
       checkReferences(JSON.parse(text));
       return text;

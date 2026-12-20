@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
+import { audioMarkdown, parseAudioLine } from "../../client/src/utils/audio-embed";
+import { editorMediaPath } from "../../client/src/utils/media-library";
 import {
   parseS3List,
   validateStorageEndpoint,
@@ -73,6 +75,69 @@ test("seeking protected S3 audio is authorized first and streams just the reques
   expect(invalid.status).toBe(416);
   expect(invalid.headers.get("content-range")).toBe("bytes */9");
   expect(await invalid.text()).toBe("");
+});
+
+test("an editor can publish S3 audio in a moment without exposing the bucket or granting write access to readers", async () => {
+  const owner = await env.createSuperadmin();
+  const editor = await env.createUser("audioEditor");
+  const reader = await env.createUser("audioReader");
+  const grant = env.d1.sqlite.query("UPDATE users SET role='admin', workspace_access=? WHERE id=?");
+  grant.run("edit", editor.id);
+  grant.run("read", reader.id);
+  await env.requestJson("/api/storage", write({ channel, defaultId: "r2" }, owner.cookie));
+  const file = Bun.file(new URL("../../client/public/assets/audio/Baka.wav", import.meta.url));
+  const upload = async (cookie: string) => {
+    const body = new FormData();
+    body.set("file", new File([await file.arrayBuffer()], "海边.wav", { type: "audio/wav" }));
+    body.set("storage", channel.id);
+    return env.requestJson("/api/upload", { method: "POST", headers: { Cookie: cookie }, body });
+  };
+  const requests: string[] = [];
+  let key = "";
+  let contents: ArrayBuffer | undefined;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const req = input as Request;
+    requests.push(req.method);
+    const url = new URL(req.url);
+    expect(url.host).toBe("s3.storage.example");
+    expect(req.headers.get("Cookie")).toBeNull();
+    expect(req.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
+    if (req.method === "PUT") {
+      key = url.pathname.slice(("/" + channel.bucket + "/").length);
+      contents = await req.arrayBuffer();
+      return new Response();
+    }
+    if (url.searchParams.has("list-type")) {
+      return new Response(`<ListBucketResult><Contents><Key>${key}</Key><Size>${file.size}</Size></Contents></ListBucketResult>`);
+    }
+    expect(url.pathname).toBe("/" + channel.bucket + "/" + key);
+    expect(req.headers.get("Range")).toBe("bytes=8-11");
+    return new Response(contents!.slice(8, 12), {
+      status: 206, headers: { "Content-Range": "bytes 8-11/" + file.size, "Content-Type": "audio/wav" },
+    });
+  }) as typeof fetch;
+  expect((await upload(reader.cookie)).status).toBe(403);
+  expect(requests).toHaveLength(0);
+  const { data, status } = await upload(editor.cookie);
+  expect(status).toBe(200);
+  const stable = editorMediaPath(data.url);
+  expect(stable).toStartWith("/api/blob/_storage/photos/audio/");
+  const catalog = await env.requestJson("/api/upload?storage=photos", { headers: { Cookie: reader.cookie } });
+  expect(catalog.status).toBe(200);
+  expect(catalog.data.objects[0]).toMatchObject({ originalName: "海边.wav", uploaded: data.uploaded });
+  expect(editorMediaPath(catalog.data.objects[0].url)).toBe(stable);
+  expect(JSON.stringify(catalog.data)).not.toContain(channel.endpoint);
+  expect((await env.request(data.url)).status).toBe(403);
+  const content = audioMarkdown({ src: stable, title: "海边" });
+  expect((await env.requestJson("/api/moments", write({ content }, editor.cookie, "POST"))).status).toBe(200);
+  const feed = (await env.requestJson("/api/moments")).data.data;
+  expect(JSON.stringify(feed)).not.toContain(channel.endpoint);
+  const src = parseAudioLine(feed[0].content)?.src;
+  expect(src).toStartWith(stable + "?expires=");
+  const response = await env.request(src!, { headers: { Range: "bytes=8-11" } });
+  expect(response.status).toBe(206);
+  expect(await response.text()).toBe("WAVE");
+  expect(requests).toEqual(["PUT", "GET", "GET"]);
 });
 
 test("R2 stays readable when S3 credentials are unavailable and preserves native range responses", async () => {

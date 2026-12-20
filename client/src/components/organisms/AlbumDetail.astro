@@ -100,8 +100,10 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 					client:load
 				/>
 			)}
+			{dbId && !isLocked && resolvedAlbum.interaction?.policy !== "off" && (
+				<Discussion client:load target={`album:${dbId}`} title={resolvedAlbum.title} initial={resolvedAlbum.interaction} />
+			)}
 		</div>
-		{dbId && !isLocked && <Discussion client:load target={`album:${dbId}`} />}
 	</section>
 </MainGridLayout>
 

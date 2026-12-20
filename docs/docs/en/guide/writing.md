@@ -24,6 +24,18 @@ Open **Syntax Manual → Post editor** and select an example from the outline. O
 - Specify a language on a fenced code block for syntax highlighting. Use a `mermaid` fence for diagrams. Write inline math with `$…$` or use separate `$$` lines for a display equation. The video tool accepts Bilibili and YouTube URLs or video IDs.
 - Choose the bound private R2 bucket or a configured S3-compatible destination before uploading. Paste or drop images or search the media library. If the body changes during an upload, insert the saved file from the library to choose the right position.
 
+### Insert playable audio
+
+1. To use your own audio, upload it to the selected destination in the media library. MP3, WAV, FLAC, OGG, AAC and M4A files up to 50 MiB each are accepted. Playback depends on the browser's codec support.
+2. Place the cursor in the body of a post, moment or page. Open **Choose from library → Audio**. Search and preview tracks in **Storage** or **Built-in media**. Select up to eight clips in order.
+3. Choose **Insert selected audio** and check the preview. Covers and image galleries still accept images only. Playing an embedded clip pauses site music.
+
+In source mode put each player on its own line. The bracketed label is shown to readers. The library stores a stable site path so that the draft can outlive a temporary signature.
+
+```markdown
+:audio-reader[Listen]{src="/assets/audio/Baka.wav"}
+```
+
 ## Manage post tags
 
 Go to **Posts → Manage tags**. A new tag is available in this dashboard session. Save a post with the tag to keep it. Renaming or removing a tag updates each affected post in turn, preserving its body. If another window changed a post’s tags, the update stops and shows how many posts were saved. Review the refreshed list before updating the remaining posts.

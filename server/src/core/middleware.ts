@@ -1,3 +1,4 @@
+import { canEdit, canManage, workspaceAccess, type WorkspaceAccess } from "../../../shared/workspace-access";
 import type { Context, Next } from "hono";
 import { eq } from "drizzle-orm";
 import type { Env, Variables } from "../types";
@@ -41,6 +42,7 @@ export async function authMiddleware(
             id: true,
             username: true,
             role: true,
+            workspaceAccess: true,
             status: true,
             sessionVersion: true,
           },
@@ -66,7 +68,8 @@ export async function authMiddleware(
           c.set("user", {
             id: dbUser.id,
             username: dbUser.username,
-            role: dbUser.role as "superadmin" | "admin" | "user",
+            role: dbUser.role,
+            workspaceAccess: workspaceAccess(dbUser) ?? undefined,
             sessionVersion: dbUser.sessionVersion,
             jti: payload.jti,
           });
@@ -136,26 +139,23 @@ export async function requireAuth(
   await next();
 }
 
-export async function requireAdmin(
-  c: Context<{ Bindings: Env; Variables: Variables }>,
-  next: Next
-) {
-  if (c.get("authBackendError")) {
-    return c.json(
-      {
-        success: false,
-        error: "Authentication service temporarily unavailable",
-        code: "AUTH_BACKEND_UNAVAILABLE",
-      },
-      503
-    );
-  }
-  const user = c.get("user");
-  if (!user) {
-    return c.json({ success: false, error: "Unauthorized: Please log in" }, 401);
-  }
-  if (user.role !== "superadmin" && user.role !== "admin") {
-    return c.json({ success: false, error: "Forbidden: Admin access required" }, 403);
-  }
-  await next();
+function requireWorkspace(level: WorkspaceAccess) {
+  return async function authorize(
+    c: Context<{ Bindings: Env; Variables: Variables }>, next: Next,
+  ) {
+    if (c.get("authBackendError")) {
+      return c.json({ success: false, error: "Authentication service temporarily unavailable", code: "AUTH_BACKEND_UNAVAILABLE" }, 503);
+    }
+    const user = c.get("user");
+    if (!user) return c.json({ success: false, error: "Unauthorized: Please log in" }, 401);
+    const allowed = level === "manage" ? canManage(user) : level === "edit" ? canEdit(user) : workspaceAccess(user);
+    if (!allowed) {
+      return c.json({ success: false, error: "Forbidden: Admin access required", code: "WORKSPACE_FORBIDDEN" }, 403);
+    }
+    await next();
+  };
 }
+
+export const requireAdmin = requireWorkspace("manage");
+export const requireEditor = requireWorkspace("edit");
+export const requireReader = requireWorkspace("read");

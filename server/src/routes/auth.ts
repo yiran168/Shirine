@@ -1,3 +1,4 @@
+import { workspaceAccess } from "../../../shared/workspace-access";
 import { Hono, type Context } from "hono";
 import { eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
@@ -489,6 +490,7 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
         nickname: user.nickname,
         avatar: user.avatar,
         role: user.role,
+        workspaceAccess: workspaceAccess(user),
         points: user.points,
         checkinStreak: user.checkinStreak,
         lastCheckinDate: user.lastCheckinDate,
@@ -525,6 +527,7 @@ authRouter.get("/me", requireAuth, async (c) => {
       nickname: user.nickname,
       avatar: user.avatar,
       role: user.role,
+      workspaceAccess: workspaceAccess(user),
       points: user.points,
       status: user.status,
       checkinStreak: user.checkinStreak,

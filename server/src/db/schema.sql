@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   points INTEGER NOT NULL DEFAULT 0 CHECK(points >= 0),
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'banned')),
   session_version INTEGER NOT NULL DEFAULT 1,
+  workspace_access TEXT NOT NULL DEFAULT 'manage' CHECK(workspace_access IN ('read', 'edit', 'manage')),
   last_checkin_date TEXT,
   checkin_streak INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
@@ -294,6 +295,14 @@ CREATE TABLE IF NOT EXISTS discussion_likes (
     comment_id INTEGER NOT NULL REFERENCES discussion_comments(id) ON DELETE CASCADE,
     actor TEXT NOT NULL, PRIMARY KEY(comment_id,actor)
   );
+
+CREATE TABLE IF NOT EXISTS discussion_reactions (
+    thread_key TEXT NOT NULL REFERENCES discussion_threads(key) ON DELETE CASCADE,
+    actor TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(thread_key,actor)
+  );
+CREATE INDEX IF NOT EXISTS discussion_reaction_date_idx ON discussion_reactions(created_at);
+CREATE INDEX IF NOT EXISTS discussion_visible_idx ON discussion_comments(thread_key,deleted);
+CREATE INDEX IF NOT EXISTS discussion_user_idx ON discussion_comments(user_id,deleted,id);
 
 CREATE TABLE IF NOT EXISTS storage_media (
   key TEXT PRIMARY KEY, original_name TEXT NOT NULL DEFAULT '',

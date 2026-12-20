@@ -1,20 +1,21 @@
 import { Hono, type Context } from "hono";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
-import { requireAdmin } from "../core/middleware";
+import { requireAdmin, requireAuth, requireEditor, requireReader } from "../core/middleware";
 import { resolvePostAccess, extractPostGrant } from "./posts";
 import { albumAccess } from "./albums";
 import { verifyTurnstile } from "../core/turnstile";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
 import { commentInsert, inboxStats, moderateBatch, removeComments, replied, unanswered } from "../core/inbox";
-import { digest } from "../core/oauth-config";
+import { publicExcerpt } from "../../../shared/content-excerpt";
+import { actor, interaction, interactionFields, lookupInteraction } from "../core/interaction";
 
 type App = { Bindings: Env; Variables: Variables };
 type Ctx = Context<App>;
 type Policy = "public" | "login_required" | "off";
-type Target = { kind: "post" | "moment" | "album"; id: number; key: string; policy: Policy };
+type Target = { kind: "post" | "moment" | "album"; id: number; key: string; policy: Policy; title: string; slug?: string | null };
 type CommentRow = { images: string; pinned: number; deleted: number; liked: number; parentDeleted: number | null };
 
 export const discussionsRouter = new Hono<App>();
@@ -38,8 +39,7 @@ async function parseBody(c: Ctx): Promise<Record<string, unknown> | null> {
   }
 }
 
-async function target(c: Ctx): Promise<Target | null> {
-  const key = c.req.param("key") ?? "";
+async function target(c: Ctx, key = c.req.param("key") ?? ""): Promise<Target | null> {
   const match = /^(post|moment|album):([1-9]\d{0,9})$/.exec(key);
   if (!match) return null;
   const kind = match[1] as Target["kind"];
@@ -47,34 +47,38 @@ async function target(c: Ctx): Promise<Target | null> {
   const db = getDb(c.env.DB);
   const user = c.get("user");
   let fallback: Policy = "public";
+  let title = "";
+  let slug: string | null | undefined;
 
   if (kind === "post") {
-    const post = await db.query.posts.findFirst({ where: eq(schema.posts.id, id) });
+    const post = await db.query.posts.findFirst({ where: eq(schema.posts.id, id), columns: {
+      id: true, title: true, slug: true, uid: true, permissionType: true, draft: true, encrypted: true,
+      password: true, passwordVersion: true, commentEnabled: true,
+    } });
     if (!post) return null;
     const access = await resolvePostAccess(post, user, extractPostGrant(c, id), db, c.env.JWT_SECRET);
     if (!access.allGatesSatisfied) return null;
+    title = post.title;
+    slug = post.slug;
     fallback = post.commentEnabled ? "public" : "off";
   } else if (kind === "album") {
     const album = await db.query.albums.findFirst({ where: eq(schema.albums.id, id) });
     if (!album || (album.draft && !isAdmin(c)) || !(await albumAccess(c, album)).isUnlocked) return null;
+    title = album.title;
+    slug = album.slug;
   } else {
     const moment = await db.query.moments.findFirst({
       where: eq(schema.moments.id, id),
       columns: { draft: true },
+      extras: { excerpt: sql<string>`substr(${schema.moments.content},1,96)`.as("excerpt") },
     });
     if (!moment || (moment.draft && !isAdmin(c))) return null;
+    title = publicExcerpt(moment.excerpt);
   }
 
   const row = await c.env.DB.prepare("SELECT policy FROM discussion_threads WHERE key=?")
     .bind(key).first<{ policy: Policy }>();
-  return { kind, id, key, policy: row?.policy ?? fallback };
-}
-
-async function actor(c: Ctx) {
-  const user = c.get("user");
-  if (user) return `user:${user.id}`;
-  const address = c.req.header("CF-Connecting-IP") || "local";
-  return `guest:${await digest(`${c.env.JWT_SECRET}:comment-like:${address}`)}`;
+  return { kind, id, key, title, slug, policy: fallback === "off" ? "off" : row?.policy ?? fallback };
 }
 
 const commentFields = `c.id, c.thread_key AS target, c.parent_id AS parentId, c.content, c.images,
@@ -90,10 +94,21 @@ const commentJoins = `FROM discussion_comments c LEFT JOIN users u ON u.id=c.use
   LEFT JOIN discussion_comments p ON p.id=c.parent_id AND p.thread_key=c.thread_key
   LEFT JOIN users pu ON pu.id=p.user_id`;
 
+function commentImages(stored: string): string[] {
+  try {
+    const values: unknown = JSON.parse(stored || "[]");
+    return Array.isArray(values)
+      ? values.slice(0, 3).map(imageUrl).filter((src): src is string => !!src)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function serialize(row: CommentRow) {
   return {
     ...row,
-    images: JSON.parse(row.images || "[]"),
+    images: commentImages(row.images),
     pinned: !!row.pinned,
     parentDeleted: !!row.parentDeleted,
     deleted: !!row.deleted,
@@ -111,7 +126,39 @@ discussionsRouter.use("*", async (c, next) => {
   await next();
 });
 
-discussionsRouter.get("/moderation/summary", requireAdmin, async c => {
+// Filter by the viewer's actual parent comment, not by a nickname or reply text.
+// Only one page of candidates is read at a time, with access rechecked once per
+// distinct source (a purchase or password grant may have expired since posting).
+discussionsRouter.get("/activity", requireAuth, async c => {
+  const user = c.get("user")!;
+  const mode = c.req.query("view") || "mine";
+  const before = c.req.query("before");
+  if (!["mine", "replies"].includes(mode) || (before && !positiveId(before))) return fail(c, "筛选条件无效");
+  const limit = 10;
+  const replies = mode === "replies";
+  const clause = replies ? "p.user_id=? AND p.deleted=0 AND (c.user_id IS NULL OR c.user_id!=?)" : "c.user_id=?";
+  const args = replies ? [user.id, user.id] : [user.id];
+  if (before) args.push(Number(before));
+  const rows = await c.env.DB.prepare(`SELECT c.id,c.thread_key AS target,c.created_at AS createdAt,
+    substr(c.content,1,180) AS content, COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name,
+    CASE WHEN p.deleted=0 THEN COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
+    (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) AS likes
+    ${commentJoins}
+    JOIN discussion_threads t ON t.key=c.thread_key
+    WHERE ${clause} AND c.deleted=0 AND t.policy!='off' ${before ? "AND c.id<?" : ""}
+    ORDER BY c.id DESC LIMIT ?`).bind(...args, limit + 1).all<{ id: number; target: string }>();
+  const candidates = rows.results.slice(0, limit);
+  const keys = [...new Set(candidates.map(row => row.target))];
+  const sources = new Map(await Promise.all(keys.map(async key => [key, await target(c, key)] as const)));
+  const data = candidates.flatMap(row => {
+    const source = sources.get(row.target);
+    return !source || source.policy === "off" ? [] : [{ ...row, title: source.title, slug: source.slug }];
+  });
+  const cursor = rows.results.length > limit ? candidates.at(-1)?.id : null;
+  return c.json({ success: true, data, cursor });
+});
+
+discussionsRouter.get("/moderation/summary", requireReader, async c => {
   const summary = await c.env.DB.prepare(inboxStats).first();
   return c.json({ success: true, summary });
 });
@@ -159,16 +206,19 @@ discussionsRouter.get("/moderation/mutes", requireAdmin, async c => {
   return c.json({ success: true, page, data: rows.results.slice(0, ADMIN_PAGE_SIZE), hasMore: rows.results.length>ADMIN_PAGE_SIZE });
 });
 
-discussionsRouter.get("/moderation", requireAdmin, async c => {
+discussionsRouter.get("/moderation", requireReader, async c => {
   const page = getPage(c);
   const view = c.req.query("view") || "all";
   const kind = c.req.query("kind") || "all";
   const search = c.req.query("q")?.trim() || "";
+  const thread = c.req.query("target") || "";
+  if (thread && !/^(?:post|moment|album):[1-9]\d{0,9}$/.test(thread)) return fail(c, "内容编号无效");
   if (!["all","unanswered","handled","answered","pending","published","pinned","deleted"].includes(view) ||
     !["all","post","moment","album"].includes(kind) || search.length > 100) return fail(c, "筛选条件无效");
   const queue = view === "pending";
   const where: string[] = [];
   const params: string[] = [];
+  if (thread) { where.push("c.thread_key=?"); params.push(thread); }
   if (view === "unanswered") where.push(unanswered);
   if (view === "handled") where.push("c.deleted=0 AND h.comment_id IS NOT NULL");
   if (view === "answered") where.push("c.deleted=0 AND " + replied);
@@ -178,7 +228,7 @@ discussionsRouter.get("/moderation", requireAdmin, async c => {
   if (kind !== "all") { where.push("c.thread_key LIKE ?"); params.push(kind + ":%"); }
   if (search) {
     where.push(`instr(lower(c.content || char(10) || coalesce(u.nickname,'') || char(10) || coalesce(u.username,c.guest_name)
-      || char(10) || coalesce(post.title,album.title,substr(moment.content,1,64),'') || char(10) || c.thread_key),lower(?))>0`);
+      || char(10) || coalesce(post.title,album.title,substr(moment.content,1,96),'') || char(10) || c.thread_key),lower(?))>0`);
     params.push(search);
   }
   const queueFields = `c.id,c.thread_key AS target,c.parent_id AS parentId,c.content,c.images,c.created_at AS createdAt,
@@ -192,7 +242,7 @@ discussionsRouter.get("/moderation", requireAdmin, async c => {
   if (!queue) params.unshift(await actor(c));
   const result = await c.env.DB.prepare(`SELECT ${fields}, t.policy,c.user_id AS userId,
     CASE WHEN p.deleted=0 THEN substr(p.content,1,160) ELSE NULL END AS parentText,
-    COALESCE(post.title,album.title,substr(moment.content,1,64)) AS title,post.slug AS slug,
+    COALESCE(post.title,album.title,substr(moment.content,1,96)) AS title,post.slug AS slug,
     CASE WHEN u.role='user' AND m.until_at>unixepoch() THEN m.until_at END AS mutedUntil
     ${joins}
     JOIN discussion_threads t ON t.key=c.thread_key
@@ -202,11 +252,12 @@ discussionsRouter.get("/moderation", requireAdmin, async c => {
     LEFT JOIN discussion_mutes m ON m.user_id=c.user_id
     ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY c.id DESC LIMIT ? OFFSET ?`)
-    .bind(...params, ADMIN_PAGE_SIZE + 1, (page - 1) * ADMIN_PAGE_SIZE).all<CommentRow & {handled:number; answered:number}>();
+    .bind(...params, ADMIN_PAGE_SIZE + 1, (page - 1) * ADMIN_PAGE_SIZE).all<CommentRow & {handled:number; answered:number; target:string; title:string | null}>();
   return c.json({
     success: true, page,
     data: result.results.slice(0, ADMIN_PAGE_SIZE).map(row => ({
       ...serialize(row), handled: !!row.handled, answered: !!row.answered, pending: queue,
+      title: row.target.startsWith("moment:") ? publicExcerpt(row.title ?? "") : row.title,
     })),
     hasMore: result.results.length > ADMIN_PAGE_SIZE,
   });
@@ -230,48 +281,91 @@ discussionsRouter.delete("/moderation/:id", requireAdmin, async c => {
   return removed.meta.changes ? c.json({ success: true }) : fail(c, "评论不存在", 404);
 });
 
+// A conversation is loaded only on demand. Follow the selected comment to
+// its root and include its descendants, even across pages. UNION terminates
+// cycles in imported data. Every traversal remains in the authorized source.
+const conversationQuery = `WITH RECURSIVE
+  ancestors(id, parent_id) AS (
+    SELECT id,parent_id FROM discussion_comments WHERE thread_key=? AND id=?
+    UNION
+    SELECT c.id,c.parent_id FROM discussion_comments c JOIN ancestors a ON c.id=a.parent_id
+      WHERE c.thread_key=?
+  ),
+  conversation(id) AS (
+    SELECT id FROM ancestors WHERE parent_id IS NULL
+    UNION
+    SELECT c.id FROM discussion_comments c JOIN conversation p ON p.id=c.parent_id
+      WHERE c.thread_key=?
+  )`;
+
 discussionsRouter.get("/:key", async c => {
   const t = await target(c);
   if (!t) return fail(c, "内容不存在或尚未获得访问权限", 403);
   const page = getPage(c);
-  const base = { success: true, policy: t.policy, page, authenticated: !!c.get("user") };
+  const user = c.get("user");
+  const base = { success: true, policy: t.policy, page, authenticated: !!user, title: t.title, slug: t.slug };
+  if (c.req.query("view") === "summary") {
+    const row = t.policy === "off" ? null : await lookupInteraction(c, t.key, await actor(c));
+    return c.json({ ...base, interaction: interaction(row, !!user, t.policy) },
+      200, { "Cache-Control": "private, no-store" });
+  }
   if (t.policy === "off" && !isAdmin(c)) return c.json({ ...base, data: [], total: 0 });
 
   // Only a jump to a particular comment needs its position. Use the same
   // ordering as the list, including the ID tie-breaker for simultaneous posts.
   const focus = positiveId(c.req.query("focus"));
+  const selected = c.req.query("conversation");
+  const conversation = positiveId(selected);
+  if (selected !== undefined && !conversation) return fail(c, "对话编号无效");
+  const prefix = conversation ? conversationQuery : "";
+  const scope = "c.thread_key=?" + (conversation ? " AND c.id IN (SELECT id FROM conversation)" : "");
+  const params = conversation ? [t.key, conversation, t.key, t.key] : [];
   const sort = c.req.query("sort");
   const popular = sort === "popular";
   const oldest = sort === "oldest";
-  const precedence = popular
+  const precedence = conversation ? "(c.created_at,c.id) < (f.created_at,f.id)" : popular
     ? "(c.pinned,(SELECT count(*) FROM discussion_likes WHERE comment_id=c.id),c.created_at,c.id) > (f.pinned,(SELECT count(*) FROM discussion_likes WHERE comment_id=f.id),f.created_at,f.id)"
     : oldest ? "(c.pinned,-c.created_at,-c.id) > (f.pinned,-f.created_at,-f.id)"
     : "(c.pinned,c.created_at,c.id) > (f.pinned,f.created_at,f.id)";
-  const order = popular ? "likes DESC,c.created_at DESC,c.id DESC" :
-    oldest ? "c.created_at ASC,c.id ASC" : "c.created_at DESC,c.id DESC";
+  const order = conversation ? "c.created_at ASC,c.id ASC" :
+    "c.pinned DESC," + (popular ? "likes DESC,c.created_at DESC,c.id DESC" :
+      oldest ? "c.created_at ASC,c.id ASC" : "c.created_at DESC,c.id DESC");
   const summary = focus
-    ? c.env.DB.prepare(`SELECT count(*) AS n,
+    ? c.env.DB.prepare(`${prefix} SELECT count(*) AS n,
         sum(CASE WHEN f.id IS NULL THEN NULL ELSE ${precedence} END) AS ahead
         FROM discussion_comments c
         LEFT JOIN discussion_comments f ON f.thread_key=c.thread_key AND f.id=?
-        WHERE c.thread_key=?`).bind(focus, t.key)
-    : c.env.DB.prepare("SELECT count(*) AS n FROM discussion_comments WHERE thread_key=?").bind(t.key);
-  const count = await summary.first<{ n: number; ahead?: number | null }>();
+        WHERE ${scope}`).bind(...params, focus, t.key)
+    : c.env.DB.prepare(`${prefix} SELECT count(*) AS n FROM discussion_comments c WHERE ${scope}`)
+      .bind(...params, t.key);
+  const who = await actor(c);
+  const [count, row] = await Promise.all([
+    summary.first<{ n: number; ahead?: number | null }>(),
+    lookupInteraction(c, t.key, who),
+  ]);
+  const summaryState = interaction(row, !!user, t.policy);
   const total = count?.n ?? 0;
-  if (!total) return c.json({ ...base, data: [], total });
+  if (conversation && !total) return fail(c, "找不到这段对话", 404, "DISCUSSION_CHANGED");
+  if (!total) return c.json({ ...base, interaction: summaryState, data: [], total });
   if (count?.ahead != null) base.page = Math.floor(count.ahead / PAGE_SIZE) + 1;
-  const result = await c.env.DB.prepare(`SELECT ${commentFields} ${commentJoins} WHERE c.thread_key=?
-    ORDER BY c.pinned DESC,${order} LIMIT ? OFFSET ?`)
-    .bind(await actor(c), t.key, PAGE_SIZE, (base.page - 1) * PAGE_SIZE).all<CommentRow>();
-  return c.json({ ...base, data: result.results.map(serialize), total });
+  base.page = Math.min(base.page, Math.ceil(total / PAGE_SIZE));
+  const result = await c.env.DB.prepare(`${prefix} SELECT ${commentFields}, c.user_id=? AS mine,
+    EXISTS(SELECT 1 FROM discussion_comments r WHERE r.parent_id=c.id AND r.thread_key=c.thread_key) AS hasReplies
+    ${commentJoins} WHERE ${scope}
+    ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .bind(...params, who, user?.id ?? null, t.key, PAGE_SIZE, (base.page - 1) * PAGE_SIZE)
+    .all<CommentRow & { mine: number; hasReplies: number }>();
+  return c.json({ ...base, interaction: summaryState, data: result.results.map(row => ({
+    ...serialize(row), mine: !!row.mine, hasReplies: !!row.hasReplies,
+  })), total });
 });
 
-discussionsRouter.get("/:key/policy", requireAdmin, async c => {
+discussionsRouter.get("/:key/policy", requireReader, async c => {
   const t = await target(c);
   return t ? c.json({ success: true, policy: t.policy }) : fail(c, "内容不存在", 404);
 });
 
-discussionsRouter.put("/:key/policy", requireAdmin, async c => {
+discussionsRouter.put("/:key/policy", requireEditor, async c => {
   const t = await target(c);
   if (!t) return fail(c, "内容不存在", 404);
   const body = await parseBody(c);
@@ -318,6 +412,7 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
   if (!t) return fail(c, "内容不存在或尚未获得访问权限", 403);
   if (t.policy === "off") return fail(c, "评论已关闭", 403, "DISCUSSION_CLOSED");
   const user = c.get("user");
+  if (user?.workspaceAccess === "read") return fail(c, "只读账号不能代表站点回复", 403, "WORKSPACE_FORBIDDEN");
   if (t.policy === "login_required" && !user) return fail(c, "请先登录后评论", 401);
   const body = await parseBody(c);
   if (!body) return fail(c, "评论格式无效");
@@ -357,10 +452,52 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
   return c.json({ success: true, id: inserted.meta.last_row_id }, 201);
 });
 
+// Content reactions are separate from likes on individual responses.
+discussionsRouter.put("/:key/reaction", authAttemptBudget(60, 60, "discussion-reaction"), async c => {
+  const t = await target(c);
+  if (!t || t.policy === "off") return fail(c, "互动不可用", 403, "DISCUSSION_CLOSED");
+  const user = c.get("user");
+  if (user?.workspaceAccess === "read") return fail(c, "只读账号不能点赞", 403, "WORKSPACE_FORBIDDEN");
+  if (!user && t.policy === "login_required") return fail(c, "请先登录", 401, "LOGIN_REQUIRED");
+  const body = await parseBody(c);
+  if (typeof body?.liked !== "boolean") return fail(c, "点赞参数无效");
+  const who = await actor(c);
+  const allowed = `SELECT 1 FROM discussion_threads WHERE key=?
+    AND (policy='public' OR (policy='login_required' AND ?=1))`;
+  const mutation = body.liked
+    ? `INSERT INTO discussion_reactions(thread_key,actor) SELECT ?,? WHERE EXISTS (${allowed}) ON CONFLICT DO NOTHING`
+    : `DELETE FROM discussion_reactions WHERE thread_key=? AND actor=? AND EXISTS (${allowed})`;
+  const db = c.env.DB;
+  const [, , state] = await db.batch<{ likes: number; liked: number; comments: number }>([
+    db.prepare(`INSERT INTO discussion_threads(key,policy,${t.kind}_id) VALUES (?,?,?) ON CONFLICT(key) DO NOTHING`)
+      .bind(t.key, t.policy, t.id),
+    db.prepare(mutation).bind(t.key, who, t.key, user ? 1 : 0),
+    db.prepare(`SELECT ${interactionFields} FROM discussion_threads t WHERE t.key=? AND EXISTS (${allowed})`)
+      .bind(who, t.key, t.key, user ? 1 : 0),
+  ]);
+  const row = state.results[0];
+  if (!row) return fail(c, "评论设置已变更，请刷新重试", 409, "DISCUSSION_CHANGED");
+  return c.json({ success: true, likes: row.likes, liked: !!row.liked, comments: row.comments });
+});
+
+// Only a verified user ID can establish ownership. Guest names and IPs cannot.
+discussionsRouter.delete("/:key/comments/:id", requireAuth, async c => {
+  const id = commentId(c);
+  const t = await target(c);
+  const user = c.get("user")!;
+  if (user.workspaceAccess === "read") return fail(c, "只读账号不能删除评论", 403, "WORKSPACE_FORBIDDEN");
+  if (!t || t.policy === "off") return fail(c, "评论不可用", 403);
+  if (!id) return fail(c, "评论编号无效");
+  const db = c.env.DB;
+  const [removed] = await db.batch(removeComments(db, [id], { userId: user.id, key: t.key }));
+  return removed.meta.changes ? c.json({ success: true }) : fail(c, "评论不存在或已删除", 404, "DISCUSSION_CHANGED");
+});
+
 discussionsRouter.put("/:key/likes/:id", authAttemptBudget(60, 60, "discussion-like"), async c => {
   const t = await target(c);
   if (!t || t.policy === "off") return fail(c, "评论不可用", 403);
   const user = c.get("user");
+  if (user?.workspaceAccess === "read") return fail(c, "只读账号不能点赞", 403, "WORKSPACE_FORBIDDEN");
   if (t.policy === "login_required" && !user) return fail(c, "请先登录", 401);
   const id = commentId(c);
   if (!id) return fail(c, "评论编号无效");

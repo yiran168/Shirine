@@ -1,13 +1,14 @@
 import { storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
+import { requireAdmin } from "../core/middleware";
 import { positiveId } from "../core/positive-id";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
 import { backfillPublicText } from "../core/post-search";
 
 // Admin-only. Drafts belong to the current editor. Historical published text is shared by admins.
 export const editorRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-editorRouter.post("/search-index", authAttemptBudget(90, 60, "editor-index"), async c => {
+editorRouter.post("/search-index", requireAdmin, authAttemptBudget(90, 60, "editor-index"), async c => {
   const remaining = await backfillPublicText(c.env.DB);
   return c.json({ success: true, remaining });
 });

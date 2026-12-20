@@ -63,6 +63,7 @@ export interface PostListDto {
 }
 
 export interface PostDetailDto extends PostListDto {
+  interaction?: import("../../../shared/discussion").Interaction;
   content: string | null; // null if locked
   lockReason?: string;
   userPoints?: number;
@@ -114,6 +115,7 @@ export interface AlbumIndexDto {
 }
 
 export interface AlbumDetailDto extends AlbumIndexDto {
+  interaction?: import("../../../shared/discussion").Interaction;
   isAuthenticated?: boolean;
   lockReason?: string;
   userPoints?: number;
@@ -129,6 +131,7 @@ export interface MomentImageDto {
 }
 
 export interface MomentDto {
+  interaction?: import("../../../shared/discussion").Interaction;
   id: number;
   content: string;
   location: string;

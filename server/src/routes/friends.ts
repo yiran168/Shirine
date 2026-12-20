@@ -4,6 +4,7 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
 import { requireAdmin } from "../core/middleware";
+import { canManage } from "../../../shared/workspace-access";
 import type { FriendDto } from "../types/dto";
 
 export const friendsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -21,12 +22,12 @@ function isValidAdminAvatar(value: string): boolean {
   return isValidHttpUrl(value) || (/^\/(?:api\/(?:upload\/)?blob\/|assets\/avatars\/)/.test(value) && !/[\\\s]/.test(value));
 }
 
-// List friends (public returns accepted only, admin returns all)
+// Pending applications are only available to staff responsible for moderation.
 friendsRouter.get("/", async (c) => {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);
-    const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
+    const isAdmin = canManage(user);
 
     const allFriends = await db.query.friends.findMany({
       where: !isAdmin ? eq(schema.friends.accepted, 1) : undefined,

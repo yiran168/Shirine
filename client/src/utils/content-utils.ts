@@ -71,6 +71,10 @@ export async function fetchApi(
 			const targetUrl = `${origin}/api${cleanPath}`;
 			const headers = new Headers(init?.headers);
 			if (request) {
+				// Match the browser proxy's anonymous reaction identity on the same
+				// service binding, without sending visitor IPs to an HTTP fallback.
+				const ip = request.headers.get("CF-Connecting-IP");
+				if (ip) headers.set("CF-Connecting-IP", ip);
 				const cookie = request.headers.get("cookie");
 				if (cookie && !headers.has("cookie")) headers.set("cookie", cookie);
 				const auth = request.headers.get("authorization");
@@ -404,6 +408,7 @@ export type MomentImage = {
 };
 
 export type MomentItem = {
+	interaction?: import("../../../shared/discussion").Interaction;
 	id: string;
 	dbId?: number;
 	/** ISO 字符串（Date 无法跨岛序列化） */
@@ -472,6 +477,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 					apiConnected = true;
 					apiMoments = json.data.map((m: any) => ({
 						dbId: Number(m.id),
+						interaction: m.interaction,
 						id: String(m.id),
 						published: new Date(m.createdAt).toISOString(),
 						html: renderDynamicMarkdown(m.content || ""),
@@ -730,7 +736,11 @@ export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
 	return defaultInfo;
 }
 
-export async function getNavigationPages(request?: Request): Promise<NavigationPage[]> {
+export function getNavigationPages(request?: Request): Promise<NavigationPage[]> {
+	return contentCache.get(request, "navigation-pages", () => fetchNavigationPages(request));
+}
+
+async function fetchNavigationPages(request?: Request): Promise<NavigationPage[]> {
 	try {
 		const response = await fetchApi("/pages?view=navigation", request);
 		if (!response?.ok) return [];

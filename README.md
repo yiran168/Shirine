@@ -24,10 +24,10 @@ Shirine is a personal blog built with Astro 7 and Svelte 5 on Cloudflare Pages, 
 
 ## What you can do
 
-- **Write and publish** posts, moments, albums and custom pages. Use visual and Markdown editing, live previews, private autosave, post history and optional AI assistance. Protect selected paragraphs, posts or albums.
-- **Moderate discussions** on each post, moment and album. Comments start collapsed and support replies, likes, emoji and HTTPS images. Review, filter, batch-process, reply to or pin messages from the dashboard.
+- **Write and publish** posts, moments, albums and custom pages. Use visual and Markdown editing, live previews, private autosave, post history and optional AI assistance. Insert images or playable audio from the media library. Protect selected paragraphs, posts or albums.
+- **Moderate discussions** on each post, moment and album. Readers can like the original and individual replies, link to comments and revisit their conversations. Review and filter messages by source, batch-process, reply or pin from the dashboard.
 - **Choose storage at upload time** in the editors, profile settings and media library. Use the bound R2 bucket or add private S3-compatible destinations. The Worker serves protected files through short-lived same-origin URLs.
-- **Configure accounts** with email, optional phone signup, Turnstile and 11 OAuth providers. The avatar menu adapts to guests, readers and administrators.
+- **Configure accounts** with email, optional phone signup, Turnstile and 11 OAuth providers. Assign read-only, editor or manager access in the dashboard. The avatar menu adapts to guests, readers and staff.
 - **Personalize the blog** with 50 anime avatars, a hue slider, three glass effects, Live2D and synchronized sidebar and floating music controls. Switch between Simplified Chinese, Traditional Chinese, English and Japanese.
 
 ## Run locally

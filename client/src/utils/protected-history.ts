@@ -1,4 +1,4 @@
-type SessionUser = { id: number; role: string };
+type SessionUser = { id: number; role: string; workspaceAccess?: string | null };
 
 /** A back/forward cache entry can include the entire old DOM, even an open
  * lightbox. Keep it hidden until the server has rechecked the session. */
@@ -43,13 +43,14 @@ export function createProtectedHistory(
     const viewer = currentUser();
     if (viewer && (viewer.role === "admin" || viewer.role === "superadmin") &&
         content.getAttribute("data-protected-content") === "admin") {
-      const { id, role } = viewer;
+      const { id, role, workspaceAccess } = viewer;
       const attempt = ++revision;
       let verified: SessionUser | null = null;
       try { verified = await verify(); } catch { /* Require a fresh document on failure. */ }
       if (attempt !== revision) return;
       const now = currentUser();
-      if (verified?.id === id && verified.role === role && now?.id === id && now.role === role && previousDisplay) {
+      if (verified?.id === id && verified.role === role && verified.workspaceAccess === workspaceAccess &&
+          now?.id === id && now.role === role && now.workspaceAccess === workspaceAccess && previousDisplay) {
         // Retain the same administrator's unsaved editor contents.
         doc.documentElement.style.setProperty("display", previousDisplay.value, previousDisplay.priority);
         previousDisplay = undefined;

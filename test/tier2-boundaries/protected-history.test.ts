@@ -3,7 +3,7 @@ import { createProtectedHistory } from "../../client/src/utils/protected-history
 
 const persisted = { persisted: true } as PageTransitionEvent;
 const initial = { persisted: false } as PageTransitionEvent;
-const admin = { id: 2, role: "admin" };
+const admin = { id: 2, role: "admin", workspaceAccess: "edit" };
 
 function fixture(content: string | null, verify = async (): Promise<typeof admin | null> => admin) {
   const state = { display: "grid", priority: "", reloads: 0, checks: 0, viewer: { ...admin } };
@@ -50,6 +50,7 @@ test("only the same verified admin can recover an unsaved cached editor", async 
   for (const check of [
     async () => null,
     async () => ({ ...admin, id: 3 }),
+    async () => ({ ...admin, workspaceAccess: "read" }),
     async () => ({ ...admin, role: "user" }),
     async () => { throw new Error("timeout"); },
   ]) {

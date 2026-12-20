@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { bodyLimit } from "hono/body-limit";
 import type { Env, Variables } from "./types";
-import { authMiddleware, requireAdmin } from "./core/middleware";
+import { canManage } from "../../shared/workspace-access";
+import { authMiddleware, requireEditor } from "./core/middleware";
 import { handleBlobStream } from "./core/blob-handler";
 import { authRouter } from "./routes/auth";
 import { oauthRouter } from "./routes/oauth";
@@ -93,7 +94,7 @@ app.use("/api/*", async (c, next) => {
     maxSize: upload ? 51 * 1024 * 1024 : c.req.path.startsWith("/api/discussions") ? 16 * 1024 : 10 * 1024 * 1024,
     onError: c => c.json({ success: false, error: "Payload Too Large" }, 413),
   });
-  if (upload) return requireAdmin(c, async () => {
+  if (upload) return requireEditor(c, async () => {
     const response = await limit(c, next);
     if (response instanceof Response) c.res = response;
   });
@@ -122,7 +123,7 @@ app.use("/api/*", async (c, next) => {
   let data: unknown = JSON.parse(body);
   if (filterMembers) data = filterPostPayload(data, Boolean(user));
   if (signMedia) {
-    data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, admin, mediaProxyOrigins(c.env, c.req.url));
+    data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, canManage(user), mediaProxyOrigins(c.env, c.req.url));
   }
   const headers = new Headers(c.res.headers);
   headers.delete("Content-Length");

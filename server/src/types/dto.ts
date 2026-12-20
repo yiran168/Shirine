@@ -29,6 +29,7 @@ export interface UserDto {
   nickname: string;
   avatar: string;
   role: UserRole;
+  workspaceAccess?: import("../../../shared/workspace-access").WorkspaceAccess | null;
   points: number;
   status: UserStatus;
   lastCheckinDate?: string | null;
@@ -67,6 +68,7 @@ export interface PostListDto {
 }
 
 export interface PostDetailDto extends PostListDto {
+  interaction?: import("../../../shared/discussion").Interaction;
   editToken?: string;
   content: string | null;
   commentEnabled: boolean;
@@ -129,6 +131,7 @@ export interface AlbumIndexDto {
 }
 
 export interface AlbumDetailDto extends AlbumIndexDto {
+  interaction?: import("../../../shared/discussion").Interaction;
   isAuthenticated?: boolean;
   lockReason?: string;
   userPoints?: number;
@@ -144,6 +147,7 @@ export interface MomentImageDto {
 }
 
 export interface MomentDto {
+  interaction?: import("../../../shared/discussion").Interaction;
   editToken?: string;
   id: number;
   content: string;

@@ -17,6 +17,12 @@ The browser uses the blog's same-origin `/api` routes. Most endpoints return JSO
 
 See [Turnstile](./turnstile), [OAuth](./oauth), [email](./email) and [phone signup](./sms) for the optional authorization steps.
 
+## Workspace access
+
+Staff responses include `workspaceAccess` with `read`, `edit` or `manage`. Members receive `null`. A manager can use `PUT /api/admin/users/:id/role` with `{"role":"admin","workspaceAccess":"edit","previous":"read"}`. Send `{"role":"user"}` to remove dashboard access. Only the owner can grant or remove management access. A stale `previous` returns `409`. Successful changes invalidate the target account's sessions.
+
+[Read-only access](./permissions) includes content, media listings, the dashboard and comment lists. Editors may also publish, upload, change discussion policies and reply. Management is required for deletion of site content, configuration, user administration and moderation actions.
+
 ## Content and media
 
 - `GET /api/posts` accepts pagination and `view=metadata`. Read a post at `/api/posts/:slugOrId`. `/api/albums` and `/api/moments` list albums and moments. Restricted content requires the appropriate [access conditions](./permissions).
@@ -42,9 +48,14 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 | --- | --- |
 | `GET /api/discussions/:key` | List 20 comments per page. Pass a comment ID as `focus` to locate its page. The response includes the actual `page`. If the comment is absent from this thread, the requested page is used, defaulting to page 1. |
 | `POST /api/discussions/:key` | Post text and optional images. Set `parentId` for a reply. Guests provide a name. |
+| `GET /api/discussions/:key?view=summary` | Read source metadata and `interaction` counts, policy and viewer state |
+| `GET /api/moments?view=interactions` | Refresh accessible threads by moment key in one request |
+| `PUT /api/discussions/:key/reaction` | Set `liked` on the original content. Repeating the same value is idempotent. |
+| `DELETE /api/discussions/:key/comments/:id` | A signed-in author can remove their own comment and keep replies. Read-only staff cannot remove comments. |
+| `GET /api/discussions/activity` | Pass `view=mine` or `view=replies`. Use the returned `cursor` as `before` for earlier entries. Access is checked again for each source. |
 | `PUT /api/discussions/:key/likes/:id` | Set the boolean `liked` state |
-| `GET` or `PUT /api/discussions/:key/policy` | Read or change the policy as an administrator |
-| `GET /api/discussions/moderation` | Browse comments as an administrator |
+| `GET` or `PUT /api/discussions/:key/policy` | Read the policy with workspace access. Changes require editor or manager access. |
+| `GET /api/discussions/moderation` | Browse comments as staff. Pass `target=post:15` to select one conversation. |
 | `PUT` or `DELETE /api/discussions/moderation/:id` | Change `pinned` or delete a message |
 | `GET /api/discussions/moderation/summary` | Read review mode and inbox counts |
 | `PUT /api/discussions/moderation/settings` | Set `mode` to `direct`, `guests` or `all` |
@@ -52,17 +63,19 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 | `GET /api/discussions/moderation/mutes` | List active account restrictions |
 | `PUT /api/discussions/moderation/mutes/:id` | Set `days` for a user ID to 1, 7 or 30, or 0 to lift a mute |
 
+Pass `conversation=<comment ID>` to read one conversation chronologically, with pagination and `focus`. The response keeps the full source count in `interaction.comments` and the conversation size in `total`.
+
 Public comments support `sort=latest`, `oldest` or `popular` with `focus`. A published submission returns `201` and an ID. A queued submission returns `202` and `pending: true`. Filter the admin list with `kind`, `view`, `q` and `page`. Use pending IDs only for approvals and rejections.
 
 [Comments and private storage](./comments-storage) covers visibility, moderation and provider setup.
 
 ## Writing and dashboard
 
-The following routes require an administrator. See [Writing posts and moments](./writing).
+Read-only accounts can view the overview. Search indexing requires management. Other writing tools require editor or manager access. See [Writing posts and moments](./writing).
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/admin/stats?activity=1` | Totals, inbox, private draft shortcuts and 30 days of activity |
+| `GET /api/admin/stats?activity=1` | Totals, inbox, private draft shortcuts and 30 days of activity including content likes (`kind=likes`) |
 | `GET /api/admin/editor/draft/:slot` | Read your working copy. Use `new` or the post ID, `moment-new` or `moment-` plus a numeric moment ID |
 | `PUT /api/admin/editor/draft/:slot` | Send `document` and `version`. Use an empty version on creation and then the last returned value |
 | `DELETE /api/admin/editor/draft/:slot?version=…` | Remove that version of your working copy |

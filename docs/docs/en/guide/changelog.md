@@ -2,6 +2,13 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-20 Media, conversations and staff access
+
+- Preview and [insert audio](./writing) in posts, moments and pages. Embedded playback pauses background music.
+- Like original content and comments separately. [View a thread](./comments-storage) or revisit your comments and incoming replies from your profile. The inbox can filter by source, and the dashboard tracks content likes.
+- Assign [read-only, editor and manager access](./permissions). Changes require the affected account to sign in again.
+- Homepage data loads in parallel. The page starts fetching preset character manifests earlier and skips hidden characters.
+
 ## 2026-12-20 Cursor effects and editor controls
 
 - Choose from five [cursor effects](./admin) in the palette, adjust their intensity or follow the site default. The dashboard has its own preference.

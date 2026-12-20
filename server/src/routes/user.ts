@@ -1,3 +1,4 @@
+import { workspaceAccess, canManage } from "../../../shared/workspace-access";
 import { Hono } from "hono";
 import { eq, desc, and } from "drizzle-orm";
 import type { Env, Variables } from "../types";
@@ -160,6 +161,7 @@ userRouter.get("/profile", requireAuth, async (c) => {
       nickname: user.nickname,
       avatar: user.avatar,
       role: user.role,
+      workspaceAccess: workspaceAccess(user),
       points: user.points,
       status: user.status,
       checkinStreak: user.checkinStreak,
@@ -203,7 +205,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
       updates.nickname = String(nickname).trim().slice(0, 50);
     }
     if (avatar !== undefined) {
-      if (current.role === "user" && !isPresetAvatar(String(avatar).trim())) {
+      if (!canManage(current) && !isPresetAvatar(String(avatar).trim())) {
         return c.json({ success: false, error: "Please choose an avatar from the preset library" }, 400);
       }
       updates.avatar = String(avatar).trim();
@@ -272,6 +274,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
         nickname: u.nickname,
         avatar: u.avatar,
         role: u.role,
+        workspaceAccess: workspaceAccess(u),
         points: u.points,
         checkinStreak: u.checkinStreak,
       },

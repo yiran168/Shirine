@@ -2,6 +2,7 @@
   import { getCurrentLang } from "@i18n/translation";
   import { getUserMenuText, pointUnit } from "@i18n/userMenu";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
+  import CommentActivity from "./CommentActivity.svelte";
   import { authStore } from "../../stores/auth";
 
   const t = getUserMenuText(getCurrentLang());
@@ -122,6 +123,8 @@
       </div>
 
       {/if}
+
+      {#key authStore.user.id}<CommentActivity />{/key}
 
       <!-- Quick Navigations -->
       <div class="space-y-2 flex-1">

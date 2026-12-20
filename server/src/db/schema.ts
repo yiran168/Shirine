@@ -22,6 +22,7 @@ export const users = sqliteTable("users", {
   points: integer("points").default(0).notNull(),
   status: text("status", { enum: ["active", "banned"] }).default("active").notNull(),
   sessionVersion: integer("session_version").default(1).notNull(),
+  workspaceAccess: text("workspace_access", { enum: ["read", "edit", "manage"] }).default("manage").notNull(),
   lastCheckinDate: text("last_checkin_date"), // YYYY-MM-DD
   checkinStreak: integer("checkin_streak").default(0).notNull(),
   createdAt,

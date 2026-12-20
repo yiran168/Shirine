@@ -28,10 +28,19 @@ const profileLinks = [
   { name: "QA Other", icon: "missing-icon", url: "https://example.org/other" },
 ];
 
-function api(request) {
+// Block the layout responses until the full set of independent reads has
+// started. A serialized waterfall will time out without relying on CPU timings.
+const initialReads = new Set(["/api/config/site", "/api/config/system", "/api/pages", "/api/posts", "/api/moments"]);
+let releaseReads;
+let firstVisit;
+async function api(request) {
   const { pathname: path, origin } = new URL(request.url);
   if (path.startsWith("/api/posts/slug/") || path === "/api/albums/qa") contentOrigins.add(origin);
   calls.set(path, (calls.get(path) || 0) + 1);
+  if (firstVisit && initialReads.delete(path)) {
+    if (initialReads.size === 0) releaseReads();
+    await firstVisit;
+  }
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const snapshot = request.headers.get("cookie")?.match(/\bqaLayout=(a|b)\b/)?.[1];
   if (snapshot && path === "/api/config/site") {
@@ -80,6 +89,9 @@ function api(request) {
       content: locked ? "" : '## Preview heading\n\n::github{repo="yiran168/Shirine"}',
       isUnlocked: !locked, permissionType: locked ? "password" : "public",
       commentEnabled: slug !== "qa-disabled",
+      interaction: slug === "qa-enabled" ? {
+        likes: 17, liked: true, comments: 31, authenticated: false, policy: "public",
+      } : undefined,
     } });
   }
   const list = /\/(moments|albums|posts|pages|friends|tags|categories|anime|timeline)$/.test(path);
@@ -104,6 +116,26 @@ const runtime = new Miniflare({
 
 try {
   await runtime.ready;
+  firstVisit = new Promise(resolve => { releaseReads = resolve; });
+  let serialReads;
+  const timeout = setTimeout(() => {
+    serialReads = [...initialReads];
+    releaseReads();
+  }, 3500);
+  try {
+    const landing = await runtime.dispatchFetch("https://shirine.example/");
+    assert.equal(landing.status, 200);
+    await landing.text();
+    assert.equal(serialReads, undefined, "These reads waited on earlier responses: " + serialReads);
+    assert.equal(initialReads.size, 0);
+    for (const [key, count] of calls) assert.equal(count, 1, key + " was requested twice on the landing page");
+  } finally {
+    clearTimeout(timeout);
+    releaseReads();
+    firstVisit = undefined;
+    calls.clear();
+  }
+  console.log("Homepage overlaps five independent reads and deduplicates layout requests");
   for (const visible of [true, false]) {
     enabled = visible;
     const routes = visible ? ["/", "/moments/", "/albums/", "/archive/", "/about/", "/admin/",
@@ -147,6 +179,11 @@ try {
           assert.ok(html.includes('data-has-comments="' + showThread + '"'), route + " wrong comment visibility");
           assert.equal(html.includes('id="comments"'), showThread, route + " unexpected comment container");
           assert.equal(html.includes('id="discussion-post:1"'), showThread, route + " wrong comment target");
+          if (showThread) {
+            assert.match(html, /<button[^>]*class="reaction [^"]*"[^>]*aria-pressed="true"[^>]*>[\s\S]*?<span[^>]*>17<\/span>/);
+            assert.match(html, /<summary[^>]*>[\s\S]*?class="count[^"]*"[^>]*>31<\/span>/);
+            assert.equal(calls.has("/api/discussions/post:1"), false, "Closed comments should not fetch the full thread");
+          }
           assert.equal(html.includes('data-github-repo="yiran168/Shirine"'), route !== "/posts/qa-locked/",
             route + " unexpected repository card");
         }
@@ -188,6 +225,8 @@ try {
       }
       const marker = 'data-mascot-mode="' + mode + '"';
       assert.equal(html.includes(marker), visible, route + " unexpected bootstrap state");
+      assert.doesNotMatch(html, /data-model-connection=/, "no CDN connection for disabled or local models");
+      assert.match(html, /<link\b[^>]*rel="icon"[^>]*href="\/assets\/images\/owner\/[a-f0-9]+-64\.webp"/, "use the small local favicon");
       assert.equal(html.includes("data-mascot-src="), visible, route + " unexpected frame state");
       assert.equal(html.includes("noir-preview.webp"), visible, route + " wrong guest or admin preview");
       assert.ok(!html.includes("/pio/l2d-widget.min.js"), route + " must load the renderer in the frame only");
@@ -214,6 +253,9 @@ try {
       const frame = html.match(/<iframe\b[^>]*data-mascot-src="\/pio\/live2d-host"[^>]*>/)?.[0];
       assert.ok(frame && !frame.includes("data-packed=") && !html.includes("noir-preview.webp"),
         route + " unexpected built-in assets for " + name);
+      assert.equal(html.includes("data-model-connection="), name !== "custom", route + " unexpected CDN fetch");
+      assert.equal(html.match(/data-sample-url="([^"]*)"/)?.[1], name === "custom" ? undefined : url);
+      if (name !== "custom") assert.ok(html.indexOf("data-model-connection=") < html.indexOf('rel="stylesheet"'));
       assert.equal(frame.match(/data-sample="([^"]*)"/)?.[1], name === "custom" ? undefined : url,
         route + " only trusted sample manifests can start before renderer init");
     }

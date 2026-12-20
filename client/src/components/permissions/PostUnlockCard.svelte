@@ -36,6 +36,8 @@
   let loading = $state(false);
   let errorMsg = $state("");
   let inputPassword = $state("");
+  let interaction = $state<import("../../../../shared/discussion").Interaction>();
+  let sourceTitle = $state("");
   let unlockedContent = $state<string | null>(null);
   let unlockedPhotos = $state<AlbumPhoto[] | null>(null);
   let hasMemberBlock = $state(false);
@@ -108,6 +110,8 @@
         return;
       }
 
+      interaction = data.interaction;
+      sourceTitle = data.title || "";
       // Clear the cover without publishing private content through a global event.
       (window as any).swup?.cache?.clear?.();
       window.dispatchEvent(new CustomEvent("shirine-content-unlocked", { detail: { postId, itemType } }));
@@ -303,9 +307,9 @@
 </div>
 {/if}
 
-{#if unlocked && hasThread}
+{#if unlocked && hasThread && interaction?.policy !== "off"}
   <div id="comments" data-comment-section>
-    <Discussion target={`${itemType}:${postId}`} />
+    <Discussion target={`${itemType}:${postId}`} title={sourceTitle} initial={interaction} />
   </div>
 {/if}
 

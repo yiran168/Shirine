@@ -1,3 +1,4 @@
+import { registerAudio } from "./audio-embed";
 import { parseVideoBlock, type Video } from "./video-directive";
 import { registerFormulas } from "./markdown-formula";
 import MarkdownIt from "markdown-it";
@@ -13,6 +14,7 @@ const md = new MarkdownIt({
 	typographer: true,
 });
 registerFormulas(md);
+registerAudio(md);
 
 md.renderer.rules.fence = (tokens: any[], index: number) => {
 	const { info, content } = tokens[index];
@@ -146,7 +148,7 @@ export function renderDocument(content: string) {
 			],
 			a: ["href", "name", "target", "rel"],
 			video: ["src", "controls", "width", "height", "autoplay", "loop", "muted"],
-			audio: ["src", "controls", "autoplay", "loop", "muted"],
+			audio: ["src", "controls", "loop", "muted", { name: "preload", values: ["none", "metadata"] }],
 			source: ["src", "type"],
 		},
 		allowedStyles: {

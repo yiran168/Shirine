@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
-import { requireAdmin } from "../core/middleware";
+import { canManage } from "../../../shared/workspace-access";
+import { requireAdmin, requireReader } from "../core/middleware";
 import {
   storageConfig,
   saveStorageConfig,
@@ -10,7 +11,7 @@ import {
   type StorageChannel,
 } from "../core/storage";
 export const storageRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-storageRouter.use("*", requireAdmin);
+storageRouter.use("*", requireReader);
 const clean = (channel: StorageChannel) => ({
   ...channel,
   accessKeyId: "",
@@ -25,14 +26,15 @@ storageRouter.get("/", async (c) => {
       data: {
         defaultId: config.defaultId,
         r2Available: !!c.env.STORAGE,
-        channels: config.channels.map(clean),
+        channels: canManage(c.get("user")) ? config.channels.map(clean)
+          : config.channels.map(({ id, name, enabled }) => ({ id, name, enabled })),
       },
     });
   } catch (e) {
     return c.json({ success: false, error: e instanceof StorageError ? e.message : "读取存储配置失败" }, 503);
   }
 });
-storageRouter.put("/", async (c) => {
+storageRouter.put("/", requireAdmin, async (c) => {
   try {
     const body = await c.req.json();
     const config = await storageConfig(c.env);
@@ -96,7 +98,7 @@ storageRouter.put("/", async (c) => {
     );
   }
 });
-storageRouter.post("/:id/test", async (c) => {
+storageRouter.post("/:id/test", requireAdmin, async (c) => {
   try {
     const { bucket } = await storageAdapter(c.env, c.req.param("id"));
     await bucket.list({ limit: 1 });

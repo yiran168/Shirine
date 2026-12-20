@@ -1,0 +1,27 @@
+---
+import { isMascotSample } from "../../../../../shared/mascot-models";
+import { isMascotEnabled, type MascotMode } from "@utils/mascot-visibility";
+import type { PublicSystemConfig } from "@utils/system-config";
+
+const { config, mode = "guest" } = Astro.props as { config: PublicSystemConfig | null; mode?: MascotMode };
+const warm = isMascotEnabled(config, mode) && isMascotSample(config?.live2dModel || "");
+---
+{warm && <script is:inline data-model-connection={mode} data-sample-url={config?.live2dModel}>
+  (() => {
+    const script = document.currentScript;
+    const { modelConnection: mode, sampleUrl } = script.dataset;
+    try {
+      if (sessionStorage.getItem("shirine_mascot_visible_" + mode) === "false") return;
+    } catch {}
+    if (navigator.connection?.saveData || document.prerendering) return;
+    // Only fetch the small, pinned manifest. Leave textures and model data
+    // in the frame so that they never compete with the initial stylesheets.
+    script.shirineSample = {
+      url: sampleUrl,
+      text: fetch(sampleUrl, {
+        credentials: "omit", priority: "low", referrerPolicy: "no-referrer",
+        signal: window.AbortSignal?.timeout?.(12000),
+      }).then(response => response.ok ? response.text() : null).catch(() => null),
+    };
+  })();
+</script>}

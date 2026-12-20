@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./markdown/audio-clip.css";
 
 /* Tailwind v4 discovers utility classes by scanning the project, and it always
    skips `node_modules`. That is exactly where the theme lives once it is

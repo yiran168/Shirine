@@ -2,6 +2,9 @@ import { defineMiddleware } from "astro:middleware";
 import { normalizeUiLanguage } from "./i18n/translation";
 import { withRequestLanguage } from "./utils/request-language";
 import { getDynamicSiteConfig } from "./utils/dynamic-config";
+import { getNavigationPages, getPostMetadata, getPublishedMomentCount } from "./utils/content-utils";
+import { getPublicSystemConfig } from "./utils/system-config";
+import { sidebarConfig } from "./config/sidebarConfig";
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const runtimeEnv = (context.locals as any)?.runtime?.env;
@@ -18,6 +21,23 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // These endpoints neither render the layout nor use a visitor language.
   if (context.url.pathname.startsWith("/api/") ||
       /^\/(?:robots\.txt|sitemap-(?:index|\d+)\.xml)$/.test(context.url.pathname)) return next();
+
+  // The first render used to wait for each outer layout in turn. Start the
+  // independent reads together. Each consumer shares only this Request's
+  // promise, including its cookie and access checks, never a cached HTML page.
+  const request = context.request;
+  const path = context.url.pathname;
+  const fullPage = request.method === "GET" && request.headers.get("X-Requested-With") !== "swup";
+  if (fullPage && /^\/admin\/?$/.test(path)) void getPublicSystemConfig(request);
+  if (fullPage && (path === "/" || /^\/(?:page|posts|albums|archive|moments)(?:\/|$)/.test(path))) {
+    void getDynamicSiteConfig(request);
+    void getNavigationPages(request);
+    void getPublicSystemConfig(request);
+    void getPostMetadata(request);
+    if (sidebarConfig.enable && sidebarConfig.components.some(item => item.type === "stats" && item.enable)) {
+      void getPublishedMomentCount(request);
+    }
+  }
 
   const cookieLang = normalizeUiLanguage(context.cookies.get("shirine_lang")?.value);
   const queryLang = normalizeUiLanguage(context.url.searchParams.get("lang"));

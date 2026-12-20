@@ -30,6 +30,8 @@ The deployment script reads the bucket's historical origin from the [Cloudflare 
 
 ## 3. Deploy and migrate
 
+Existing installations need the `users.workspace_access` column and the `discussion_reactions` table. The full deployment script adds both. Existing administrators keep manager access and members remain outside the dashboard. Review [staff access](./permissions) after upgrading. Existing comment likes stay separate from the new content likes.
+
 Apply the new `schema.sql` before updating the Worker. The writing and review update adds working copies, post revisions, derived public search text and discussion moderation tables. Existing posts remain in Markdown. Revision history starts with the first edit after the upgrade. Direct comment publication remains the default. Check [writing and restore](./writing), [comment review](./comments-storage) and restricted content before reopening the site.
 
 Keep the existing `JWT_SECRET`. Save older AI credentials again in the dashboard to encrypt them. Enter a new key when switching endpoints.

@@ -16,6 +16,7 @@ export interface UserPayload {
   id: number;
   username: string;
   role: 'superadmin' | 'admin' | 'user';
+  workspaceAccess?: import("../../shared/workspace-access").WorkspaceAccess;
   sessionVersion?: number;
   jti?: string;
 }

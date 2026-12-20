@@ -2,6 +2,8 @@
 
 Open `/admin/` on the blog domain. A fresh site uses the [setup method chosen during deployment](./deploy). An existing site asks for an administrator account. Public registration creates a reader.
 
+Review [workspace access](./permissions) before appointing collaborators. Each person sees the actions allowed for their account.
+
 ## Publish content
 
 - **Posts.** Save a draft or publish Markdown, a slug, cover, categories, tags and access rules. Select a paragraph and use the login-only editor action for a [member section](./comments-storage).
@@ -20,7 +22,7 @@ Posts and moments have dedicated writing pages. Use the back arrow to return to 
 
 ## Overview
 
-Choose 7 or 30 days to inspect recent activity. Open a task to see comments awaiting review, unanswered comments, friend requests or post drafts. **Continue writing** opens a recent working copy. After an upgrade, opening the overview also indexes older public posts in batches. It resumes on your next visit if interrupted.
+Choose 7 or 30 days to inspect recent activity. **Content likes** counts active likes on posts, moments and albums by the day they were given (UTC+8). It excludes withdrawn likes and likes on comments. Open a task to see comments awaiting review, unanswered comments, friend requests or post drafts. **Continue writing** opens a recent working copy. After an upgrade, opening the overview also indexes older public posts in batches. It resumes on your next visit if interrupted.
 
 ## Manage readers and discussions
 

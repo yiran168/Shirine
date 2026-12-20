@@ -1,12 +1,18 @@
 # Comments, member-only fragments and storage
 
-Native comments on database posts, moments and albums are collapsed by default. Expanding loads paginated comments with replies, likes, emoji and up to three HTTPS image URLs. Text is escaped; submitted HTML is never executed.
+The footer of each post, moment or album shows the number of likes and comments. Select the heart to like the original or undo your like. Open the comment count to load 20 comments at a time. Each comment has its own like button.
+
+Reply directly below a message, insert emoji or add up to three HTTPS image URLs, one per line. Text is escaped. Select **View thread** to read one conversation in chronological order. **All comments** returns to the original position. Use a quoted reply to jump to the earlier comment and back, or copy a direct link to a message on any page.
+
+Select your name in the avatar menu to open **My comments** and **Replies to me**. Entries link back to content you can still access. Signed-in authors can remove their own comments and preserve the replies. A guest name cannot establish authorship.
 
 Choose public commenting, signed-in commenting or comments off when creating a post, moment or album. The initial policy and the content are saved together. To change a published item's policy, use the editor or the Comments admin tab and save the comment setting. The Comments tab also supports pinning and deletion. Deletion removes text, images and identity while retaining a placeholder for replies. All reads and writes enforce the parent content's draft, login, points and password restrictions. Turnstile applies to submissions when enabled. Anonymous likes use a server-hashed IP identifier. Authenticated likes use the account ID.
 
 You can paste a full image URL from this site. Shirine saves a relative media path and signs it when a reader opens the page. This also renews expired signatures on local media in older posts. The original post or album access rules still apply.
 
 ## Review and reply
+
+Use the comments shortcut beside a post, moment or album in the dashboard to open its conversation. The inbox also lets you narrow the list to a single source and clear that filter.
 
 The inbox defaults to immediate publication. You can review only guests or all non-administrator comments and replies. Reading access and each item's comment policy still apply. A pending submission is only available in the admin queue. Changing the mode leaves existing submissions in the queue.
 

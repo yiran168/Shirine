@@ -19,4 +19,11 @@ export const discussionSchema = [
     comment_id INTEGER NOT NULL REFERENCES discussion_comments(id) ON DELETE CASCADE,
     actor TEXT NOT NULL, PRIMARY KEY(comment_id,actor)
   )`,
+  `CREATE TABLE IF NOT EXISTS discussion_reactions (
+    thread_key TEXT NOT NULL REFERENCES discussion_threads(key) ON DELETE CASCADE,
+    actor TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(thread_key,actor)
+  )`,
+  `CREATE INDEX IF NOT EXISTS discussion_reaction_date_idx ON discussion_reactions(created_at)`,
+  `CREATE INDEX IF NOT EXISTS discussion_visible_idx ON discussion_comments(thread_key,deleted)`,
+  `CREATE INDEX IF NOT EXISTS discussion_user_idx ON discussion_comments(user_id,deleted,id)`,
 ];

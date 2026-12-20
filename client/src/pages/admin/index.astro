@@ -5,6 +5,7 @@ import AdminEntry from "@components/admin/AdminEntry.svelte";
 import AdminPending from "@components/admin/AdminPending.astro";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
 import EntryLoader from "@components/system/EntryLoader.astro";
+import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getAdminText, SUPPORTED_LANGUAGES } from "@i18n/adminI18n";
 import I18nKey from "@i18n/i18nKey";
@@ -15,6 +16,7 @@ import { getPublicSystemConfig } from "@utils/system-config";
 const publicSystemConfig = await getPublicSystemConfig(Astro.request);
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
 import { url } from "@utils/url-utils";
+import { ownerImage } from "@utils/profile-image";
 import "@/styles/main.css";
 
 const queryLang = Astro.url.searchParams.get("lang");
@@ -38,10 +40,11 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 	<head>
 		<meta charset="UTF-8" />
     <AssetRecovery lang={currentAdminLang} />
+		<Live2DConnection config={publicSystemConfig} mode="admin" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
 		<title>Shirine {getAdminText(currentAdminLang).adminConsole}</title>
 		{loginModules.map(file => <link rel="modulepreload" href={url("/" + file)} />)}
-		<link rel="icon" href={url("/logo/icon.webp")} />
+		<link rel="icon" href={ownerImage("loading").src} />
 		<script is:inline>
 			function readPreference(key) { try { const fallback = window[Symbol.for('shirine.browser.preferences')]; return fallback?.has(key) ? fallback.get(key) : localStorage.getItem(key); } catch { return null; } }
 			const theme = readPreference('theme') || 'auto';

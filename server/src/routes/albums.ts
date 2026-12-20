@@ -4,7 +4,8 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
-import { requireAuth, requireAdmin } from "../core/middleware";
+import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
+import { contentInteraction } from "../core/interaction";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signAlbumGrant, verifyAlbumGrant } from "../core/auth";
 import type { AlbumIndexDto, AlbumDetailDto, AlbumPhotoDto } from "../types/dto";
@@ -208,13 +209,17 @@ albumsRouter.get("/:id", async (c) => {
       userPoints = u?.points ?? 0;
     }
 
-    const photos = isUnlocked ? await readAlbumPhotos(db, album) : [];
+    const [photos, interaction] = await Promise.all([
+      isUnlocked ? readAlbumPhotos(db, album) : [],
+      isUnlocked ? contentInteraction(c, "album:" + album.id) : undefined,
+    ]);
 
     const totalPhotoCount = isUnlocked ? photos.length : (await c.env.DB.prepare(
       "SELECT COUNT(*) as total FROM album_photos WHERE album_id = ?"
     ).bind(album.id).first<{ total: number }>())?.total ?? 0;
 
     const albumDetail: AlbumDetailDto = {
+      interaction,
       id: album.id,
       slug: album.slug,
       title: album.title,
@@ -450,7 +455,7 @@ function albumConflict(err: unknown): string | undefined {
 }
 
 // Admin: Create Album (with transactional photos support #17)
-albumsRouter.post("/", requireAdmin, async (c) => {
+albumsRouter.post("/", requireEditor, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
@@ -557,8 +562,8 @@ albumsRouter.post("/", requireAdmin, async (c) => {
 
     return c.json({
       success: true,
-      data: newAlbum,
-      album: newAlbum,
+      data: { ...newAlbum, password: undefined },
+      album: { ...newAlbum, password: undefined },
     });
   } catch (err: any) {
     const conflict = albumConflict(err);
@@ -568,7 +573,7 @@ albumsRouter.post("/", requireAdmin, async (c) => {
 });
 
 // Admin: Update Album
-albumsRouter.put("/:id", requireAdmin, async (c) => {
+albumsRouter.put("/:id", requireEditor, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));
@@ -677,8 +682,8 @@ albumsRouter.put("/:id", requireAdmin, async (c) => {
 
     return c.json({
       success: true,
-      data: updated,
-      album: updated,
+      data: { ...updated, password: undefined },
+      album: { ...updated, password: undefined },
     });
   } catch (err: any) {
     const conflict = albumConflict(err);
@@ -711,7 +716,7 @@ albumsRouter.delete("/:id", requireAdmin, async (c) => {
 });
 
 // Admin: Add single photo to album (with album existence check #48)
-albumsRouter.post("/:id/photos", requireAdmin, async (c) => {
+albumsRouter.post("/:id/photos", requireEditor, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const albumId = positiveId(c.req.param("id"));

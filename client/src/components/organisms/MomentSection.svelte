@@ -17,6 +17,9 @@ import PageHeader from "@components/molecules/PageHeader.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import type { MomentItem } from "@utils/content-utils";
+import type { Interaction } from "../../../../shared/discussion";
+import { request } from "@/services/api";
+import { authStore } from "@/stores/auth";
 import { initFancyboxRuntime } from "@utils/fancybox-runtime";
 import { onMount, tick } from "svelte";
 import Discussion from "@components/organisms/comment/Discussion.svelte";
@@ -27,6 +30,44 @@ let {
 }: { moments?: MomentItem[]; author?: MomentAuthor } = $props();
 
 const MOMENTS_PAGE_SIZE = 10;
+
+// Filtering remounts cards. Keep changes in this feed instance and discard
+// them on account changes. All cards share one compact refresh on sign-in.
+const changed = new Map<string, Interaction>();
+let viewer = authStore.user?.id;
+let refreshing: Promise<Record<string, Interaction> | undefined> | undefined;
+function alignViewer() {
+	const current = authStore.user?.id;
+	if (viewer !== current) {
+		viewer = current;
+		changed.clear();
+		refreshing = undefined;
+	}
+}
+function currentSummary(key: string, initial?: Interaction) {
+	alignViewer();
+	return changed.get(key) ?? initial;
+}
+function remember(key: string, state: Interaction) {
+	alignViewer();
+	changed.set(key, state);
+}
+async function refreshMoments(key: string) {
+	alignViewer();
+	const requestedBy = viewer;
+	refreshing ??= request<Record<string, Interaction>>("/moments?view=interactions", { cache: "no-store" })
+		.then(res => res.success && !!res.authenticated === (requestedBy != null) ? res.data : undefined);
+	const pending = refreshing;
+	const result = await pending;
+	if (!result) {
+		if (pending === refreshing) refreshing = undefined;
+		return undefined;
+	}
+	if (pending !== refreshing || requestedBy !== authStore.user?.id) return undefined;
+	return changed.get(key) ?? result[key] ?? {
+		comments: 0, likes: 0, liked: false, authenticated: requestedBy != null, policy: "public" as const,
+	};
+}
 
 let query = $state("");
 let selectedTag = $state("");
@@ -207,8 +248,17 @@ onMount(() => {
 		{#key `${query}|${selectedTag}`}
 			<div class="moment-section__list">
 				{#each visibleMoments as moment, i (moment.id)}
-					<MomentCard {moment} {author} delay={Math.min(i, 7) * 45} />
-					{#if moment.dbId}<Discussion target={`moment:${moment.dbId}`} />{/if}
+					{#if moment.dbId && moment.interaction?.policy !== "off"}
+						<MomentCard {moment} {author} delay={Math.min(i, 7) * 45}>
+							{#snippet interactions(share)}
+								{@const key = "moment:" + moment.dbId}
+								<Discussion target={key} initial={currentSummary(key, moment.interaction)} {share}
+									refreshFeed={refreshMoments} oninteraction={remember} />
+							{/snippet}
+						</MomentCard>
+					{:else}
+						<MomentCard {moment} {author} delay={Math.min(i, 7) * 45} />
+					{/if}
 				{/each}
 			</div>
 		{/key}

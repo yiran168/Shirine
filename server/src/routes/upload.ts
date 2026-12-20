@@ -1,7 +1,7 @@
 import { storageAdapter, storageObjectKey, parseStorageObjectKey, StorageError } from "../core/storage";
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
-import { requireAdmin } from "../core/middleware";
+import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { stripExifFromBuffer } from "../utils/exif";
 import { handleBlobStream } from "../core/blob-handler";
 import { encodeMediaKey } from "../core/media-access";
@@ -117,7 +117,7 @@ function validateAudioMagicBytes(buffer: ArrayBuffer, mime: string): boolean {
 }
 
 // GET /api/upload (List files in the selected media library)
-uploadRouter.get("/", requireAdmin, async (c) => {
+uploadRouter.get("/", requireReader, async (c) => {
   try {
     const options: R2ListOptions & { include: ("httpMetadata" | "customMetadata")[] } = {
       limit: 100, cursor: c.req.query("cursor") || undefined, include: ["httpMetadata", "customMetadata"],
@@ -127,7 +127,7 @@ uploadRouter.get("/", requireAdmin, async (c) => {
     const objects = listed.objects.map((obj) => ({
       key: storageObjectKey(adapter.id,obj.key),
       size: obj.size,
-      uploaded: obj.uploaded ? new Date(obj.uploaded).toISOString() : new Date().toISOString(),
+      uploaded: obj.uploaded?.toISOString() ?? "",
       httpMetadata: obj.httpMetadata,
       originalName: obj.customMetadata?.originalName || obj.key.split("/").pop() || obj.key,
       url: `/api/blob/${encodeMediaKey(storageObjectKey(adapter.id,obj.key))}`,
@@ -172,7 +172,7 @@ uploadRouter.get("/references", requireAdmin, async (c) => {
 });
 
 // POST /api/upload (Validate MIME, magic bytes and size before writing)
-uploadRouter.post("/", requireAdmin, async (c) => {
+uploadRouter.post("/", requireEditor, async (c) => {
   try {
     const body = await c.req.parseBody();
     const file = body.file as File | undefined;

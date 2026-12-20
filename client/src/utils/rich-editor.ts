@@ -1,4 +1,4 @@
-import { Editor, type JSONContent } from "@tiptap/core";
+import { Editor, Node, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
@@ -11,7 +11,33 @@ import { equivalentMarkdown, looksLikeMarkdown } from "./editor-markdown";
 import { specialSyntax } from "./writing-assistant";
 import { stableEditorMedia } from "./media-library";
 
+import { audioMarkdown, audioSource, parseAudioLine } from "./audio-embed";
+
 export { equivalentMarkdown };
+
+const AudioClipNode = Node.create({
+  name: "audioClip",
+  group: "block",
+  atom: true,
+  addAttributes: () => ({ src: { default: "" }, title: { default: "" } }),
+  renderHTML: ({ node }) => {
+    const { title, src } = node.attrs;
+    return ["figure", { class: "shirine-audio" }, ["figcaption", {}, title],
+      ["audio", { controls: "", src: audioSource(src), preload: "none", "aria-label": title }]];
+  },
+  markdownTokenizer: {
+    name: "audioClip", level: "block",
+    start: src => src.search(/^:audio-reader\[/m),
+    tokenize(source) {
+      if (!source.startsWith(":audio-reader[")) return;
+      const raw = source.split("\n", 1)[0];
+      const clip = parseAudioLine(raw);
+      if (clip) return { type: "audioClip", raw, ...clip };
+    },
+  },
+  parseMarkdown: (token, helpers) => helpers.createNode("audioClip", { src: token.src, title: token.title }),
+  renderMarkdown: node => audioMarkdown({ title: node.attrs?.title || "", src: node.attrs?.src || "" }),
+});
 
 // Validate before ProseMirror mounts a view or inserts a parsed fragment.
 // Markdown can contain an image inside a sentence, for example, while our
@@ -41,6 +67,7 @@ export function createRichEditor(element: HTMLElement, text: string, options: {
         underline: false, trailingNode: false,
       }),
       TableKit.configure({ table: { resizable: false } }),
+      AudioClipNode,
       Image.configure({ allowBase64: false, HTMLAttributes: { referrerpolicy: "no-referrer", loading: "lazy" } }),
       Placeholder.configure({ placeholder: options.placeholder }),
       Markdown.configure({ markedOptions: { gfm: true } }),

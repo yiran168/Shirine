@@ -2,9 +2,21 @@
 
 ## Accounts
 
-The first superadmin signs in with deployment credentials or completes the [setup wizard](./deploy). Ordinary signup and first-time third-party login create readers. An administrator can manage published content and discussions. Only the superadmin can change account roles.
+The first superadmin signs in with deployment credentials or completes the [setup wizard](./deploy). Ordinary signup and first-time third-party login create readers. Readers can earn points and join discussions. They have no dashboard access.
 
-The avatar menu reflects the current account.
+Open **/admin/ → Users → Workspace access**, choose a level and confirm. Staff accounts use the `admin` role with one of three levels.
+
+| Access | Capabilities |
+| --- | --- |
+| Read only | View the overview, saved drafts, restricted posts, albums, comments and media. Preview and copy site links. |
+| Editor | Also create, edit and publish content, upload media, use personal working copies, revisions and configured AI tools, set comment policies, reply and like. |
+| Manager | Also delete content and media, moderate discussions and friend requests, manage accounts, points, storage and settings. |
+
+**Read-only staff can see restricted content.** Give access only to trusted collaborators. Read-only accounts cannot comment or like. Personal working copies belong to the author. Staff accounts do not use reader points.
+
+Only the owner can grant or revoke manager access. Managers can switch others between member, read-only and editor access. Staff cannot change their own level or the owner's. Changing a level invalidates the affected account's sessions. Sign in again to use the new access. Existing administrators retain management access on upgrade.
+
+Open the avatar menu and select your name to see your comments and incoming replies.
 
 | State | Menu items |
 | --- | --- |

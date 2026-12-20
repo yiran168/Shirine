@@ -10,6 +10,7 @@ export interface UserState {
   nickname: string;
   avatar: string;
   role: "superadmin" | "admin" | "user";
+  workspaceAccess?: import("../../../shared/workspace-access").WorkspaceAccess | null;
   points: number;
   checkinStreak: number;
   lastCheckinDate?: string;

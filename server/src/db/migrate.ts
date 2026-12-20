@@ -96,6 +96,7 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     `ALTER TABLE users ADD COLUMN points INTEGER NOT NULL DEFAULT 0;`,
     `ALTER TABLE users ADD COLUMN status TEXT DEFAULT 'active';`,
     `ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1;`,
+    `ALTER TABLE users ADD COLUMN workspace_access TEXT NOT NULL DEFAULT 'manage' CHECK(workspace_access IN ('read', 'edit', 'manage'));`,
     `ALTER TABLE users ADD COLUMN last_checkin_date TEXT;`,
     `ALTER TABLE users ADD COLUMN checkin_streak INTEGER NOT NULL DEFAULT 0;`,
 

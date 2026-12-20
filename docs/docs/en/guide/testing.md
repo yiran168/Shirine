@@ -52,7 +52,16 @@ bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/naviga
 bun test test/tier2-boundaries/toolbar-intent.test.ts test/tier2-boundaries/settings-patch.test.ts
 bun test test/tier2-boundaries/panel-motion.test.ts test/tier2-boundaries/cursor-effects.test.ts
 bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/mascot-preload.test.ts
+bun test test/tier2-boundaries/audio-embed.test.ts test/tier2-boundaries/storage-channels.test.ts
+bun test test/tier2-boundaries/workspace-access.test.ts test/tier2-boundaries/protected-history.test.ts
+bun test test/tier2-boundaries/discussion-activity.test.ts
 ```
+
+Use local fixtures to check three workflows across pages.
+
+- Give a collaborator read access. Check that they can view drafts but cannot publish, upload, like or change settings. Switch them to edit access. A save from their old session should require signing in again. After signing in, confirm that they can publish but still cannot change staff access.
+- Insert a library clip and a built-in track in a post, a moment and a standalone page. Switch editor modes and check the order and titles. After publication, test seeking, pausing background music when a clip plays, and access to protected audio after signing out.
+- On a slow connection, like a post and immediately open its comments. Let the earlier comment list arrive after the like succeeds. The heart and count should retain the new state. Like a comment and verify that the post count stays unchanged. Use replies spanning two pages to check **View thread**, returning to the original comment and following the source link from the profile.
 
 Check a long post at desktop and phone widths. Scroll the document, jump to a repeated heading and switch between source, split, preview and visual modes. Check title wrapping, slash commands at the end of the document, publishing after a reload and Back. At landscape height, scroll to and activate the last entry in both syntax menus.
 

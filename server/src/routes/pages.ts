@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { eq, desc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
-import { requireAdmin } from "../core/middleware";
+import { requireAdmin, requireEditor } from "../core/middleware";
 import type { PageDto } from "../types/dto";
 import { ensureD1Schema } from "../db/migrate";
 
@@ -115,7 +115,7 @@ pagesRouter.get("/:slug", async (c) => {
 });
 
 // Admin: Create page (with reserved route check #65 and duplicate 409 check #66)
-pagesRouter.post("/", requireAdmin, async (c) => {
+pagesRouter.post("/", requireEditor, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
@@ -179,7 +179,7 @@ pagesRouter.post("/", requireAdmin, async (c) => {
 });
 
 // Admin: Update page
-pagesRouter.put("/:idOrSlug", requireAdmin, async (c) => {
+pagesRouter.put("/:idOrSlug", requireEditor, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const idOrSlug = c.req.param("idOrSlug") || "";

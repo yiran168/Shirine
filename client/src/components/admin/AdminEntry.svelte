@@ -1,4 +1,7 @@
 <script lang="ts">
+  import "@utils/media-refresh";
+  import { workspaceAccess } from "../../../../shared/workspace-access";
+  import { workspaceText } from "@i18n/workspace";
   import { browserStorage } from "@utils/browser-storage";
   import { onMount, onDestroy } from "svelte";
   import { menuFade } from "@utils/motion";
@@ -282,7 +285,7 @@
           <img src={authStore.user.avatar || "/assets/avatars/frieren.webp"} alt="Admin" class="w-8 h-8 rounded-full ring-2 ring-primary/20 object-cover" />
           <div class="hidden md:flex flex-col text-left">
             <span class="text-xs font-semibold">{authStore.user.nickname || authStore.user.username}</span>
-            <span class="text-[10px] text-primary capitalize font-medium">{authStore.user.role}</span>
+            <span class="text-[10px] text-primary capitalize font-medium">{workspaceText(adminLang)[authStore.user.role === "superadmin" ? "owner" : workspaceAccess(authStore.user) ?? "user"]}</span>
           </div>
           <button
             onclick={signOut} disabled={signingOut}

@@ -1,9 +1,10 @@
+import { canManage } from "../../../shared/workspace-access";
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
 import { AIInputError, resolveAI, savedAI } from "../core/ai-config";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
 
-// Mounted behind requireAdmin. No agent tools, external callback URLs or autonomous writes.
+// Mounted behind requireEditor. No agent tools, external callback URLs or autonomous writes.
 export const writingRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 writingRouter.get("/status", async c => {
@@ -101,7 +102,12 @@ for (const action of ["models", "generate"] as const) {
     try {
       const body = await c.req.json().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new AIInputError("请求格式无效");
-      const { apiUrl, apiKey, model } = await resolveAI(c.env, body);
+      // Only managers can supply test credentials and point at a different endpoint.
+      const input = canManage(c.get("user")) ? body : { model: body.model };
+      const { apiUrl, apiKey, model } = await resolveAI(c.env, input);
+      if (!canManage(c.get("user")) && body.apiUrl && body.apiUrl !== apiUrl) {
+        return c.json({ success: false, error: "AI 服务已变更，请重新打开写作助手" }, 409);
+      }
       const payload = models ? undefined : requestBody(body, model);
       const timeout = AbortSignal.timeout(models ? 12000 : 120000);
       const upstream = await fetch(apiUrl + (models ? "/models" : "/chat/completions"), {

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { canEdit, canManage, workspaceAccess, type WorkspaceAccess } from "../../../../shared/workspace-access";
+  import { audioCaptions, publicExcerpt } from "../../../../shared/content-excerpt";
+  import { workspaceText } from "@i18n/workspace";
   import { contentTags, inputTags } from "../../../../shared/content-tags";
   import { getContentText } from "@i18n/adminContent";
   import MascotSettings from "./MascotSettings.svelte";
@@ -49,6 +52,7 @@
     aiApi,
     uploadFile as uploadMediaFile,
   } from "../../services/api";
+  import { getDiscussionText } from "@i18n/discussion";
   import { SUPPORTED_LANGUAGES, getAdminText } from "@i18n/adminI18n";
   import { compassData } from "../../data/compass";
   import { animeData } from "../../data/anime";
@@ -69,6 +73,7 @@
   type TabType = "comments" | "overview" | "posts" | "albums" | "moments" | "pages" | "friends" | "projects" | "devices" | "skills" | "compass" | "anime" | "timeline" | "media" | "guide" | "users" | "settings";
 
   let currentTab = $state<TabType>("overview");
+  let sourceFilter = $state<{ target: string; title: string }>();
   let commentStart = $state<"published" | "pending" | "unanswered">("published");
   let waitingComments = $state(0);
   function updateWaitingComments(count: number) {
@@ -84,6 +89,18 @@
   let isAdmin = $derived(
     authStore.user && (authStore.user.role === "superadmin" || authStore.user.role === "admin")
   );
+  const manager = $derived(canManage(authStore.user));
+  const editor = $derived(canEdit(authStore.user));
+  const owner = $derived(authStore.user?.role === "superadmin");
+  const levels = $derived(workspaceText(adminLang));
+  const commentsText = $derived(getDiscussionText(adminLang));
+  function openComments(target: string, title: string) {
+    if (pendingTransfer) return;
+    sourceFilter = { target, title: title?.trim().slice(0, 96) || target };
+    commentStart = "published";
+    switchTab("comments");
+  }
+  const accessible = (tab: TabType) => manager || ["overview", "posts", "albums", "moments", "pages", "comments", "media", "guide"].includes(tab);
 
   let overview = $state<AdminOverview>();
   let resumeSlot = $state("");
@@ -573,7 +590,7 @@
   }
 
   async function loadTabData(tab: TabType) {
-    if (!isAdmin) return;
+    if (!isAdmin || !accessible(tab)) return;
     let ticket = 0;
     try {
       if (tab === "posts" || tab === "moments") {
@@ -719,9 +736,10 @@
   }
 
   function switchTab(tab: TabType, writerLoadsList = false) {
+    if (!accessible(tab)) return;
     if (currentTab !== tab) {
       if (removingMedia || commentSending) return;
-      if (currentTab === "comments") commentStart = "published";
+      if (currentTab === "comments") { commentStart = "published"; sourceFilter = undefined; }
       if (currentTab !== "overview") resumeSlot = "";
       mediaInspection = null;
       if (activeEditor && !closeEditor()) return;
@@ -827,6 +845,7 @@
   }
 
   async function loadWriting(page: WritingPage, remember = true, row?: any) {
+    if (!editor) return;
     if (activeEditor || signingOut || deletingContent) return;
     showWriting(page, remember);
     const request = ++editorRequest;
@@ -849,6 +868,13 @@
 
   function readLocation() {
     const page = writingPage(location.pathname);
+    if (page && !editor) {
+      writing = null;
+      history.replaceState(null, "", writingPath(null, location.search));
+      switchTab(page.kind === "post" ? "posts" : "moments");
+      showMessage(levels.restricted, true);
+      return;
+    }
     if (writing && page && page.id === writing.id && page.kind === writing.kind && activeEditor) return;
     if (writing || activeEditor) {
       const previous = writing;
@@ -1419,20 +1445,24 @@
     }
   }
 
-  async function toggleUserRole(user: any) {
-    const newRole = user.role === "admin" ? "user" : "admin";
-    if (!confirm(`确定要将用户 ${user.username} 的身份变更为 ${newRole} 吗？`)) return;
+  let changingRole = $state(false);
+  function levelFor(user: {role: string; workspaceAccess?: string}): WorkspaceAccess | "owner" | "user" {
+    return user.role === "superadmin" ? "owner" : workspaceAccess(user) ?? "user";
+  }
+
+  async function changeAccess(user: any, select: HTMLSelectElement) {
+    const next = select.value as WorkspaceAccess | "user";
+    const previous = levelFor(user);
+    select.value = previous;
+    if (previous === "owner" || previous === next || changingRole || !manager) return;
+    if (!confirm(user.username + " · " + levels[previous] + " → " + levels[next] + "\n" + levels.confirm)) return;
+    changingRole = true;
     try {
-      const res = await adminApi.updateUserRole(user.id, newRole);
-      if (res.success) {
-        showMessage("用户角色变更成功");
-        loadTabData("users");
-      } else {
-        showMessage(res.error || "变更失败", true);
-      }
-    } catch (err: any) {
-      showMessage(err.message, true);
-    }
+      const res = await adminApi.updateUserRole(user.id, next, previous);
+      showMessage(res.success ? levels.done : levels.failed, !res.success);
+      await loadUsers(userPage);
+    } catch { showMessage(levels.failed, true); }
+    finally { changingRole = false; }
   }
 
   async function toggleUserStatus(user: any) {
@@ -2529,61 +2559,63 @@
           <span>{at.pages}</span>
         </button>
 
-        <button
-          onclick={() => switchTab("friends")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'friends' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
-          <span>{at.friends}</span>
-        </button>
+        {#if manager}
+          <button
+            onclick={() => switchTab("friends")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'friends' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+            <span>{at.friends}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("projects")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'projects' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
-          <span>{at.projects}</span>
-        </button>
+          <button
+            onclick={() => switchTab("projects")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'projects' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            <span>{at.projects}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("devices")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'devices' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-          <span>{at.devices}</span>
-        </button>
+          <button
+            onclick={() => switchTab("devices")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'devices' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+            <span>{at.devices}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("skills")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'skills' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-          <span>{at.skills}</span>
-        </button>
+          <button
+            onclick={() => switchTab("skills")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'skills' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span>{at.skills}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("compass")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'compass' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
-          <span>{at.compass}</span>
-        </button>
+          <button
+            onclick={() => switchTab("compass")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'compass' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
+            <span>{at.compass}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("anime")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'anime' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
-          <span>{at.anime}</span>
-        </button>
+          <button
+            onclick={() => switchTab("anime")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'anime' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+            <span>{at.anime}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("timeline")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'timeline' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          <span>{at.timeline}</span>
-        </button>
+          <button
+            onclick={() => switchTab("timeline")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'timeline' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span>{at.timeline}</span>
+          </button>
+        {/if}
 
         <button
           onclick={() => {
@@ -2617,30 +2649,33 @@
           <span>{at.guide}</span>
         </button>
 
-        <button
-          onclick={() => switchTab("users")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'users' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
-          <span>{at.users}</span>
-        </button>
+        {#if manager}
+          <button
+            onclick={() => switchTab("users")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'users' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            <span>{at.users}</span>
+          </button>
 
-        <button
-          onclick={() => switchTab("settings")}
-          class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'settings' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
-        >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-          <span>{at.settings}</span>
-        </button>
+          <button
+            onclick={() => switchTab("settings")}
+            class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'settings' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
+          >
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            <span>{at.settings}</span>
+          </button>
+        {/if}
       </aside>
 
       <!-- Main Workspace -->
       <main bind:this={listElement} use:panelChange={writing ? "" : currentTab}
         data-admin-scroll={!writing || undefined} tabindex="-1" class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
         {#if currentTab === "overview"}
-          <AdminOverview bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
+          <AdminOverview {manager} {editor} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
             navigate={visitOverviewItem} resume={resumeWriting} onpending={updateWaitingComments} />
 
+          {#if editor}
           <!-- Quick Actions -->
           <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30">
             <h2 class="text-lg font-bold mb-4">{at.overviewPanel.actions}</h2>
@@ -2663,6 +2698,7 @@
                 class="m3-state-layer rounded-full px-4 py-2 bg-[var(--primary-container)] text-[var(--on-primary-container)] text-sm font-semibold">
                 {at.overviewPanel.newMoment}
               </button>
+              {#if owner}
               <button
                 onclick={() => handleSeedPresets(false)}
                 class="px-5 py-2.5 rounded-xl border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 font-medium text-sm transition-all flex items-center gap-2"
@@ -2671,6 +2707,8 @@
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
                 <span>同步预设示例到数据库</span>
               </button>
+              {/if}
+              {#if manager}
               <button
                 onclick={() => switchTab("compass")}
                 class="px-5 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] font-medium text-sm transition-all flex items-center gap-2"
@@ -2713,8 +2751,10 @@
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/></svg>
                 <span>配置签到积分与系统</span>
               </button>
+              {/if}
             </div>
           </div>
+          {/if}
 
         {:else if currentTab === "posts"}
           <!-- Posts List & Controls -->
@@ -2723,22 +2763,24 @@
               <h1 class="text-2xl font-bold">{at.posts}</h1>
               <p class="text-xs text-[var(--on-surface-variant)] mt-1">{at.overviewPanel.postHint}</p>
             </div>
-            <div class="flex flex-wrap items-center gap-3">
-              <button
-                disabled={rowsLocked} onclick={() => (tagManagerModalOpen = true)}
-                class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
-              >
-                <svg class="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
-                <span>{copy.tags} ({existingTagsWithCount.length})</span>
-              </button>
-              <button
-                onclick={() => loadWriting({ kind: "post", id: 0 })}
-                class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-semibold shadow hover:brightness-105 flex items-center gap-2"
-              >
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                <span>{at.composer.post}</span>
-              </button>
-            </div>
+            {#if editor}
+              <div class="flex flex-wrap items-center gap-3">
+                <button
+                  disabled={rowsLocked} onclick={() => (tagManagerModalOpen = true)}
+                  class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
+                >
+                  <svg class="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+                  <span>{copy.tags} ({existingTagsWithCount.length})</span>
+                </button>
+                <button
+                  onclick={() => loadWriting({ kind: "post", id: 0 })}
+                  class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-semibold shadow hover:brightness-105 flex items-center gap-2"
+                >
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                  <span>{at.composer.post}</span>
+                </button>
+              </div>
+            {/if}
           </div>
 
           <div class="flex items-center flex-wrap gap-3 mb-4">
@@ -2813,8 +2855,16 @@
                       {new Date(post.createdAt).toLocaleDateString(adminLang.replace("_","-"))}
                     </td>
                     <td class="px-6 py-4 text-right space-x-2">
-                      <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "post", id: post.id })} class="text-primary hover:underline text-xs font-medium disabled:opacity-40">{at.edit}</button>
-                      <button disabled={rowsLocked} onclick={() => deleteContent("posts", post.id)} class="text-error hover:underline text-xs font-medium disabled:opacity-40">{at.delete}</button>
+                      <button type="button" class="text-primary hover:underline text-xs font-medium" disabled={rowsLocked}
+                        title={commentsText.sameContent} onclick={() => openComments("post:" + post.id, post.title)}>{at.overviewPanel.comments}</button>
+                      {#if !editor}
+                        <a href={`/posts/${(post.slug || String(post.id)).split("/").map(encodeURIComponent).join("/")}/`} target="_blank" rel="noopener" class="text-primary font-medium">{levels.browse}</a>
+                      {:else}
+                        <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "post", id: post.id })} class="text-primary hover:underline text-xs font-medium disabled:opacity-40">{at.edit}</button>
+                        {#if manager}
+                          <button disabled={rowsLocked} onclick={() => deleteContent("posts", post.id)} class="text-error hover:underline text-xs font-medium disabled:opacity-40">{at.delete}</button>
+                        {/if}
+                      {/if}
                     </td>
                   </tr>
                 {/each}
@@ -2835,13 +2885,15 @@
               <h1 class="text-2xl font-bold">相册图库</h1>
               <p class="text-xs text-[var(--on-surface-variant)] mt-1">管理瀑布流、网格相册，支持按相册设置登录或积分解锁</p>
             </div>
-            <button
-              onclick={openNewAlbumModal}
-              class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-semibold shadow hover:brightness-105 flex items-center gap-2"
-            >
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-              <span>新建相册</span>
-            </button>
+            {#if editor}
+              <button
+                onclick={openNewAlbumModal}
+                class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-semibold shadow hover:brightness-105 flex items-center gap-2"
+              >
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <span>新建相册</span>
+              </button>
+            {/if}
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -2875,11 +2927,18 @@
                   <div class="mt-4 pt-3 border-t border-[var(--outline-variant)]/10 flex items-center justify-between text-xs">
                     <span class="text-[var(--on-surface-variant)]">照片数: {album.photoCount ?? (Array.isArray(album.photos) ? album.photos.length : 0)}</span>
                     <div class="flex flex-wrap gap-2 justify-end">
+                      <button type="button" class="text-primary font-medium hover:underline" disabled={rowsLocked}
+                        title={commentsText.sameContent} onclick={() => openComments("album:" + album.id, album.title)}>{at.overviewPanel.comments}</button>
+                      {#if !editor}<a class="text-primary font-medium" href={albumPath(album)} target="_blank" rel="noopener">{levels.browse}</a>{/if}
                       {#if !album.draft}
                         <button type="button" class="text-primary font-medium hover:underline" onclick={() => copyToClipboard(new URL(albumPath(album), window.location.origin).href)}>复制链接</button>
                       {/if}
-                      <button onclick={() => openEditAlbumModal(album)} class="text-primary font-medium hover:underline">编辑</button>
-                      <button onclick={() => deleteAlbum(album.id)} class="text-error font-medium hover:underline">删除</button>
+                      {#if editor}
+                        <button onclick={() => openEditAlbumModal(album)} class="text-primary font-medium hover:underline">编辑</button>
+                      {/if}
+                      {#if manager}
+                        <button onclick={() => deleteAlbum(album.id)} class="text-error font-medium hover:underline">删除</button>
+                      {/if}
                     </div>
                   </div>
                 </div>
@@ -2893,11 +2952,13 @@
               <h1 class="text-2xl font-bold">{at.moments}</h1>
               <p class="text-xs text-[var(--on-surface-variant)] mt-1">{copy.momentHint}</p>
             </div>
-            <button type="button" class="m3-state-layer flex items-center gap-2 rounded-full bg-primary text-on-primary px-5 min-h-11 text-sm font-semibold"
-              onclick={() => loadWriting({ kind: "moment", id: 0 })}>
-              <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M5 12h14M12 5v14"/></svg>
-              {at.composer.newMoment}
-            </button>
+            {#if editor}
+              <button type="button" class="m3-state-layer flex items-center gap-2 rounded-full bg-primary text-on-primary px-5 min-h-11 text-sm font-semibold"
+                onclick={() => loadWriting({ kind: "moment", id: 0 })}>
+                <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M5 12h14M12 5v14"/></svg>
+                {at.composer.newMoment}
+              </button>
+            {/if}
           </div>
           <div class="flex flex-wrap items-center gap-3 mb-4">
             <input type="search" bind:value={momentSearch} oninput={() => momentPage = 1}
@@ -2926,7 +2987,7 @@
                     {#if moment.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">{at.inbox.pinned}</span>{/if}
                     {#if moment.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 font-bold">{at.draft}</span>{/if}
                   </div>
-                  <p class="text-sm leading-relaxed whitespace-pre-wrap">{moment.content}</p>
+                  <p class="text-sm leading-relaxed whitespace-pre-wrap">{audioCaptions(moment.content)}</p>
                   {#if (moment.images && moment.images.length > 0) || (moment.photos && moment.photos.length > 0)}
                     <div class="flex gap-2 mt-3 overflow-x-auto">
                       {#each (moment.images || moment.photos) as img}
@@ -2935,9 +2996,15 @@
                     </div>
                   {/if}
                 </div>
-                <div class="space-x-2 shrink-0 ml-4">
-                  <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "moment", id: moment.id }, true, moment)} class="text-xs text-primary hover:underline font-medium disabled:opacity-40">{at.edit}</button>
-                  <button disabled={rowsLocked} onclick={() => deleteContent("moments", moment.id)} class="text-xs text-error hover:underline font-medium disabled:opacity-40">{at.delete}</button>
+                <div class="flex flex-wrap gap-2 justify-end ml-2">
+                  <button type="button" class="text-xs text-primary font-medium hover:underline" disabled={rowsLocked}
+                    title={commentsText.sameContent} onclick={() => openComments("moment:" + moment.id, publicExcerpt(moment.content.slice(0, 96)))}>{at.overviewPanel.comments}</button>
+                  {#if editor}
+                    <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "moment", id: moment.id }, true, moment)} class="text-xs text-primary hover:underline font-medium disabled:opacity-40">{at.edit}</button>
+                  {/if}
+                  {#if manager}
+                    <button disabled={rowsLocked} onclick={() => deleteContent("moments", moment.id)} class="text-xs text-error hover:underline font-medium disabled:opacity-40">{at.delete}</button>
+                  {/if}
                 </div>
               </div>
             {/each}
@@ -2956,13 +3023,15 @@
               <h1 class="text-2xl font-bold">自定义独立页面</h1>
               <p class="text-xs text-[var(--on-surface-variant)] mt-1">创建和维护独立单页（例如：关于页、隐私政策等），支持即时编辑与发布</p>
             </div>
-            <button
-              onclick={openNewPageModal}
-              class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 transition-all flex items-center gap-1.5"
-            >
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-              <span>新建独立页面</span>
-            </button>
+            {#if editor}
+              <button
+                onclick={openNewPageModal}
+                class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 transition-all flex items-center gap-1.5"
+              >
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                <span>新建独立页面</span>
+              </button>
+            {/if}
           </div>
 
           <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
@@ -3010,8 +3079,12 @@
                       >
                         预览
                       </a>
-                      <button onclick={() => openEditPageModal(page)} class="text-primary font-medium text-xs hover:underline">编辑</button>
-                      <button onclick={() => deletePage(page.id)} class="text-error font-medium text-xs hover:underline">删除</button>
+                      {#if editor}
+                        <button onclick={() => openEditPageModal(page)} class="text-primary font-medium text-xs hover:underline">编辑</button>
+                      {/if}
+                      {#if manager}
+                        <button onclick={() => deletePage(page.id)} class="text-error font-medium text-xs hover:underline">删除</button>
+                      {/if}
                     </td>
                   </tr>
                 {/each}
@@ -3020,13 +3093,15 @@
             {#if pages.length === 0}
               <div class="p-8 text-center space-y-3">
                 <p class="text-sm text-[var(--on-surface-variant)]">暂无独立页面记录。预设的「关于」可通过一键同步导入。</p>
-                <button
-                  type="button"
-                  onclick={() => handleSeedPresets(false)}
-                  class="px-5 py-2 rounded-full bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-xs transition-colors"
-                >
-                  📥 立即同步预设页面到数据库
-                </button>
+                {#if owner}
+                  <button
+                    type="button"
+                    onclick={() => handleSeedPresets(false)}
+                    class="px-5 py-2 rounded-full bg-primary/10 text-primary hover:bg-primary/20 font-semibold text-xs transition-colors"
+                  >
+                    📥 立即同步预设页面到数据库
+                  </button>
+                {/if}
               </div>
             {/if}
           </div>
@@ -3150,7 +3225,7 @@
           <!-- Users Management -->
           <div class="mb-6">
             <h1 class="text-2xl font-bold">注册用户管理</h1>
-            <p class="text-xs text-[var(--on-surface-variant)] mt-1">查看所有用户账户、调整积分余额、晋升管理员或封禁/解封</p>
+            <p class="text-sm text-[var(--on-surface-variant)] mt-2">{levels.hint}</p>
           </div>
           <form class="flex items-center gap-2 mb-4" onsubmit={event => { event.preventDefault(); userQuery = userSearch.trim(); void loadUsers(1); }}>
             <input type="search" aria-label="搜索用户" placeholder="输入用户名或昵称" bind:value={userSearch}
@@ -3167,7 +3242,7 @@
               <thead class="bg-[var(--surface-container-low)] border-b border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)]">
                 <tr>
                   <th class="px-6 py-3.5">用户</th>
-                  <th class="px-4 py-3.5">角色</th>
+                  <th class="px-4 py-3.5">{levels.access}</th>
                   <th class="px-4 py-3.5">当前积分</th>
                   <th class="px-4 py-3.5">连续签到</th>
                   <th class="px-4 py-3.5">状态</th>
@@ -3186,7 +3261,7 @@
                     </td>
                     <td class="px-4 py-4 text-xs">
                       <span class="px-2 py-0.5 rounded-full font-bold {user.role === 'superadmin' ? 'bg-purple-500/15 text-purple-600' : user.role === 'admin' ? 'bg-primary/15 text-primary' : 'bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}">
-                        {user.role}
+                        {levels[levelFor(user)]}
                       </span>
                     </td>
                     <td data-label="积分" class="px-4 py-4 text-xs font-bold text-purple-600 dark:text-purple-400">
@@ -3206,10 +3281,15 @@
                       {#if user.role === 'user'}
                         <button onclick={() => openAdjustPoints(user)} class="text-primary font-medium text-xs hover:underline">调整积分</button>
                       {/if}
-                      {#if authStore.user?.role === 'superadmin' && user.role !== 'superadmin'}
-                        <button onclick={() => toggleUserRole(user)} class="text-indigo-600 font-medium text-xs hover:underline">
-                          {user.role === 'admin' ? '降为用户' : '设为管理员'}
-                        </button>
+                      {#if user.role !== 'superadmin' && (owner || !canManage(user))}
+                        <select aria-label={levels.access + " · " + user.username} disabled={changingRole || listBusy}
+                          class="min-h-11 max-w-full rounded-lg border border-[var(--outline-variant)] px-2 bg-[var(--surface)] text-sm"
+                          value={levelFor(user)} onchange={event => changeAccess(user, event.currentTarget)}>
+                          <option value="user">{levels.user}</option>
+                          <option value="read">{levels.read}</option>
+                          <option value="edit">{levels.edit}</option>
+                          {#if owner}<option value="manage">{levels.manage}</option>{/if}
+                        </select>
                       {/if}
                       {#if user.role !== 'superadmin' && (authStore.user?.role === 'superadmin' || user.role !== 'admin')}
                         <button onclick={() => toggleUserStatus(user)} class="text-error font-medium text-xs hover:underline">
@@ -5577,7 +5657,7 @@
           {#await import("./DiscussionModeration.svelte")}
             {@render moduleStatus(false)}
           {:then { default: DiscussionModeration }}
-            <DiscussionModeration lang={adminLang} initial={commentStart} onpending={updateWaitingComments}
+            <DiscussionModeration {manager} {editor} bind:sourceFilter lang={adminLang} initial={commentStart} onpending={updateWaitingComments}
               bind:drafts={replyDrafts} bind:sending={commentSending} />
           {:catch}
             {@render moduleStatus(false, true)}
@@ -5588,7 +5668,7 @@
           <div class="flex items-center justify-between mb-6 flex-wrap gap-4">
             <div>
               <h1 class="text-2xl font-bold">🖼️ 媒体库</h1>
-              <p class="text-xs text-[var(--on-surface-variant)] mt-1">查看并管理存储在当前存储桶中的图片、音频与附件资源，支持一键上传、复制 URL 及彻底删除</p>
+              <p class="text-xs text-[var(--on-surface-variant)] mt-1">{editor ? "浏览、预览、上传图片与音频，或复制站内链接" : levels.view}</p>
             </div>
             <div class="flex flex-wrap items-center gap-3 whitespace-nowrap min-w-0">
               <button
@@ -5598,28 +5678,32 @@
               >
                 <span>🔄 刷新</span>
               </button>
-              <button
-                type="button"
-                disabled={!mediaCanUpload || batchBusy || mediaLoading || !!mediaLoadError}
-                onclick={syncPresetsToStorage}
-                class="px-4 py-2.5 rounded-full border border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-98 disabled:opacity-50"
-                title="将预设音频和封面同步到当前存储桶，已有副本会跳过"
-              >
-                <span>{mediaSyncing ? "正在同步预设..." : "☁️ 同步预设至存储桶"}</span>
-              </button>
-              <StoragePicker bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label="查看与上传到" />
-              <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
-                <span>{mediaUploading ? "正在上传中..." : "上传文件到存储桶"}</span>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/jpeg,image/png,image/webp,image/gif,image/avif,audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac"
-                  disabled={!mediaCanUpload || mediaUploading || mediaSyncing}
-                  class="sr-only"
-                  onchange={handleMediaLibraryUpload}
-                />
-              </label>
+              {#if manager}
+                <button
+                  type="button"
+                  disabled={!mediaCanUpload || batchBusy || mediaLoading || !!mediaLoadError}
+                  onclick={syncPresetsToStorage}
+                  class="px-4 py-2.5 rounded-full border border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-98 disabled:opacity-50"
+                  title="将预设音频和封面同步到当前存储桶，已有副本会跳过"
+                >
+                  <span>{mediaSyncing ? "正在同步预设..." : "☁️ 同步预设至存储桶"}</span>
+                </button>
+              {/if}
+              <StoragePicker bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label={editor ? "查看与上传到" : levels.storage} />
+              {#if editor}
+                <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                  <span>{mediaUploading ? "正在上传中..." : "上传文件到存储桶"}</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif,audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac"
+                    disabled={!mediaCanUpload || mediaUploading || mediaSyncing}
+                    class="sr-only"
+                    onchange={handleMediaLibraryUpload}
+                  />
+                </label>
+              {/if}
             </div>
           </div>
 
@@ -5792,20 +5876,22 @@
                         <p class="text-xs font-semibold text-[var(--on-surface)] truncate" title={customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key}>
                           {customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key}
                         </p>
-                        <button
-                          type="button"
-                          onclick={() => {
-                            const cur = customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key;
-                            const next = prompt("为此媒体自定义显示名称：", cur);
-                            if (next !== null && next.trim()) {
-                              setMediaCustomName(file.key, next.trim());
-                            }
-                          }}
-                          class="p-1 text-[var(--on-surface-variant)] hover:text-primary rounded hover:bg-[var(--surface-container)] shrink-0 transition-colors"
-                          title="自定义显示名字"
-                        >
-                          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
-                        </button>
+                        {#if editor}
+                          <button
+                            type="button"
+                            onclick={() => {
+                              const cur = customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key;
+                              const next = prompt("为此媒体自定义显示名称：", cur);
+                              if (next !== null && next.trim()) {
+                                setMediaCustomName(file.key, next.trim());
+                              }
+                            }}
+                            class="p-1 text-[var(--on-surface-variant)] hover:text-primary rounded hover:bg-[var(--surface-container)] shrink-0 transition-colors"
+                            title="自定义显示名字"
+                          >
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                          </button>
+                        {/if}
                       </div>
                       <p class="text-[10px] text-[var(--on-surface-variant)] font-mono truncate" title={copyPath}>{copyPath}</p>
                       {#if isAudio}
@@ -5838,7 +5924,7 @@
                       >
                         <span>📋 复制站内链接</span>
                       </button>
-                      {#if !file.isPreset}
+                      {#if !file.isPreset && manager}
                         <button
                           type="button"
                           onclick={() => inspectMedia(file, true)}
@@ -5855,7 +5941,7 @@
                         >
                           {at.delete}
                         </button>
-                      {:else}
+                      {:else if file.isPreset}
                         <span class="text-[10px] text-[var(--on-surface-variant)]">内置</span>
                       {/if}
                     </div>

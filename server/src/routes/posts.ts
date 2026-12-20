@@ -1,3 +1,5 @@
+import { publicExcerpt } from "../../../shared/content-excerpt";
+import { contentInteraction } from "../core/interaction";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
@@ -7,23 +9,13 @@ import { editToken, updateWithRevision } from "../core/editor";
 import { indexPublicText, searchPosts } from "../core/post-search";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
-import { requireAuth, requireAdmin } from "../core/middleware";
+import { canManage } from "../../../shared/workspace-access";
+import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signPostGrant, verifyPostGrant } from "../core/auth";
 import type { PostListDto, PostDetailDto } from "../types/dto";
 
 export const postsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-
-// The SQL preview can end midway through Markdown, HTML or a signed URL.
-// Never use a partially captured media URL as the automatic card summary.
-function publicExcerpt(source: string): string {
-  return source
-    .replace(/!\[[^\]]*(?:\]\([^)]*(?:\)|$)|$)/g, " ")
-    .replace(/\[([^\]]+)\]\([^)]*(?:\)|$)/g, "$1")
-    .replace(/<[^>]*(?:>|$)|(?:https?:\/\/|\/api\/(?:upload\/)?blob\/)\S+/gi, " ")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/\s+/g, " ").trim();
-}
 
 // List posts (with permission state)
 postsRouter.get("/", async (c) => {
@@ -335,7 +327,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
     // Use the id as a stable tie-breaker for posts published in the same second.
     const visible = isAdmin ? undefined : eq(schema.posts.draft, 0);
     const sameTime = eq(schema.posts.createdAt, post.createdAt);
-    const [prevPost, nextPost, author, viewer] = await Promise.all([
+    const [prevPost, nextPost, author, viewer, interaction] = await Promise.all([
       db.query.posts.findFirst({
         where: and(visible, or(
           lt(schema.posts.createdAt, post.createdAt),
@@ -360,6 +352,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
         where: eq(schema.users.id, user.id),
         columns: { points: true },
       }) : null,
+      isUnlocked && post.commentEnabled ? contentInteraction(c, "post:" + post.id) : undefined,
     ]);
     const userPoints = viewer?.points ?? 0;
     const isPurchased = Boolean(user && !isAdmin && user.id !== post.uid &&
@@ -369,6 +362,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
     const hasPassword = postRequiresPassword(post);
 
     const postDetail: PostDetailDto = {
+      interaction,
       editToken: isAdmin ? await editToken(post) : undefined,
       id: post.id,
       slug: post.slug,
@@ -395,7 +389,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       isAuthenticated: Boolean(user),
       words: post.content ? post.content.replace(/\s+/g, "").length : 0,
       encrypted: post.encrypted === 1 || hasPassword,
-      password: isAdmin ? (post.password || "") : undefined,
+      password: canManage(user) ? (post.password || "") : undefined,
       prev: prevPost ? { id: prevPost.id, slug: prevPost.slug, title: prevPost.title } : null,
       next: nextPost ? { id: nextPost.id, slug: nextPost.slug, title: nextPost.title } : null,
       userPoints,
@@ -688,7 +682,7 @@ function validPostFields(input: unknown): input is Record<string, any> {
 const invalidFields = { success: false, error: "请检查文章标题、正文及其他字段格式" };
 
 // Admin: Create Post
-postsRouter.post("/", requireAdmin, async (c) => {
+postsRouter.post("/", requireEditor, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
@@ -822,7 +816,7 @@ postsRouter.post("/", requireAdmin, async (c) => {
 });
 
 // Admin: Update Post
-postsRouter.put("/:id", requireAdmin, async (c) => {
+postsRouter.put("/:id", requireEditor, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));
