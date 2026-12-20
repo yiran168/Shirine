@@ -27,13 +27,18 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
     animation: shirine-arrive var(--m3e-duration-short) var(--m3e-easing-standard);
 }
 
-/* Menus become inert immediately. Defer visibility only for the exit fade. */
+/* An opening panel must be focusable before the first animation frame.
+   Only the closing state delays visibility, while inert blocks interaction. */
 .float-panel {
-    transition-property: opacity, translate, visibility, background-color, box-shadow;
+    transition-property: opacity, translate, background-color, box-shadow;
     transition-duration: var(--m3e-duration-short);
     transition-timing-function: var(--m3e-easing-standard);
 }
-.float-panel-closed { transition-delay: 0s, 0s, var(--m3e-duration-short), 0s, 0s; }
+.float-panel-closed {
+    transition-property: opacity, translate, visibility;
+    transition-duration: var(--m3e-duration-short), var(--m3e-duration-short), 0s;
+    transition-delay: 0s, 0s, var(--m3e-duration-short);
+}
 @keyframes shirine-panel {
     from { opacity: 0; translate: 0 .3rem; }
     to { opacity: 1; translate: 0 0; }

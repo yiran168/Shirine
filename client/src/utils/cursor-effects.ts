@@ -31,12 +31,16 @@ export function publishCursorPreference(pref: CursorEffect) {
   browserStorage.removeItem(cursorKey.site);
 }
 
+export function changedSiteCursor(event: StorageEvent) {
+  return event.key === cursorKey.site ? parse(event.newValue) : null;
+}
+
 export function watchCursorPreferences(surface: Surface, update: (value: CursorEffect | null, site?: CursorEffect) => void) {
   const refresh = () => update(cursorPreference(surface), surface === "guest" ? siteCursor() : undefined);
   function storage(event: StorageEvent) {
     if (event.key === cursorKey[surface] || event.key === null) update(cursorPreference(surface));
-    if (surface !== "guest" || event.key !== cursorKey.site) return;
-    const value = parse(event.newValue);
+    if (surface !== "guest") return;
+    const value = changedSiteCursor(event);
     if (!value) return;
     const carrier = document.getElementById("config-carrier");
     if (carrier) carrier.dataset.cursorEffect = JSON.stringify(value);

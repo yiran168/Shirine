@@ -107,6 +107,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 管理员可以向 `PUT /api/config/site` 提交 `{"cursorEffect":{"enabled":true,"style":"stars","intensity":40}}`。样式可选 `white`、`theme`、`stars`、`ripple` 或 `fireflies`，强度为 1 到 100 的整数。无效配置返回 `400 INVALID_CURSOR_EFFECT`。`GET /api/config/site` 返回前台默认值，读者和管理员的个人偏好仅保存在浏览器。
 
+修改前台默认效果时，建议将上次读取的 `cursorEffect` 对象作为 `previousCursorEffect` 一同提交。若其他窗口已将默认值改为不同的设置，接口返回 `409 CURSOR_CONFLICT`，`current` 为当前默认值，该请求不会写入其他字段。请让管理员选择保留哪个效果，再用最新值作为比较依据重新提交。只改站名等其他字段时无需发送这两个对象。
+
 看板娘的公开配置只提供当前模型地址 `live2dModel`、台词、语言和前后台开关。模型库 `live2dModels` 仅通过管理员接口读取。保存时可以只提交需要变更的字段，例如 `{"live2dAdminEnable":false}`。提交模型库时，每项都要有名称 `name` 和唯一的 JSON 清单地址 `url`。地址或列表不合规时会返回 `400 INVALID_MASCOT`，同次提交的其他设置也不会写入。请选择可公开加载的模型，切勿填入临时签名或存储凭据。详见[看板娘配置](./live2d)。
 
 ---

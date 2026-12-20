@@ -53,10 +53,12 @@ function checkBinding(saved: SavedAI, base: string) {
   }
 }
 
-// Validate before changing any other settings. Preserve masked secrets only for exactly the same base URL.
-export async function prepareAIUpdate(env: Env, body: Input): Promise<SavedAI | undefined> {
-  if (!["aiEnabled", "aiApiUrl", "aiApiKey", "aiModel", "ai_config", "clearAiApiKey"].some(key => key in body)) return;
-  const saved = await savedAI(env);
+export function hasAIUpdate(body: Input) {
+  return ["aiEnabled", "aiApiUrl", "aiApiKey", "aiModel", "ai_config", "clearAiApiKey"].some(key => key in body);
+}
+
+// The caller reads the same version it conditionally replaces after validation.
+export async function prepareAIUpdate(env: Env, body: Input, saved: SavedAI): Promise<SavedAI> {
   const nested = (body.ai_config || {}) as Input;
   const enabled = body.aiEnabled ?? nested.enabled ?? saved.enabled ?? true;
   if (typeof enabled !== "boolean") throw new AIInputError("请检查 AI 写作助手开关");

@@ -5,10 +5,11 @@ import SearchBar from "@components/molecules/SearchBar.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { getPostUrlBySlug } from "@utils/url-utils.ts";
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import { postsApi } from "@/services/api";
 import { authStore } from "@/stores/auth";
 
+let root: HTMLDivElement;
 let keywordDesktop = "";
 let keywordMobile = "";
 let expanded = false;
@@ -28,20 +29,18 @@ function cancel() {
 	lastQuery = "";
 }
 
-function setPanelVisibility(show: boolean) {
-	document.getElementById("search-panel")?.classList.toggle("float-panel-closed", !show);
+function close() {
+	expanded = false;
+	panelVisible = false;
+	cancel();
 }
 
 function togglePanel() {
-	const panel = document.getElementById("search-panel");
-	if (!panel) return;
-	const show = panel.classList.contains("float-panel-closed");
-	setPanelVisibility(show);
-	if (!show) cancel();
-	else {
-		panel.querySelector("input")?.focus();
-		schedule(keywordMobile, false);
-	}
+	if (panelVisible) return close();
+	panelVisible = true;
+	void tick().then(() => {
+		if (panelVisible) root.querySelector<HTMLInputElement>("#search-panel input")?.focus();
+	});
 }
 
 function schedule(keyword: string, desktop: boolean) {
@@ -50,7 +49,7 @@ function schedule(keyword: string, desktop: boolean) {
 	if (term && lastQuery === term) return;
 	cancel();
 	if (!term) {
-		if (desktop) setPanelVisibility(false);
+		if (desktop) panelVisible = false;
 		return;
 	}
 	lastQuery = term;
@@ -70,61 +69,78 @@ function schedule(keyword: string, desktop: boolean) {
 			}));
 			status = panelResults.length ? "" : i18n(I18nKey.searchNoResults);
 		}
-		if (desktop && document.activeElement?.id === "search-input-desktop") setPanelVisibility(true);
+		if (desktop && expanded) panelVisible = true;
 	}, 180);
 }
 
 onMount(() => {
-	const panel = document.getElementById("search-panel");
-	const syncPanel = () => { panelVisible = Boolean(panel && !panel.classList.contains("float-panel-closed")); };
-	const observer = new MutationObserver(syncPanel);
-	if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["class"] });
-	syncPanel();
+	const events = new AbortController();
+	const options = { signal: events.signal };
+	const outside = (event: Event) => {
+		if ((expanded || panelVisible) && !event.composedPath().includes(root)) close();
+	};
+	document.addEventListener("focusin", outside, options);
+	document.addEventListener("click", outside, options);
+	document.addEventListener("swup:visit:start", close, options);
+	window.addEventListener("pagehide", close, options);
+	matchMedia("(min-width: 64rem)").addEventListener("change", close, options);
+	document.addEventListener("keydown", (event) => {
+		if ((!expanded && !panelVisible) || event.defaultPrevented || event.isComposing) return;
+		if (event.key === "Escape") {
+			const launcher = expanded ? ".top-app-bar__search-shell button" : "#search-switch";
+			close();
+			root.querySelector<HTMLButtonElement>(launcher)?.focus({ preventScroll: true });
+		} else if (event.key === "ArrowDown" && event.target instanceof HTMLInputElement && root.contains(event.target)) {
+			const first = root.querySelector<HTMLAnchorElement>("#search-panel a");
+			if (first) {
+				event.preventDefault();
+				first.focus();
+			}
+		}
+	}, options);
 	let userId = authStore.user?.id;
 	const unsubscribe = authStore.subscribe(() => {
 		if (userId === authStore.user?.id) return;
 		userId = authStore.user?.id;
-		cancel();
-		setPanelVisibility(false);
+		close();
 	});
-	return () => { observer.disconnect(); unsubscribe(); cancel(); };
+	return () => { events.abort(); unsubscribe(); cancel(); };
 });
 
 $: if (expanded) schedule(keywordDesktop, true);
-$: if (!expanded) schedule(keywordMobile, false);
+$: if (!expanded && panelVisible) schedule(keywordMobile, false);
 </script>
 
-<!-- 桌面搜索：SearchBar 分子（40px 图标按钮，hover/点击展开成胶囊搜索条） -->
-<SearchBar
-    bind:value={keywordDesktop}
-    bind:expanded
-    id="search-input-desktop"
-    name="search-desktop"
-    placeholder={i18n(I18nKey.search)}
-    onfocus={() => schedule(keywordDesktop, true)}
-    oncollapse={() => { cancel(); setPanelVisibility(false); }}
-/>
+<div bind:this={root} class="contents" role="search">
+    <SearchBar
+        bind:value={keywordDesktop}
+        bind:expanded
+        id="search-input-desktop"
+        name="search-desktop"
+        placeholder={i18n(I18nKey.search)}
+        onfocus={() => schedule(keywordDesktop, true)}
+    />
 
-<!-- toggle btn for phone/tablet view -->
-<IconButton
-    icon="material-symbols:search"
-    label={i18n(I18nKey.search)}
-    id="search-switch"
-    ariaControls="search-panel"
-    ariaExpanded={panelVisible}
-    size="small"
-    shape="round"
-    onclick={togglePanel}
-    class="lg:!hidden !w-10 !h-10 active:scale-90 !text-[1.25rem]"
-/>
+    <IconButton
+        icon="material-symbols:search"
+        label={i18n(I18nKey.search)}
+        id="search-switch"
+        ariaControls="search-panel"
+        ariaExpanded={panelVisible}
+        size="small"
+        shape="round"
+        onclick={togglePanel}
+        class="lg:!hidden !w-10 !h-10 active:scale-90 !text-[1.25rem]"
+    />
 
-<!-- search panel（blog/SearchPanel 原子；开合由调用方 classList 控制，与 DisplaySettings 同款） -->
-<SearchPanel
-    id="search-panel"
-    class="float-panel float-panel-closed absolute md:w-[30rem] top-20 left-4 md:left-[unset] right-4 z-[100] shadow-2xl backdrop-blur-2xl"
-    bind:query={keywordMobile}
-    results={panelResults}
-    {status}
-    placeholder={i18n(I18nKey.search)}
-    hideInputOnDesktop
-/>
+    <SearchPanel
+        id="search-panel"
+        open={panelVisible}
+        class="float-panel absolute top-20 right-4 z-[100] shadow-2xl backdrop-blur-2xl"
+        bind:query={keywordMobile}
+        results={panelResults}
+        {status}
+        placeholder={i18n(I18nKey.search)}
+        hideInputOnDesktop
+    />
+</div>

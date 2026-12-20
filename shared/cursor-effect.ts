@@ -15,6 +15,10 @@ export function validCursorEffect(value: unknown): value is CursorEffect {
     Object.keys(config).every(key => key === "enabled" || key === "style" || key === "intensity");
 }
 
+export function sameCursor(a: CursorEffect, b: CursorEffect) {
+  return a.enabled === b.enabled && a.style === b.style && a.intensity === b.intensity;
+}
+
 export function readCursorEffect(value: unknown): CursorEffect {
   if (!validCursorEffect(value)) return defaultCursorEffect();
   const { enabled, style, intensity } = value;

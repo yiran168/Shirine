@@ -49,6 +49,7 @@ bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assis
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
 bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/navigation-progress.test.ts
+bun test test/tier2-boundaries/toolbar-intent.test.ts test/tier2-boundaries/settings-patch.test.ts
 bun test test/tier2-boundaries/panel-motion.test.ts test/tier2-boundaries/cursor-effects.test.ts
 bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/mascot-preload.test.ts
 ```
@@ -63,6 +64,11 @@ bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/masco
 
 ## 浏览器回归
 
+- 在桌面与手机上分别开启和关闭减少动态效果，打开搜索，确认输入框能直接输入。按 Tab 或向下方向键选中结果，停留片刻，再按回车打开文章。按 Esc 应返回搜索按钮，焦点移出后应关闭列表。
+- 将浏览器默认字号设为 14、16 和 20 像素，分别在 896、1024 和 1280 像素的窗口宽度前后打开搜索。输入关键词后，应只看到一个可输入的搜索框。跨过分界宽度时，旧面板应收起。
+- 在手机竖屏和横屏上搜索含连续英文长标题的文章，检查标题能换行，箭头完整可见，列表不需要横向滚动。
+- 延迟加载调色板，单击按钮后恢复加载，确认面板能自动展开。重复测试双击、Esc、点空白处和页面跳转，确认取消后不会重新弹出。用 Tab 进入和离开面板，用 Esc 返回按钮。
+- 同时打开两个后台窗口。在一处修改默认光效，另一处只改站名，确认两项都保留。再让两边都改光效，分别测试采用最新效果和保留本页选择。模拟系统保存失败，重试时不应重复写入已成功保存的站点字段。
 - 用 320 像素宽的窗口逐一切换界面语言，检查调色板的五个图标和名称是否完整。用键盘展开语言菜单与用户菜单，快速关闭再打开，确认控制台中没有无效动画帧的警告。
 - 在本地模拟系统设置读取失败，检查保存按钮是否禁用。点击重试并延迟响应，切换到概览后再打开设置，选择另一种效果。恢复旧响应，确认新选择保留，保存前没有写入配置。
 - 在后台分别选取前台默认效果和后台个人效果。用两个前台标签页检查切换、关闭、刷新、跟随站点和站内跳转。确认个人关闭后修改站点默认值不会重新开启。分别测试五种效果、调节强度、触屏滑动、输入、拖动、系统和站内的减少动态效果。

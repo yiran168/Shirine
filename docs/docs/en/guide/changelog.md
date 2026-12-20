@@ -5,6 +5,8 @@ Dates use Beijing time (UTC+8). Before updating a site, [review the migration gu
 ## 2026-12-20 Cursor effects and editor controls
 
 - Choose from five [cursor effects](./admin) in the palette, adjust their intensity or follow the site default. The dashboard has its own preference.
+- Mobile search focuses the input on opening. Results stay visible while you browse them with the keyboard. Escape returns to the search button.
+- The palette remembers the first tap on a slow connection. Tab moves into it and Escape returns to the button. Settings saves send only edited fields and flag conflicting changes to the site effect.
 - The character starts above the draft controls and stays where you drag it. Publishing settings support keyboard navigation and preserve the current reading position.
 
 ## 2026-12-19 Continuous writing and model selection

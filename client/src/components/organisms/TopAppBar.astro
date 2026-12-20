@@ -105,19 +105,22 @@ function isActive(link: (typeof links)[number]): boolean {
 			<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
 				<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
 			</IconButton>
+			<DisplaySettings client:only="svelte" fixedColor={siteConfig.themeColor.fixed} class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
 			<LightDarkSwitch client:only="svelte"></LightDarkSwitch>
 			<UserNavMenu client:only="svelte" />
-			<DisplaySettings client:only="svelte" fixedColor={siteConfig.themeColor.fixed} class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
 		</div>
 	</div>
 </div>
 
 <script is:inline data-drawer-start>
-	// The visible button can be tapped before the drawer module arrives.
-	// Remember only the intent to open. Moving on cancels that intent.
-	(() => {
-		const button = document.getElementById("nav-drawer-switch");
-		if (!button) return;
+	// Both triggers can be tapped before their islands load. Keep only the
+	// most recent open request, and discard it when the visitor moves on.
+	for (const [id, ready] of [
+		["nav-drawer-switch", "site-drawer:ready"],
+		["display-settings-switch", "display-settings:ready"],
+	]) {
+		const button = document.getElementById(id);
+		if (!button) continue;
 		const early = new AbortController();
 		const options = { signal: early.signal };
 		let timer;
@@ -130,19 +133,21 @@ function isActive(link: (typeof links)[number]): boolean {
 			button.setAttribute("aria-busy", "true");
 			timer = setTimeout(cancel, 15000);
 		}, options);
-		document.addEventListener("pointerdown", e => {
+		const cancelOutside = e => {
 			if (!button.contains(e.target)) cancel();
-		}, options);
+		};
+		document.addEventListener("pointerdown", cancelOutside, options);
+		document.addEventListener("focusin", cancelOutside, options);
 		document.addEventListener("keydown", e => {
 			if (e.key === "Escape" || e.key === "Tab") cancel();
 		}, options);
 		document.addEventListener("swup:visit:start", cancel, options);
 		window.addEventListener("pagehide", cancel, options);
-		button.addEventListener("site-drawer:ready", () => {
+		button.addEventListener(ready, () => {
 			cancel();
 			early.abort();
 		}, options);
-	})();
+	}
 </script>
 
 <script>
@@ -214,16 +219,6 @@ function isActive(link: (typeof links)[number]): boolean {
 	function loadTopAppBar() {
 		updateNavLabels();
 
-		const settingBtn = document.getElementById("display-settings-switch");
-		if (settingBtn) {
-			settingBtn.onclick = () => {
-				const settingPanel = document.getElementById("display-setting");
-				if (settingPanel) {
-					settingPanel.classList.toggle("float-panel-closed");
-				}
-			};
-		}
-
 		syncTopAppBarNavigation();
 		document.querySelectorAll<HTMLElement>("[data-nav-key]").forEach((link) => {
 			link.onclick = () => {
@@ -254,12 +249,6 @@ function isActive(link: (typeof links)[number]): boolean {
 			document.addEventListener("keydown", (event) => {
 				if (event.key !== "Escape") return;
 				closeTopAppBarMenus();
-				for (const [panel, trigger] of [["display-setting", "display-settings-switch"], ["search-panel", "search-switch"]]) {
-					const node = document.getElementById(panel);
-					if (!node || node.classList.contains("float-panel-closed")) continue;
-					node.classList.add("float-panel-closed");
-					document.getElementById(trigger)?.focus({ preventScroll: true });
-				}
 			});
 			window.addEventListener("popstate", syncTopAppBarNavigation);
 			window.addEventListener("shirine-lang-change", (event: any) => {

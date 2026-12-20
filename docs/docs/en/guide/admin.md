@@ -40,7 +40,11 @@ Review friend-link applications in the friend manager. See [roles and points](./
 
 Open **System settings → Cursor effects**. Set the **Site default** and save the site settings. New visitors and readers who use the site default get this choice. **My dashboard** changes immediately and only applies to the dashboard in this browser.
 
+Saving submits only the fields you changed. If another tab changes the site default before you edit it, the control updates automatically. If both tabs changed it, choose **Use latest effect** or **Keep my choice**, then save. The dashboard keeps the other edits in your form.
+
 Readers can open the palette in the top-right corner and select White glow, Theme glow, Stars, Ripples or Fireflies. The intensity ranges from 1% to 100%. Turning the switch off saves that choice. **Use site default** removes the personal override.
+
+With the palette button focused, press Enter or Space to open it, then Tab to move into the panel. Escape closes the panel and returns focus to the button. If the page is still loading, tap once to open when ready or twice to cancel.
 
 Effects start off with White glow preselected at 40%. They appear during mouse movement and stay out of the way during typing, dragging, touch input and reduced motion. Clearing browser site data resets personal choices.
 

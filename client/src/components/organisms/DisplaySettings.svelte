@@ -133,22 +133,44 @@ $effect(() => {
 });
 
 onMount(() => {
+	const trigger = document.getElementById("display-settings-switch");
 	const panel = document.getElementById("display-setting");
-	function syncVisibility() {
-		const visible = Boolean(panel && !panel.classList.contains("float-panel-closed"));
-		document.getElementById("display-settings-switch")?.setAttribute("aria-expanded", String(visible));
-		if (visible && !panelVisible) previewHue = hue;
-		panelVisible = visible;
-		dark = document.documentElement.classList.contains("dark");
+	if (!trigger || !panel) return;
+	const controller = new AbortController();
+	const options = { signal: controller.signal };
+	function setOpen(open: boolean) {
+		if (open) previewHue = hue;
+		panelVisible = open;
+		trigger?.setAttribute("aria-expanded", String(open));
 	}
-	syncVisibility();
-	const observer = new MutationObserver(syncVisibility);
-	if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["class"] });
-	observer.observe(document.documentElement, {
-		attributes: true,
-		attributeFilter: ["class"],
-	});
-	return () => observer.disconnect();
+	const close = () => setOpen(false);
+	const outside = (event: Event) => {
+		if (!panelVisible) return;
+		const path = event.composedPath();
+		if (!path.includes(trigger) && !path.includes(panel)) close();
+	};
+	const pending = trigger.getAttribute("aria-busy") === "true";
+	trigger.dispatchEvent(new Event("display-settings:ready"));
+	trigger.addEventListener("click", () => setOpen(!panelVisible), options);
+	if (pending && trigger.getClientRects().length) setOpen(true);
+	document.addEventListener("click", outside, options);
+	document.addEventListener("focusin", outside, options);
+	document.addEventListener("keydown", (event) => {
+		if (!panelVisible || event.defaultPrevented || event.key !== "Escape") return;
+		close();
+		trigger.focus({ preventScroll: true });
+	}, options);
+	document.addEventListener("swup:visit:start", close, options);
+	window.addEventListener("pagehide", close, options);
+	const syncTheme = () => { dark = document.documentElement.classList.contains("dark"); };
+	syncTheme();
+	const observer = new MutationObserver(syncTheme);
+	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+	return () => {
+		controller.abort();
+		observer.disconnect();
+		trigger.setAttribute("aria-expanded", "false");
+	};
 });
 
 /** 完整重置：色相 / 配色风格 / Color Spec / 列表布局 / 背景纹理 全部还原为站点默认（点击即生效，无确认弹窗） */
@@ -260,7 +282,8 @@ const stylePreviews = $derived(
 );
 </script>
 
-<div id="display-setting" class="float-panel float-panel-closed absolute transition-all w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto overflow-x-hidden overscroll-contain shadow-2xl {className}">
+<div id="display-setting" role="group" aria-labelledby="display-settings-switch" inert={!panelVisible}
+    class:float-panel-closed={!panelVisible} class="float-panel absolute w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto overflow-x-hidden overscroll-contain shadow-2xl {className}">
     <PanelStack>
         {#if !fixedColor}
         <!-- 段一：主题配色（色相 + 风格九宫格 + Color Spec） -->

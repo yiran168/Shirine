@@ -4,6 +4,9 @@ import { normalizePermissionLang } from "./permission";
 const labels = {
   zh_CN: {
     settingsFailure: "读取设置失败，请重试。",
+    settingsSame: "当前设置没有改动。",
+    cursorConflict: "其他窗口已更改前台默认效果。请选择要保留的设置，再保存。",
+    cursorUseLatest: "采用最新效果", cursorKeepMine: "保留我的选择", cursorOff: "已关闭",
     cursorSite: "前台默认效果", cursorAdmin: "我的后台效果",
     cursorSiteHint: "保存后生效。读者可在调色板中自行调整。", cursorAdminHint: "仅在此浏览器的后台生效，选择后立即保存。",
     momentHint: "发布短动态日记，支持心情、位置与多图",
@@ -64,6 +67,9 @@ const labels = {
   },
   zh_TW: {
     settingsFailure: "讀取設定失敗，請重試。",
+    settingsSame: "目前設定沒有變更。",
+    cursorConflict: "其他視窗已變更前台預設效果。請選擇要保留的設定，再儲存。",
+    cursorUseLatest: "採用最新效果", cursorKeepMine: "保留我的選擇", cursorOff: "已關閉",
     cursorSite: "前台預設效果", cursorAdmin: "我的後台效果",
     cursorSiteHint: "儲存後生效。讀者可在調色盤中自行調整。", cursorAdminHint: "僅在此瀏覽器的後台生效，選擇後立即儲存。",
     momentHint: "發佈短篇動態，可附上心情、地點和多張圖片。",
@@ -124,6 +130,9 @@ const labels = {
   },
   en: {
     settingsFailure: "Could not load settings. Please try again.",
+    settingsSame: "No settings have changed.",
+    cursorConflict: "The site default changed in another window. Choose which effect to keep before saving.",
+    cursorUseLatest: "Use latest effect", cursorKeepMine: "Keep my choice", cursorOff: "Off",
     cursorSite: "Site default", cursorAdmin: "My dashboard",
     cursorSiteHint: "Save to apply this default to readers who haven’t chosen an effect in the palette.", cursorAdminHint: "Updates immediately in this browser’s dashboard only.",
     momentHint: "Share a moment with photos, a mood and a location.",
@@ -184,6 +193,9 @@ const labels = {
   },
   ja: {
     settingsFailure: "設定を読み込めませんでした。もう一度お試しください。",
+    settingsSame: "設定に変更はありません。",
+    cursorConflict: "別の画面でサイトの既定の効果が変更されました。残す設定を選んでから保存してください。",
+    cursorUseLatest: "最新の効果を使う", cursorKeepMine: "自分の選択を残す", cursorOff: "オフ",
     cursorSite: "サイトの初期設定", cursorAdmin: "自分の管理画面",
     cursorSiteHint: "保存すると、パレットで効果を選んでいない読者に適用されます。", cursorAdminHint: "このブラウザの管理画面にのみ即時反映されます。",
     momentHint: "気分や場所、複数の写真を添えて投稿できます。",

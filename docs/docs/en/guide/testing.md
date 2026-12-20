@@ -49,6 +49,7 @@ bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assis
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
 bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/navigation-progress.test.ts
+bun test test/tier2-boundaries/toolbar-intent.test.ts test/tier2-boundaries/settings-patch.test.ts
 bun test test/tier2-boundaries/panel-motion.test.ts test/tier2-boundaries/cursor-effects.test.ts
 bun test test/tier2-boundaries/mascot-models.test.ts test/tier2-boundaries/mascot-preload.test.ts
 ```
@@ -63,6 +64,11 @@ Delay the first Moments list request, open the overview, return to Moments and r
 
 ## Browser checks
 
+- With reduced motion both on and off, open search on desktop and mobile. Type immediately, press Tab or the down arrow, wait on a result and press Enter to open it. Escape should return focus to the search button. Moving focus outside should close the panel.
+- Set the browser default font size to 14, 16 and 20 pixels. Check both sides of the corresponding 896, 1024 and 1280 pixel breakpoints. When results appear, only one search field should be visible. Resizing across a breakpoint should close the previous panel.
+- In portrait and landscape, search for a post with a long, unbroken title. Check that it wraps without hiding the arrow or requiring horizontal scrolling.
+- Delay the palette script, tap once and release the response. The panel should open. Repeat with a double tap, Escape, an outside tap and navigation. These should cancel the pending request. Tab into and out of the panel, then check that Escape restores focus.
+- Open two dashboard tabs. Change the site effect in one and the title in the other. Both should persist. Change the effect in both tabs and test each conflict choice. Simulate a failed system save and verify that retrying skips the site fields already saved.
 - At a width of 320 pixels, check all five icons and their labels in each UI language. Open both the language and user menus with the keyboard. Close and reopen each menu quickly and check for invalid keyframe warnings.
 - In a local test, fail the settings request and check that saving is disabled. Delay the retry, visit Overview, return to Settings and choose an effect. Release the older response. The choice should remain unchanged and no write should occur before saving.
 - Set different site and dashboard effects. Use two reader tabs to check all five styles, intensity, opt-out, reload, the site default and navigation. Changing the site default must preserve an explicit opt-out. Test touch, text input, dragging and both motion preferences.

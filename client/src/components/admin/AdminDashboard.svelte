@@ -8,8 +8,9 @@
   import { browserStorage } from "@utils/browser-storage";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { panelChange } from "@utils/motion";
-  import { defaultCursorEffect, readCursorEffect } from "../../../../shared/cursor-effect";
-  import { publishCursorPreference } from "@utils/cursor-effects";
+  import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../../shared/cursor-effect";
+  import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
+  import { changedSettings, settingsSnapshot } from "@utils/settings-patch";
   import { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
   import CursorEffects from "@components/organisms/CursorEffects.svelte";
@@ -340,8 +341,6 @@
     announcementEnable: true,
     announcementTitle: "",
     announcementContent: "The only way to do great work is to love what you do",
-    announcementLinkText: "GitHub",
-    announcementLinkUrl: "https://github.com/yiran168/Shirine",
     announcementLinks: [
       { text: "GitHub", url: "https://github.com/yiran168/Shirine" },
       { text: "Steam", url: "https://store.steampowered.com" },
@@ -366,7 +365,6 @@
       avatar: "/assets/images/demo-avatar.webp",
       desc: "The rain remembers what the sky forgot to say.",
     },
-    publicR2Url: "",
   });
 
   let mascotSettings = $state<MascotSettings>();
@@ -501,6 +499,39 @@
   let settingsReady = $state(false);
   let settingsFailed = $state(false);
   let settingsRequest = 0;
+  const currentSettings = () => settingsSnapshot(siteConfigState, systemConfigState, clearAiApiKey);
+  let savedSettings: ReturnType<typeof currentSettings> | undefined;
+  let cursorConflict = $state<CursorEffect | null>(null);
+
+  function receiveCursorChange(event: StorageEvent) {
+    if (currentTab !== "settings" || !settingsReady || !savedSettings) return;
+    const next = changedSiteCursor(event);
+    if (!next) return;
+    const current = siteConfigState.cursorEffect;
+    const original = savedSettings.site.cursorEffect;
+    if (sameCursor(next, original)) {
+      cursorConflict = null;
+    } else if (sameCursor(current, original) || sameCursor(current, next)) {
+      siteConfigState.cursorEffect = next;
+      savedSettings.site.cursorEffect = next;
+      cursorConflict = null;
+    } else {
+      cursorConflict = next;
+    }
+  }
+
+  function resolveCursorConflict(useLatest: boolean) {
+    if (!cursorConflict || !savedSettings) return;
+    savedSettings.site.cursorEffect = readCursorEffect(cursorConflict);
+    if (useLatest) siteConfigState.cursorEffect = readCursorEffect(cursorConflict);
+    cursorConflict = null;
+    void tick().then(() => {
+      const controls = document.querySelector('[data-cursor-control="site"]');
+      const selected = controls?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      (selected ?? controls?.querySelector("input"))?.focus({ preventScroll: true });
+    });
+  }
+
   onDestroy(() => { settingsRequest++; });
   let friendSettingsReady = $state(false);
 
@@ -587,7 +618,6 @@
           showMessage(copy.settingsFailure, true);
           return;
         }
-        settingsReady = true;
         if (siteRes.success && siteRes.data) {
           const s = siteRes.data.site || {};
           const p = siteRes.data.profile || {};
@@ -623,8 +653,6 @@
             announcementEnable: a.enable ?? siteConfigState.announcementEnable,
             announcementTitle: a.title ?? siteConfigState.announcementTitle,
             announcementContent: a.content ?? siteConfigState.announcementContent,
-            announcementLinkText: a.link?.text ?? siteConfigState.announcementLinkText,
-            announcementLinkUrl: a.link?.url ?? siteConfigState.announcementLinkUrl,
             announcementLinks: Array.isArray(a.links)
               ? a.links
               : (a.link && a.link.url ? [{ text: a.link.text || "GitHub", url: a.link.url }] : siteConfigState.announcementLinks),
@@ -647,7 +675,6 @@
             devices: Array.isArray(siteRes.data.devices) ? siteRes.data.devices : (siteConfigState.devices?.length ? siteConfigState.devices : JSON.parse(JSON.stringify(devicesData))),
             skills: Array.isArray(siteRes.data.skills) ? siteRes.data.skills : (siteConfigState.skills?.length ? siteConfigState.skills : JSON.parse(JSON.stringify(skillsData))),
             friendApplyInfo: siteRes.data.friendApplyInfo ?? siteConfigState.friendApplyInfo,
-            publicR2Url: siteRes.data.publicR2Url ?? siteConfigState.publicR2Url,
           };
           if (siteRes.data.fallbackR2Url) {
             fallbackR2Url = siteRes.data.fallbackR2Url;
@@ -671,11 +698,13 @@
             live2dQuotes: formattedQuotes,
             publicR2Url: customR2,
           };
-          siteConfigState.publicR2Url = customR2;
           if (sysRes.data.fallbackR2Url) {
             fallbackR2Url = sysRes.data.fallbackR2Url;
           }
         }
+        savedSettings = currentSettings();
+        cursorConflict = null;
+        settingsReady = true;
       }
     } catch (err) {
       if (ticket) {
@@ -850,10 +879,12 @@
       event.preventDefault();
       closeEditor();
     };
+    window.addEventListener("storage", receiveCursorChange);
     window.addEventListener("keydown", cancelLoading);
     window.addEventListener("popstate", readLocation);
     return () => {
       editorRequest++;
+      window.removeEventListener("storage", receiveCursorChange);
       window.removeEventListener("keydown", cancelLoading);
       window.removeEventListener("popstate", readLocation);
     };
@@ -1525,10 +1556,6 @@
     if (!current.some((l) => l.text.toLowerCase() === preset.text.toLowerCase())) {
       siteConfigState.announcementLinks = [...current, preset];
     }
-    if (siteConfigState.announcementLinks.length > 0) {
-      siteConfigState.announcementLinkText = siteConfigState.announcementLinks[0].text;
-      siteConfigState.announcementLinkUrl = siteConfigState.announcementLinks[0].url;
-    }
   }
 
   function addCustomAnnouncementLink() {
@@ -1539,18 +1566,7 @@
   }
 
   function removeAnnouncementLink(index: number) {
-    siteConfigState.announcementLinks = (siteConfigState.announcementLinks || []).filter((_, i) => i !== index);
-    if (siteConfigState.announcementLinks.length > 0) {
-      siteConfigState.announcementLinkText = siteConfigState.announcementLinks[0].text;
-      siteConfigState.announcementLinkUrl = siteConfigState.announcementLinks[0].url;
-    } else {
-      siteConfigState.announcementLinkText = "";
-      siteConfigState.announcementLinkUrl = "";
-    }
-  }
-
-  function setAnnouncementLinkPreset(name: "github" | "steam" | "facebook") {
-    addAnnouncementLinkPreset(name);
+    siteConfigState.announcementLinks = siteConfigState.announcementLinks.filter((_, i) => i !== index);
   }
 
   async function saveCompassSettings() {
@@ -2270,94 +2286,104 @@
 
   let isSavingAllSettings = $state(false);
 
-  // --- Settings Save ---
-  async function saveAllSettings() {
-    if (!settingsReady) return showMessage("请先成功加载设置，再保存修改", true);
+  // The two APIs save independently. Advance each baseline only after its
+  // own request succeeds, and never replace edits made while awaiting it.
+  async function saveSettings(domainOnly = false) {
+    if (!settingsReady || !savedSettings) return showMessage("请先成功加载设置，再保存修改", true);
     if (isSavingAllSettings) return;
-    const mascotError = mascotSettings?.check();
-    if (mascotError) return showMessage(mascotError, true);
-    const musicError = musicTrackError(siteConfigState.musicTracks);
-    if (musicError) return showMessage(musicError, true);
+    const baseline = savedSettings;
+    const snapshot = currentSettings();
+    const sitePatch = changedSettings(baseline.site, snapshot.site);
+    const systemPatch = changedSettings(baseline.system, snapshot.system);
+    const request = settingsRequest;
+    if (!domainOnly) {
+      if (cursorConflict) return showCursorConflict();
+      const mascotError = mascotSettings?.check();
+      if (mascotError) return showMessage(mascotError, true);
+      if (sitePatch.musicTracks) {
+        const error = musicTrackError(sitePatch.musicTracks);
+        if (error) return showMessage(error, true);
+      }
+      // Never send a replacement credential to a provider selected in another tab.
+      if (systemPatch.aiApiKey) systemPatch.aiApiUrl = snapshot.system.aiApiUrl;
+      if (systemPatch.turnstileSecretKey) systemPatch.turnstileSiteKey = snapshot.system.turnstileSiteKey;
+    }
+    const saveSite = domainOnly ? sitePatch.publicR2Url !== undefined : Object.keys(sitePatch).length > 0;
+    const saveSystem = !domainOnly && Object.keys(systemPatch).length > 0;
+    if (!saveSite && !saveSystem) return showMessage(copy.settingsSame);
     isSavingAllSettings = true;
     try {
-      const desktopBanners = siteConfigState.bannerDesktop
-        .split("\n")
-        .map((s: string) => s.trim())
-        .filter(Boolean);
-      const mobileBanners = siteConfigState.bannerMobile
-        .split("\n")
-        .map((s: string) => s.trim())
-        .filter(Boolean);
-      const publicR2 = (systemConfigState.publicR2Url ?? "").trim();
-      siteConfigState.publicR2Url = publicR2;
-      const sitePayload = {
-        ...siteConfigState,
-        publicR2Url: publicR2,
-        lang: siteConfigState.lang,
-        defaultLang: siteConfigState.lang,
-        themeHue: siteConfigState.themeHue,
-        themeStyle: siteConfigState.themeStyle,
-        bannerDesktop: desktopBanners.length > 0 ? desktopBanners : ["/assets/images/banner/desktop/1.webp"],
-        bannerMobile: mobileBanners.length > 0 ? mobileBanners : ["/assets/images/banner/mobile/1.webp"],
-        bannerSubtitles: siteConfigState.bannerSubtitles.split("\n").map((s: string) => s.trim()).filter(Boolean),
-      };
-      const systemPayload = {
-        ...systemConfigState,
-        live2dModel: systemConfigState.live2dModel.trim(),
-        live2dModels: readMascotLibrary(systemConfigState.live2dModels),
-        clearAiApiKey,
-        publicR2Url: publicR2,
-      };
-      const [siteRes, sysRes] = await Promise.all([
-        configApi.updateSite(sitePayload),
-        configApi.updateSystem(systemPayload),
-      ]);
-      if (siteRes.success) publishCursorPreference(sitePayload.cursorEffect);
-      if (sysRes.success) {
-        savedMascot = systemPayload.live2dModel;
-        systemConfigState.live2dModel = savedMascot;
-        systemConfigState.live2dModels = systemPayload.live2dModels;
-        // A different settings domain may have failed independently.
-        window.dispatchEvent(new CustomEvent("shirine-config-updated"));
-        browserStorage.setItem(mascotConfigKey, String(Date.now()));
-        aiPaused = systemPayload.clearAiApiKey || !systemPayload.aiEnabled;
-        systemConfigState.aiEnabled = !aiPaused;
-        systemConfigState.aiApiKey = systemPayload.clearAiApiKey ? "" : systemPayload.aiApiKey ? "••••••••" : "";
-        if (aiPaused) aiAvailableModels = [];
-        clearAiApiKey = false;
+      if (saveSite) {
+        // The site endpoint also updates the historical domain in system_configs.
+        const fields = domainOnly ? { publicR2Url: sitePatch.publicR2Url } : sitePatch;
+        const result = await configApi.updateSite(!domainOnly && sitePatch.cursorEffect
+          ? { ...fields, previousCursorEffect: baseline.site.cursorEffect } : fields);
+        if (!result.success) {
+          if (request !== settingsRequest) return;
+          if (result.code === "CURSOR_CONFLICT" && validCursorEffect(result.current)) {
+            cursorConflict = readCursorEffect(result.current);
+            return showCursorConflict();
+          }
+          return showMessage(result.error || "保存失败", true);
+        }
+        Object.assign(baseline.site, fields);
+        if (!domainOnly && sitePatch.cursorEffect) {
+          publishCursorPreference(sitePatch.cursorEffect);
+          if (request === settingsRequest && cursorConflict && sameCursor(cursorConflict, sitePatch.cursorEffect)) {
+            cursorConflict = null;
+          }
+        }
       }
-      if (siteRes.success && sysRes.success) {
-        showMessage("全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
-        if (currentTab === "media") await loadMediaLibrary();
-      } else {
-        showMessage(siteRes.error || sysRes.error || "保存失败", true);
+      if (saveSystem) {
+        const result = await configApi.updateSystem(systemPatch);
+        if (!result.success) {
+          if (request === settingsRequest) showMessage(result.error || "保存失败", true);
+          return;
+        }
+        const mascotChanged = Object.keys(systemPatch).some(key => key.startsWith("live2d"));
+        if (mascotChanged) {
+          window.dispatchEvent(new CustomEvent("shirine-config-updated"));
+          browserStorage.setItem(mascotConfigKey, String(Date.now()));
+        }
+        if (request !== settingsRequest) return;
+        const sent = snapshot.system;
+        const state = systemConfigState;
+        if (mascotChanged) {
+          savedMascot = sent.live2dModel;
+          state.live2dModel = savedMascot;
+          state.live2dModels = sent.live2dModels;
+        }
+        if (sent.clearAiApiKey || systemPatch.aiEnabled !== undefined) {
+          aiPaused = sent.clearAiApiKey || !sent.aiEnabled;
+          if (aiPaused) aiAvailableModels = [];
+        }
+        if (sent.clearAiApiKey) {
+          if (state.aiEnabled === sent.aiEnabled) state.aiEnabled = false;
+          sent.aiEnabled = false;
+          clearAiApiKey = false;
+          sent.clearAiApiKey = false;
+        }
+        const mask = "••••••••";
+        for (const key of ["aiApiKey", "turnstileSecretKey"] as const) {
+          const masked = key === "aiApiKey" && systemPatch.clearAiApiKey ? "" : sent[key] ? mask : baseline.system[key];
+          if (state[key] === sent[key]) state[key] = masked;
+          sent[key] = masked;
+        }
+        baseline.system = sent;
+      }
+      if (request === settingsRequest) {
+        showMessage(domainOnly ? "R2 存储桶自定义域名已保存并即刻生效！" : "全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
       }
     } catch (err: any) {
-      showMessage(err.message, true);
+      if (request === settingsRequest) showMessage(err.message, true);
     } finally {
       isSavingAllSettings = false;
     }
   }
 
-  async function saveR2Settings() {
-    if (!settingsReady) return showMessage("请先成功加载设置，再保存修改", true);
-    try {
-      const publicR2 = (systemConfigState.publicR2Url ?? "").trim();
-      siteConfigState.publicR2Url = publicR2;
-      systemConfigState.publicR2Url = publicR2;
-      const [siteRes, sysRes] = await Promise.all([
-        configApi.updateSite({ publicR2Url: publicR2 }),
-        configApi.updateSystem({ publicR2Url: publicR2 }),
-      ]);
-      if (siteRes.success && sysRes.success) {
-        showMessage("R2 存储桶自定义域名已保存并即刻生效！");
-        if (currentTab === "media") await loadMediaLibrary();
-      } else {
-        showMessage(siteRes.error || sysRes.error || "保存失败", true);
-      }
-    } catch (err: any) {
-      showMessage(err.message, true);
-    }
+  function showCursorConflict() {
+    showMessage(copy.cursorConflict, true);
+    void tick().then(() => document.querySelector<HTMLElement>("[data-cursor-conflict]")?.focus());
   }
 
   // --- Image Upload Helper ---
@@ -4335,7 +4361,7 @@
             </div>
             <button
               type="button"
-              onclick={saveAllSettings}
+              onclick={() => saveSettings()}
               disabled={isSavingAllSettings || !settingsReady}
               class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 shrink-0 self-start sm:self-auto disabled:opacity-50"
             >
@@ -4357,6 +4383,23 @@
                   {#if settingsReady}
                     <CursorEffects scope="site" title={copy.cursorSite} labels={assetLabels.cursor}
                       value={siteConfigState.cursorEffect} onchange={value => siteConfigState.cursorEffect = value} />
+                    {#if cursorConflict}
+                      <div data-cursor-conflict tabindex="-1" role="alert"
+                        class="mt-3 rounded-xl bg-[var(--surface)] p-3 text-sm break-words">
+                        <p>{copy.cursorConflict}</p>
+                        <div class="mt-2 flex flex-wrap gap-2">
+                          <button type="button" class="m3-state-layer min-h-11 rounded-xl px-3 py-2 text-primary text-left"
+                            disabled={isSavingAllSettings} onclick={() => resolveCursorConflict(true)}>
+                            {copy.cursorUseLatest}
+                            <span class="block text-xs">{cursorConflict.enabled
+                              ? assetLabels.cursor.styles[cursorConflict.style] + " · " + cursorConflict.intensity + "%"
+                              : copy.cursorOff}</span>
+                          </button>
+                          <button type="button" class="m3-state-layer min-h-11 rounded-xl px-3 py-2 text-primary"
+                            disabled={isSavingAllSettings} onclick={() => resolveCursorConflict(false)}>{copy.cursorKeepMine}</button>
+                        </div>
+                      </div>
+                    {/if}
                   {:else}
                     <h3 class="font-semibold text-sm">{copy.cursorSite}</h3>
                     {#if settingsFailed}
@@ -4496,7 +4539,8 @@
                 </h2>
                 <button
                   type="button"
-                  onclick={saveR2Settings}
+                  onclick={() => saveSettings(true)}
+                  disabled={isSavingAllSettings || !settingsReady}
                   class="px-3.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -4513,9 +4557,6 @@
                   <input id="config-system-public-r2-url"
                     type="text"
                     bind:value={systemConfigState.publicR2Url}
-                    oninput={(e) => {
-                      siteConfigState.publicR2Url = (e.currentTarget as HTMLInputElement).value;
-                    }}
                     placeholder="https://assets.yourdomain.com"
                     class="flex-1 px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono"
                   />
@@ -5272,8 +5313,8 @@
 
             <!-- Save Button -->
             <button
-              onclick={saveAllSettings}
-              disabled={isSavingAllSettings}
+              onclick={() => saveSettings()}
+              disabled={isSavingAllSettings || !settingsReady}
               class="px-8 py-3 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 disabled:opacity-50"
             >
               {#if isSavingAllSettings}

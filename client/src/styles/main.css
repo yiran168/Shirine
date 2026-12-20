@@ -207,13 +207,13 @@ dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
 }
 
 /* 减少动态效果：手动开关（html.motion-reduced）或系统偏好（prefers-reduced-motion）
-   统一将 transition/animation 时长压至 0.01ms，保留状态结果、去掉过程动效；
-   stagger 的 delay 一并归零，避免元素在延迟期间保持起始态不可见 */
+   立即切换可见性，让打开的面板在当前帧就能接收焦点。
+   动画保留极短时长，依赖 animationend 的加载组件仍能收到事件。 */
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
     *::after {
-        transition-duration: 0.01ms !important;
+        transition-duration: 0s !important;
         transition-delay: 0ms !important;
         animation-duration: 0.01ms !important;
         animation-delay: 0ms !important;
@@ -255,7 +255,7 @@ dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
 html.motion-reduced *,
 html.motion-reduced *::before,
 html.motion-reduced *::after {
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     transition-delay: 0ms !important;
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;

@@ -5,8 +5,7 @@ import Icon from "@iconify/svelte";
  * M3E 博客原子 — SearchPanel 搜索结果面板。
  * 结果标题和摘要只作为文本渲染。
  * placeholder 传入时渲染面板内胶囊搜索输入（移动端，hideInputOnDesktop 时 lg+ 隐藏）。
- * 开合 / 定位由调用方通过 class 控制（float-panel float-panel-closed + 定位类），
- * 与 DisplaySettings 面板同款约定，Layout 的点击外部关闭可直接复用。
+ * 调用方控制开合和定位。淡出期间立即停止接受点击和键盘焦点。
  */
 export interface SearchResultItem {
 	url: string;
@@ -20,6 +19,7 @@ let {
 	query = $bindable(""),
 	placeholder = "",
 	hideInputOnDesktop = false,
+	open = true,
 	id = "",
 	class: className = "",
 }: {
@@ -28,17 +28,17 @@ let {
 	query?: string;
 	placeholder?: string;
 	hideInputOnDesktop?: boolean;
+	open?: boolean;
 	id?: string;
 	class?: string;
 } = $props();
 </script>
 
-<div class="m3-blog-searchpanel {className}" {id}>
+<div class="m3-blog-searchpanel {className}" {id} class:float-panel-closed={!open} inert={!open}>
 	{#if placeholder}
-		<div
-			class="m3-blog-searchpanel__input"
-			class:m3-blog-searchpanel__input--hide-desktop={hideInputOnDesktop}
-		>
+		<!-- Use the launcher's lg breakpoint so a custom browser font size
+		     can never hide both inputs or show both at once. -->
+		<div class="m3-blog-searchpanel__input {hideInputOnDesktop ? 'lg:!hidden' : ''}">
 			<Icon icon="material-symbols:search" />
 			<input type="search" bind:value={query} {placeholder} aria-label={placeholder} />
 		</div>
@@ -47,7 +47,7 @@ let {
 	{#each results as item, i (i)}
 		<a class="m3-blog-searchpanel__item" href={item.url}>
 			<span class="m3-blog-searchpanel__title">
-				{item.title}
+				<span>{item.title}</span>
 				<Icon icon="fa6-solid:chevron-right" />
 			</span>
 			<span class="m3-blog-searchpanel__excerpt">{item.excerpt}</span>
@@ -56,15 +56,12 @@ let {
 </div>
 
 <style lang="stylus">
-@import "../../../styles/breakpoints.styl"
 .m3-blog-searchpanel
 	display: flex
 	flex-direction: column
-	/* Keep the floating panel inside the viewport. max-content made the
-	 * mobile panel grow from result text and fight its left/right anchors. */
-	width: unquote("min(30rem, calc(100vw - 1.5rem))")
+	/* Match the right inset on small screens, including landscape. */
+	width: unquote("min(30rem, calc(100vw - 2rem))")
 	min-width: 0
-	max-width: calc(100vw - 1.5rem)
 	box-sizing: border-box
 	padding: 0.625rem
 	border-radius: var(--shape-corner-l)
@@ -84,11 +81,14 @@ let {
 		display: flex
 		align-items: center
 		gap: 0.5rem
-		flex: 0 0 2.75rem
+		flex: 0 0 unquote("max(2.75rem, 44px)")
 		margin-bottom: 0.25rem
 		padding: 0 0.875rem
 		border-radius: var(--shape-corner-full)
-		background: var(--surface-container-high)
+		background: var(--surface-container-highest)
+		&:focus-within
+			outline: 2px solid var(--primary)
+			outline-offset: -2px
 		> :global(svg)
 			width: 1.25rem
 			height: 1.25rem
@@ -100,15 +100,12 @@ let {
 			border: none
 			background: transparent
 			color: var(--on-surface)
-			font: var(--m3e-type-body-small)
+			font: var(--m3e-type-body-large)
+			font-size: unquote("max(1rem, 16px)")
 			outline: none
 			caret-color: var(--primary)
 			&::placeholder
 				color: var(--on-surface-variant)
-
-		&--hide-desktop
-			@media (min-width: bp-lg)
-				display: none
 
 	/* 结果项 */
 	&__item
@@ -118,7 +115,7 @@ let {
 		text-decoration: none
 		min-width: 0
 		transition: background-color var(--m3e-duration-short) var(--m3e-easing-standard)
-		&:hover
+		&:hover, &:focus-visible
 			background: unquote("color-mix(in oklab, var(--on-surface) 6%, transparent)")
 	&__item + &__item
 		margin-top: 0.125rem
@@ -132,6 +129,9 @@ let {
 		color: var(--on-surface)
 		max-width: 100%
 		transition: color var(--m3e-duration-short) var(--m3e-easing-standard)
+		> span
+			min-width: 0
+			overflow-wrap: anywhere
 		.m3-blog-searchpanel__item:hover &
 			color: var(--primary)
 		> :global(svg)

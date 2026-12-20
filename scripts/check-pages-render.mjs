@@ -227,6 +227,14 @@ try {
     assert.ok(full.includes('id="navbar"') && full.includes('id="fab-comment-btn"'), route + " needs a full shell");
     assert.ok(full.includes("data-drawer-start") && full.includes('aria-controls="site-navigation-drawer"'),
       route + " missing early drawer controls");
+    assert.ok(full.includes("display-settings:ready") && full.includes('aria-controls="display-setting"'),
+      route + " missing early palette controls");
+    let position = full.indexOf('id="display-settings-switch"');
+    assert.ok(position >= 0, route + " missing palette trigger");
+    for (const name of ["DisplaySettings.", "LightDarkSwitch.", "UserNavMenu."]) {
+      position = full.indexOf(name, position + 1);
+      assert.ok(position >= 0, route + " incorrect keyboard order for " + name);
+    }
     const nav = full.match(/<div\b[^>]*id="navbar"[\s\S]*?<\/nav>/)?.[0];
     assert.ok(nav?.includes('data-icon="material-symbols:home-outline-rounded"'), route + " missing inline home icon");
     assert.doesNotMatch(full, /component-url="[^"]*\/FAB\./, route + " native floating controls need no extra client runtime");

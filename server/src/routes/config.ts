@@ -1,14 +1,14 @@
 import { Hono } from "hono";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
-import { AIInputError, prepareAIUpdate } from "../core/ai-config";
+import { AIInputError, hasAIUpdate, prepareAIUpdate } from "../core/ai-config";
 import { requireAdmin } from "../core/middleware";
 import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
 import { musicTrackError, trackId } from "../../../shared/music";
 import { defaultProfileLinks } from "../../../shared/profile-links";
-import { defaultCursorEffect, readCursorEffect, validCursorEffect } from "../../../shared/cursor-effect";
+import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../shared/cursor-effect";
 import { defaultMascotLibrary, defaultMascotModel, mascotLibraryIssue, mascotPath, readMascotLibrary } from "../../../shared/mascot-models";
 
 export const configRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -817,6 +817,56 @@ function sanitizeUrl(rawUrl: unknown): string {
   return "#";
 }
 
+class CursorConflict extends Error {
+  constructor(readonly current: CursorEffect) {
+    super("前台默认效果已在其他窗口修改");
+  }
+}
+
+type ConfigDb = ReturnType<typeof getDb>;
+
+// A domain is one JSON row. Compare the original bytes rather than the
+// second-resolution timestamp. Retry against the latest row on a collision.
+async function updateConfigRow(
+  db: ConfigDb,
+  table: typeof schema.siteConfigs | typeof schema.systemConfigs,
+  key: string,
+  merge: (current: Record<string, unknown>) => object | Promise<object>,
+) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [row] = await db.select({ value: table.value }).from(table).where(eq(table.key, key)).limit(1);
+    const current = row ? JSON.parse(row.value) : {};
+    if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("Invalid settings");
+    const value = JSON.stringify(await merge(current));
+    if (row?.value === value) return;
+    const updatedAt = new Date();
+    const written = row
+      ? await db.update(table).set({ value, updatedAt })
+          .where(and(eq(table.key, key), eq(table.value, row.value))).returning({ key: table.key })
+      : await db.insert(table).values({ key, value, updatedAt })
+          .onConflictDoNothing().returning({ key: table.key });
+    if (written.length) return;
+  }
+  throw new Error("Settings changed while saving");
+}
+
+function patchSiteDomain(
+  db: ConfigDb,
+  key: "site" | "profile" | "announcement" | "music",
+  patch: Record<string, unknown>,
+  previousCursor?: CursorEffect,
+) {
+  return updateConfigRow(db, schema.siteConfigs, key, stored => {
+    if (previousCursor && validCursorEffect(patch.cursorEffect)) {
+      const latest = readCursorEffect(stored.cursorEffect);
+      if (!sameCursor(latest, previousCursor) && !sameCursor(latest, patch.cursorEffect)) {
+        throw new CursorConflict(latest);
+      }
+    }
+    return deepMerge(deepMerge(defaultSiteConfig[key], stored), patch);
+  });
+}
+
 // Admin: Save Site Configs (supports both domain updates and flat admin form #23, #76)
 configRouter.put("/site", requireAdmin, async (c) => {
   try {
@@ -831,6 +881,10 @@ configRouter.put("/site", requireAdmin, async (c) => {
       if (site && site.cursorEffect !== undefined && !validCursorEffect(site.cursorEffect)) {
         return c.json({ success: false, code: "INVALID_CURSOR_EFFECT", error: "Invalid cursor effect" }, 400);
       }
+    }
+    if (body.previousCursorEffect !== undefined &&
+        (!validCursorEffect(body.previousCursorEffect) || !validCursorEffect(body.cursorEffect))) {
+      return c.json({ success: false, code: "INVALID_CURSOR_EFFECT", error: "Invalid cursor effect" }, 400);
     }
     const music = { tracks: body.musicTracks, autoplay: body.musicAutoplay };
     for (const update of [music, body.music, body.domain === "music" ? body.config : undefined]) {
@@ -867,16 +921,6 @@ configRouter.put("/site", requireAdmin, async (c) => {
       "publicR2Url" in body ||
       "cursorEffect" in body || "liquidGlassMode" in body || "githubUrl" in body
     ) {
-      const existingRow = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "site"),
-      });
-      let baseSite = defaultSiteConfig.site;
-      if (existingRow) {
-        try {
-          baseSite = deepMerge(defaultSiteConfig.site, JSON.parse(existingRow.value));
-        } catch {}
-      }
-
       const siteUpdates: Record<string, any> = {};
       if (body.title !== undefined) {
         siteUpdates.title = body.title;
@@ -903,27 +947,21 @@ configRouter.put("/site", requireAdmin, async (c) => {
         } catch { return c.json({ success: false, error: "GitHub 跳转地址必须是有效的 HTTPS 地址" }, 400); }
       }
       if (body.themeHue !== undefined || body.themeStyle !== undefined) {
-        const existingTheme = baseSite.themeColor || {};
-        const hueNum = body.themeHue !== undefined ? Number(body.themeHue) : existingTheme.hue;
+        const hue = Number(body.themeHue);
         siteUpdates.themeColor = {
-          ...existingTheme,
-          hue: Number.isFinite(hueNum) ? hueNum : 240,
-          style: body.themeStyle || existingTheme.style || "tonalSpot",
+          ...(body.themeHue !== undefined && { hue: Number.isFinite(hue) ? hue : 240 }),
+          ...(body.themeStyle && { style: body.themeStyle }),
         };
       }
       if (body.topAppBarAlign !== undefined) siteUpdates.topAppBar = { contentAlign: body.topAppBarAlign };
       if (body.wallpaperMode !== undefined) siteUpdates.wallpaperMode = { defaultMode: body.wallpaperMode };
       if (body.texturePreset !== undefined || body.textureOpacity !== undefined || body.textureAllowMotion !== undefined || body.allowMotion !== undefined) {
         const opNum = Number(body.textureOpacity);
-        const existingAllowMotion = baseSite.texture?.allowMotion ?? true;
-        const requestedMotion = body.textureAllowMotion !== undefined
-          ? Boolean(body.textureAllowMotion)
-          : (body.allowMotion !== undefined ? Boolean(body.allowMotion) : existingAllowMotion);
+        const motion = body.textureAllowMotion ?? body.allowMotion;
         siteUpdates.texture = {
-          enable: body.texturePreset !== "none",
-          defaultPreset: body.texturePreset || baseSite.texture?.defaultPreset || "starlight",
-          defaultOpacity: Number.isFinite(opNum) ? opNum : (baseSite.texture?.defaultOpacity ?? 0.12),
-          allowMotion: requestedMotion,
+          ...(body.texturePreset && { enable: body.texturePreset !== "none", defaultPreset: body.texturePreset }),
+          ...(Number.isFinite(opNum) && { defaultOpacity: opNum }),
+          ...(motion !== undefined && { allowMotion: Boolean(motion) }),
         };
       }
       if (body.bannerDesktop !== undefined || body.bannerMobile !== undefined || body.bannerSubtitles !== undefined) {
@@ -949,18 +987,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
         siteUpdates.publicR2Url = sanitizeR2Url(body.publicR2Url);
       }
 
-      const updatedSite = deepMerge(baseSite, siteUpdates);
-      await db
-        .insert(schema.siteConfigs)
-        .values({
-          key: "site",
-          value: JSON.stringify(updatedSite),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.siteConfigs.key,
-          set: { value: JSON.stringify(updatedSite), updatedAt: new Date() },
-        });
+      await patchSiteDomain(db, "site", siteUpdates, body.previousCursorEffect);
     }
 
     // 1.5 publicR2Url standalone update (persisted directly to D1 site_configs and system_configs)
@@ -1005,27 +1032,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
         }));
       }
 
-      const existingProfile = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "profile"),
-      });
-      let baseProfile = defaultSiteConfig.profile;
-      if (existingProfile) {
-        try {
-          baseProfile = deepMerge(defaultSiteConfig.profile, JSON.parse(existingProfile.value));
-        } catch {}
-      }
-      const updatedProfile = deepMerge(baseProfile, profileUpdates);
-      await db
-        .insert(schema.siteConfigs)
-        .values({
-          key: "profile",
-          value: JSON.stringify(updatedProfile),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.siteConfigs.key,
-          set: { value: JSON.stringify(updatedProfile), updatedAt: new Date() },
-        });
+      await patchSiteDomain(db, "profile", profileUpdates);
     }
 
     // 3. Music updates
@@ -1047,35 +1054,15 @@ configRouter.put("/site", requireAdmin, async (c) => {
         musicUpdates.tracks = music.tracks;
       }
       if (body.musicMetingId !== undefined || body.musicMetingServer !== undefined) {
-        const rawServer = String(body.musicMetingServer || "netease").toLowerCase().trim();
+        const server = String(body.musicMetingServer || "netease").toLowerCase().trim();
         musicUpdates.meting = {
-          server: rawServer === "qq" ? "tencent" : rawServer,
+          ...(body.musicMetingServer !== undefined && { server: server === "qq" ? "tencent" : server }),
+          ...(body.musicMetingId !== undefined && { id: String(body.musicMetingId || "14164869977") }),
           type: "playlist",
-          id: String(body.musicMetingId || "14164869977"),
         };
       }
 
-      const existingMusic = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "music"),
-      });
-      let baseMusic = defaultSiteConfig.music;
-      if (existingMusic) {
-        try {
-          baseMusic = deepMerge(defaultSiteConfig.music, JSON.parse(existingMusic.value));
-        } catch {}
-      }
-      const updatedMusic = deepMerge(baseMusic, musicUpdates);
-      await db
-        .insert(schema.siteConfigs)
-        .values({
-          key: "music",
-          value: JSON.stringify(updatedMusic),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.siteConfigs.key,
-          set: { value: JSON.stringify(updatedMusic), updatedAt: new Date() },
-        });
+      await patchSiteDomain(db, "music", musicUpdates);
     }
 
     // 4. Announcement updates
@@ -1106,6 +1093,8 @@ configRouter.put("/site", requireAdmin, async (c) => {
             text: annUpdates.links[0].text,
             url: annUpdates.links[0].url,
           };
+        } else {
+          annUpdates.link = { enable: false, text: "", url: "" };
         }
       }
       if (body.announcementLinkText !== undefined || body.announcementLinkUrl !== undefined) {
@@ -1117,27 +1106,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
         };
       }
 
-      const existingAnn = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "announcement"),
-      });
-      let baseAnn = defaultSiteConfig.announcement;
-      if (existingAnn) {
-        try {
-          baseAnn = deepMerge(defaultSiteConfig.announcement, JSON.parse(existingAnn.value));
-        } catch {}
-      }
-      const updatedAnn = deepMerge(baseAnn, annUpdates);
-      await db
-        .insert(schema.siteConfigs)
-        .values({
-          key: "announcement",
-          value: JSON.stringify(updatedAnn),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.siteConfigs.key,
-          set: { value: JSON.stringify(updatedAnn), updatedAt: new Date() },
-        });
+      await patchSiteDomain(db, "announcement", annUpdates);
     }
 
     // 5. Compass updates
@@ -1302,6 +1271,9 @@ configRouter.put("/site", requireAdmin, async (c) => {
 
     return c.json({ success: true, message: "Site configuration saved successfully" });
   } catch (err: any) {
+    if (err instanceof CursorConflict) {
+      return c.json({ success: false, code: "CURSOR_CONFLICT", current: err.current, error: err.message }, 409);
+    }
     return c.json({ success: false, error: "Failed to save site config" }, 500);
   }
 });
@@ -1457,127 +1429,55 @@ configRouter.put("/system", requireAdmin, async (c) => {
       || (mascot.models !== undefined && mascotLibraryIssue(mascot.models)))) {
       return c.json({ success: false, code: "INVALID_MASCOT", error: "请检查看板娘名称、重复项和模型 JSON 地址" }, 400);
     }
-    let aiConfig;
-    try {
-      aiConfig = await prepareAIUpdate(c.env, body.key === "ai_config" && "value" in body ? { ai_config: body.value } : body);
-    } catch (err) {
-      if (err instanceof AIInputError) return c.json({ success: false, error: err.message }, 400);
-      throw err;
+    // Validate the AI endpoint and its key before any other system updates.
+    // Retrying the merge also rechecks that a masked key still belongs to it.
+    const ai = body.key === "ai_config" && "value" in body ? { ai_config: body.value } : body;
+    const hasAI = hasAIUpdate(ai);
+    if (hasAI) {
+      await updateConfigRow(db, schema.systemConfigs, "ai_config", saved => prepareAIUpdate(c.env, ai, saved));
     }
 
-    // 1. checkin_rule: only if checkin fields appear in payload
-    const hasCheckin =
-      "checkinMode" in body ||
-      "checkinFixedPoints" in body ||
-      "checkinRandomMin" in body ||
-      "checkinRandomMax" in body;
+    const hasCheckin = ["checkinMode", "checkinFixedPoints", "checkinRandomMin", "checkinRandomMax"]
+      .some(key => key in body);
     if (hasCheckin) {
-      const existingRuleRow = await db.query.systemConfigs.findFirst({
-        where: eq(schema.systemConfigs.key, "checkin_rule"),
+      await updateConfigRow(db, schema.systemConfigs, "checkin_rule", stored => {
+        const base = { ...defaultSystemConfig.checkin_rule, ...stored };
+        return {
+          mode: body.checkinMode ?? base.mode,
+          fixedPoints: body.checkinFixedPoints === undefined ? base.fixedPoints : Math.max(0, parseInt(body.checkinFixedPoints) || 0),
+          randomMin: body.checkinRandomMin === undefined ? base.randomMin : Math.max(1, parseInt(body.checkinRandomMin) || 1),
+          randomMax: body.checkinRandomMax === undefined ? base.randomMax : Math.max(1, parseInt(body.checkinRandomMax) || 1),
+        };
       });
-      let baseRule = defaultSystemConfig.checkin_rule;
-      if (existingRuleRow) {
-        try {
-          baseRule = { ...baseRule, ...JSON.parse(existingRuleRow.value) };
-        } catch {}
-      }
-      const checkinRule = {
-        mode: body.checkinMode !== undefined ? body.checkinMode : baseRule.mode,
-        fixedPoints:
-          body.checkinFixedPoints !== undefined
-            ? Math.max(0, parseInt(body.checkinFixedPoints) || 0)
-            : baseRule.fixedPoints,
-        randomMin:
-          body.checkinRandomMin !== undefined
-            ? Math.max(1, parseInt(body.checkinRandomMin) || 1)
-            : baseRule.randomMin,
-        randomMax:
-          body.checkinRandomMax !== undefined
-            ? Math.max(1, parseInt(body.checkinRandomMax) || 1)
-            : baseRule.randomMax,
-      };
-      await db
-        .insert(schema.systemConfigs)
-        .values({
-          key: "checkin_rule",
-          value: JSON.stringify(checkinRule),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.systemConfigs.key,
-          set: { value: JSON.stringify(checkinRule), updatedAt: new Date() },
-        });
     }
 
-    // 2. turnstile: only if turnstile fields appear in payload
-    const hasTurnstile =
-      "turnstileEnable" in body ||
-      "turnstileSiteKey" in body ||
-      "turnstileSecretKey" in body;
+    const hasTurnstile = ["turnstileEnable", "turnstileSiteKey", "turnstileSecretKey"].some(key => key in body);
     if (hasTurnstile) {
-      const existingTurnstileRow = await db.query.systemConfigs.findFirst({
-        where: eq(schema.systemConfigs.key, "turnstile"),
+      await updateConfigRow(db, schema.systemConfigs, "turnstile", stored => {
+        const base = { ...defaultSystemConfig.turnstile, ...stored };
+        const secret = body.turnstileSecretKey?.trim();
+        return {
+          enabled: body.turnstileEnable !== undefined ? Boolean(body.turnstileEnable) : base.enabled,
+          siteKey: body.turnstileSiteKey !== undefined ? body.turnstileSiteKey.trim() : base.siteKey,
+          secretKey: secret && secret !== "••••••••" ? secret : base.secretKey,
+        };
       });
-      let baseTurnstile = defaultSystemConfig.turnstile;
-      if (existingTurnstileRow) {
-        try {
-          baseTurnstile = { ...baseTurnstile, ...JSON.parse(existingTurnstileRow.value) };
-        } catch {}
-      }
-
-      let secretKeyToSave = baseTurnstile.secretKey || "";
-      if (body.turnstileSecretKey && body.turnstileSecretKey !== "••••••••") {
-        secretKeyToSave = body.turnstileSecretKey.trim();
-      }
-
-      const turnstileConfig = {
-        enabled:
-          body.turnstileEnable !== undefined ? Boolean(body.turnstileEnable) : baseTurnstile.enabled,
-        siteKey:
-          body.turnstileSiteKey !== undefined ? body.turnstileSiteKey.trim() : baseTurnstile.siteKey,
-        secretKey: secretKeyToSave,
-      };
-      await db
-        .insert(schema.systemConfigs)
-        .values({
-          key: "turnstile",
-          value: JSON.stringify(turnstileConfig),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.systemConfigs.key,
-          set: { value: JSON.stringify(turnstileConfig), updatedAt: new Date() },
-        });
     }
 
-    // 3. Preserve settings omitted from partial saves.
     if (mascot) {
-      const row = await db.query.systemConfigs.findFirst({ where: eq(schema.systemConfigs.key, "live2d") });
-      let current = defaultSystemConfig.live2d;
-      if (row) {
-        try { current = readMascotSettings(JSON.parse(row.value)); } catch {}
-      }
-      const models = mascot.models === undefined ? current.models : readMascotLibrary(mascot.models);
-      const removed = current.models.some(item => item.url === current.model) && !models.some(item => item.url === current.model);
-      const live2dConfig = readMascotSettings({
-        guestEnabled: mascot.guestEnabled ?? current.guestEnabled,
-        adminEnabled: mascot.adminEnabled ?? current.adminEnabled,
-        model: mascot.model ?? (removed ? defaultMascotModel : current.model),
-        lang: mascot.lang ?? current.lang,
-        quotes: mascot.quotes ?? current.quotes,
-        models,
-      });
-      await db
-        .insert(schema.systemConfigs)
-        .values({
-          key: "live2d",
-          value: JSON.stringify(live2dConfig),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.systemConfigs.key,
-          set: { value: JSON.stringify(live2dConfig), updatedAt: new Date() },
+      await updateConfigRow(db, schema.systemConfigs, "live2d", stored => {
+        const current = readMascotSettings(stored);
+        const models = mascot.models === undefined ? current.models : readMascotLibrary(mascot.models);
+        const removed = current.models.some(item => item.url === current.model) && !models.some(item => item.url === current.model);
+        return readMascotSettings({
+          guestEnabled: mascot.guestEnabled ?? current.guestEnabled,
+          adminEnabled: mascot.adminEnabled ?? current.adminEnabled,
+          model: mascot.model ?? (removed ? defaultMascotModel : current.model),
+          lang: mascot.lang ?? current.lang,
+          quotes: mascot.quotes ?? current.quotes,
+          models,
         });
+      });
     }
 
     // 4. i18n: only if defaultLang appears in payload
@@ -1598,22 +1498,7 @@ configRouter.put("/system", requireAdmin, async (c) => {
         });
     }
 
-    // 5. AI secrets are bound to the configured endpoint.
-    if (aiConfig) {
-      await db
-        .insert(schema.systemConfigs)
-        .values({
-          key: "ai_config",
-          value: JSON.stringify(aiConfig),
-          updatedAt: new Date(),
-        })
-        .onConflictDoUpdate({
-          target: schema.systemConfigs.key,
-          set: { value: JSON.stringify(aiConfig), updatedAt: new Date() },
-        });
-    }
-
-    // 6. publicR2Url: persist custom R2 public domain to D1 site_configs and system_configs
+    // Older clients also save the legacy domain through this route.
     if ("publicR2Url" in body) {
       const publicR2Url = sanitizeR2Url(body.publicR2Url);
       await db
@@ -1640,23 +1525,13 @@ configRouter.put("/system", requireAdmin, async (c) => {
           set: { value: JSON.stringify(publicR2Url), updatedAt: new Date() },
         });
 
-      // Synchronize siteConfigs 'site' row as well if it exists
-      const existingSiteRow = await db.query.siteConfigs.findFirst({
-        where: eq(schema.siteConfigs.key, "site"),
-      });
-      if (existingSiteRow) {
-        try {
-          const parsed = JSON.parse(existingSiteRow.value);
-          parsed.publicR2Url = publicR2Url;
-          await db
-            .update(schema.siteConfigs)
-            .set({ value: JSON.stringify(parsed), updatedAt: new Date() })
-            .where(eq(schema.siteConfigs.key, "site"));
-        } catch {}
-      }
+      // Keep older clients' domain-only saves from rewriting unrelated site fields.
+      await db.update(schema.siteConfigs)
+        .set({ value: sql`json_set(${schema.siteConfigs.value}, '$.publicR2Url', ${publicR2Url})`, updatedAt: new Date() })
+        .where(eq(schema.siteConfigs.key, "site"));
     }
 
-    if (hasCheckin || hasTurnstile || mascot || ("defaultLang" in body) || aiConfig || ("publicR2Url" in body)) {
+    if (hasCheckin || hasTurnstile || mascot || ("defaultLang" in body) || hasAI || ("publicR2Url" in body)) {
       return c.json({ success: true, message: "System configuration saved successfully" });
     }
 
@@ -1691,6 +1566,7 @@ configRouter.put("/system", requireAdmin, async (c) => {
 
     return c.json({ success: true, message: "System configuration saved successfully" });
   } catch (err: any) {
+    if (err instanceof AIInputError) return c.json({ success: false, error: err.message }, 400);
     return c.json({ success: false, error: "Failed to save system config" }, 500);
   }
 });
