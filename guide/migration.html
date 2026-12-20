@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-82b359ac70bc.4bf697b73a.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-82b359ac70bc.bb27dea668.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.63cc27af49.js"></script>
+<script defer src="/Shirine/static/js/index.f97713f468.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/migration.html">
@@ -79,6 +79,7 @@
 <p>Worker 使用 <code>server/wrangler.jsonc</code> 模板中的 <code>STORAGE</code> 绑定。使用独立的私有桶。若桶同时给其他网站提供公开服务，请先分离这些资源。自动部署会在前后端发布成功后关闭并核验目标桶的 <a href="https://developers.cloudflare.com/r2/buckets/public-buckets/" target="_blank" rel="noopener noreferrer" class="rp-link">r2.dev 和自定义域名公共访问</a>。</p>
 <p>部署脚本通过 <a href="https://developers.cloudflare.com/api/r2/buckets/domains/managed/methods/get/" target="_blank" rel="noopener noreferrer" class="rp-link">Cloudflare 管理接口</a> 读取当前桶的历史域名。旧站如使用过自定义域名，在 <strong>系统设置 → 历史 R2 资源域名</strong> 中填写。浏览器通过站内短期签名地址加载媒体，无需开放源桶。已有对象不会自动复制至新桶。新增 S3 存储和切换上传目标请参阅<a href="/Shirine/guide/comments-storage.html" class="rp-link">评论、局部登录可见与多存储桶</a>。</p>
 <h2 class="rp-toc-include" id="3-部署和迁移"><a href="#3-部署和迁移" class="rp-header-anchor rp-link" aria-hidden="true">#</a>3. 部署和迁移</h2>
+<p>现有部署需要新增 <code>users.workspace_access</code> 字段和 <code>discussion_reactions</code> 表。完整部署脚本会补齐这两项。旧管理员保留管理权限，普通用户仍无后台权限。升级后请在<a href="/Shirine/guide/permissions.html" class="rp-link">用户管理</a>核对协作者的权限。原有的评论点赞与新增的正文点赞独立统计。</p>
 <p>本次写作与评论更新需要在更新 Worker 前应用新版 <code>schema.sql</code>。它会新增个人暂存稿、文章历史版本、公开搜索文本和评论审核相关表。既有文章继续使用 Markdown，版本记录从更新后第一次修改开始。首次使用保留直接发布评论。检查<a href="/Shirine/guide/writing.html" class="rp-link">写作与恢复</a>、<a href="/Shirine/guide/comments-storage.html" class="rp-link">评论审核</a>和受限内容后再开放给读者。</p>
 <p>保留原 <code>JWT_SECRET</code>。升级前已保存的 AI 密钥可在后台重新保存为加密配置。更换服务地址时请重新填写该服务的密钥。</p>
 <p>将测试通过的代码推送至 <code>main</code>，在 GitHub Actions 中确认 <strong>Deploy Shirine</strong> 完成。部署脚本先解析目标 D1 数据库，再执行 <code>server/src/db/schema.sql</code>、缺失字段和一次性配置迁移。只执行建表 SQL 会遗漏旧表的字段更新。</p>
