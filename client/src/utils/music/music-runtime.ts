@@ -11,6 +11,7 @@ import type {
 import { MUSIC_VOLUME_STORAGE_KEY, PLAYBACK_MODES } from "./constants";
 import { fetchMetingTracks } from "./meting";
 import { hasRemotePlaylist, initialMusicState } from "./initial-state";
+import { listeningKey, listKey, readProgress, saveProgress } from "./listening";
 import { nextTrackIndex, previousTrackIndex } from "./playlist";
 
 interface RuntimeState {
@@ -88,10 +89,64 @@ export function createMusicRuntime(
 	let playbackRequested = false;
 	let loadedIndex = -1;
 	let queuedSeek: number | null = null;
+	let queuedFromResume = false;
 	const knownDurations = new Map<string, number>();
 	let metingFetched = false;
 	let loadTimeout: ReturnType<typeof setTimeout> | undefined;
 	let cancelAutoplayResume = () => {};
+
+	const list = listKey(options);
+	let saved = readProgress(getStorage,list);
+	let resumePending = !!saved;
+	let lastWrite = -1;
+	let heard = false;
+
+	function restore(final: boolean) {
+		if (!saved || !resumePending) return;
+		const item = saved;
+		const index = currentPlaylist.findIndex(track=>listeningKey(track) === item.track);
+		if (index < 0 && !final && item.online && hasMeting) return;
+		saved = null;
+		const selected = currentPlaylist[index];
+		if (!selected || (selected.duration && item.seconds >= selected.duration - .4)) {
+			resumePending = false;
+			saveProgress(getStorage,null);
+			return;
+		}
+		queuedSeek = item.seconds;
+		queuedFromResume = true;
+		state = { ...state,currentIndex:index,currentTime:item.seconds,duration:selected.duration || 0,
+			status:"paused",error:null };
+	}
+
+	function remember(force = false) {
+		if (!heard || !audio || queuedSeek !== null || loadedIndex !== state.currentIndex || state.status==="error") return;
+		const now = finiteMediaValue(audio.currentTime);
+		const duration = finiteMediaValue(audio.duration) || state.duration;
+		if (!force && Math.abs(now-lastWrite)<5) return;
+		const track = currentPlaylist[state.currentIndex];
+		if (!track) return;
+		lastWrite = now;
+		if (now<1 || now>86400 || (duration && duration-now<.4)) {
+			saveProgress(getStorage,null);
+			return;
+		}
+		saveProgress(getStorage,{list,track:listeningKey(track),seconds:Math.floor(now*10)/10,online:!!track.remoteId});
+	}
+	function forget() {
+		queuedFromResume = false;
+		resumePending = false;
+		heard = false;
+		saved = null;
+		lastWrite = -1;
+		saveProgress(getStorage,null);
+	}
+	const onHide = () => remember(true);
+	const visibility = () => { if (document.hidden) onHide(); };
+	if (typeof window !== "undefined") window.addEventListener?.("pagehide",onHide);
+	if (typeof window !== "undefined" && typeof document !== "undefined") document.addEventListener?.("visibilitychange",visibility);
+	restore(false);
+	if (saved?.online && hasMeting) void initialize();
 
 	function snapshot(): MusicSnapshot {
 		return Object.freeze({
@@ -100,6 +155,7 @@ export function createMusicRuntime(
 			currentTrack: currentPlaylist[state.currentIndex] ?? null,
 			status: state.status,
 			pendingPlay: playbackRequested && state.status === "loading",
+			resumePending,
 			currentTime: state.currentTime,
 			duration: state.duration,
 			volume: state.volume,
@@ -158,7 +214,14 @@ export function createMusicRuntime(
 				if (!isCurrent() || !audio) return;
 				const duration = finiteMediaValue(audio.duration);
 				if (queuedSeek !== null) {
-					audio.currentTime = duration > 0 ? Math.min(queuedSeek, duration) : queuedSeek;
+					try {
+						if (queuedFromResume && duration > 0 && queuedSeek >= duration - .4) {
+							audio.currentTime = 0;
+							saveProgress(getStorage, null);
+						} else audio.currentTime = duration > 0 ? Math.min(queuedSeek, duration) : queuedSeek;
+					}
+					catch { saveProgress(getStorage,null); }
+					queuedFromResume = false;
 					queuedSeek = null;
 				}
 				const track = currentPlaylist[state.currentIndex];
@@ -187,6 +250,7 @@ export function createMusicRuntime(
 			timeupdate: () => {
 				if (!isCurrent() || !audio || queuedSeek !== null) return;
 				patch({ currentTime: finiteMediaValue(audio.currentTime) });
+				remember();
 			},
 			play: () => {
 				if (!isCurrent() || !audio) return;
@@ -195,14 +259,18 @@ export function createMusicRuntime(
 					return;
 				}
 				if (typeof document !== "undefined") {
+					document.dispatchEvent?.(new Event("shirine:play-music"));
 					for (const clip of document.querySelectorAll?.("audio") ?? []) {
 						if (clip !== audio && !clip.paused) clip.pause();
 					}
 				}
+				heard = true;
+				resumePending = false;
 				patch({ status: "playing", error: null });
 			},
 			pause: () => {
 				if (!isCurrent() || !audio?.paused || state.status === "error") return;
+				remember(true);
 				patch({ status: state.currentTime > 0 ? "paused" : "ready" });
 			},
 			ended: () => {
@@ -212,6 +280,7 @@ export function createMusicRuntime(
 					return;
 				}
 				playbackRequested = false;
+				forget();
 				void advanceAfterEnded();
 			},
 			error: () => {
@@ -308,6 +377,11 @@ export function createMusicRuntime(
 					}
 				}
 			}
+			if (generation === lifecycleGeneration && saved) {
+				restore(true);
+				if (!resumePending && currentPlaylist.length) patch({ status: "ready", error: null });
+				else emit();
+			}
 		});
 		initializePromise = pending;
 		try {
@@ -320,8 +394,10 @@ export function createMusicRuntime(
 	async function ensureSource(attempt = playbackAttemptGeneration): Promise<number | null> {
 		// Local tracks work immediately even when a remote playlist is very slow.
 		const lifecycle = lifecycleGeneration;
-		if (currentPlaylist.length) prepareAudio();
+		const waitingForTrack = !!saved;
+		if (currentPlaylist.length && !saved) prepareAudio();
 		else await initialize();
+		if (waitingForTrack && !resumePending) return null;
 		if (lifecycle !== lifecycleGeneration || attempt !== playbackAttemptGeneration) return null;
 		if (state.currentIndex < 0 || !currentPlaylist[state.currentIndex]) {
 			patch({ status: "error", error: "empty-playlist" });
@@ -416,6 +492,8 @@ export function createMusicRuntime(
 				return;
 			}
 			clearTimeout(loadTimeout);
+			heard = true;
+			resumePending = false;
 			patch({ status: "playing", error: null });
 			// Load the rest only when it can be used, without delaying local playback.
 			if (options.provider === "mixed") void initialize();
@@ -440,7 +518,7 @@ export function createMusicRuntime(
 						// The control's own click/keyboard handler already requests playback.
 						// Starting in capture would make the very first click pause it again.
 						if (typeof Element !== "undefined" && event.target instanceof Element &&
-							event.target.closest("[data-music-player], .floating-music-wrapper, audio, [data-audio-reader]")) {
+							event.target.closest("[data-music-player], .floating-music-wrapper, audio, [data-audio-reader], [data-video-card]")) {
 							cancelAutoplayResume();
 							return;
 						}
@@ -471,6 +549,7 @@ export function createMusicRuntime(
 			return;
 		}
 		const track = currentPlaylist[index];
+		forget();
 		queuedSeek = null;
 		const isSameLoadedSource =
 			loadedIndex === index && Boolean(audio?.getAttribute("src"));
@@ -506,7 +585,9 @@ export function createMusicRuntime(
     removeMediaListeners();
     if (audio) { audio.pause(); audio.removeAttribute("src"); }
     loadedIndex = -1;
-    patch({ status: "error", error: "source-unavailable" });
+    forget();
+    queuedSeek = null;
+    patch({ status: "error", currentTime: 0, error: "source-unavailable" });
   }
 
 	async function advanceAfterEnded(): Promise<void> {
@@ -551,6 +632,7 @@ export function createMusicRuntime(
 			else await this.play();
 		},
 		async select(index) {
+			if (resumePending && !saved && index === state.currentIndex) return playLoadedSource();
 			await selectInternal(index);
 		},
 		async next() {
@@ -583,6 +665,7 @@ export function createMusicRuntime(
 		},
 		seek(seconds) {
 			if (!Number.isFinite(seconds) || seconds < 0 || state.currentIndex < 0) return;
+			queuedFromResume = false;
 			// Dragging the slider must not start another URL resolver or a media transfer.
 			const loaded = loadedIndex === state.currentIndex && audio?.getAttribute("src");
 			const duration = (loaded && audio && finiteMediaValue(audio.duration)) || state.duration;
@@ -594,6 +677,7 @@ export function createMusicRuntime(
 				queuedSeek = target;
 			}
 			patch({ currentTime: target });
+			remember(true);
 		},
 		setVolume(value) {
 			const volume = clampMusicVolume(value, state.volume);
@@ -610,6 +694,11 @@ export function createMusicRuntime(
 			patch({ mode });
 		},
 		destroy() {
+			remember(true);
+			if (typeof window!=="undefined") window.removeEventListener?.("pagehide",onHide);
+			if (typeof window!=="undefined" && typeof document!=="undefined") document.removeEventListener?.("visibilitychange",visibility);
+			saved=null;
+			queuedFromResume = resumePending = heard = false;
 			cancelAutoplayResume();
 			lifecycleGeneration += 1;
 			sourceGeneration += 1;
@@ -655,7 +744,7 @@ function resolveOptionsKey(options: ResolvedMusicOptions): string {
   const stableSource = (source: string) => source.replace(/(\/api\/(?:upload\/)?blob\/[^?]+)\?expires=\d+&signature=[a-f0-9]+/, "$1");
   return JSON.stringify({
     provider: options.provider, meting: options.meting,
-    playlist: options.playlist.map(track => ({ id: track.id, source: stableSource(track.source) })),
+    playlist: options.playlist.map(track => ({ id: track.id, source: stableSource(track.source), hasLyrics: track.hasLyrics })),
   });
 }
 
@@ -701,6 +790,7 @@ export function createMusicController(dependencies: MusicRuntimeDependencies = {
 
 const sharedController = createMusicController();
 if (typeof document !== "undefined") {
+  document.addEventListener("shirine:play-video", () => sharedController.pauseForClip());
   document.addEventListener("play", event => {
     if (event.target instanceof HTMLAudioElement) sharedController.pauseForClip();
   }, true);

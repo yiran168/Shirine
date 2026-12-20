@@ -19,6 +19,7 @@ export interface CommentSource {
 }
 
 export interface CommentActivity extends CommentSource {
+  unread?: boolean;
   name: string;
   content: string;
   createdAt: number;

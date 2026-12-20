@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { canEdit } from "../../../../shared/workspace-access";
+  import { readerEditPath } from "@utils/writing-page";
   import { getCurrentLang } from "@i18n/translation";
   import { onMount } from "svelte";
   import { menuFade } from "@utils/motion";
@@ -37,8 +39,21 @@
   const isAdmin = $derived(authStore.user && (authStore.user.role === "superadmin" || authStore.user.role === "admin"));
   const isNormalUser = $derived(authStore.user && authStore.user.role !== "superadmin" && authStore.user.role !== "admin");
 
+  $effect(() => {
+    if (!authStore.user?.id) return;
+    const refresh = () => { if (!document.hidden) void authStore.refreshReplies(); };
+    const timer = setTimeout(refresh, 250);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("pageshow", refresh);
+    };
+  });
   function toggleMenu() {
     menuOpen = !menuOpen;
+    if (menuOpen && !isGuest) void authStore.refreshReplies();
   }
 
   // A tab can stay open while the owner changes registration settings.
@@ -115,7 +130,7 @@
     type="button"
     onclick={toggleMenu}
     class="relative w-11 h-11 rounded-full overflow-hidden flex items-center justify-center border border-[var(--outline-variant)]/30 hover:border-primary/50 shadow-xs hover:shadow-md transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary/40 group bg-transparent text-[var(--on-surface)]"
-    aria-label={t.userMenu}
+    aria-label={authStore.unreadReplies ? t.userMenu + " · " + t.unreadReplies : t.userMenu}
     aria-haspopup="menu"
     aria-expanded={menuOpen}
   >
@@ -141,6 +156,10 @@
       {/if}
     {/if}
   </button>
+
+  {#if authStore.unreadReplies && !isGuest}
+    <span aria-hidden="true" data-unread-replies class="pointer-events-none absolute right-0 top-0 w-3 h-3 rounded-full bg-error border-2 border-surface"></span>
+  {/if}
 
   <!-- Dropdown Menu -->
   {#if menuOpen}
@@ -266,6 +285,21 @@
           </svg>
           <span class="text-xs font-semibold">{t.adminPanel}</span>
         </a>
+        {#if canEdit(authStore.user)}
+          {#each ["post", "moment"] as kind}
+            <a role="menuitem" data-no-swup href={readerEditPath({kind: kind === "post" ? "post" : "moment", id: 0}, currentLang)}
+              class="m3-state-layer flex items-center gap-2.5 px-3.5 min-h-11 rounded-xl text-xs font-semibold text-[var(--on-surface)] hover:text-primary">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                {#if kind === "post"}
+                  <path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M18 3a2.12 2.12 0 0 1 3 3l-10 10-4 1 1-4Z"/>
+                {:else}
+                  <path d="M20 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h11a3 3 0 0 1 3 3ZM9 10.5h5m-2.5-2.5v5"/>
+                {/if}
+              </svg>
+              {kind === "post" ? t.newPost : t.newMoment}
+            </a>
+          {/each}
+        {/if}
 
         <!-- ② Change avatar -->
         <button

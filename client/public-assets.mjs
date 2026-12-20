@@ -1,3 +1,4 @@
+import catalog from "../shared/media-presets.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -46,17 +47,7 @@ export function packagedMascot(enabled) {
 // An explicit list prevents unrelated files in public/ from being included in
 // bulk sync. Sizes and URLs come from the actual files shipped by this build.
 export function presetMedia() {
-  const clips = [
-    ["music/url/dazbee.mp3", 241], ["music/url/hitori.mp3", 254],
-    ["music/url/xryx.mp3", 246], ["music/url/cl.mp3", 243],
-    ["audio/Baka.wav", 1], ["audio/Ciallo.wav", 1], ["audio/Ehe.wav", 1],
-    ["audio/Imoi.wav", 2], ["audio/Zako.wav", 4],
-  ];
-  const pictures = [
-    "images/banner/desktop/1.webp", "images/banner/mobile/1.webp", avatar,
-    "anime/lkls.webp", "anime/rynh.webp", "anime/laxxx.webp", "anime/tz1.webp", "anime/cmmn.webp",
-  ];
-  return [...clips, ...pictures.map(key => [key])].map(([key, duration]) => {
+  return catalog.map(([key, duration]) => {
     const file = statSync(join(assets, key));
     if (!file.isFile() || !file.size) throw new Error("Missing preset: " + key);
     // Match the content part of the server-generated object name so a repeat

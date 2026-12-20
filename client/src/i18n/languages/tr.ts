@@ -23,6 +23,8 @@ export const tr: Translation = {
 	[Key.friendsCounts]: "arkadaş",
 
 	[Key.moments]: "Anlar",
+	[Key.momentsLoading]: "Anlar yükleniyor…",
+	[Key.momentsLoadFailed]: "Anlar yüklenemedi. Lütfen tekrar deneyin.",
 	[Key.momentsNoResults]: "Filtrelerle eşleşen an yok",
 	[Key.momentsBanner]: "Kısa notlar — hayat, iş ve küçük mutluluklar.",
 	[Key.momentsCount]: "an",

@@ -1,6 +1,6 @@
 <script module lang="ts">
   export type WorkDoc = { content: string; title?: string; description?: string; tags?: string; category?: string;
-    image?: string; mood?: string; location?: string; photos?: string[]; captions?: string[] };
+    image?: string; coverFocus?: string; videoUrl?: string; videoTitle?: string; videoCover?: string; mood?: string; location?: string; photos?: string[]; captions?: string[] };
 </script>
 <script lang="ts">
   import { onMount, untrack } from "svelte";
@@ -168,7 +168,8 @@
   }
   function download() {
     const download = document.createElement("a");
-    const url = URL.createObjectURL(new Blob([doc.content], { type: "text/markdown;charset=utf-8" }));
+    const text = doc.videoUrl ? [doc.content,doc.videoTitle,doc.videoUrl,doc.videoCover].filter(Boolean).join("\n\n") : doc.content;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
     download.href = url;
     download.download = (doc.title || "Shirine-" + slot).replace(/[\\/:*?"<>|]/g, "_").slice(0, 110) + ".md";
     download.click();
@@ -248,6 +249,12 @@
               {#if item.image}<img src={item.image} alt="" referrerpolicy="no-referrer" />{/if}
               <p>{[item.category,item.tags,item.mood,item.location].filter(Boolean).join(" · ")}</p>
               {#if item.description}<p>{item.description}</p>{/if}
+              {#if item.videoUrl}
+                <figure>
+                  {#if item.videoCover}<img src={item.videoCover} alt="" referrerpolicy="no-referrer"/>{/if}
+                  <figcaption>{item.videoTitle} · {item.videoUrl}</figcaption>
+                </figure>
+              {/if}
               {#if item.photos?.length}
                 <div class="photos">
                   {#each item.photos as url, photoIndex}

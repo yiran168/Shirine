@@ -23,6 +23,8 @@ export const en: Translation = {
 	[Key.friendsCounts]: "friends",
 
 	[Key.moments]: "Moments",
+	[Key.momentsLoading]: "Loading moments…",
+	[Key.momentsLoadFailed]: "Couldn’t load more moments. Please try again.",
 	[Key.momentsNoResults]: "No moments matched your filters",
 	[Key.momentsBanner]:
 		"Short notes — bits of life, work and everything in between.",

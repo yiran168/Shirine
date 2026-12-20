@@ -6,6 +6,9 @@ export interface MediaFile {
   uploaded: string;
   url: string;
   originalName?: string;
+  displayName?: string;
+  thumbnail?: string;
+  thumbnailBytes?: number;
   fallbackUrl?: string;
   isPreset?: boolean;
   duration?: number;
@@ -19,11 +22,32 @@ export interface PresetFile extends MediaFile {
 
 export type MediaOrder = "recent" | "oldest" | "name" | "largest";
 
-export function orderMedia(files: MediaFile[], order: MediaOrder, label = (f: MediaFile) => f.originalName || f.key) {
+export function estimatedBytes(file: MediaFile) {
+  return (file.size || 0) + (file.thumbnailBytes || 0);
+}
+
+export function fileName(file: MediaFile) {
+  return file.originalName || file.key.split("/").pop() || file.key;
+}
+
+export function mediaName(file: MediaFile) {
+  return file.displayName || fileName(file);
+}
+
+export function matchesMedia(file: MediaFile, query: string) {
+  return [file.displayName, file.originalName, file.key, editorMediaPath(file.url)]
+    .some(value => value?.toLowerCase().includes(query));
+}
+
+export function namedPresets(presets: MediaFile[], names: Record<string, string>) {
+  return presets.map(file => ({ ...file, displayName: Object.hasOwn(names, file.key) ? names[file.key] : undefined }));
+}
+
+export function orderMedia(files: MediaFile[], order: MediaOrder, label = mediaName) {
   return [...files].sort((a, b) => {
     const time = (Date.parse(b.uploaded) || 0) - (Date.parse(a.uploaded) || 0);
     const diff = order === "name" ? label(a).localeCompare(label(b), undefined, { numeric: true }) :
-      order === "largest" ? b.size - a.size : order === "oldest" ? -time : time;
+      order === "largest" ? estimatedBytes(b) - estimatedBytes(a) : order === "oldest" ? -time : time;
     return diff || a.key.localeCompare(b.key);
   });
 }
@@ -52,9 +76,10 @@ export function stableEditorMedia(value: string): string {
   return value.includes("?expires=") ? value.replace(MEDIA_LINKS, editorMediaPath) : value;
 }
 
-export function editorDocument<T extends { content: string; image?: string; description?: string; photos?: string[] }>(doc: T): T {
+export function editorDocument<T extends { content: string; image?: string; videoCover?: string; description?: string; photos?: string[] }>(doc: T): T {
   const clean = { ...doc, content: stableEditorMedia(doc.content) };
   if (clean.description) clean.description = stableEditorMedia(clean.description);
+  if (clean.videoCover) clean.videoCover = editorMediaPath(clean.videoCover);
   if (clean.image) clean.image = editorMediaPath(clean.image);
   if (clean.photos) clean.photos = clean.photos.map(editorMediaPath);
   return clean;
@@ -108,7 +133,7 @@ export function mergeMediaFiles(uploads: MediaFile[], presets: MediaFile[]): Med
   const unique = new Map(uploads.map(file => [file.key, { ...file, isPreset: false }]));
   const sorted = [...unique.values()].sort((a, b) =>
     (Date.parse(b.uploaded) || 0) - (Date.parse(a.uploaded) || 0) || a.key.localeCompare(b.key));
-  return [...sorted, ...presets.filter(file => !unique.has(file.key)).map(file => ({
+  return [...sorted, ...presets.map(file => ({
     ...file, isPreset: true, url: file.fallbackUrl || file.url,
   }))];
 }

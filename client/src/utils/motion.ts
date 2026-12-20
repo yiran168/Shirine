@@ -26,8 +26,8 @@ export function panelChange(node: HTMLElement, key: string) {
 	function enter(next: string) {
 		animation?.cancel();
 		if (!next || prefersReducedMotion() || !node.animate) return;
-		animation = node.animate([{ opacity: .72 }, { opacity: 1 }], {
-			duration: 150, easing: EASING_EMPHASIZED,
+		animation = node.animate([{ opacity: .8 }, { opacity: 1 }], {
+			duration: 165, easing: EASING_DECELERATE,
 		});
 	}
 	enter(key);
@@ -105,24 +105,26 @@ export function collapse(node: HTMLElement, params: CollapseParams) {
 	}
 
 	function play(open: boolean, shouldAnimate = true) {
-		anim?.cancel();
-		if (!shouldAnimate || prefersReducedMotion()) {
+		// Reverse from the currently visible height, including a rapid second tap.
+		const from = node.getBoundingClientRect().height;
+		if (anim) {
+			anim.oncancel = anim.onfinish = null;
+			anim.cancel();
+			anim = null;
+		}
+		if (!shouldAnimate || prefersReducedMotion() || !node.animate) {
 			settle(open);
 			return;
 		}
-		const from = open ? 0 : node.scrollHeight;
+		settle(open);
 		const to = open ? node.scrollHeight : 0;
-		if (from === to) {
-			settle(open);
-			return;
-		}
-		node.style.height = `${from}px`;
-		anim = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-			duration: currentParams.duration ?? 240,
-			easing: COLLAPSE_EASING,
+		if (Math.abs(from - to) < 1) return;
+		const height = Math.abs(to - from);
+		anim = node.animate([{ height: from + "px" }, { height: to + "px" }], {
+			duration: currentParams.duration ?? Math.min(open ? 265 : 190, (open ? 145 : 115) + height * .3),
+			easing: open ? COLLAPSE_EASING : EASING_EMPHASIZED,
 		});
-		anim.onfinish = () => settle(open);
-		anim.oncancel = () => settle(current);
+		anim.onfinish = () => { anim = null; };
 	}
 
 	return {
@@ -168,19 +170,19 @@ export function reveal(node: HTMLElement, params: RevealParams = {}) {
 
 	function play() {
 		anim?.cancel();
-		if (prefersReducedMotion()) {
+		if (prefersReducedMotion() || !node.animate) {
 			node.style.opacity = "";
 			node.style.transform = "";
 			return;
 		}
 		anim = node.animate(
 			[
-				{ opacity: 0, transform: "translateY(0.25rem)" },
-				{ opacity: 1, transform: "translateY(0)" },
+				{ opacity: .67, translate: "0 5px" },
+				{ opacity: 1, translate: "0 0" },
 			],
 			{
-				duration: currentParams.duration ?? 250,
-				delay: currentParams.delay ?? 0,
+				duration: currentParams.duration ?? 205,
+				delay: Math.min(currentParams.delay ?? 0, 90),
 				easing: REVEAL_EASING,
 				fill: "backwards",
 			},
@@ -195,6 +197,7 @@ export function reveal(node: HTMLElement, params: RevealParams = {}) {
 
 	return {
 		update(next: RevealParams) {
+			if (next.delay === currentParams.delay && next.duration === currentParams.duration) return;
 			currentParams = next;
 			play();
 		},

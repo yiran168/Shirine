@@ -23,6 +23,8 @@ export const es: Translation = {
 	[Key.friendsCounts]: "amigos",
 
 	[Key.moments]: "Momentos",
+	[Key.momentsLoading]: "Cargando momentos…",
+	[Key.momentsLoadFailed]: "No se pudieron cargar los momentos. Inténtalo de nuevo.",
 	[Key.momentsNoResults]: "No hay momentos que coincidan con los filtros",
 	[Key.momentsBanner]: "Notas cortas — vida, trabajo y pequeñas alegrías.",
 	[Key.momentsCount]: "momento",

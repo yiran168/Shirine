@@ -8,7 +8,10 @@
   import { getAdminText } from "@i18n/adminI18n";
   import { memberContent, hasMemberContent, publicSelection } from "../../../../shared/member-content";
   import { formatSelection, tools, type Tool } from "@utils/editor-tools";
-  import { editorStats } from "@utils/editor-markdown";
+  import { editorStats, markdownTables } from "@utils/editor-markdown";
+  import { allowedTableAction, editMarkdownTable, insertMarkdownTable, locateTable, tableActions, type Cell, type TableAction, type Size } from "@utils/writing-table";
+  import SelectionBar from "./SelectionBar.svelte";
+  import TableSize from "./TableSize.svelte";
   import { videoDirective, videoFromInput } from "@utils/video-directive";
   import { stableEditorMedia } from "@utils/media-library";
   import { specialSyntax, type Surface, type Suggestion, type Task, type TopicFields } from "@utils/writing-assistant";
@@ -19,13 +22,14 @@
 
   let {
     lang, surface, content = $bindable(), mediaStorage = $bindable(), changeMediaStorage,
-    upload, onattach, oncommit, title = "", privatePost = false, onmetadata, metadataKey = "", undoMetadata,
+    upload, onattach, onvideo, oncommit, title = "", privatePost = false, onmetadata, metadataKey = "", undoMetadata,
     onfocusmode, focusMode = false, busy = false, id, placeholder,
   }: {
     lang: string; surface: Exclude<Surface, "comment">; content: string; mediaStorage: string;
     changeMediaStorage: () => void;
     upload: (files: File[], destination: string) => Promise<string[]>;
     onattach?: (urls: string[]) => void;
+    onvideo?: (url: string) => void;
     oncommit?: () => void;
     title?: string; privatePost?: boolean; onmetadata?: (value: Partial<TopicFields>) => void;
     metadataKey?: string; undoMetadata?: () => void;
@@ -94,7 +98,61 @@
   type AIContext = { source: string; original: string; start: number; end: number; selected: boolean; task?: Task; metadata: string };
   let ai = $state.raw<AIContext>();
   const isVisual = $derived(mode === "visual");
-  const inTable = $derived.by(() => { mounts; return !!rich?.isActive("table"); });
+  let gridOpen = $state(false);
+  let selectionTools = $state(false);
+  let cursor = $state(-1);
+  let sourceLink: {start:number;end:number;original:string}|undefined;
+  const linesWithTables = $derived.by(() => !isVisual && content.includes("|") ? markdownTables(content) : []);
+  const currentCell: Cell | null = $derived.by(() => {
+    if (mode === "preview") return null;
+    if (isVisual) {
+      mounts;
+      return rich && !rich.isDestroyed ? engine?.richCell(rich) || null : null;
+    }
+    return cursor >= 0 && linesWithTables.length ? locateTable(content,cursor,linesWithTables) : null;
+  });
+  function trackSource() {
+    if (!input) return;
+    selectionLength = input.selectionEnd-input.selectionStart;
+    cursor = input.selectionStart === input.selectionEnd ? input.selectionStart : -1;
+  }
+  function toggleSelectionTools() {
+    selectionTools = !selectionTools;
+    try { localStorage.setItem("shirine-selection-tools",selectionTools?"on":"off"); } catch {}
+  }
+  onMount(() => {
+    let option: string | null = null;
+    try { option = localStorage.getItem("shirine-selection-tools"); } catch {}
+    selectionTools = option ? option === "on" : matchMedia("(pointer:fine) and (min-width:701px)").matches;
+  });
+
+  async function insertGrid(size:Size) {
+    gridOpen = false;
+    await tick();
+    if (isVisual && rich) {
+      if (!engine?.insertGrid(rich,size)) fault = cp.tableHelp;
+    } else if (input) {
+      const result = insertMarkdownTable(content,input.selectionEnd,size);
+      if (!result) return;
+      snapshot(content);
+      content = result.text;
+      await select(result.caret);
+    }
+  }
+  async function tableChange(action: TableAction) {
+    if (!currentCell || !allowedTableAction(currentCell,action)) return;
+    if ((action.startsWith("delete") || action === "removeTable") && !confirm(cp.gridConfirm)) return;
+    fault = "";
+    if (isVisual && rich) {
+      if (!engine?.adjustGrid(rich,action)) fault = cp.tableHelp;
+    } else if (input) {
+      const result = editMarkdownTable(content,input.selectionStart,action);
+      if (!result) { fault=cp.tableHelp; return; }
+      snapshot(content);
+      content = result.text;
+      await select(result.caret);
+    }
+  }
   const canUndo = $derived.by(() => { mounts; return isVisual ? rich?.can().undo() || history.length : history.length; });
   const canRedo = $derived.by(() => { mounts; return isVisual ? rich?.can().redo() || future.length : future.length; });
 
@@ -239,8 +297,10 @@
     input?.focus({ preventScroll: true });
     input?.setSelectionRange(start, end);
     selectionLength = end - start;
+    cursor = start === end ? start : -1;
   }
   function showLink(video = false) {
+    sourceLink = !isVisual && input && !video ? { original:content,start:input.selectionStart,end:input.selectionEnd } : undefined;
     videoPanel = video;
     fault = "";
     href = video ? "" : rich?.getAttributes("link")?.href || "https://";
@@ -260,6 +320,19 @@
       fault = tr.badLink; return;
     }
     if (rich) engine?.richCommand(rich, "link", stableEditorMedia(value));
+    else if (sourceLink) {
+      if (!value) { fault = tr.badLink; return; }
+      const {start,end,original}=sourceLink;
+      if (original !== content) { fault = ui.assistant.changed; return; }
+      const label = content.slice(start,end);
+      if (/[\r\n\[\]]/.test(label)) { fault = tr.unsafe; return; }
+      const target = stableEditorMedia(value).replaceAll("(", "%28").replaceAll(")", "%29");
+      const added = "[" + (label || target) + "](" + target + ")";
+      snapshot(content);
+      content = content.slice(0,start) + added + content.slice(end);
+      void select(start+added.length);
+      sourceLink = undefined;
+    }
     fault = "";
     linkPanel = false;
   }
@@ -276,6 +349,11 @@
   async function format(key: Tool, directive = "") {
     slash = linkPanel = false;
     fault = "";
+    if (key === "table") {
+      if (currentCell || rich?.isActive("table")) { fault = cp.tableHelp; return; }
+      gridOpen = true;
+      return;
+    }
     if (key === "video" && !directive) return showLink(true);
     let start = input?.selectionStart ?? content.length;
     let end = input?.selectionEnd ?? start;
@@ -361,8 +439,8 @@
     if (command) { e.preventDefault(); void format(command); }
   }
   const continuous = $derived(surface !== "page");
-  let canvas: HTMLDivElement;
-  let toolbar: HTMLDivElement;
+  let canvas = $state<HTMLDivElement>()!;
+  let toolbar = $state<HTMLDivElement>()!;
   let scrollRoot: HTMLElement | null = null;
   let targetSection = -1;
   let userScroll = -1;
@@ -678,6 +756,12 @@
           <Icon icon="material-symbols:list-rounded" width="20"/>{tr.outline}
         </button>
       {/if}
+      {#if mode !== "preview"}
+        <button type="button" class="m3-state-layer" aria-label={cp.selectionTools} title={cp.selectionTools}
+          class:chosen={selectionTools} aria-pressed={selectionTools} onclick={toggleSelectionTools}>
+          <Icon icon="material-symbols:text-select-start-rounded" width="19"/>
+        </button>
+      {/if}
       <button type="button" class="assistant m3-state-layer" onclick={() => openAI()} title={tr.ai}>
         <Icon icon="material-symbols:auto-awesome-rounded" width="18"/>{tr.ai}
       </button>
@@ -722,12 +806,11 @@
         <Icon icon="material-symbols:photo-library-outline-rounded" width="20" />
       </button>
     </div>
-    {#if inTable && rich}
-      <div class="bar">
-        {#each ["row","column","removeTable"] as cmd, i}
-          <button type="button" class="m3-state-layer" onclick={() => rich && engine?.richCommand(rich, cmd as "row" | "column" | "removeTable")}>
-            {[cp.addRow, cp.addColumn, cp.removeTable][i]}
-          </button>
+    {#if currentCell}
+      <div class="table-controls" data-table-controls>
+        {#each tableActions as cmd}
+          <button type="button" class="m3-state-layer" data-table-action={cmd} disabled={!allowedTableAction(currentCell,cmd)}
+            onmousedown={e=>e.preventDefault()} onclick={() => tableChange(cmd)}>{cp[cmd]}</button>
         {/each}
       </div>
     {/if}
@@ -736,8 +819,16 @@
         <input id={id+"-url"} bind:value={href} aria-label={videoPanel ? tr.videoUrl : cp.link}
           placeholder={videoPanel ? tr.videoUrl : cp.link} oninput={() => fault = ""}
           onkeydown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); linkPanel = false; fault = ""; } }} />
+        {#if videoPanel && onvideo}
+          <button type="button" class="chosen" onclick={() => {
+            if (!videoFromInput(href.trim())) { fault = tr.badVideo; return; }
+            onvideo?.(href.trim());
+            linkPanel = false;
+            fault = "";
+          }}>{cp.videoCard}</button>
+        {/if}
         <button type="submit" class="chosen">{cp.add}</button>
-        {#if !videoPanel}<button type="button" onclick={() => {href = ""; void link();}}>{cp.remove}</button>{/if}
+        {#if !videoPanel && rich}<button type="button" onclick={() => {href = ""; void link();}}>{cp.remove}</button>{/if}
         <button type="button" onclick={() => {linkPanel = false; fault = "";}}>{ui.cancel}</button>
       </form>
     {/if}
@@ -748,6 +839,18 @@
     <button type="button" class="chosen" onclick={revertAI}>{ui.assistant.undo}</button>
   {/if}
   <div class="canvas" class:split={mode === "split"} bind:this={canvas}>
+    {#if canvas && toolbar && selectionTools && mode !== "preview" && (isVisual ? host : input)}
+      {#key mode}
+        <SelectionBar {lang} {canvas} {toolbar} enabled={selectionTools} body={isVisual ? host : input!}
+          disabled={!!ai || gridOpen || slash || linkPanel || library || sending || busy}
+          action={which => {
+            if (which === "ai") openAI();
+            else if (which === "hide") toggleSelectionTools();
+            else if (which === "link") showLink();
+            else void format("bold");
+          }}/>
+      {/key}
+    {/if}
     {#if expanded && headings.length}
       <nav aria-label={tr.outline}>
         {#each headings as item, index}
@@ -768,8 +871,8 @@
       <div class="rich custom-md" id={id + "-visual"} bind:this={host}></div>
     {:else if mode !== "preview"}
       <textarea {id} bind:this={input} use:growText={content} aria-label={tr.body} bind:value={content} placeholder={hint}
-        onselect={e => selectionLength = e.currentTarget.selectionEnd - e.currentTarget.selectionStart}
-        onbeforeinput={beforeInput} oninput={syncSlash} onkeydown={keyboard} onpaste={receive} onscroll={scrollPreview}
+        onselect={trackSource} onclick={trackSource} onkeyup={trackSource} onfocus={trackSource}
+        onbeforeinput={beforeInput} oninput={() => { trackSource();syncSlash(); }} onkeydown={keyboard} onpaste={receive} onscroll={scrollPreview}
         ondragover={e => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} ondrop={receive}
         rows={continuous ? 1 : 20} spellcheck="false"></textarea>
     {/if}
@@ -790,6 +893,9 @@
     </span>
   </div>
 </div>
+{#if gridOpen}
+  <TableSize {lang} choose={insertGrid} close={() => gridOpen = false} />
+{/if}
 {#if library}
   <ImageLibrary {lang} storage={mediaStorage}
     oninserted={() => {
@@ -821,6 +927,10 @@
   .commands small { padding: .25rem .65rem; color: var(--on-surface-variant); }
   .upload { padding-inline: .65rem; margin-left: auto; color: var(--primary); font-weight: 600; }
   .bar i { height: 1.15rem; width: 1px; margin: 0 .25rem; background: var(--outline-variant); }
+  .table-controls { display: flex; overflow-x: auto; gap: .2rem; padding: .18rem .22rem; border-radius: .9rem; background: var(--surface-container-low); scrollbar-width: thin; }
+  .table-controls button { white-space: nowrap; flex-shrink: 0; padding-inline: .65rem; min-height: 2.55rem; }
+  .table-controls button[data-table-action^="delete"], .table-controls button:last-child { color: var(--error); }
+  @media (pointer:coarse) { .table-controls button { min-height: 44px; } }
   .bar .expand { display: none; }
   .link { padding: .5rem 0; }
   .link input { flex: 1; min-width: 0; border-radius: .8rem; padding: .65rem; background: var(--surface-container); }

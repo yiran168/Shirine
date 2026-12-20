@@ -6,13 +6,20 @@
   import { fitAuthViewport } from "@utils/auth-viewport";
   import { RegistrationReceipts } from "@utils/registration-receipts";
   import TurnstileGate from "./TurnstileGate.svelte";
+  import EmailChallenge from "./EmailChallenge.svelte";
+  import { emailApi } from "../../services/email";
   import OAuthButtons from "./OAuthButtons.svelte";
   import RegistrationVerification from "./RegistrationVerification.svelte";
   import { smsApi } from "../../services/sms";
   import { authStore } from "../../stores/auth";
   import { authApi } from "../../services/api";
 
-  const t = getUserMenuText(getCurrentLang());
+  import { legalHrefs, type LegalLinks } from "../../../../shared/legal-pages";
+  import { normalizePermissionLang } from "@i18n/permission";
+  const language = normalizePermissionLang(getCurrentLang());
+  const t = getUserMenuText(language);
+  let legal = $state.raw<LegalLinks>();
+  const policies = $derived(legalHrefs(legal,language));
   const receipts = new RegistrationReceipts();
   let username = $state("");
   let email = $state("");
@@ -27,6 +34,23 @@
   let codeReady = $state(false);
   const busy = $derived(loading || oauthBusy || codeBusy);
   let registrationMethod = $state<"email" | "phone">("email");
+  let recovery = $state(false);
+  let recovered = $state(false);
+  let recoverable = $state(false);
+  $effect(() => {
+    if (!authStore.authModalOpen || authStore.authModalTab !== "login") return;
+    let active = true;
+    recoverable = false;
+    void emailApi.config().then(data => { if (active) recoverable = data.recoveryEnabled === true; }).catch(() => {});
+    return () => { active = false; };
+  });
+  function recover(open: boolean, done = false) {
+    password = errorMsg = turnstileToken = "";
+    verificationReady = false;
+    recovered = done;
+    recovery = open;
+    scrollPanel.scrollTop = 0;
+  }
   let phoneAvailable = $state(false);
   let countries = $state<string[]>([]);
   $effect(() => {
@@ -60,7 +84,8 @@
     resetForm();
   }
 
-  function applyRegistrationSetting(enabled: boolean) {
+  function applyRegistrationSetting(enabled: boolean, links?: LegalLinks) {
+    legal = links;
     authStore.registrationEnabled = enabled;
     if (!enabled && authStore.authModalTab === "register") {
       authStore.authModalTab = "login";
@@ -75,6 +100,7 @@
     password = "";
     errorMsg = "";
     registrationMethod = "email";
+    recovered = false;
     authStore.authModalTab = tab;
     scrollPanel.scrollTop = 0;
   }
@@ -133,6 +159,8 @@
   }
 
   function resetForm() {
+    recovery = recovered = false;
+    legal = undefined;
     username = "";
     email = "";
     password = "";
@@ -148,13 +176,13 @@
 
 {#if authStore.authModalOpen}
   <dialog use:showModalDialog out:dialogExit use:fitAuthViewport oncancel={dismiss}
-    aria-label={authStore.authModalTab === "login" ? t.signIn : t.signUp}
+    aria-label={recovery ? t.forgot : authStore.authModalTab === "login" ? t.signIn : t.signUp}
     class="account-modal auth-dialog flex items-center justify-center bg-black/60 backdrop-blur-md">
     <div class="auth-card w-full max-w-md bg-white/90 dark:bg-zinc-900/90 border border-black/10 dark:border-white/10 rounded-3xl shadow-2xl backdrop-blur-2xl text-[var(--on-surface)]">
-      <div class="auth-heading" class:single={!authStore.registrationEnabled}>
+      <div class="auth-heading" class:single={recovery || !authStore.registrationEnabled}>
         <h2 class="text-2xl font-black bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">Shirine</h2>
         <p class="text-xs text-[var(--on-surface-variant)] mt-1">
-          {authStore.authModalTab === "login" ? t.welcome : t.create}
+          {recovery ? t.forgot : authStore.authModalTab === "login" ? t.welcome : t.create}
         </p>
         <!-- Close button -->
         <button
@@ -168,7 +196,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
-        {#if authStore.registrationEnabled}
+        {#if !recovery && authStore.registrationEnabled}
         <div class="auth-tabs flex rounded-2xl bg-black/5 dark:bg-white/5 p-1 border border-black/10 dark:border-white/10">
           <button
             type="button"
@@ -201,7 +229,10 @@
           </div>
         {/if}
 
-        <!-- Form -->
+        {#if recovery}
+          <EmailChallenge ondone={() => recover(false, true)} oncancel={() => recover(false)} />
+        {:else}
+        {#if recovered}<p role="status" class="text-sm text-primary mb-4">{t.resetDone}</p>{/if}
         <form use:panelChange={authStore.authModalTab} onsubmit={handleSubmit}>
           {#if authStore.authModalTab === "register" && phoneAvailable}
             <div class="flex gap-2" role="group" aria-label={t.method}>
@@ -292,16 +323,29 @@
                 onclosed={() => applyRegistrationSetting(false)} onverifiedrequest={resetTurnstile} />
             {/key}
           {/if}
+          {#if policies.length}
+            <nav data-legal-links aria-label={t.legalPages}>
+              {#each policies as link}
+                <a class="m3-state-layer" href={link.href} target="_blank" rel="noopener noreferrer" data-no-swup>
+                  {link.kind === "terms" ? t.terms : t.privacy} <span aria-hidden="true">↗</span>
+                </a>
+              {/each}
+            </nav>
+          {/if}
           <OAuthButtons ready={verificationReady && !loading && !codeBusy} token={turnstileToken} bind:busy={oauthBusy} onfailure={resetTurnstile} mode={authStore.authModalTab} />
 
           <button
-            type="submit"
+            type="submit" aria-busy={loading}
             disabled={busy || !verificationReady || (authStore.authModalTab === "register" && !codeReady)}
             class="w-full py-3 rounded-xl bg-primary text-on-primary font-bold text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-98 transition-all disabled:opacity-50"
           >
             {loading ? t.busy : (authStore.authModalTab === "login" ? t.loginAction : t.registerAction)}
           </button>
         </form>
+        {#if authStore.authModalTab === "login" && recoverable}
+          <button type="button" disabled={busy} class="text-primary text-sm font-semibold min-h-11 px-2" onclick={() => recover(true)}>{t.forgot}</button>
+        {/if}
+        {/if}
       </div>
     </div>
   </dialog>
@@ -347,6 +391,8 @@
   .compact-title { display: none; }
   .auth-tabs { margin-top: var(--gap); }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
+  [data-legal-links] { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; font-size: .82rem; line-height: 1.4; }
+  [data-legal-links] a { display: inline-flex; gap: .25rem; align-items: center; padding: .5rem .7rem; min-height: 44px; color: var(--primary); border-radius: 2rem; }
   form :global(.turnstile-gate:empty) { display: none; }
   form :global(input) { min-height: 44px; min-width: 0; }
   form :global(button) { min-height: 44px; }

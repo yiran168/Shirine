@@ -29,7 +29,7 @@ interface Props {
 const className = Astro.props.class;
 const currentLang = Astro.locals.lang || siteConfig.lang || getCurrentLang();
 const activeNavBarConfig = getDynamicNavBarConfig(currentLang, siteConfig.githubUrl);
-const links = navigationWithPages(activeNavBarConfig.links, Astro.props.pages);
+const links = navigationWithPages(activeNavBarConfig.links, Astro.props.pages, siteConfig.navigation);
 
 const currentPageKey = resolvePageKey(Astro.url);
 
@@ -73,14 +73,14 @@ function isActive(link: (typeof links)[number]): boolean {
 							<button class:list={[
 								"top-app-bar__nav-link m3-state-layer relative flex h-10 items-center gap-1 px-3 text-sm font-bold text-[var(--on-surface-variant)] transition-colors hover:text-[var(--on-surface)]",
 								active && "top-app-bar__nav-link--active",
-							]} aria-expanded="false" data-nav-key={link.pageKey || "more"}>
+							]} aria-expanded="false" title={link.name} data-nav-key={link.pageKey || "more"}>
 								{link.icon && <Icon is:inline name={link.icon} class="text-[1.1rem]"></Icon>}
 								<span data-nav-label>{link.name}</span>
 								<Icon is:inline name="material-symbols:keyboard-arrow-down-rounded" class="text-[1rem]"></Icon>
 							</button>
 						) : (
-							<a href={href} target={link.external ? "_blank" : undefined} rel={link.external ? "noopener noreferrer" : undefined}
-								aria-current={active ? "page" : undefined} data-nav-key={link.pageKey ?? ""}
+							<a href={href} target={link.external && link.newWindow !== false ? "_blank" : undefined} rel={link.external ? "noopener noreferrer" : undefined}
+								aria-current={active ? "page" : undefined} title={link.name} data-nav-key={link.pageKey ?? ""}
 								class:list={["top-app-bar__nav-link m3-state-layer relative flex h-10 items-center gap-1 px-3 text-sm font-bold text-[var(--on-surface-variant)] transition-colors hover:text-[var(--on-surface)]", active && "top-app-bar__nav-link--active"]}>
 								{link.icon && <Icon is:inline name={link.icon} class="text-[1.1rem]"></Icon>}<span data-nav-label>{link.name}</span>
 								{link.external && <Icon is:inline name="material-symbols:arrow-outward-rounded" class="ml-1 text-[0.875rem]"></Icon>}
@@ -89,7 +89,7 @@ function isActive(link: (typeof links)[number]): boolean {
 						{link.children && <div class="top-app-bar__submenu" role="menu">
 							{link.children.map((child) => {
 								const childHref = child.external ? child.url : hrefFor(child.url);
-							return <a href={childHref} target={child.external ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} role="menuitem" data-nav-key={child.pageKey ?? ""} class="top-app-bar__submenu-item">
+							return <a href={childHref} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} role="menuitem" data-nav-key={child.pageKey ?? ""} class="top-app-bar__submenu-item">
 									{child.icon && <Icon is:inline name={child.icon} class="text-[1.2rem]"></Icon>}<span data-nav-label>{child.name}</span>{child.external && <Icon is:inline name="material-symbols:arrow-outward-rounded" class="ml-auto text-[0.875rem]"></Icon>}
 								</a>;
 							})}
@@ -184,6 +184,7 @@ function isActive(link: (typeof links)[number]): boolean {
 				const labelEl = el.querySelector<HTMLElement>("[data-nav-label]");
 				if (labelEl) {
 					labelEl.textContent = translations[i18nKey];
+					if (el.hasAttribute("title")) el.title = labelEl.textContent || "";
 				}
 			}
 		});
@@ -216,8 +217,30 @@ function isActive(link: (typeof links)[number]): boolean {
 		});
 	}
 
+	let observer: ResizeObserver | undefined;
+	function fitNavigation() {
+		const bar = document.querySelector<HTMLElement>("#navbar .top-app-bar__inner");
+		const menu = bar?.querySelector<HTMLElement>(".top-app-bar__nav");
+		if (!bar || !menu) return;
+		bar.classList.remove("nav-compact", "nav-collapsed");
+		if (!matchMedia("(min-width: 80rem)").matches || !menu.offsetWidth) return;
+		const brand = bar.querySelector<HTMLElement>(".top-app-bar__brand");
+		const actions = bar.querySelector<HTMLElement>(".top-app-bar__actions");
+		const reserved = Math.max(104, Math.min(168, brand?.scrollWidth || 0)) + (actions?.offsetWidth || 0) + 70;
+		if (menu.offsetWidth + reserved > bar.clientWidth) bar.classList.add("nav-compact");
+		if (menu.offsetWidth + reserved > bar.clientWidth) bar.classList.add("nav-collapsed");
+	}
+
 	function loadTopAppBar() {
 		updateNavLabels();
+		const bar = document.querySelector<HTMLElement>("#navbar .top-app-bar__inner");
+		if (bar) {
+			observer?.disconnect();
+			observer = new ResizeObserver(fitNavigation);
+			observer.observe(bar);
+			fitNavigation();
+			void document.fonts.ready.then(fitNavigation);
+		}
 
 		syncTopAppBarNavigation();
 		document.querySelectorAll<HTMLElement>("[data-nav-key]").forEach((link) => {
@@ -254,6 +277,7 @@ function isActive(link: (typeof links)[number]): boolean {
 			window.addEventListener("shirine-lang-change", (event: any) => {
 				if (event.detail?.lang) {
 					updateNavLabels(event.detail.lang);
+					fitNavigation();
 				}
 			});
 		}
@@ -479,6 +503,14 @@ function isActive(link: (typeof links)[number]): boolean {
 	}
 
 	.top-app-bar__nav-link { white-space: nowrap; }
+	.top-app-bar__nav-link [data-nav-label] { overflow: hidden; text-overflow: ellipsis; max-width: 11em; }
+	.top-app-bar__inner.nav-compact .top-app-bar__nav-link { padding-inline: .6rem; min-width: 42px; justify-content: center; }
+	.nav-compact .top-app-bar__nav-link [data-nav-label] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+	.top-app-bar .top-app-bar__inner.nav-collapsed { display: flex; }
+	.top-app-bar .nav-collapsed :global(#nav-drawer-switch) { display: inline-flex !important; }
+	.nav-collapsed .top-app-bar__nav { display: none; }
+	.top-app-bar .nav-collapsed .top-app-bar__spacer { display: block; }
+	.top-app-bar__nav-group:nth-last-child(-n+2) .top-app-bar__submenu { right: 0; left: auto; transform-origin: top right; }
 	.top-app-bar__nav-link :global(svg) { flex-shrink: 0; }
 	@media (min-width: 1280px) and (max-width: 1439px) {
 		.top-app-bar__nav-link { padding-inline: 0.375rem; gap: 0.2rem; }
@@ -489,6 +521,11 @@ function isActive(link: (typeof links)[number]): boolean {
 		top: calc(100% - 0.25rem);
 		left: 0;
 		min-width: 12rem;
+		max-width: min(22rem, 86vw);
+		max-height: min(70dvh, 36rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		overflow-wrap: anywhere;
 		padding: 0.375rem;
 		border-radius: var(--shape-corner-l);
 		background: var(--surface-container);

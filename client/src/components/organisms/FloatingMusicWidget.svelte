@@ -1,5 +1,8 @@
 <script lang="ts">
 import Icon from "@iconify/svelte";
+import { getUserMenuText } from "@i18n/userMenu";
+import { getCurrentLang } from "@i18n/current-language";
+const copy = getUserMenuText(getCurrentLang());
 import { onMount, untrack } from "svelte";
 import { initialMusicSnapshot } from "@utils/music/initial-state";
 import type { ResolvedMusicOptions } from "@/config/musicConfig";
@@ -60,7 +63,7 @@ onMount(() => {
 
 		// Only the initial idle player attempts autoplay. Navigating must preserve a deliberate pause.
 		const initial = rt.getSnapshot();
-		if (options.autoplay !== false && !initial.pendingPlay && ["idle", "loading"].includes(initial.status)) void rt.play();
+		if (options.autoplay !== false && !initial.resumePending && !initial.pendingPlay && ["idle", "loading"].includes(initial.status)) void rt.play();
 	});
 
 	return () => {
@@ -86,8 +89,8 @@ onMount(() => {
 		onkeydown={buttonKeys}
 		onclick={togglePlay}
 		class="floating-music-btn w-11 h-11 sm:w-12 sm:h-12 rounded-full shadow-lg border border-[var(--outline-variant)]/30 flex items-center justify-center transition-all duration-300 relative overflow-hidden group active:scale-95 {playing ? 'bg-primary text-on-primary shadow-primary/30' : 'bg-[var(--surface-container-high)] text-[var(--on-surface)] hover:bg-[var(--surface-container-highest)]'}"
-		title={snapshot.pendingPlay ? "正在加载，点击暂停" : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
-		aria-label={canPause ? "暂停音乐" : "播放音乐"}
+		title={snapshot.resumePending && snapshot.currentTime ? copy.resumeSong + " · " + currentTitle : snapshot.pendingPlay ? "正在加载，点击暂停" : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
+		aria-label={canPause ? "暂停音乐" : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong : "播放音乐"}
 		aria-expanded={showControls}
 		aria-controls={controlsId}
 	>

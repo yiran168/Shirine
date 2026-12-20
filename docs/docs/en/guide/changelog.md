@@ -2,6 +2,16 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-21 Writing, management and deployment checks
+
+- The [AI workbench](./workbench) supports confirmation, automatic moderation and full access modes. Create categorized and tagged posts and moments, review comments, manage reader accounts and check activity.
+- [Writing](./writing) adds reader-side edit links, Markdown folder import, cover focus, selection tools, table editing, paragraph-by-paragraph review, publication comparisons and video cards in moments.
+- Manage categories and tags separately for posts and moments. Fill missing labels, merge duplicates and review conflicts. Use the writing calendar and sort by comment count.
+- [Account security](./permissions) adds password changes, global sign-out and verified email recovery. Also new are unread replies, [email and Feishu notifications](./webhook), friend request resubmission and localized terms and privacy pages.
+- Media names sync across pickers. Private thumbnails and an unused-file filter help manage the library. Customize glass and navigation, resume music or expand lyrics.
+- Fixed outbound requests on Workers with older compatibility dates for AI, OAuth, mail, SMS, Feishu, storage and lyrics. Batch notifications now reserve quotas and check for duplicate deliveries together.
+- [Cloudflare checks](./capacity) cover Pages, the API and database migrations. The dashboard shows D1 usage. Lists and feeds load in batches. Large audio uploads use streaming.
+
 ## 2026-12-20 Media, conversations and staff access
 
 - Preview and [insert audio](./writing) in posts, moments and pages. Embedded playback pauses background music.

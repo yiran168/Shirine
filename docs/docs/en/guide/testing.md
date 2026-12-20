@@ -11,12 +11,14 @@ bun scripts/audit-source.mjs
 bun run check
 bun run build
 node scripts/check-docs-links.mjs
-bun scripts/check-cloudflare-limits.mjs
+bun run check:cloudflare
 node scripts/check-pages-render.mjs
 bun test
 ```
 
-The source audit inventories the tree and checks supported script syntax. It also compares the atoms directory with its manifest and reports missing, duplicate or incomplete entries. Run `bun run check:manifest` for that check alone. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. Size checks read the fresh `client/dist` output.
+The source audit inventories the tree and checks supported script syntax. It also compares the atoms directory with its manifest and reports missing, duplicate or incomplete entries. Run `bun run check:manifest` for that check alone. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. [Capacity checks](./capacity) read the fresh `server/dist` and `client/dist` output.
+
+Run `node scripts/check-api-runtime.mjs` to repeat the API check alone. It uses the pinned Wrangler and `server/wrangler.jsonc` with local handlers for every outbound call. It covers AI categories and tags, pending approval without publication, private S3 uploads, lyrics, OAuth callbacks, verification codes, a batch of 30 reply notifications and rejection of redirects that might forward credentials.
 
 The [Pages Free plan](https://developers.cloudflare.com/pages/platform/limits/) allows up to 20,000 static files and 25 MiB per file. The check compares the combined uncompressed size of Pages Worker modules (`workerUncompressedMiB`) with the [64 MiB limit](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/). Use `workerGzipMiB` to track changes in compressed size.
 

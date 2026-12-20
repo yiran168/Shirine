@@ -84,16 +84,30 @@ export function packMasonry(container: HTMLElement): void {
  * 挂接瀑布流生命周期：立即 pack + 容器宽度变化（换列数）时重排。
  * swup 内容替换后容器是新元素，需对新区块重新调用。
  */
-export function setupMasonry(container: HTMLElement): void {
+export function setupMasonry(container: HTMLElement) {
 	packMasonry(container);
 	if (typeof ResizeObserver === "undefined") return;
 	let frameId: number | null = null;
-	const observer = new ResizeObserver(() => {
+	let previous = container.clientWidth;
+	let disposed = false;
+	const schedule = () => {
 		if (frameId !== null) cancelAnimationFrame(frameId);
 		frameId = requestAnimationFrame(() => {
 			frameId = null;
-			packMasonry(container);
+			if (container.isConnected) packMasonry(container);
 		});
+	};
+	// Our own grid-row writes change height. Only width changes affect columns.
+	const observer = new ResizeObserver(() => {
+		if (previous === container.clientWidth) return;
+		previous = container.clientWidth;
+		schedule();
 	});
 	observer.observe(container);
+	void document.fonts?.ready.then(() => { if (!disposed && container.isConnected) schedule(); });
+	return () => {
+		disposed = true;
+		observer.disconnect();
+		if (frameId !== null) cancelAnimationFrame(frameId);
+	};
 }

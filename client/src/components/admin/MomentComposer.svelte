@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack, tick } from "svelte";
+  import ImageLibrary from "./ImageLibrary.svelte";
+  import { inputTags } from "../../../../shared/content-tags";
+  import { momentVideo, suggestedVideo } from "../../../../shared/moment-video";
   import type { MomentForm } from "@utils/moment-form";
   import { getAdminText } from "@i18n/adminI18n";
   import Icon from "@components/atoms/display/Icon.svelte";
@@ -10,8 +13,9 @@
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   let {
     lang, resume = false, form = $bindable(), policy = $bindable("public"), storage = $bindable(),
-    changeStorage, upload, busy, saving, avatar, name, onsave, onclose, message,
+    changeStorage, upload, busy, saving, avatar, name, onsave, onclose, message, categories = [], tags = [],
   }: {
+    categories?: string[]; tags?: string[];
     lang: string; resume?: boolean; form: MomentForm; policy?: string; storage: string;
     changeStorage: () => void; upload: (files: File[], destination: string) => Promise<string[]>;
     busy: boolean; saving: boolean; name: string; avatar: string;
@@ -19,14 +23,36 @@
   } = $props();
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.composer);
+  let showVideo = $state(untrack(() => !!form.videoUrl));
+  let library = $state(false);
+  const link = $derived(form.videoUrl || form.content.length > 120000 ? "" : suggestedVideo(form.content));
+  const video = $derived(momentVideo({ url:form.videoUrl, title:form.videoTitle, cover:form.videoCover }));
+  function addVideo(url: string) {
+    form.videoUrl = momentVideo({url})?.url ?? "";
+    showVideo = true;
+    void tick().then(() => root?.querySelector<HTMLInputElement>("[data-video-title]")?.focus());
+  }
+  function removeVideo() {
+    form.videoTitle = form.videoUrl = form.videoCover = "";
+    showVideo = false;
+  }
   const work = $derived({
-    content: form.content, mood: form.mood, location: form.location, tags: form.tags,
+    ...(video ? {videoUrl:video.url, videoCover:video.cover, videoTitle:video.title} : {}),
+    content: form.content, category: form.category, mood: form.mood, location: form.location, tags: form.tags,
     photos: form.photos.map(photo => photo.src), captions: form.photos.map(photo => photo.alt),
   });
   let dragging = $state(-1);
   let shelf: DraftShelf;
   let invalid = $state(false);
   let folded = $state(true);
+  let priorFields: Pick<MomentForm,"mood"|"tags"|"category"> | undefined;
+  function applyFields(fields: Partial<import("@utils/writing-assistant").TopicFields>) {
+    priorFields = { mood: form.mood, tags: form.tags, category: form.category };
+    for (const key of ["mood","category","tags"] as const) {
+      if (fields[key]?.trim()) form[key] = fields[key]!;
+    }
+    folded = false;
+  }
   let picking = $state(false);
   let error = $state("");
   let root: HTMLElement;
@@ -51,9 +77,14 @@
     form.photos = next;
   }
   function restore(doc: WorkDoc) {
+    form.videoUrl = doc.videoUrl || "";
+    form.videoTitle = doc.videoTitle || "";
+    form.videoCover = doc.videoCover || "";
+    showVideo = !!form.videoUrl;
     form.content = doc.content;
     form.mood = doc.mood ?? "";
     form.location = doc.location ?? "";
+    form.category = doc.category ?? "";
     form.tags = doc.tags ?? "";
     form.photos = (doc.photos || []).map((src, index) => ({ src, alt: doc.captions?.[index] ?? "" }));
   }
@@ -65,6 +96,7 @@
     if (e.key === "Escape") {
       if (focus) { editor.rememberPosition(); focus = false; }
       else if (picking) picking = false;
+      else if (showVideo) showVideo = false;
       else onclose();
     }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
@@ -109,8 +141,10 @@
         </div>
       {/if}
   <WritingEditor bind:this={editor} {lang} id={form.id ? "edit-moment-body" : "moment-body"} surface="moment"
+    metadataKey={JSON.stringify([form.mood, form.category, form.tags])} onmetadata={applyFields}
+    undoMetadata={() => { if (priorFields) Object.assign(form, priorFields); }}
     bind:content={form.content} bind:mediaStorage={storage} changeMediaStorage={changeStorage} {upload}
-    onattach={attach} oncommit={onsave} privatePost={form.draft} {busy} focusMode={focus} onfocusmode={() => focus = !focus} />
+    onattach={attach} onvideo={form.videoUrl ? undefined : addVideo} oncommit={onsave} privatePost={form.draft} {busy} focusMode={focus} onfocusmode={() => focus = !focus} />
   {#if form.photos.length}
     <ul class="photos" aria-label={tr.attach} title={tr.drag}>
       {#each form.photos as photo, index (photo)}
@@ -140,11 +174,40 @@
     <button type="button" class="m3-state-layer" aria-expanded={picking} onclick={() => picking = !picking}>
       <Icon icon="material-symbols:add-link-rounded" width="18"/>{tr.paste}
     </button>
+    <button type="button" class="m3-state-layer" aria-expanded={showVideo} data-video-toggle
+      onclick={() => showVideo = !showVideo}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="16" rx="5" stroke="currentColor" fill="none" stroke-width="1.8"/>
+        <path d="m10 8 6 4-6 4Z" fill="currentColor"/>
+      </svg>
+      {tr.videoCard}{video ? " · " + (video.provider === "bilibili" ? "Bilibili" : "YouTube") : ""}
+    </button>
+    {#if link}
+      <button type="button" data-use-video class="m3-state-layer" onclick={() => addVideo(link)}>{tr.useVideo}</button>
+    {/if}
     <button type="button" class="m3-state-layer" aria-expanded={!folded} onclick={() => folded = !folded}>
-      {form.mood || tr.mood} · {form.location || tr.location} · {tr.tags}
+      {form.mood || tr.mood} · {form.location || tr.location} · {form.category || tr.category} · {tr.tags}
       <Icon icon="material-symbols:expand-more-rounded" width="18"/>
     </button>
   </div>
+  {#if showVideo}
+    <div class="video-form" data-video-fields>
+      <input type="text" aria-label={ui.writing.videoUrl} placeholder={ui.writing.videoUrl} maxlength="2048" bind:value={form.videoUrl} />
+      {#if form.videoUrl && !video}<p role="alert">{ui.writing.badVideo}</p>{/if}
+      <input type="text" data-video-title aria-label={tr.videoTitle} placeholder={tr.videoTitle} maxlength="120" bind:value={form.videoTitle} />
+      <div class="tools">
+        {#if form.videoCover}
+          <img class="poster" loading="lazy" referrerpolicy="no-referrer" src={form.videoCover} alt=""/>
+        {/if}
+        <button class="m3-state-layer" type="button" disabled={busy} onclick={() => library = true}>{tr.videoCover}</button>
+        {#if form.videoCover}
+          <button type="button" class="m3-state-layer" onclick={() => form.videoCover = ""}>{tr.remove}</button>
+        {/if}
+        <button class="m3-state-layer" type="button" onclick={removeVideo}>{tr.videoRemove}</button>
+      </div>
+      <small>{tr.videoCardHint}</small>
+    </div>
+  {/if}
   {#if picking || form.imageUrl}
     <form class="url" onsubmit={e => { e.preventDefault(); addUrl(); }}>
       <input type="text" aria-label={tr.paste} placeholder="https://…" bind:value={form.imageUrl} oninput={() => invalid = false} />
@@ -159,8 +222,19 @@
         {#each ["✨","🌸","😊","🎧","☕","🌙","🎮","🌧️","📷","😴"] as emoji}<option value={emoji}></option>{/each}
       </datalist>
       <label>{tr.location}<input type="text" bind:value={form.location} /></label>
+      <label>{tr.category}<input list="moment-categories" type="text" maxlength="64" bind:value={form.category}/></label>
+      <datalist id="moment-categories">{#each categories as category}<option value={category}></option>{/each}</datalist>
       <label>{tr.tags}<input type="text" bind:value={form.tags} placeholder="Shirine, Anime"/></label>
     </div>
+    {#if tags.length}
+      <div class="suggested-tags">
+        {#each tags.slice(0,12) as tag (tag)}
+          {@const chosen = inputTags(form.tags)}
+          <button type="button" class="m3-state-layer" aria-pressed={chosen.includes(tag)}
+            onclick={() => form.tags = (chosen.includes(tag) ? chosen.filter(value=>value!==tag) : [...chosen,tag]).join(", ")}>#{tag}</button>
+        {/each}
+      </div>
+    {/if}
   {/if}
   <div class="bottom">
     {#if form.id}<DiscussionPolicy {lang} target={`moment:${form.id}`}/>{:else}<InitialCommentPolicy {lang} bind:value={policy}/>{/if}
@@ -173,7 +247,15 @@
   </footer>
 </section>
 
+{#if library}
+  <ImageLibrary {lang} {storage} single oninsert={urls => form.videoCover = urls[0] || ""} onclose={() => library = false}/>
+{/if}
+
 <style>
+  .video-form { display:grid; gap:.65rem; padding:1rem; margin-top:.65rem; background:var(--surface-container-low); border-radius:1.3rem; }
+  .video-form .tools button { background:var(--surface); }
+  .video-form .poster { width:7rem; aspect-ratio:16/9; object-fit:cover; border-radius:.85rem; }
+  .video-form p { color:var(--error); }
   .composer { font-size: .875rem; }
   header, footer, .owner, .status, .bottom, .tools, .url, button, .byline, .nav { display: flex; align-items: center; gap: .5rem; }
   .bottom, .tools, .url, .nav { flex-wrap: wrap; }
@@ -191,7 +273,10 @@
   :is(select, input) { max-width: 100%; min-width: 0; background: var(--surface-container-low); border: 1px solid var(--outline-variant); }
   .url { margin-block: .5rem; }
   .url input { flex: 1; }
-  .extras { display: grid; grid-template-columns: 1fr 2fr 3fr; gap: .6rem; margin-block: .65rem; }
+  .extras { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.5fr) minmax(0,1.5fr) minmax(0,2.5fr); gap: .6rem; margin-block: .65rem; }
+  .suggested-tags { display:flex; flex-wrap:wrap; gap:.4rem; margin-bottom:.65rem; }
+  .suggested-tags button { min-height:2rem; padding:0 .8rem; border-radius:2rem; background:var(--surface-container); color:var(--primary); }
+  .suggested-tags button[aria-pressed=true] { color:var(--on-primary-container); background:var(--primary-container); }
   .extras input { width: 100%; display: block; margin-top: .25rem; }
   .bottom { border-block: 1px solid var(--outline-variant); padding-block: .75rem; margin-top: .65rem; }
   .submit-btn { background: var(--primary); color: var(--on-primary); padding: .6rem 1.5rem; font-weight: 650; }
@@ -220,7 +305,7 @@
     input, select { font-size: 16px; }
     .photos { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .extras { grid-template-columns: 1fr 2fr; }
-    .extras label:last-child { grid-column: 1 / -1; }
+    .extras > label { min-width: 0; }
     .owner { min-width: 0; }
     .byline img { width: 36px; height: 36px; }
     .byline strong { font-size: .875rem; }

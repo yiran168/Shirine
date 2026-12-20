@@ -43,7 +43,7 @@ Shirine 的前台和管理后台由 Cloudflare Pages 提供。Worker 处理账�
 - **接口提示缺少 JWT_SECRET**。核对目标 Worker 的密钥名称和部署工作流的密钥同步步骤，保留原有值。
 - **后台登录页无法读取配置**。先访问同域的 `/api/auth/setup/status`，确认能返回 JSON。检查 `SHIRINE_SERVER` 是否绑定同一账号下的正确 Worker。
 - **Turnstile 无法加载**。确认站点密钥授权了当前前台域名，服务端私钥与站点密钥配对。保留一个已登录的管理窗口，用另一个窗口测试登录。
-- **提示体积超限**。在本地构建前台后运行 `bun scripts/check-cloudflare-limits.mjs`。将大文件移到私有媒体库，再次构建。
+- **提示体积超限**。在仓库根目录运行 `bun run build`，再运行 `bun run check:cloudflare`，核对[静态文件、前台渲染和 API](./capacity)。将大文件移到私有媒体库，再次构建。
 
 ## 继续配置
 

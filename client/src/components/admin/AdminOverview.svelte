@@ -6,17 +6,20 @@
   export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published";
   type Series = "posts" | "moments" | "comments" | "likes" | "users";
   type Draft = { slot: string; updatedAt: number; title: string };
-  type Activity = { last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending", number>;
+  type Activity = { databaseBytes?: number; last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending", number>;
     drafts: Draft[]; activity: { kind: Series; day: number; total: number }[] };
 </script>
 
 <script lang="ts">
+  import WritingCalendar from "./WritingCalendar.svelte";
+  import type { WritingFilter, WritingKind } from "../../../../shared/writing-calendar";
   import { onMount } from "svelte";
   import Icon from "@shirine/iconify-offline";
   import { adminApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
 
-  let { lang, manager, editor, name, navigate, resume, onpending }: {
+  let { lang, manager, editor, name, navigate, resume, onpending, onday }: {
+    onday: (kind: WritingKind, filter: WritingFilter) => void;
     lang: string; name: string; navigate: (item: OverviewLink) => void; resume: (slot: string) => void;
     manager: boolean; editor: boolean;
     onpending: (total: number) => void;
@@ -33,6 +36,7 @@
   let series = $state<Series>("posts");
   let hover = $state<number>();
   let sequence = 0;
+  let revision = $state(0);
   const locale = $derived(lang.replace("_","-"));
   const labels = $derived({ posts: ui.inbox.post, moments: ui.inbox.moment, comments: tr.comments, likes: tr.likes, users: tr.newUsers });
   const tasks = $derived([
@@ -91,6 +95,7 @@
     if (res.success && res.data) {
       stats = res.data;
       details = res.overview;
+      revision++;
       if (details?.inbox) onpending(details.inbox.pending);
       if (manager && details?.inbox?.searchPending) void indexOlderPosts(id, details.inbox.searchPending);
     } else error = res.error || ui.inbox.failed;
@@ -181,6 +186,20 @@
         </section>
       {/if}
     </div>
+    <WritingCalendar {lang} {revision} navigate={onday}/>
+    {#if manager && details.databaseBytes}
+      {@const used = details.databaseBytes / 1_000_000}
+      <section class="database" class:near={used >= 400} aria-label={tr.database}>
+        <span>{tr.database}</span>
+        <meter value={used} min="0" max={Math.max(500,used)} low="400" high="450" optimum="0"
+          aria-label={tr.database + " · " + tr.freeReference}></meter>
+        <b>{new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(used)} MB</b>
+        <small>{tr.freeReference} 500 MB</small>
+        {#if used >= 400}
+          <p role="status">{tr.nearLimit}</p>
+        {/if}
+      </section>
+    {/if}
   {/if}
 </div>
 
@@ -195,6 +214,15 @@
   .refresh { width: 44px; height: 44px; justify-content: center; background: var(--surface-container); color: var(--primary); border-radius: 50%; }
   .totals, .tasks, .panels, .choices { display: grid; gap: .8rem; margin-top: 1.2rem; grid-template-columns: repeat(6,minmax(0,1fr)); }
   .totals { background: var(--surface); padding: 1rem; border-radius: 24px; border: 1px solid var(--outline-variant); }
+  .database { display:flex; align-items:center; flex-wrap:wrap; gap:.55rem 1rem; padding:.9rem 1.25rem;
+    margin-top:1rem; background:var(--surface-container); border:1px solid var(--outline-variant); border-radius:var(--shape-corner-l); }
+  .database b { color:var(--primary); font-variant-numeric:tabular-nums; }
+  .database.near :is(b,p) { color:var(--error); }
+  .database p { flex-basis:100%; }
+  meter { flex:1 1 6rem; min-width:4rem; height:.8rem; border:none; background:none; }
+  meter::-webkit-meter-bar { background: var(--surface-container-highest); border:0; }
+  meter::-webkit-meter-optimum-value { background:var(--primary); }
+  meter::-moz-meter-bar { background:var(--primary); }
   .totals button { padding: .45rem .7rem; }
   strong, .copy b, .copy small { display: block; }
   strong { font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; color: var(--primary); }

@@ -1,0 +1,200 @@
+// Run the built API in the pinned Workers runtime with an isolated D1 database.
+// All egress is handled locally. No real credentials, messages or provider calls.
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { migrationStatements } from "./d1-statement-check.mjs";
+
+const require = createRequire(import.meta.url);
+const { unstable_readConfig } = require("wrangler");
+const { Miniflare, Response } = createRequire(require.resolve("wrangler"))("miniflare");
+const server = join(import.meta.dirname, "..", "server");
+const config = unstable_readConfig({ config: join(server, "wrangler.jsonc") });
+const worker = readFileSync(join(server, "dist", "index.js"), "utf8");
+const schema = readFileSync(join(server, "src", "db", "schema.sql"), "utf8");
+const site = "https://shirine.example";
+const sample = { title:"Reading notes", description:"One book", content:"A short review.", tags:["Memo"], category:"Books" };
+const email = [], calls = [], unexpected = [];
+let redirect = false, audio;
+async function outbound(req) {
+  const {hostname,pathname} = new URL(req.url);
+  calls.push(hostname);
+  if (redirect && hostname !== "blocked.example") {
+    return new Response(null,{status:307,headers:{location:"https://blocked.example/destination"}});
+  }
+  switch (hostname) {
+    case "ai.example":
+      if (pathname === "/v1/models") return Response.json({data:[{id:"qa-model"}]});
+      if (pathname === "/v1/chat/completions") return Response.json({
+        choices:[{message:{content:JSON.stringify(sample)},finish_reason:"stop"}],
+      });
+      break;
+    case "api.resend.com":
+      email.push((await req.json()).to[0]);
+      return Response.json({id:"accepted"});
+    case "sms.yunpian.com": return Response.json({code:0,sid:1});
+    case "github.com": return Response.json({access_token:"qa-local-token"});
+    case "api.github.com": return Response.json({id:809,login:"demo"});
+    case "challenges.cloudflare.com": return Response.json({success:true});
+    case "api.i-meto.com": return new Response("[00:01]Sample");
+    case "s3.storage.example":
+      if (req.headers.has("authorization") && !req.headers.has("cookie")) {
+        if (req.method === "PUT") {
+          audio = new Uint8Array(await req.arrayBuffer());
+          return new Response(null);
+        }
+        if (req.method === "GET") return new Response("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
+      }
+      break;
+  }
+  unexpected.push(hostname);
+  return new Response(null,{status:502});
+}
+
+const setupToken = randomUUID();
+const runtime = new Miniflare({
+  host:"127.0.0.1", cf:false, logRequests:false,
+  workers:[{
+    config:{
+      name:"shirine-api-test",
+      compatibilityDate:config.compatibility_date, compatibilityFlags:config.compatibility_flags,
+      manifest:{mainModule:"index.js",modules:{"index.js":{type:"esm",contents:worker}}},
+      env:{
+        DB:{type:"d1",name:"shirine-api-test"}, STORAGE:{type:"r2",name:"shirine-api-test"},
+        JWT_SECRET:{type:"text",value:randomUUID()}, ENVIRONMENT:{type:"text",value:"production"},
+        SETUP_TOKEN:{type:"text",value:setupToken},
+        CF_TURNSTILE_SECRET:{type:"text",value:"test-only"},
+      },
+    },
+    dev:{ outboundService:{type:"fetcher",handler:outbound} },
+  }],
+});
+let cookie = "";
+async function api(path, body, method = body ? "POST" : "GET", status = 200, session = cookie) {
+  const response = await runtime.dispatchFetch(site + "/api/" + path, {
+    method, headers:{"content-type":"application/json",origin:site,cookie:session,"X-Shirine-Session":"cookie"},
+    body:body && JSON.stringify(body),
+  });
+  const data = await response.json();
+  assert.equal(response.status,status,path.split("?")[0] + " " + response.status + " " + (data.error || ""));
+  return {data, cookie:response.headers.get("set-cookie")?.split(";")[0]};
+}
+
+try {
+  const db = await runtime.getD1Database("DB");
+  const execute = statements => db.batch(statements.map(sql => db.prepare(sql)));
+  await execute(migrationStatements(schema));
+  cookie = (await api("auth/setup/admin",{setupToken,username:"QA_worker",password:randomUUID()})).cookie;
+  assert.ok(cookie);
+  const read = async path => (await api(path)).data;
+  const save = (path,body) => api(path,body,"PUT");
+  const ai = "admin/workbench";
+  assert.equal((await read(ai + "/status")).data.policy.enabled,false);
+  await save("config/system",{aiApiUrl:"https://ai.example/v1",aiApiKey:"test-only",aiModel:"qa-model",aiEnabled:true});
+  assert.deepEqual((await api("admin/ai/models",{})).data.models,["qa-model"]);
+  await save(ai + "/rules",{
+    mode:"confirm",version:0,enabled:true,comments:false,articles:false,members:false,
+    threshold:95,dailyLimit:50,model:"qa-model",origin:"https://ai.example",
+  });
+  const postCount = () => db.prepare("SELECT count(*) AS n FROM posts").first("n");
+  const initialCount = await postCount();
+  const job = (await api(ai + "/jobs",{
+    kind:"article",prompt:"Write reading notes",publish:true,version:1,requestId:randomUUID(),direct:false,
+  })).data.data.job;
+  assert.equal(job.state,"ready");
+  const draft = (await read(ai + "/jobs/" + job.id)).data;
+  assert.equal(draft.article.category,sample.category);
+  assert.deepEqual(draft.article.tags,sample.tags);
+  assert.equal(await postCount(),initialCount);
+
+  const channel = {
+    id:"photos",name:"S3",provider:"custom",endpoint:"https://s3.storage.example",bucket:"blog-photos",
+    region:"us-east-1",pathStyle:true,enabled:true,accessKeyId:"demo",secretAccessKey:"local-only",
+  };
+  await save("storage",{channel,defaultId:"r2"});
+  await api("storage/photos/test",{});
+  const bytes = new TextEncoder().encode("OggS0123456789abcdefghijk");
+  const uploaded = await runtime.dispatchFetch(site + "/api/upload", {
+    method:"POST",headers:{
+      cookie,origin:site,"Content-Type":"audio/ogg","X-Shirine-Size":String(bytes.length),
+      "X-Shirine-Storage":channel.id,"X-Shirine-Filename":"sample.ogg",
+    },body:bytes,
+  });
+  const upload = await uploaded.json();
+  assert.equal(uploaded.status,200,upload.error);
+  assert.ok(upload.key.startsWith("_storage/photos/"));
+  assert.deepEqual(audio,bytes);
+  assert.equal((await read("music/lyrics?server=netease&id=123")).lyrics,"[00:01]Sample");
+
+  const oauth = await read("auth/oauth/settings");
+  oauth.origin = site;
+  Object.assign(oauth.providers.find(p => p.id === "github"),{
+    enabled:true,clientId:"qa-app",secret:"test-only",
+  });
+  await save("auth/oauth/settings",oauth);
+  const flow = await api("auth/oauth/github/start",{returnTo:"/posts/"},"POST",200,"");
+  const state = new URL(flow.data.url).searchParams.get("state");
+  assert.ok(flow.cookie && state);
+  const callback = await runtime.dispatchFetch(site + "/api/auth/oauth/github/callback?state=" + state + "&code=test",{
+    headers:{cookie:flow.cookie},
+  });
+  assert.equal(callback.status,200);
+  assert.ok((await callback.text()).includes("location.replace("));
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM oauth_accounts WHERE provider='github'").first("n"),1);
+
+  await save("auth/email/settings",{
+    enabled:true,provider:"resend",region:"us",notificationsEnabled:true,
+    recipientDaily:5,ipHourly:10,totalDaily:100,sender:"test@example.com",apiKey:"local-only",
+  });
+  const sms = await read("auth/sms/settings");
+  sms.provider = "yunpian";
+  sms.enabled = true;
+  sms.providers.find(p => p.id === sms.provider).values = {apiKey:"test-only",message:"Code {{code}}"};
+  await save("auth/sms/settings",sms);
+  await db.prepare("INSERT OR REPLACE INTO system_configs(key,value) VALUES('turnstile',?)")
+    .bind(JSON.stringify({enabled:true,siteKey:"test-only",commentsEnabled:false})).run();
+  await api("auth/email/send",{email:"demo@example.com"},"POST",400,"");
+  assert.equal(email.length,0);
+  await api("auth/email/send",{email:"demo@example.com",turnstileToken:"demo"},"POST",200,"");
+  await api("auth/sms/send",{phone:"13800138000",turnstileToken:"demo"},"POST",200,"");
+  assert.deepEqual(email,["demo@example.com"]);
+  assert.equal(calls.filter(host => host === "challenges.cloudflare.com").length,2);
+  assert.ok(calls.includes("sms.yunpian.com"));
+
+  // An approval can publish up to 30 replies at once. Check real D1 changes(),
+  // per-message claims and quota updates before leaving the Worker.
+  await execute([
+    "INSERT INTO posts(id,slug,title,content) VALUES(901,'local-post','title','body')",
+    "INSERT INTO discussion_threads(key,post_id) VALUES('post:901',901)",
+    `WITH RECURSIVE i(n) AS (SELECT 1001 UNION ALL SELECT n+1 FROM i WHERE n<1030)
+      INSERT INTO users(id,username,email,password_hash,salt)
+      SELECT n,'reader'||n,n||'@example.com','fixture','local' FROM i`,
+    "INSERT INTO verified_emails(user_id,email) SELECT id,email FROM users WHERE id BETWEEN 1001 AND 1030",
+    "INSERT INTO notification_preferences(user_id,replies) SELECT id,1 FROM users WHERE id BETWEEN 1001 AND 1030",
+    `INSERT INTO discussion_comments(id,thread_key,user_id,content)
+      SELECT id,'post:901',id,'parent' FROM users WHERE id BETWEEN 1001 AND 1030`,
+    `INSERT INTO discussion_queue(id,thread_key,parent_id,content)
+      SELECT id,'post:901',id,'reply' FROM users WHERE id BETWEEN 1001 AND 1030`,
+  ]);
+  const approve = () => api("discussions/moderation/batch",{action:"approve",ids:Array.from({length:30},(_,i) => 1001+i)});
+  assert.equal((await approve()).data.affected,30);
+  assert.equal((await approve()).data.affected,0);
+  const until = Date.now()+10000;
+  while (email.length < 31 && Date.now() < until) await new Promise(resolve => setTimeout(resolve,25));
+  assert.equal(email.length,31);
+  assert.equal(new Set(email).size,31);
+  assert.equal(await db.prepare("SELECT sum(attempts) AS n FROM sms_rate_limits WHERE bucket LIKE 'notice-total:%'").first("n"),30);
+
+  // A redirect from a provider must never forward an access key or verification form.
+  redirect = true;
+  await api("admin/ai/models",{},"POST",502);
+  await api("storage/photos/test",{},"POST",503);
+  await api("auth/email/send",{email:"test2@example.com",turnstileToken:"demo"},"POST",400,"");
+  assert.ok(!calls.includes("blocked.example"));
+  assert.deepEqual(unexpected,[]);
+  console.log("Cloudflare API runtime passed on local D1 and simulated providers.");
+} finally {
+  await runtime.dispose();
+}

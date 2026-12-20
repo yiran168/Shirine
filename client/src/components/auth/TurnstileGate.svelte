@@ -9,7 +9,7 @@
     lang = getCurrentLang(), scope = "account", onregistration,
   }: {
     token?: string; ready?: boolean; resetKey?: number; refreshKey?: number;
-    lang?: string; scope?: "account" | "comment"; onregistration?: (enabled: boolean) => void;
+    lang?: string; scope?: "account" | "comment" | "recovery"; onregistration?: (enabled: boolean, links?: import("../../../../shared/legal-pages").LegalLinks) => void;
   } = $props();
   let enabled = $state(false);
   let busy = $state(true);
@@ -33,10 +33,10 @@
       if (!alive || attempt !== generation) return;
       if (!result.success) { error = "loadFailed"; return; }
       const config = result.data || result.config || {};
-      onregistration?.(config.registrationEnabled !== false);
+      onregistration?.(config.registrationEnabled !== false, config.legalLinks);
       enabled = Boolean(scope === "comment"
         ? config.commentTurnstileEnabled ?? config.turnstileEnabled
-        : config.turnstileEnabled);
+        : scope === "recovery" ? config.recoveryTurnstileEnabled ?? config.turnstileEnabled : config.turnstileEnabled);
       if (!enabled) { ready = true; return; }
       if (!config.turnstileSiteKey) { error = "captchaMissing"; return; }
       await tick();

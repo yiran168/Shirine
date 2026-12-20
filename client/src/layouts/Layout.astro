@@ -323,6 +323,10 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 
 <script>
   import "@utils/media-refresh";
+  import { watchGlass } from "@utils/glass";
+  import { bindPressFeedback } from "@utils/interaction-feedback";
+  watchGlass();
+  bindPressFeedback();
 import { initLastUpdatedNotices } from "../utils/last-updated-notice";
 import {getHue, getStoredTheme, setHue, setTheme} from "../utils/setting-utils";
 import { WALLPAPER_MODE_CHANGE_EVENT, BANNER_HEIGHT, BANNER_HEIGHT_EXTEND } from "../constants/constants";

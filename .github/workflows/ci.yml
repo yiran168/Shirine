@@ -45,6 +45,12 @@ jobs:
       - name: Check built documentation links
         run: node scripts/check-docs-links.mjs
 
+      - name: Check API Worker and D1 limits
+        run: bun scripts/check-cloudflare-server.mjs
+
+      - name: Exercise the packaged API on isolated D1 with local providers
+        run: node scripts/check-api-runtime.mjs
+
       - name: Check Cloudflare Pages and Worker Limits
         run: bun scripts/check-cloudflare-limits.mjs
 

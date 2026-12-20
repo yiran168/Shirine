@@ -10,7 +10,7 @@ import { getSortedMoments } from "@utils/content-utils";
 import { url } from "@utils/url-utils";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
-const [moments, { profile: profileConfig }] = await Promise.all([
+const [{ moments, nextOffset, filters }, { profile: profileConfig }] = await Promise.all([
 	getSortedMoments(Astro.request),
 	getDynamicSiteConfig(Astro.request),
 ]);
@@ -26,5 +26,5 @@ const author = {
 ---
 
 <MainGridLayout title={i18n(I18nKey.moments)} description={i18n(I18nKey.momentsBanner)} page="moments">
-    <MomentSection {moments} {author} client:visible></MomentSection>
+    <MomentSection {moments} {nextOffset} {filters} {author} client:visible></MomentSection>
 </MainGridLayout>

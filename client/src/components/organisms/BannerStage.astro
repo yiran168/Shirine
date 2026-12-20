@@ -1,4 +1,5 @@
 ---
+import { focusStyle } from "../../../../shared/cover-focus";
 import { getImage } from "astro:assets";
 import BannerWaves from "@components/molecules/BannerWaves.astro";
 import { resolveImageAsset } from "@utils/asset-utils";
@@ -112,6 +113,8 @@ const initialDesktopImage = desktopResponsiveImages[0];
 const initialMobileImage = mobileResponsiveImages[0];
 const initialImage = initialDesktopImage ?? initialMobileImage;
 const initialMobileBanner = page === "home";
+const desktopFocus = focusStyle(siteConfig.bannerFocus?.desktop, siteConfig.banner.position);
+const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner.position);
 ---
 
 <section
@@ -127,7 +130,8 @@ const initialMobileBanner = page === "home";
 	data-carousel-fade-duration={String(carouselFadeDuration)}
 	data-carousel-animation={carouselAnimation}
 	style={`--banner-fade-duration: ${carouselFadeDuration}ms;`}
-	data-position={siteConfig.banner.position ?? "center"}
+	data-position={desktopFocus}
+	data-position-mobile={mobileFocus}
 	data-home-title={siteConfig.banner.homeText.title}
 	data-home-subtitles={JSON.stringify(subtitleArray)}
 	data-subtitle-typewriter-enabled={String(typewriter.enable)}
@@ -165,7 +169,7 @@ const initialMobileBanner = page === "home";
 				loading="eager"
 				decoding="async"
 				alt=""
-				style={`object-position: ${siteConfig.banner.position ?? "center"};`}
+				style={`--desktop-position:${desktopFocus};--mobile-position:${initialMobileBanner && initialMobileSrc ? mobileFocus : desktopFocus};`}
 			/>
 		</picture>
 		<img class="banner-stage__image banner-stage__image--back" alt="" />
@@ -559,7 +563,7 @@ const initialMobileBanner = page === "home";
 		const resolved = resolveImageUrl(src);
 		layer.removeAttribute("srcset");
 		layer.removeAttribute("sizes");
-		layer.style.objectPosition = stage?.dataset.position || "center";
+		layer.style.objectPosition = (runtime.activeGroup === "mobile" ? stage?.dataset.positionMobile : stage?.dataset.position) || "center";
 		if (layer.src === resolved && layer.complete) return Promise.resolve();
 		return new Promise((resolve) => {
 			const finish = () => resolve();
@@ -622,7 +626,7 @@ const initialMobileBanner = page === "home";
 		const resolved = resolveImageUrl(src);
 		next.removeAttribute("srcset");
 		next.removeAttribute("sizes");
-		next.style.objectPosition = stage?.dataset.position || "center";
+		next.style.objectPosition = (runtime.activeGroup === "mobile" ? stage?.dataset.positionMobile : stage?.dataset.position) || "center";
 		if (next.src !== resolved) next.src = src;
 		if (next.complete) {
 			applyImmediateLayer(nextLayer);
@@ -937,6 +941,9 @@ const initialMobileBanner = page === "home";
 			width: 100%
 			height: 100%
 			object-fit: cover
+			object-position: var(--desktop-position, center)
+			@media (max-width: 1023.98px)
+				object-position: var(--mobile-position, center)
 			opacity: 0
 			will-change: opacity, transform
 			transform-origin: center center

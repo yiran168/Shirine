@@ -100,7 +100,7 @@ function normalizeTrack(
 			? track.duration
 			: undefined;
 
-	return Object.freeze({ id, title, source, artist, cover, duration });
+	return Object.freeze({ id, title, source, artist, cover, duration, ...(track.hasLyrics ? { hasLyrics: true } : {}) });
 }
 
 export function clampMusicVolume(value: number, fallback = 0.7): number {

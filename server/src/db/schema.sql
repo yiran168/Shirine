@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS posts (
   description TEXT NOT NULL DEFAULT '',
   content TEXT NOT NULL,
   image TEXT NOT NULL DEFAULT '',
+  cover_focus TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT '',
   tags TEXT NOT NULL DEFAULT '[]',
   lang TEXT DEFAULT 'zh_CN',
@@ -77,6 +78,7 @@ CREATE TABLE IF NOT EXISTS posts (
   password_hint TEXT DEFAULT '',
   hide_home_content INTEGER NOT NULL DEFAULT 1,
   password_version INTEGER NOT NULL DEFAULT 1,
+  published_at INTEGER,
   uid INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   updated_at INTEGER NOT NULL DEFAULT (unixepoch())
@@ -100,6 +102,7 @@ CREATE TABLE IF NOT EXISTS albums (
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   cover TEXT NOT NULL DEFAULT '',
+  cover_focus TEXT NOT NULL DEFAULT '',
   layout TEXT NOT NULL DEFAULT 'masonry',
   columns INTEGER NOT NULL DEFAULT 3,
   tags TEXT DEFAULT '[]',
@@ -142,6 +145,9 @@ CREATE TABLE IF NOT EXISTS album_unlocks (
 CREATE TABLE IF NOT EXISTS moments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   content TEXT NOT NULL UNIQUE,
+  category TEXT NOT NULL DEFAULT '',
+  video TEXT NOT NULL DEFAULT '',
+  published_at INTEGER,
   location TEXT DEFAULT '',
   mood TEXT DEFAULT '',
   images TEXT NOT NULL DEFAULT '[]',
@@ -172,6 +178,9 @@ CREATE TABLE IF NOT EXISTS friends (
   avatar TEXT NOT NULL,
   url TEXT NOT NULL UNIQUE,
   accepted INTEGER NOT NULL DEFAULT 1,
+  applicant_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  return_reason TEXT NOT NULL DEFAULT '',
+  review_version INTEGER NOT NULL DEFAULT 0,
   sort_order INTEGER NOT NULL DEFAULT 0,
   uid INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
@@ -263,6 +272,27 @@ CREATE TABLE IF NOT EXISTS user_phones (
   phone_encrypted TEXT NOT NULL,
   verified_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS verified_emails (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  verified_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS account_challenges (
+  id TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL CHECK(purpose IN ('verify','reset')),
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_version INTEGER NOT NULL,
+  recipient_hash TEXT NOT NULL,
+  browser_hash TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  issued INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS account_challenges_expiry ON account_challenges(expires_at);
+CREATE INDEX IF NOT EXISTS account_challenges_owner ON account_challenges(user_id,purpose);
+
 CREATE TABLE IF NOT EXISTS email_challenges (
   id TEXT PRIMARY KEY,
   recipient_hash TEXT NOT NULL,
@@ -304,10 +334,39 @@ CREATE INDEX IF NOT EXISTS discussion_reaction_date_idx ON discussion_reactions(
 CREATE INDEX IF NOT EXISTS discussion_visible_idx ON discussion_comments(thread_key,deleted);
 CREATE INDEX IF NOT EXISTS discussion_user_idx ON discussion_comments(user_id,deleted,id);
 
+CREATE TABLE IF NOT EXISTS media_thumbnails (
+  object_key TEXT PRIMARY KEY,
+  preview_key TEXT NOT NULL UNIQUE,
+  byte_size INTEGER NOT NULL CHECK(byte_size BETWEEN 1 AND 262144)
+);
+CREATE TABLE IF NOT EXISTS media_names (
+  object_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 120)
+);
+
 CREATE TABLE IF NOT EXISTS storage_media (
   key TEXT PRIMARY KEY, original_name TEXT NOT NULL DEFAULT '',
   content_type TEXT NOT NULL DEFAULT '', uploaded TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS discussion_reads (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  comment_id INTEGER NOT NULL REFERENCES discussion_comments(id) ON DELETE CASCADE,
+  read_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (user_id,comment_id)
+);
+CREATE TABLE IF NOT EXISTS notification_preferences (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  replies INTEGER NOT NULL DEFAULT 0,
+  comments INTEGER NOT NULL DEFAULT 0,
+  friends INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS notification_receipts (
+  event TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS notification_date_idx ON notification_receipts(created_at);
 
 CREATE TABLE IF NOT EXISTS discussion_review (
     id INTEGER PRIMARY KEY CHECK (id=1),
@@ -345,7 +404,7 @@ CREATE TABLE IF NOT EXISTS post_revisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     title TEXT NOT NULL, content TEXT NOT NULL, description TEXT NOT NULL,
-    category TEXT NOT NULL, tags TEXT NOT NULL, image TEXT NOT NULL,
+    category TEXT NOT NULL, tags TEXT NOT NULL, image TEXT NOT NULL, cover_focus TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL DEFAULT (unixepoch())
   );
 CREATE INDEX IF NOT EXISTS post_revisions_post_idx ON post_revisions(post_id, id);
@@ -357,3 +416,39 @@ CREATE TABLE IF NOT EXISTS editor_drafts (
     PRIMARY KEY(user_id, slot)
   );
 CREATE INDEX IF NOT EXISTS editor_drafts_age_idx ON editor_drafts(updated_at);
+
+CREATE TABLE IF NOT EXISTS workbench_rules (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  version INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
+  mode TEXT NOT NULL CHECK(mode IN ('confirm','review','full')),
+  comments INTEGER NOT NULL, articles INTEGER NOT NULL, members INTEGER NOT NULL,
+  threshold INTEGER NOT NULL CHECK(threshold BETWEEN 80 AND 100),
+  daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 1 AND 500),
+  endpoint TEXT NOT NULL, model TEXT NOT NULL,
+  owner_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS workbench_jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_key TEXT UNIQUE NOT NULL, version INTEGER NOT NULL,
+  author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  operator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('article','moment','member','comment','queue')),
+  target_id INTEGER, automatic INTEGER NOT NULL DEFAULT 0,
+  action TEXT NOT NULL DEFAULT 'none', amount INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT 'none', confidence INTEGER,
+  state TEXT NOT NULL DEFAULT 'running', stamp TEXT, receipt TEXT, payload TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()), finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS workbench_date_idx ON workbench_jobs(created_at);
+CREATE INDEX IF NOT EXISTS workbench_state_idx ON workbench_jobs(state,id);
+CREATE INDEX IF NOT EXISTS workbench_target_idx ON workbench_jobs(kind,target_id);
+CREATE TABLE IF NOT EXISTS workbench_trash (
+  job_id INTEGER PRIMARY KEY REFERENCES workbench_jobs(id) ON DELETE CASCADE,
+  thread_key TEXT NOT NULL REFERENCES discussion_threads(key) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  guest_name TEXT NOT NULL, parent_id INTEGER REFERENCES discussion_comments(id) ON DELETE CASCADE,
+  content TEXT NOT NULL, images TEXT NOT NULL, created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workbench_trash_expiry ON workbench_trash(expires_at);

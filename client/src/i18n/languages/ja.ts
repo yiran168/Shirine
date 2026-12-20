@@ -23,6 +23,8 @@ export const ja: Translation = {
 	[Key.friendsCounts]: "件の友達リンク",
 
 	[Key.moments]: "モーメンツ",
+	[Key.momentsLoading]: "モーメンツを読み込み中…",
+	[Key.momentsLoadFailed]: "モーメンツを読み込めませんでした。もう一度お試しください。",
 	[Key.momentsNoResults]: "条件に一致するモーメンツはありません",
 	[Key.momentsBanner]:
 		"ふとした瞬間を気軽に記録 —— 日々、制作、そして小さな幸せ。",

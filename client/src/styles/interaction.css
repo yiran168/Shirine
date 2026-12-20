@@ -1,0 +1,107 @@
+/* Keep motion local to the control. Each state responds immediately, even
+   during slow requests. A theme switch deliberately skips all transitions. */
+:root {
+    --control-out: cubic-bezier(.2,.75,.22,1);
+    --control-return: cubic-bezier(.22,1.18,.34,1);
+}
+:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .top-app-bar, .site-drawer__panel, .float-panel)
+    :where(button, a[class], select, input, textarea, summary):focus-visible {
+    outline: 2px solid var(--m3e-focus-outline, var(--primary));
+    outline-offset: 3px;
+}
+:is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .float-panel)
+    :is(input:not([type]), input:is([type="text"], [type="email"], [type="password"], [type="url"], [type="search"], [type="tel"], [type="number"]),
+        select, textarea:not(.canvas *, .title)):not([hidden]) {
+    transition: border-color 145ms var(--control-out), box-shadow 145ms var(--control-out), background-color 145ms;
+}
+:is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .float-panel)
+    :is(input:not([type]), input:is([type="text"], [type="email"], [type="password"], [type="url"], [type="search"], [type="tel"], [type="number"]),
+        select, textarea:not(.canvas *, .title)):focus:not([aria-invalid="true"]) {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
+/* The press origin is measured once per gesture, with a centered fallback
+   for keyboard activation. The original button keeps the same hit box. */
+:is(button, a, label).m3-state-layer:not(:disabled, [aria-busy="true"]):active::before {
+    background-image: radial-gradient(ellipse at var(--press-x, 50%) var(--press-y, 50%),
+        color-mix(in srgb, currentColor 15%, transparent), transparent 73%);
+}
+:is(button.m3-state-layer, a.m3-state-layer, .admin-navigation > button,
+    .admin-workspace button:is(.rounded-xl,.rounded-full), .account-modal button[type="submit"],
+    .admin-access button[type="submit"], .shirine-dropdown button, .site-drawer__panel a):not([draggable], [role="slider"], [aria-grabbed]) {
+    -webkit-tap-highlight-color: transparent;
+    transition: color 145ms, background-color 155ms var(--control-out), border-color 155ms,
+        opacity 145ms, box-shadow 180ms var(--control-out), scale 210ms var(--control-return);
+}
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-reduced) :is(button.m3-state-layer, a.m3-state-layer, .admin-navigation > button,
+        .admin-workspace button:is(.rounded-xl,.rounded-full), .account-modal button[type="submit"],
+        .admin-access button[type="submit"], .shirine-dropdown button, .site-drawer__panel a):active:not(:disabled, [draggable],
+        [aria-disabled="true"], [aria-busy="true"], [role="slider"], [aria-grabbed], [draggable="true"] *, #shirine-mascot *) {
+        scale: .974;
+        transition-duration: 68ms;
+    }
+}
+.admin-navigation > button[aria-current="page"] {
+    background-image: linear-gradient(105deg, color-mix(in srgb, var(--on-primary) 9%, transparent), transparent);
+    box-shadow: 0 4px 12px -6px color-mix(in srgb,var(--primary) 48%,transparent), inset 0 1px color-mix(in srgb, var(--on-primary) 15%, transparent);
+}
+.admin-navigation > button[aria-current="page"] > svg { stroke-width: 2.25; }
+
+@media (hover:hover) and (pointer:fine) {
+    .admin-navigation > button:not([aria-current]):hover {
+        background-color: color-mix(in srgb, var(--primary) 9%, transparent);
+        color: var(--primary);
+    }
+    :is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion)
+        button:is(.bg-primary, .submit, .publish):not(:disabled):hover {
+        box-shadow: 0 5px 14px -5px color-mix(in srgb, var(--primary) 46%,transparent);
+    }
+    body[data-liquid-glass]:not([data-liquid-glass="none"])
+        :is(.m3-blog-postcard, .overview .tasks > button, .media-grid > article):is(:hover, :focus-within) {
+        --glass-lift: 0 2px 5px -2px var(--glass-weight), 0 14px 28px -10px var(--glass-shade),
+            inset 0 0 0 1px color-mix(in srgb, var(--primary) 23%,transparent);
+    }
+    .admin-record-table tbody tr { transition: background-color 130ms var(--control-out); }
+    .admin-record-table tbody tr:hover { background: color-mix(in srgb, var(--primary) 5%, transparent); }
+}
+:where(button, [role="button"])[aria-busy="true"] { cursor: progress; }
+:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, [data-writing-page], [data-ai-workspace])
+    button[aria-busy="true"]:not(.absolute, .fixed, .sticky) {
+    position: relative;
+    overflow: hidden;
+    cursor: progress;
+}
+:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, [data-writing-page], [data-ai-workspace])
+    button[aria-busy="true"]::after, .workspace-progress::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, currentColor, transparent);
+    border-radius: 3px;
+    animation: shirine-progress 1.05s var(--control-out) infinite;
+}
+.workspace-progress {
+    position: sticky;
+    top: -1rem;
+    z-index: 8;
+    height: 0;
+    pointer-events: none;
+    color: var(--primary);
+}
+.workspace-progress::before { top: 0; bottom: auto; animation-delay: 90ms; animation-fill-mode: backwards; }
+@media (min-width:40rem) { .workspace-progress { top: -1.5rem; } }
+@media (min-width:48rem) { .workspace-progress { top: -2rem; } }
+@keyframes shirine-progress {
+    from { opacity: 0; transform: translateX(-33%) scaleX(.26); }
+    18%, 75% { opacity: .9; }
+    50% { transform: translateX(2%) scaleX(.48); }
+    to { opacity: 0; transform: translateX(36%) scaleX(.22); }
+}
+html.motion-reduced .workspace-progress::before { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .workspace-progress::before { animation: none; }
+}

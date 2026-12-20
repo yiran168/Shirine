@@ -1,3 +1,4 @@
+import { readBoundedJson } from "./response-json";
 import type { Context } from "hono";
 import { getDb, schema } from "../db";
 import { eq } from "drizzle-orm";
@@ -8,10 +9,14 @@ export function commentTurnstileEnabled(config: { enabled?: unknown; commentsEna
   return typeof config.commentsEnabled === "boolean" ? config.commentsEnabled : Boolean(config.enabled);
 }
 
+export function recoveryTurnstileEnabled(config: { enabled?: unknown; recoveryEnabled?: unknown }): boolean {
+  return typeof config.recoveryEnabled === "boolean" ? config.recoveryEnabled : Boolean(config.enabled);
+}
+
 export async function verifyTurnstile(
   c: Context<any>,
   token?: string,
-  scope: "account" | "comment" = "account",
+  scope: "account" | "comment" | "recovery" = "account",
 ): Promise<{ success: boolean; message?: string }> {
   try {
     const db = getDb(c.env.DB);
@@ -26,7 +31,7 @@ export async function verifyTurnstile(
     }
 
     const config = JSON.parse(configRow.value);
-    const enabled = scope === "comment" ? commentTurnstileEnabled(config) : config.enabled;
+    const enabled = scope === "comment" ? commentTurnstileEnabled(config) : scope === "recovery" ? recoveryTurnstileEnabled(config) : config.enabled;
     if (!enabled) {
       // Turnstile disabled by admin, bypass
       return { success: true };
@@ -61,11 +66,16 @@ export async function verifyTurnstile(
     const verifyRes = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",
       body: formData,
+      redirect: "manual",
       signal: AbortSignal.timeout(3000),
     });
 
-    const outcome = (await verifyRes.json()) as { success: boolean; "error-codes"?: string[] };
-    if (verifyRes.ok && outcome.success === true) {
+    if (!verifyRes.ok) {
+      await verifyRes.body?.cancel();
+      return { success: false, message: "Turnstile verification server error" };
+    }
+    const outcome = (await readBoundedJson(verifyRes, 64 * 1024)) as { success: boolean; "error-codes"?: string[] };
+    if (outcome.success === true) {
       return { success: true };
     }
 

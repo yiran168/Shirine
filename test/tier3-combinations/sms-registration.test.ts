@@ -179,7 +179,7 @@ describe("SMS provider request and error contracts",()=>{
     if(provider.id==="plivo") config.providers.plivo!.appId="TESTAUTHID";
     const values=providerValues(config); validateSmsValues(provider.id,values,true);
     const req=await buildSmsRequest(provider.id,values,"+8613800138000","123456",new Date("2026-10-02T00:00:00Z"));
-    expect(new URL(req.url).hostname).toBe(endpoints[provider.id]); expect(req.method).toBe("POST"); expect(req.redirect).toBe("error");
+    expect(new URL(req.url).hostname).toBe(endpoints[provider.id]); expect(req.method).toBe("POST"); expect(req.redirect).toBe("manual");
     const data=decodeURIComponent(await req.clone().text())+decodeURIComponent(req.url);
     expect(data).toContain("123456"); expect(data).toContain("13800138000"); expect(data).not.toContain("{{code}}");
     if(["aliyun","tencent","volcengine","aws"].includes(provider.id)) expect(req.headers.get("authorization")).toContain("Signature=");

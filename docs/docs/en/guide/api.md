@@ -91,4 +91,40 @@ Read-only accounts can view the overview. Search indexing requires management. O
 
 Send the current `editToken` when updating a post or moment. A version conflict on content or a working copy returns `409`. Keep local changes and merge after reloading. `GET /api/posts` allows up to 120 characters for `search`. Combine with `view=metadata` to match public body text, titles, visible descriptions, categories and tags.
 
-For a tag-only update, send the original `previousTags` string array from the list along with the replacement `tags` in `PUT /api/posts/:id`. A mismatch returns `409`. The tag manager stops at the first failure and refreshes the list. Earlier successful updates remain saved.
+## Read batches and organize content
+
+Start with `GET /api/posts?window=1&public=1&offset=0` for published posts. Add `view=metadata` to omit bodies. A window returns up to 100 full posts or 500 metadata entries. Large bodies reduce the batch size. Omitting `window=1` uses `page` and `pageSize`, with up to 10 full posts per page.
+
+The lists at `GET /api/moments`, `GET /api/albums` and `GET /api/pages` also support `offset`. Use the top-level `nextOffset` as the next request's offset until it is `null`. A short batch may have a continuation. Posts, moments and albums accept `public=1` for the reader view. For the first ten moments use `initial=1&public=1`. When there are more, `filters` can provide the total and filter choices. Use `GET /api/pages?view=navigation` for navigation.
+
+For a category or tag change, send `taxonomyOnly: true`, the boolean `previousDraft` and one pair of fields to `PUT /api/posts/:id` or `PUT /api/moments/:id`. Use strings for `previousCategory` and `category`, or string arrays for `previousTags` and `tags`. Review remaining entries after a 409. Earlier successful updates remain saved.
+
+## Accounts, notifications and media
+
+| Route | Use |
+| --- | --- |
+| `GET /api/auth/security` | Password, verification and subscription options for the current account |
+| `POST /api/auth/security/send`, `POST /api/auth/security/confirm` | Verify or recover with `purpose` set to `verify` or `reset` |
+| `POST /api/auth/logout-all` | End the current account's sessions on all devices |
+| `GET /api/discussions/activity?view=unread` | Read unread replies or add `badge=1` for the indicator |
+| `GET`, `PUT /api/notifications` | Save `userId` and the booleans `replies`, `comments` and `friends` |
+| `GET`, `PUT /api/notifications/bot` | Managers configure Feishu. Responses omit credentials |
+| `GET /api/friends/mine`, `PUT /api/friends/:id/resubmit` | Read personal applications and resubmit returned ones |
+| `PUT /api/upload/name` | Update `key`, `preset`, `previous` and `name` for a display name. Conflicts return 409 |
+| `POST /api/upload/usage` | Managers check 1 to 30 `keys` in a single `storage` destination |
+
+Larger audio can be streamed as the body of `POST /api/upload`. Supply the audio `Content-Type`, decimal byte count in `X-Shirine-Size`, an `encodeURIComponent`-encoded `X-Shirine-Filename` and the bucket ID in `X-Shirine-Storage`. Audio is limited to 50 MiB per file.
+
+## AI workbench
+
+Only owners and managers may call routes under `/api/admin/workbench`. Send JSON on writes. See [execution modes](./workbench).
+
+| Relative route | Use |
+| --- | --- |
+| `GET /status`, `PUT /rules` | Read workbench status, version and daily usage or update execution settings |
+| `GET /targets?kind=comment` | Search with optional `q` and `before` |
+| `POST /jobs` | Create an `article`, `moment`, `member`, `comment` or `queue` task |
+| `GET /jobs`, `GET /jobs/:id` | List activity or inspect a job. Filter the list by `view` and `before` |
+| `POST /jobs/:id/:action` | Use `approve`, `draft`, `cancel` or `restore` |
+
+New tasks take the current policy `version`, a `direct` boolean and a `requestId` of 16 to 80 letters, digits, underscores or hyphens. Reuse this ID for retries of the same task. Writing takes `prompt` and `publish`. Moderation takes `targetId`. Account actions take `targetId`, `prompt`, `action` and `amount`. Check the returned job's `state` for `done` before reporting that an action was applied.

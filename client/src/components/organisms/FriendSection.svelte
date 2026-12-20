@@ -2,12 +2,13 @@
 import { dialogExit, showModalDialog } from "@utils/modal-dialog";
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
-import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte";
 import TextField from "@components/atoms/input/TextField.svelte";
 import FriendCard from "@components/molecules/FriendCard.svelte";
 import PageHeader from "@components/molecules/PageHeader.svelte";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { getCurrentLang, i18n } from "@i18n/translation";
+import { getUserMenuText } from "@i18n/userMenu";
+import { authStore } from "../../stores/auth";
 import Icon from "@iconify/svelte";
 import { onMount } from "svelte";
 import type { FriendItem } from "../../data/friends";
@@ -45,54 +46,86 @@ let applyLoading = $state(false);
 let applySuccessMsg = $state("");
 let applyErrorMsg = $state("");
 
-async function handleApplyFriend() {
-	if (!applyName.trim()) {
-		applyErrorMsg = "请填写站点名称";
-		return;
+type Application = {
+	id: number; name: string; url: string; avatar: string; desc: string;
+	status: "returned" | "pending" | "approved"; returnReason: string; reviewVersion: number;
+};
+let lang = $state(getCurrentLang());
+const t = $derived(getUserMenuText(lang));
+let reviewing = $state(false);
+let mine = $state.raw<Application[]>([]);
+let editing = $state.raw<Application | null>(null);
+let fetching = $state(false);
+let issue = $state(false);
+let requestId = 0;
+const currentId = $derived(authStore.user?.id ?? null);
+let lastId: number | null | undefined;
+$effect(() => {
+	const id = currentId;
+	if (lastId !== undefined && id !== lastId) {
+		requestId++;
+		applyModalOpen = reviewing = applyLoading = fetching = false;
+		applyName = applyUrl = applyAvatar = applyDesc = applyErrorMsg = applySuccessMsg = "";
+		mine = [];
+		editing = null;
 	}
-	if (!applyUrl.trim() || !/^https?:\/\//i.test(applyUrl.trim())) {
-		applyErrorMsg = "请填写以 http:// 或 https:// 开头的站点链接";
-		return;
-	}
-	if (!applyAvatar.trim() || !/^https?:\/\//i.test(applyAvatar.trim())) {
-		applyErrorMsg = "请填写以 http:// 或 https:// 开头的头像图片链接";
-		return;
-	}
+	lastId = id;
+});
 
+function openForm(record: Application | null = null) {
+	editing = record;
+	reviewing = false;
+	applyName = record?.name || "";
+	applyUrl = record?.url || "";
+	applyAvatar = record?.avatar || "";
+	applyDesc = record?.desc || "";
+	applyErrorMsg = applySuccessMsg = "";
+	applyModalOpen = true;
+}
+
+async function showMine() {
+	const owner = currentId;
+	if (!owner || applyLoading) return;
+	const ticket = ++requestId;
+	reviewing = true;
+	editing = null;
+	applyModalOpen = true;
+	fetching = true;
+	issue = false;
+	mine = [];
+	try {
+		const res = await friendsApi.mine();
+		if (ticket !== requestId || owner !== currentId) return;
+		if (res.success && res.userId === owner) mine = res.data;
+		else issue = true;
+	} catch { if (ticket === requestId) issue = true; }
+	finally { if (ticket === requestId) fetching = false; }
+}
+
+async function handleApplyFriend() {
+	if (applyLoading || applySuccessMsg) return;
+	if (!applyName.trim() || !/^https?:\/\//i.test(applyUrl.trim()) || !/^https?:\/\//i.test(applyAvatar.trim())) {
+		applyErrorMsg = t.friendInvalid;
+		return;
+	}
+	const owner = currentId;
+	const ticket = ++requestId;
 	applyLoading = true;
 	applyErrorMsg = "";
-	applySuccessMsg = "";
-
 	try {
-		const res = await friendsApi.apply({
-			name: applyName.trim(),
-			url: applyUrl.trim(),
-			avatar: applyAvatar.trim(),
-			desc: applyDesc.trim(),
-		});
+		const record = { name:applyName.trim(),url:applyUrl.trim(),avatar:applyAvatar.trim(),desc:applyDesc.trim() };
+		const res = editing ? await friendsApi.resubmit(editing.id, { ...record, reviewVersion:editing.reviewVersion })
+			: await friendsApi.apply({ ...record, owner });
+		if (ticket !== requestId || owner !== currentId) return;
 		if (res.success) {
-			applySuccessMsg = "友链申请已成功提交！待博主审核通过后将自动展示。";
-			applyName = "";
-			applyUrl = "";
-			applyAvatar = "";
-			applyDesc = "";
-			setTimeout(() => {
-				applyModalOpen = false;
-				applySuccessMsg = "";
-			}, 2500);
-		} else {
-			applyErrorMsg = res.error || "提交申请失败，请检查输入或稍后再试";
-		}
-	} catch (e: any) {
-		applyErrorMsg = e.message || "请求异常，请稍后再试";
-	} finally {
-		applyLoading = false;
-	}
+			applySuccessMsg = owner ? t.friendSent : t.friendGuest;
+			editing = null;
+			applyName = applyUrl = applyAvatar = applyDesc = "";
+		} else applyErrorMsg = res.code === "DUPLICATE_FRIEND" ? t.friendDuplicate :
+			res.code === "FRIEND_CHANGED" ? t.friendChanged : res.error || t.friendInvalid;
+	} catch { if (ticket === requestId) applyErrorMsg = t.friendFailed; }
+	finally { if (ticket === requestId) applyLoading = false; }
 }
-/** 标签筛选过渡三段态：loading 展示指示器 → out 指示器淡出 → idle 列表揭幕（与动态页同语言） */
-type FilterPhase = "idle" | "loading" | "out";
-let phase = $state<FilterPhase>("idle");
-let phaseTimers: ReturnType<typeof setTimeout>[] = [];
 
 const tagItems = $derived(
 	Array.from(new Set(friends.flatMap((friend) => friend.tags)))
@@ -126,16 +159,6 @@ function countLabel(count: number) {
 	return `${count} ${i18n(count === 1 ? I18nKey.friendsCount : I18nKey.friendsCounts)}`;
 }
 
-/** 标签筛选：指示器展示 → 淡出 → 列表重新揭幕（与动态页同语言） */
-function onTagChange() {
-	phaseTimers.forEach(clearTimeout);
-	phase = "loading";
-	phaseTimers = [
-		setTimeout(() => (phase = "out"), 300),
-		setTimeout(() => (phase = "idle"), 300 + 150),
-	];
-}
-
 // 筛选状态同步到 URL（?q= / ?tag=），刷新/分享/回退保留
 $effect(() => {
 	// 先读依赖（无论是否初始化都注册），避免首次 return 后不再追踪
@@ -163,7 +186,13 @@ onMount(() => {
 		applyModalOpen = true;
 	}
 	initialized = true;
-	return () => phaseTimers.forEach(clearTimeout);
+	lang = getCurrentLang();
+	const updateLang = () => lang = getCurrentLang();
+	window.addEventListener("shirine-lang-change", updateLang);
+	return () => {
+		requestId++;
+		window.removeEventListener("shirine-lang-change", updateLang);
+	};
 });
 </script>
 
@@ -174,14 +203,20 @@ onMount(() => {
 			title={i18n(I18nKey.friends)}
 			subtitle={i18n(I18nKey.friendsBanner)}
 		/>
+		<div class="flex flex-wrap items-center gap-2">
+		{#if currentId}
+			<button type="button" class="m3-state-layer min-h-11 rounded-full px-4 text-sm text-primary"
+				onclick={showMine}>{t.friendMine}</button>
+		{/if}
 		<button
 			type="button"
-			onclick={() => (applyModalOpen = true)}
+			onclick={() => openForm()}
 			class="self-start sm:self-center px-5 py-2.5 rounded-full bg-[var(--primary)] text-[var(--on-primary)] font-semibold text-xs shadow hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 shrink-0"
 		>
 			<Icon icon="material-symbols:add-link-rounded" class="text-base" />
-			<span>申请友链</span>
+			<span>{t.friendApply}</span>
 		</button>
+		</div>
 	</div>
 
 	{#if friends.length > 0}
@@ -216,7 +251,6 @@ onMount(() => {
 						items={tagItems}
 						variant="filter"
 						bind:value={selectedTag}
-						onchange={onTagChange}
 					/>
 				</div>
 			{/if}
@@ -224,22 +258,12 @@ onMount(() => {
 		</div>
 	{/if}
 
-	{#if phase !== "idle"}
-		<!-- 标签筛选过渡：contained 指示器展示后淡出，再由列表揭幕（与动态页同语言） -->
-		<div
-			class="friend-section__loading"
-			class:friend-section__loading--out={phase === "out"}
-		>
-			<LoadingIndicator contained size={64} />
+	{#if filtered.length > 0}
+		<div class="friend-section__list">
+			{#each filtered as friend (friend.id)}
+				<FriendCard {friend} />
+			{/each}
 		</div>
-	{:else if filtered.length > 0}
-		{#key `${query}|${selectedTag}`}
-			<div class="friend-section__list">
-				{#each filtered as friend (friend.id)}
-					<FriendCard {friend} />
-				{/each}
-			</div>
-		{/key}
 	{:else}
 		<div class="friend-section__empty">
 			<Icon icon="material-symbols:search-off-outline-rounded" aria-hidden="true" />
@@ -248,16 +272,16 @@ onMount(() => {
 	{/if}
 
 	{#if applyModalOpen}
-		<dialog class="friend-apply" use:showModalDialog out:dialogExit aria-label="申请友情链接" closedby="any"
+		<dialog class="friend-apply" use:showModalDialog out:dialogExit aria-label={reviewing ? t.friendMine : t.friendApply} closedby="any"
 			oncancel={e => { e.preventDefault(); if (!applyLoading) applyModalOpen = false; }}>
 			<div class="bg-[var(--card-bg)] text-[var(--on-surface)] border border-[var(--outline-variant)]/40 rounded-3xl p-6 w-full max-w-lg shadow-2xl space-y-4">
 				<div class="flex items-center justify-between pb-3 border-b border-[var(--outline-variant)]/20">
 					<div class="flex items-center gap-2 font-bold text-lg">
 						<Icon icon="material-symbols:handshake-outline-rounded" class="text-primary text-xl" />
-						<span>申请友情链接</span>
+						<span>{reviewing ? t.friendMine : editing ? t.friendResubmit : t.friendApply}</span>
 					</div>
 					<button
-						type="button" aria-label="关闭" data-dialog-close disabled={applyLoading}
+						type="button" aria-label={t.close} data-dialog-close disabled={applyLoading}
 						onclick={() => (applyModalOpen = false)}
 						class="p-1 rounded-lg hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]"
 					>
@@ -265,18 +289,39 @@ onMount(() => {
 					</button>
 				</div>
 
-				<div class="p-3.5 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)] space-y-1">
-					<p class="font-semibold text-[var(--on-surface)]">✦ 本站信息（请在贵站先添加本站友链）：</p>
-					<p>名称：{applyInfo?.name || "Shirine"} ｜ 网址：{applyInfo?.url || "https://github.com/yiran168/Shirine"}</p>
-					<p>头像：{applyInfo?.avatar || "/assets/images/demo-avatar.webp"} ｜ 描述：{applyInfo?.desc || "The rain remembers what the sky forgot to say."}</p>
-				</div>
-
-				{#if applySuccessMsg}
-					<div class="p-3 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 text-xs font-semibold text-center">
-						{applySuccessMsg}
+				{#if reviewing}
+					<div class="space-y-3 text-sm" data-friend-applications>
+						{#if fetching}<progress aria-label={t.friendMine}></progress>
+						{:else if issue}<p role="alert">{t.friendFailed}</p><button type="button" class="m3-state-layer rounded-full px-4 min-h-11" onclick={showMine}>{t.retry}</button>
+						{:else}
+							{#each mine as record (record.id)}
+								<article class="rounded-2xl p-4 bg-[var(--surface-container-low)] space-y-2">
+									<div class="flex justify-between flex-wrap gap-2">
+										<strong>{record.name}</strong><span class="text-primary">{record.status === "returned" ? t.friendReturn : record.status === "approved" ? t.friendApproved : t.friendWaiting}</span>
+									</div>
+									<p class="text-xs text-[var(--on-surface-variant)]">{record.url}</p>
+									{#if record.status === "returned"}
+										<p class="whitespace-pre-wrap">{record.returnReason}</p>
+										<button type="button" onclick={() => openForm(record)} class="m3-state-layer px-4 rounded-full min-h-11 bg-primary text-on-primary">{t.friendResubmit}</button>
+									{/if}
+								</article>
+							{:else}<p>{t.friendNone}</p>{/each}
+						{/if}
 					</div>
-				{/if}
-
+				{:else if applySuccessMsg}
+					<p role="status">{applySuccessMsg}</p>
+					{#if currentId}<button type="button" onclick={showMine} class="m3-state-layer min-h-11 rounded-full text-primary px-4">{t.friendMine}</button>{/if}
+				{:else}
+				{#if editing}
+					<p class="rounded-xl p-3 text-sm bg-[var(--primary-container)] text-[var(--on-primary-container)] whitespace-pre-wrap">{editing.returnReason}</p>
+				{:else if !currentId}<p class="text-sm">{t.friendTip}</p>{/if}
+				<details class="p-3.5 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)] space-y-1" open={!editing}>
+					<summary class="font-semibold text-[var(--on-surface)]">{t.friendInfo}</summary>
+					<p>{t.friendName} · {applyInfo?.name || "Shirine"}</p>
+					<p>{t.friendURL} · {applyInfo?.url || "https://github.com/yiran168/Shirine"}</p>
+					<p>{t.friendIcon} · {applyInfo?.avatar || "/assets/images/demo-avatar.webp"}</p>
+					<p>{t.friendDesc} · {applyInfo?.desc || "The rain remembers what the sky forgot to say."}</p>
+				</details>
 				{#if applyErrorMsg}
 					<div class="p-3 rounded-xl bg-red-500/10 text-red-500 border border-red-500/30 text-xs font-semibold">
 						{applyErrorMsg}
@@ -285,18 +330,18 @@ onMount(() => {
 
 				<form onsubmit={(e) => { e.preventDefault(); handleApplyFriend(); }} class="space-y-3">
 					<div>
-						<label for="config-apply-name" class="text-xs font-semibold block mb-1">站点名称 *</label>
+						<label for="config-apply-name" class="text-xs font-semibold block mb-1">{t.friendName} *</label>
 						<input id="config-apply-name"
 							type="text"
 							bind:value={applyName}
-							placeholder="例如：Shirine Blog"
+							maxlength="64" placeholder="Shirine"
 							required
 							class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-lowest)] text-sm outline-none focus:border-primary"
 						/>
 					</div>
 
 					<div>
-						<label for="config-apply-url" class="text-xs font-semibold block mb-1">站点地址 URL *</label>
+						<label for="config-apply-url" class="text-xs font-semibold block mb-1">{t.friendURL} *</label>
 						<input id="config-apply-url"
 							type="url"
 							bind:value={applyUrl}
@@ -307,7 +352,7 @@ onMount(() => {
 					</div>
 
 					<div>
-						<label for="config-apply-avatar" class="text-xs font-semibold block mb-1">头像图片链接 URL *</label>
+						<label for="config-apply-avatar" class="text-xs font-semibold block mb-1">{t.friendIcon} *</label>
 						<input id="config-apply-avatar"
 							type="url"
 							bind:value={applyAvatar}
@@ -318,11 +363,11 @@ onMount(() => {
 					</div>
 
 					<div>
-						<label for="config-apply-desc" class="text-xs font-semibold block mb-1">站点一句话描述 (选填)</label>
+						<label for="config-apply-desc" class="text-xs font-semibold block mb-1">{t.friendDesc}</label>
 						<input id="config-apply-desc"
 							type="text"
 							bind:value={applyDesc}
-							placeholder="例如：记录技术与生活随笔的个人博客"
+							maxlength="500" placeholder={t.friendDesc}
 							class="w-full px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-lowest)] text-sm outline-none focus:border-primary"
 						/>
 					</div>
@@ -330,20 +375,21 @@ onMount(() => {
 					<div class="flex items-center justify-end gap-3 pt-3 border-t border-[var(--outline-variant)]/20">
 						<button
 							type="button"
-							onclick={() => (applyModalOpen = false)}
+							onclick={() => (applyModalOpen = false)} disabled={applyLoading}
 							class="px-5 py-2 rounded-full border border-[var(--outline-variant)]/40 text-xs font-semibold hover:bg-[var(--surface-container)]"
 						>
-							取消
+							{t.cancel}
 						</button>
 						<button
 							type="submit"
 							disabled={applyLoading}
 							class="px-6 py-2 rounded-full bg-[var(--primary)] text-[var(--on-primary)] text-xs font-semibold shadow hover:brightness-105 active:scale-95 disabled:opacity-50"
 						>
-							{applyLoading ? "提交中..." : "提交申请"}
+							{applyLoading ? "…" : editing ? t.friendResubmit : t.friendSubmit}
 						</button>
 					</div>
 				</form>
+				{/if}
 			</div>
 		</dialog>
 	{/if}
@@ -353,6 +399,8 @@ onMount(() => {
 @import "../../styles/breakpoints.styl"
 
 .friend-apply
+	overflow-wrap: anywhere
+	overflow-y: auto
 	width: min(94vw, 32rem)
 	max-height: 93dvh
 	margin: auto
@@ -418,17 +466,6 @@ onMount(() => {
 		color: var(--on-surface-variant)
 		font: var(--m3e-type-body-small)
 
-	/* 标签筛选过渡：区块位置的大号 contained LoadingIndicator（out = 淡出退场，与动态页同语言） */
-	&__loading
-		display: flex
-		align-items: center
-		justify-content: center
-		min-height: 11rem
-		padding-top: 1.5rem
-
-		&--out
-			animation: friend-loading-out var(--m3e-duration-short) var(--m3e-easing-emphasized-accelerate) both
-
 	&__list
 		display: grid
 		grid-template-columns: 1fr
@@ -465,12 +502,4 @@ onMount(() => {
 		opacity: 1
 		transform: translateY(0)
 
-/* 指示器退场：淡出 + 轻微收拢（reduced-motion 由全局规则压至终态） */
-@keyframes friend-loading-out
-	from
-		opacity: 1
-		transform: none
-	to
-		opacity: 0
-		transform: scale(0.96)
 </style>

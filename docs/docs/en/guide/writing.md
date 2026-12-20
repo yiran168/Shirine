@@ -36,17 +36,35 @@ In source mode put each player on its own line. The bracketed label is shown to 
 :audio-reader[Listen]{src="/assets/audio/Baka.wav"}
 ```
 
-## Manage post tags
+## Import a Markdown folder
 
-Go to **Posts → Manage tags**. A new tag is available in this dashboard session. Save a post with the tag to keep it. Renaming or removing a tag updates each affected post in turn, preserving its body. If another window changed a post’s tags, the update stops and shows how many posts were saved. Review the refreshed list before updating the remaining posts.
+In Posts, choose **Import Markdown**. Select a UTF-8 `.md` or `.markdown` file and its images, or choose a folder. Pick one article if the folder contains several. A level-one heading takes precedence over the YAML `title`, followed by the filename. Front matter can supply `description`, `category`, `tags` and `image` or `cover`.
+
+Review the image list and select a bucket. Duplicate images upload once. External links are retained by default. If you choose to copy them, the browser needs HTTPS images that allow cross-origin reads. Resolve missing files, ambiguous names and format errors before creating the draft. Stopping leaves uploaded images intact. Retrying in the same session reuses successful uploads.
+
+Each source document and image can be up to 10 MiB. The importer checks up to 250 image items. The working copy must fit within 1 MB after replacing images. This creates a new draft. The editor toolbar also offers a separate option to replace the current body.
+
+## Organize categories and tags
+
+Posts and Moments each have their own category and tag manager with usage counts. Select a name to filter the list. Fill missing categories or tags in bulk from the uncategorized or untagged row.
+
+Preview changes to published entries and drafts before renaming, merging or removing a label. Merging into an existing name removes duplicates. Removing a label preserves the body and personal working copies. You can pause after the current entry. If another editor changes an entry, review the remaining items before resuming. Completed changes are retained.
+
+## Edit long posts and publish changes
+
+Open an existing post from the avatar menu while reading. Select text to format it with the floating toolbar. In visual mode, choose a table size and add or remove rows or columns from a cell. Set a cover focus and check both desktop and phone previews.
+
+Compare changes with the live version before publishing an update. Review the warning when widening access or removing a members-only section. If another editor has updated the post, keep a local copy and merge your changes with the new version.
 
 ## Publish a moment
 
-Choose **New moment** or **Edit** in the Moments list. Both open a dedicated writing page. Returning to the list preserves your filter when you edit an existing moment. Add a mood, location, tags or photos. Drag photos or use the move buttons to reorder them. Each photo has its own optional caption, preserved when reordering or saving a draft. After pasting an image URL, add it and check the thumbnail.
+Choose **New moment** or **Edit** in the Moments list. Both open a dedicated writing page. Returning to the list preserves your filter when you edit an existing moment. Add a mood, location, category, tags or photos. Drag photos or use the move buttons to reorder them. Each photo has its own optional caption, preserved when reordering or saving a draft. After pasting an image URL, add it and check the thumbnail.
 
 Press `Ctrl/⌘ + S` to save a working copy. With the cursor in the moment body, press `Ctrl/⌘ + Enter` to submit using the current draft or publish setting. The shortcut does not publish from captions, location, tags or the AI dialog. Readers can share a link to a specific moment from its card.
 
 Use the back arrow in the header or your browser’s Back button. Cancel the discard prompt to keep editing. Wait for uploads and submissions to finish. After a reload you can compare a saved working copy and restore it. With autosave disabled, save your copy manually before leaving.
+
+Use a Bilibili or YouTube link to make a video card. Set a title and choose a cover from the library. The link remains in the text and the player loads on demand.
 
 ## Working copies, drafts and revisions
 
@@ -74,6 +92,8 @@ The assistant filters member sections, media addresses and common credential pat
 Uncheck **Enable AI writing assistant** and save to pause new requests and keep the saved key. Enable it again and save before fetching models or generating text. Use **Delete the key and disable the assistant on save** to remove the key.
 
 The server encrypts the provider key using the site secret. Re-enter the appropriate key when changing endpoints or rotating `JWT_SECRET`. Keep keys out of URLs, screenshots, public configuration and article content.
+
+For longer edits, review changes by paragraph and select the suggestions to apply. Check code, formulas, media and members-only sections. You can apply suggested categories and tags alongside a post title and description or a moment's mood. Use the separate [AI workbench](./workbench) to authorize direct publishing.
 
 ## Check the published result
 

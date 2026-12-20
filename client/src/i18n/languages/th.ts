@@ -22,6 +22,8 @@ export const th: Translation = {
 	[Key.friendsCounts]: "ลิงก์",
 
 	[Key.moments]: "โมเมนต์",
+	[Key.momentsLoading]: "กำลังโหลดโพสต์…",
+	[Key.momentsLoadFailed]: "โหลดโพสต์ไม่สำเร็จ โปรดลองอีกครั้ง",
 	[Key.momentsNoResults]: "ไม่มีโมเมนต์ที่ตรงกับตัวกรอง",
 	[Key.momentsBanner]: "บันทึกสั้น ๆ — ชีวิต งาน และความสุขเล็ก ๆ",
 	[Key.momentsCount]: "ชิ้น",

@@ -9,6 +9,7 @@ import { i18n } from "@i18n/translation";
  * hover 抬升阴影 + 标题 primary + 箭头滑出；封面贴边并向正文渐隐。
  */
 import { Icon } from "astro-icon/components";
+import { focusStyle } from "../../../../../shared/cover-focus";
 import type { BlogMetaLink } from "./PostMeta.astro";
 import PostMeta from "./PostMeta.astro";
 import TagBadge from "./TagBadge.astro";
@@ -21,6 +22,7 @@ interface Props {
 	description?: string;
 	/** 封面图地址（省略则无封面，右侧显示进入箭头按钮） */
 	image?: string;
+	coverFocus?: string;
 	imageSrcset?: string;
 	imageAvifSrcset?: string;
 	imageSizes?: string;
@@ -163,6 +165,7 @@ const titleLabel =
 				{imageAvifSrcset && <source type="image/avif" srcset={imageAvifSrcset} sizes={imageSizes} />}
 				<img
 					src={image}
+					style={Astro.props.coverFocus ? "object-position:" + focusStyle(Astro.props.coverFocus) : undefined}
 					srcset={imageSrcset}
 					sizes={imageSizes}
 					width={imageWidth}

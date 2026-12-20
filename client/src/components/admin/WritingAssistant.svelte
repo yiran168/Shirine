@@ -4,6 +4,8 @@
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
+  import { applyParagraphs, paragraphRequest, planParagraphs, reviewParagraphs, reviewsProse,
+    type Change, type Paragraph } from "@utils/paragraph-review";
   import { tasks, buildRequest, safeContext, readAnswer, parseTopic, restoreLinks, plainTags,
     type ApplyMode, type Task, type Surface, type Suggestion } from "@utils/writing-assistant";
 
@@ -15,10 +17,19 @@
   const tr = $derived(ui.assistant);
   const context = $derived(safeContext(source));
   const available = $derived((Object.keys(tasks) as Task[]).filter(t => surface === "comment"
-    ? t === "reply" : t !== "reply" && (surface === "post" || !["title", "summary", "tags"].includes(t))));
+    ? t === "reply" : t !== "reply" && (surface === "post" || (surface === "moment" && t === "tags") || !["title", "summary", "tags"].includes(t))));
   let task = $state<Task>(untrack(() => initial || (surface === "comment" ? "reply" : source.trim() ? "polish" : "generate")));
   let instruction = $state(untrack(() => task === "generate" ? safeContext(title).clean : ""));
   let material = $state(untrack(() => task === "generate" ? "" : context.clean));
+  const cp = $derived(ui.composer);
+  const paragraphs = $derived(surface === "comment" || source.length > 300000 ? [] : planParagraphs(source));
+  let byParagraph = $state(untrack(() => paragraphs.length > 1 || (context.hidden && !selected)));
+  const supportsParagraphs = $derived(reviewsProse(task) && !!paragraphs.length);
+  const separate = $derived(supportsParagraphs && byParagraph);
+  const previewText = $derived(separate ? paragraphs.map(p => p.text).join("\n\n") : material);
+  let review = $state.raw<{ changes: Change[]; skipped: number } | null>(null);
+  let chosen = $state<number[]>([]);
+  let inReview = $state(false);
   let consent = $state(false);
   let configured = $state<boolean | null>(null);
   let paused = $state(false);
@@ -39,7 +50,7 @@
   let useFields = $state(false);
   let sameInput = $state(false);
   let controller: AbortController | null = null;
-  const hasSource = $derived(!!material.trim());
+  const hasSource = $derived(!!previewText.trim());
   const needsConsent = $derived((hasSource || !!instruction.trim()) && (privatePost || surface === "comment"));
   const canReplace = $derived(sameInput && !!source.trim() && !context.hidden && !incomplete &&
     !result.includes("⟦URL") && !["title", "summary", "tags", "review", "continue", "outline", "generate"].includes(generated));
@@ -69,7 +80,7 @@
 
   async function generate() {
     if (loading || !configured || (needsConsent && !consent)) return;
-    if (!material.trim() && !instruction.trim()) { error = tr.empty; return; }
+    if (!previewText.trim() && !instruction.trim()) { error = tr.empty; return; }
     if (result && !confirm(ui.library.regenerate)) return;
     const active = new AbortController();
     controller = active;
@@ -78,17 +89,25 @@
     topic = null;
     generated = task;
     incomplete = copied = false;
-    sameInput = material === context.clean;
+    const plan: Paragraph[] | null = separate ? paragraphs : null;
+    review = null;
+    chosen = [];
+    inReview = !!plan;
+    sameInput = !plan && material === context.clean;
     try {
+      const payload = plan && reviewsProse(task)
+        ? paragraphRequest(task, surface, instruction, plan, lang)
+        : buildRequest(task, surface, instruction, material, lang);
       const response = await fetch("/api/admin/ai/generate", {
         method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-Shirine-Session": "cookie" },
         signal: active.signal,
-        body: JSON.stringify({ ...buildRequest(task, surface, instruction, material, lang),
+        body: JSON.stringify({ ...payload,
           model, temperature, maxTokens, stream: true, apiUrl: endpoint }),
       });
       incomplete = await readAnswer(response, value => result = value, tr.failed);
-      if (!incomplete && task === "generate" && surface === "post") {
+      if (plan && !incomplete) review = reviewParagraphs(plan, result);
+      if (!incomplete && task === "generate" && (surface === "post" || surface === "moment")) {
         topic = parseTopic(result);
         if (topic) { result = topic.content; useFields = !source.trim() && !title.trim(); }
       }
@@ -104,11 +123,17 @@
       controller = null;
     }
   }
+  function acceptChosen() {
+    if (loading || incomplete || !review || !chosen.length) return;
+    const text = applyParagraphs(source, review.changes, chosen);
+    if (text && onapply({ text, mode: selected ? "replace" : "replaceAll" })) onclose();
+    else error = tr.changed;
+  }
   function apply(mode: ApplyMode) {
     if (loading || !result.trim()) return;
     if (mode === "replaceAll" && source.trim() && !confirm(tr.confirm)) return;
     const text = mode === "tags" ? plainTags(result) : result.trim();
-    const fields = useFields && topic ? { title: topic.title, description: topic.description, tags: topic.tags } : undefined;
+    const fields = useFields && topic ? { title: topic.title, description: topic.description, category: topic.category, tags: topic.tags, mood: topic.mood } : undefined;
     if (onapply({ mode, text, fields })) onclose();
     else error = tr.changed;
   }
@@ -146,14 +171,25 @@
       <label>{tr.instruction}
         <textarea bind:value={instruction} placeholder={tr.topic} disabled={loading} maxlength="1800" rows="2" oninput={() => consent = false}></textarea>
       </label>
+      {#if supportsParagraphs}
+        <label class="check"><input type="checkbox" disabled={loading} bind:checked={byParagraph}
+          onchange={() => consent = false}/>{cp.perParagraph} · {paragraphs.length}</label>
+      {/if}
       <details open={privatePost || surface === "comment" || context.filtered}>
-        <summary>{tr.sent} · {selected ? tr.selection : hasSource ? tr.body : tr.none} · {material.length} {ui.writing.chars}</summary>
+        <summary>{tr.sent} · {selected ? tr.selection : hasSource ? tr.body : tr.none} · {previewText.length} {ui.writing.chars}</summary>
+        {#if separate}
+          <p>{cp.paragraphProtected}</p>
+          <textarea aria-label={tr.sent} rows="5" readonly value={previewText}></textarea>
+          <button type="button" class="m3-state-layer" disabled={loading} onclick={() => { byParagraph = false; consent = false; }}>{cp.wholeMode}</button>
+          <p>{cp.paragraphHelp}</p>
+        {:else}
         {#if context.filtered}<p>{tr.private}</p>{/if}
         <textarea aria-label={tr.sent} rows="5" disabled={loading} bind:value={material} oninput={() => consent = false}></textarea>
         <div class="pills">
           <button type="button" disabled={loading} onclick={() => { material = context.clean; consent = false; }}>{selected ? tr.selection : tr.body}</button>
           <button type="button" disabled={loading} onclick={() => { material = ""; consent = false; }}>{tr.none}</button>
         </div>
+        {/if}
       </details>
       <details>
         <summary>{tr.advanced} · {model}</summary>
@@ -167,23 +203,48 @@
           <label>{tr.maxTokens}<input type="number" min="64" max="8192" disabled={loading} bind:value={maxTokens} /></label>
         </div>
       </details>
+      {#if (task === "generate" || task === "tags") && (surface === "post" || surface === "moment")}<p>{cp.labelExamples}</p>{/if}
       <p>{tr.disclaimer} <strong>{origin}</strong></p>
       {#if needsConsent}<label class="check"><input type="checkbox" bind:checked={consent} disabled={loading} />{tr.consent}</label>{/if}
       {#if loading}
         <button type="button" class="run" onclick={() => controller?.abort()}>{tr.stop}</button>
       {:else}
-        <button type="button" class="run" disabled={(needsConsent && !consent) || !model.trim() || (!instruction.trim() && !material.trim())}
+        <button type="button" class="run" disabled={(needsConsent && !consent) || !model.trim() || (!instruction.trim() && !hasSource)}
           onclick={generate}>{result ? tr.regenerate : tr.ready}</button>
       {/if}
-      {#if result || loading}
+      {#if inReview && (result || loading)}
+        <div class="paragraph-review" aria-live="polite" data-paragraph-review>
+          {#if loading}
+            <p role="status">{tr.waiting}</p><progress aria-label={tr.waiting}></progress>
+          {:else if incomplete}
+            <p class="warn">{tr.incomplete}</p>
+          {:else if review}
+            {#if review.skipped}<p class="warn">{cp.paragraphSkipped}</p>{/if}
+            {#if review.changes.length}
+              <strong>{cp.chooseChanges} · {review.changes.length}</strong>
+              {#each review.changes as change (change.id)}
+                <label class="proposal" class:picked={chosen.includes(change.id)}>
+                  <input type="checkbox" value={change.id} bind:group={chosen} aria-label={cp.proposedText + " " + change.id} />
+                  <span><small>{cp.oldText} · {change.id}</small>{change.text}<small>{cp.proposedText}</small>{change.proposed}</span>
+                </label>
+              {/each}
+            {:else if !review.skipped}<p>{cp.paragraphKept}</p>{/if}
+          {/if}
+        </div>
+      {:else if result || loading}
         <label>{loading ? tr.waiting : tr.result + " · " + tr[generated]}
           <textarea rows="9" readonly={loading} bind:value={result} oninput={() => copied = false}></textarea>
         </label>
         {#if topic}
-          <label class="check"><input type="checkbox" bind:checked={useFields} />{tr.draftFields}</label>
+          <label class="check"><input type="checkbox" bind:checked={useFields} />{surface === "moment" ? cp.momentFields : tr.draftFields}</label>
           {#if useFields}
-            <label>{ui.composer.title}<input bind:value={topic.title}/></label>
-            <label>{ui.composer.description}<textarea rows="2" bind:value={topic.description}></textarea></label>
+            {#if surface === "post"}
+              <label>{cp.title}<input bind:value={topic.title}/></label>
+              <label>{cp.description}<textarea rows="2" bind:value={topic.description}></textarea></label>
+            {:else}
+              <label>{cp.mood}<input maxlength="16" bind:value={topic.mood}/></label>
+            {/if}
+            <label>{cp.category}<input maxlength="64" bind:value={topic.category}/></label>
             <label>{ui.composer.tags}<input bind:value={topic.tags}/></label>
           {/if}
         {/if}
@@ -197,7 +258,12 @@
       {#if configured === null}<button type="button" onclick={status}>{ui.writing.retry}</button>{/if}
     {/if}
   </section>
-  {#if result && !loading}
+  {#if inReview && review?.changes.length && !loading}
+    <footer>
+      <span>{chosen.length} / {review.changes.length}</span>
+      <button type="button" class="primary m3-state-layer" disabled={!chosen.length} onclick={acceptChosen}>{cp.applyChosen}</button>
+    </footer>
+  {:else if result && !loading && !inReview}
     <footer>
       <button type="button" onclick={copy}>{copied ? tr.copied : tr.copy}</button>
       {#if surface === "comment"}
@@ -237,6 +303,13 @@
   :is(label,button) { min-width: 0; }
   .columns { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
   p { color: var(--on-surface-variant); font-size: .8rem; overflow-wrap: anywhere; }
+  .paragraph-review { display: grid; gap: .8rem; font-size: .92rem; }
+  .proposal { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .8rem; padding: .9rem; background: var(--surface-container-low); border-radius: 1rem; border: 1px solid var(--outline-variant); cursor: pointer; }
+  .proposal.picked { border-color: var(--primary); background: var(--surface-container); }
+  .proposal input { align-self: start; width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }
+  .proposal span { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+  .proposal small { display: block; font-weight: 650; color: var(--on-surface-variant); }
+  .proposal small:last-of-type { color: var(--primary); margin-top: .65rem; }
   .warn, [role="alert"] { color: var(--error); }
   :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   @media (max-width: 620px) { dialog { border-radius: 0; } button { min-height: 44px; } input, textarea { font-size: 16px; } }

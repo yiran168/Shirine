@@ -5,7 +5,7 @@ import { indexPublicText } from "./post-search";
 
 type Post = typeof schema.posts.$inferSelect;
 type Update = Partial<typeof schema.posts.$inferInsert>;
-const fields = ["title", "content", "description", "image", "category", "tags"] as const;
+const fields = ["title", "content", "description", "image", "coverFocus", "category", "tags"] as const;
 
 // Timestamps only distinguish seconds. Also guard the exact fields the editor read.
 // Comment policy has its own endpoint and may change while the article is open.
@@ -22,8 +22,8 @@ export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof g
   const statements: D1PreparedStatement[] = [];
   const snapshot = fields.some(key => changes[key] !== undefined && changes[key] !== before[key]);
   if (snapshot) {
-    statements.push(d1.prepare(`INSERT INTO post_revisions(post_id,title,content,description,image,category,tags)
-      SELECT id,title,content,description,image,category,tags FROM posts WHERE id IN (${matches.sql})`).bind(...matches.params));
+    statements.push(d1.prepare(`INSERT INTO post_revisions(post_id,title,content,description,image,cover_focus,category,tags)
+      SELECT id,title,content,description,image,cover_focus,category,tags FROM posts WHERE id IN (${matches.sql})`).bind(...matches.params));
   }
   if (changes.commentEnabled !== undefined) {
     // Legacy boolean updates must not downgrade a login-only discussion to public.

@@ -1,3 +1,4 @@
+import { calendarSpan, dayStart, siteDay, weekStart, type WritingCount } from "../../../shared/writing-calendar";
 import { Hono } from "hono";
 import { eq, desc, sql, or } from "drizzle-orm";
 import type { Env, Variables } from "../types";
@@ -8,6 +9,7 @@ import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { editorRouter } from "./editor";
 import { pendingPublicText } from "../core/post-search";
 import { inboxStats } from "../core/inbox";
+import { workbenchRouter } from "./workbench";
 import { writingRouter } from "./writing";
 import { configRouter } from "./config";
 import type { AdminStatsDto, UserDto } from "../types/dto";
@@ -24,6 +26,30 @@ adminRouter.use("/users/*", requireAdmin);
 
 // Mount config router for admin/config endpoints (V10-P0-04)
 adminRouter.route("/config", configRouter);
+
+// Bounded, aggregate-only calendar. No content, tracking or draft data.
+adminRouter.get("/writing-calendar", async c => {
+  const value = c.req.query("week");
+  const today = siteDay();
+  const current = weekStart(today);
+  const week = value === undefined ? current : Number(value);
+  if (!Number.isInteger(week) || week < 4 || week > current || weekStart(week) !== week)
+    return c.json({ success: false, error: "Invalid week" }, 400);
+  const start = week + 7 - calendarSpan;
+  const from = dayStart(start), to = dayStart(Math.min(week + 7, today + 1));
+  const queries = (["posts", "moments"] as const).map(table =>
+    c.env.DB.prepare(`SELECT '${table}' AS kind,'published' AS measure,
+      (coalesce(published_at,created_at)+28800)/86400 AS day,count(*) AS total
+    FROM ${table} WHERE draft=0 AND coalesce(published_at,created_at)>=?
+      AND coalesce(published_at,created_at)<? GROUP BY day
+    UNION ALL
+    SELECT '${table}', 'updated', (updated_at+28800)/86400 AS day, count(*) FROM ${table}
+    WHERE draft=0 AND updated_at>=? AND updated_at<? AND
+      (coalesce(published_at,created_at)+28800)/86400 < (updated_at+28800)/86400
+    GROUP BY day`).bind(from, to, from, to));
+  const rows = await c.env.DB.batch<WritingCount>(queries);
+  return c.json({ success: true, data: { today, start, week, counts: rows.flatMap(r => r.results) } });
+});
 
 // Dashboard Overview Statistics
 adminRouter.get("/stats", async (c) => {
@@ -43,21 +69,21 @@ adminRouter.get("/stats", async (c) => {
     `).bind(today);
     const detailed = c.req.query("activity") === "1";
     // Align day boundaries with check-ins in Shanghai. Return aggregate counts only.
-    const last = Math.floor((Date.now() / 1000 + 28800) / 86400);
-    const start = (last - 29) * 86400 - 28800;
+    const last = siteDay();
+    const start = dayStart(last - 29);
     const queries = [counts];
     if (detailed) queries.push(
       db.prepare(`SELECT inbox.*, (SELECT count(*) FROM posts WHERE draft=1) AS drafts,
         (${pendingPublicText}) AS searchPending,
-        (SELECT count(*) FROM friends WHERE accepted=0) AS friends FROM (${inboxStats}) inbox`),
+        (SELECT count(*) FROM friends WHERE accepted=0 AND return_reason='') AS friends FROM (${inboxStats}) inbox`),
       db.prepare(`SELECT slot,updated_at AS updatedAt,
         substr(coalesce(nullif(json_extract(document,'$.title'),''),json_extract(document,'$.content'),''),1,70) AS title
         FROM editor_drafts WHERE user_id=? AND updated_at>unixepoch()-2592000
         ORDER BY updated_at DESC,slot LIMIT 6`).bind(c.get("user")!.id),
-      db.prepare(`SELECT 'posts' kind, (created_at+28800)/86400 day, count(*) total FROM posts
-          WHERE draft=0 AND created_at>=? GROUP BY day
-        UNION ALL SELECT 'moments', (created_at+28800)/86400 day, count(*) FROM moments
-          WHERE draft=0 AND created_at>=? GROUP BY day
+      db.prepare(`SELECT 'posts' kind, (coalesce(published_at,created_at)+28800)/86400 day, count(*) total FROM posts
+          WHERE draft=0 AND coalesce(published_at,created_at)>=? GROUP BY day
+        UNION ALL SELECT 'moments', (coalesce(published_at,created_at)+28800)/86400 day, count(*) FROM moments
+          WHERE draft=0 AND coalesce(published_at,created_at)>=? GROUP BY day
         UNION ALL SELECT 'comments', (created_at+28800)/86400 day, count(*) FROM discussion_comments
           WHERE deleted=0 AND created_at>=? GROUP BY day
         UNION ALL SELECT 'likes', (created_at+28800)/86400 day, count(*) FROM discussion_reactions
@@ -87,7 +113,12 @@ adminRouter.get("/stats", async (c) => {
       success: true,
       data: stats,
       stats, // Backward compatibility alias (#21)
-      ...(detailed ? { overview: { last, inbox: inbox.results[0], drafts: drafts.results, activity: activity.results } } : {}),
+      ...(detailed ? { overview: {
+        last, inbox: inbox.results[0], drafts: drafts.results, activity: activity.results,
+        // Reuse D1 metadata. Never scan the bucket or the database for a size estimate.
+        ...(canManage(c.get("user")) && countResult.meta.size_after > 0
+          ? { databaseBytes: countResult.meta.size_after } : {}),
+      } } : {}),
     });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to fetch stats" }, 500);
@@ -397,4 +428,5 @@ adminRouter.delete("/users/:id", async (c) => {
 });
 
 adminRouter.route("/ai", writingRouter);
+adminRouter.route("/workbench", workbenchRouter);
 adminRouter.route("/editor", editorRouter);

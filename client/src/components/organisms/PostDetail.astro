@@ -1,5 +1,6 @@
 ---
 import { parseMemberContent, memberContent } from "../../../../shared/member-content";
+import WriterLink from "@components/molecules/WriterLink.svelte";
 import MemberContentAccess from "@components/auth/MemberContentAccess.svelte";
 
 import { type CollectionEntry, render } from "astro:content";
@@ -345,6 +346,7 @@ const jsonLd = {
 					<AccentBar size="large" />
 					<div class="inline-flex items-center gap-2.5 flex-wrap">
 						<span>{entry.data.title}</span>
+						{dynamicDetail && dbId > 0 && <WriterLink client:load kind="post" id={dbId} />}
 						{permissionType !== "public" && (
 							<PermissionBadge client:load type={permissionType} points={requiredPoints}
 								isPurchased={Boolean(dynamicDetail?.isPurchased)}

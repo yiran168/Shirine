@@ -159,7 +159,7 @@ export async function storageAdapter(env: Env, id?: string) {
     method: string,
     key = "",
     query?: Record<string, string>,
-    body?: ArrayBuffer,
+    body?: ArrayBuffer | ReadableStream<Uint8Array>,
     headers: Record<string, string> = {},
   ) {
     if (key.split("/").some((segment) => segment === "." || segment === ".."))
@@ -179,10 +179,10 @@ export async function storageAdapter(env: Env, id?: string) {
       const controller = new AbortController();
       const timeout = stream ? setTimeout(() => controller.abort(), 30_000) : null;
       const response = await fetch(signed, {
-        redirect: "error",
-        signal: stream ? controller.signal : AbortSignal.timeout(30_000),
+        redirect: "manual",
+        signal: stream ? controller.signal : AbortSignal.timeout(body instanceof ReadableStream ? 165_000 : 30_000),
       }).finally(() => clearTimeout(timeout));
-      if (response.status === 404 && method === "GET") {
+      if (response.status === 404 && (method === "GET" || method === "HEAD")) {
         await response.body?.cancel();
         return null;
       }
@@ -203,7 +203,12 @@ export async function storageAdapter(env: Env, id?: string) {
   }
   // Match the small R2 interface already used by uploads and the protected media proxy.
   const bucket = {
-    async put(key: string, body: ArrayBuffer, options: any) {
+    async head(key: string) {
+      const response = await call("HEAD", key);
+      await response?.body?.cancel();
+      return response;
+    },
+    async put(key: string, body: ArrayBuffer | ReadableStream<Uint8Array>, options: any) {
       if (!channel.enabled) throw new StorageError("该存储桶已停用上传", 400);
       const name = options.customMetadata?.originalName || "";
       const response = await call("PUT", key, undefined, body, {

@@ -2,7 +2,7 @@
   import Icon from "@components/atoms/display/Icon.svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { inputTags } from "../../../../shared/content-tags";
-  import { documentFields, type DocumentFields } from "@utils/editor-tools";
+  import { documentFields } from "@utils/editor-tools";
   import type { TopicFields } from "@utils/writing-assistant";
   import { onMount, tick } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -16,13 +16,17 @@
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
 
-  type PostForm = DocumentFields & {
-    id: number; slug: string; pinned: boolean; draft: boolean; encrypted: boolean;
-    password: string; passwordHint: string; hideHomeContent: boolean; permissionType: string; requiredPoints: number;
-  };
-  let { lang, resume = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
+  import type { PostForm } from "@utils/post-review";
+  import CoverFocus from "./CoverFocus.svelte";
+  import PublishReview from "./PublishReview.svelte";
+  let reviewing = $state(false);
+  function publish() {
+    if (liveToken) reviewing = true;
+    else onsave();
+  }
+  let { lang, liveToken, resume = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
     busy, saving, savedPassword, categories, tags, onclose, onsave, error, message }: {
-    lang: string; resume?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;
+    lang: string; liveToken: string; resume?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;
     upload: (files: File[], destination: string) => Promise<string[]>;
     busy: boolean; saving: boolean; savedPassword: boolean; categories: string[]; tags: {name: string}[];
     onclose: () => void; onsave: () => void; error: string; message: string;
@@ -31,7 +35,7 @@
   const tr = $derived(ui.composer);
   const work = $derived(documentFields(form));
   const tagList = $derived(inputTags(form.tags));
-  const key = $derived(JSON.stringify([form.title, form.tags, form.description]));
+  const key = $derived(JSON.stringify([form.title, form.tags, form.description, form.category]));
   let editor: WritingEditor;
   let shelf: DraftShelf;
   let settings = $state(typeof window !== "undefined" && window.innerWidth >= 1080);
@@ -45,8 +49,8 @@
   let chooseCover = $state(false);
   let visibleError = $derived(error || coverError);
   function metadata(fields: Partial<TopicFields>) {
-    previous = { title: form.title, tags: form.tags, description: form.description };
-    for (const name of ["title", "tags", "description"] as const) {
+    previous = { title: form.title, tags: form.tags, description: form.description, category: form.category };
+    for (const name of ["title", "tags", "description", "category"] as const) {
       if (fields[name]?.trim()) form[name] = fields[name]!;
     }
   }
@@ -57,6 +61,7 @@
     for (const name of ["content", "title", "tags", "category", "image", "description"] as const) {
       if (typeof doc[name] === "string") form[name] = doc[name]!;
     }
+    if (doc.image !== undefined) form.coverFocus = doc.coverFocus || "";
   }
   let root: HTMLElement;
   function titleKey(event: KeyboardEvent) {
@@ -95,7 +100,7 @@
     coverError = "";
     try {
       const uploaded = await upload([file], storage);
-      if (form.image === original && uploaded[0]) form.image = uploaded[0];
+      if (form.image === original && uploaded[0]) { form.image = uploaded[0]; form.coverFocus = ""; }
     } catch (e) { coverError = e instanceof Error ? e.message : ui.writing.error; }
   }
   export function complete() { return shelf.complete(); }
@@ -117,8 +122,8 @@
           onclick={() => layout(focus || !settings)}>
           <Icon icon="material-symbols:settings-outline-rounded" width="19"/>{tr.settings}
         </button>
-        <button type="button" class="publish m3-state-layer" disabled={busy} aria-busy={saving} onclick={onsave}>
-          {busy ? saving ? ui.writing.saving : tr.inserting : form.draft ? tr.draftAction : tr.action}
+        <button type="button" class="publish m3-state-layer" disabled={busy} aria-busy={saving} onclick={publish}>
+          {busy ? saving ? ui.writing.saving : tr.inserting : liveToken && form.draft ? tr.unpublish : form.draft ? tr.draftAction : tr.action}
         </button>
       </div>
     </header>
@@ -130,10 +135,10 @@
           {#if !focus}
             {#if form.image}
               <figure>
-                <img src={form.image} alt="" referrerpolicy="no-referrer" />
+                <img src={form.image} style:object-position={form.coverFocus || "center"} alt="" referrerpolicy="no-referrer" />
                 <div>
                   <button type="button" onclick={() => layout(true)}>{tr.replace}</button>
-                  <button type="button" onclick={() => form.image = ""}>{tr.remove}</button>
+                  <button type="button" onclick={() => { form.image = form.coverFocus = ""; }}>{tr.remove}</button>
                 </div>
               </figure>
             {/if}
@@ -219,7 +224,8 @@
                     onchange={e => { void cover(e.currentTarget.files?.[0]); e.currentTarget.value = ""; }}/>
                 </label>
               </div>
-              <input id="cover-url" type="text" bind:value={form.image} placeholder="https://..."/>
+              <input id="cover-url" type="text" bind:value={form.image} oninput={() => form.coverFocus = ""} placeholder="https://..."/>
+              <CoverFocus {lang} kind="post" source={form.image} bind:value={form.coverFocus} />
               <StoragePicker bind:value={storage} onchange={changeStorage} label={ui.writing.destination} uploadOnly />
             </div>
             <hr/>
@@ -238,8 +244,13 @@
     </footer>
 </div>
 
+{#if reviewing}
+  <PublishReview {lang} {form} token={liveToken} onclose={() => reviewing = false}
+    onpublish={() => { reviewing = false; onsave(); }} />
+{/if}
+
 {#if chooseCover}
-  <ImageLibrary {lang} {storage} single oninsert={urls => { form.image = urls[0]; coverError = ""; }} onclose={() => chooseCover = false}/>
+  <ImageLibrary {lang} {storage} single oninsert={urls => { form.image = urls[0]; form.coverFocus = coverError = ""; }} onclose={() => chooseCover = false}/>
 {/if}
 
 <style>

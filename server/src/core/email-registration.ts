@@ -27,6 +27,9 @@ export async function registerWithEmail(env:Env,proof:EmailProof,user:{username:
     env.DB.prepare(`INSERT INTO users (username,email,nickname,password_hash,salt,role,points,status) SELECT ?,?,?,?,?,'user',0,'active' WHERE ${registrationOpenSql} AND NOT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower(?) OR lower(email)=lower(?)) AND EXISTS (SELECT 1 FROM email_challenges WHERE id=? AND recipient_hash=? AND browser_hash=? AND code_hash=? AND issued=1 AND used_at IS NULL AND expires_at>unixepoch() AND attempts<=5)`)
       .bind(user.username,user.email,user.nickname,user.passwordHash,user.salt,user.username,user.email,proof.id,proof.recipientHash,proof.browserHash,proof.codeHash),
     env.DB.prepare("UPDATE email_challenges SET used_at=unixepoch() WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE username=? AND salt=?)").bind(proof.id,user.username,user.salt),
+    env.DB.prepare(`INSERT INTO verified_emails (user_id,email)
+      SELECT id,lower(email) FROM users WHERE username=? AND salt=? AND lower(email)=lower(?)`)
+      .bind(user.username,user.salt,user.email),
   ]);
   return env.DB.prepare("SELECT id FROM users WHERE username=? AND salt=?").bind(user.username,user.salt).first<{id:number}>();
 }

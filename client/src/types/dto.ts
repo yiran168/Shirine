@@ -47,6 +47,7 @@ export interface PostListDto {
   title: string;
   description: string;
   image: string;
+  coverFocus?: string;
   category: string;
   tags: string[];
   pinned: boolean;
@@ -95,6 +96,8 @@ export interface AlbumIndexDto {
   title: string;
   description: string;
   cover: string;
+  coverThumbnail?: string;
+  coverFocus?: string;
   photoCount: number;
   count?: number; // legacy alias
   permissionType: PermissionType;
@@ -136,6 +139,7 @@ export interface MomentDto {
   content: string;
   location: string;
   mood: string;
+  category?: string;
   images: MomentImageDto[];
   tags: string[];
   pinned: boolean;

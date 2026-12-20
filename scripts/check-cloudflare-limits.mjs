@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { checkCloudflareSizes } from "./cloudflare-sizes.mjs";
+import { checkCloudflareSizes, checkPagesFiles } from "./cloudflare-sizes.mjs";
 import { checkBuiltBundles } from "./check-bundle-links.mjs";
 import { prepareMascotRenderer } from "../client/mascot-renderer.mjs";
 const root=path.resolve(import.meta.dirname,"..");
@@ -42,6 +42,7 @@ const gzip = modules.reduce((sum, file) => sum + gzipSync(fs.readFileSync(file))
 const toMiB = bytes => +(bytes / 1024 / 1024).toFixed(2);
 console.log(JSON.stringify({
   staticFiles: statics.length,
+  ...checkPagesFiles(dir),
   bundleReferences,
   staticTotalMiB: toMiB(total),
   largestAsset: path.relative(dir, maxFile),

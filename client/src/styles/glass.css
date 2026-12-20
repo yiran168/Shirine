@@ -1,0 +1,166 @@
+/* One material palette for the reading, writing and management surfaces.
+   Keep blur static. No full-screen backdrop filter, including on touch. */
+body[data-liquid-glass="subtle"] {
+    --glass-blur: 12px;
+    --glass-saturation: 125%;
+    --glass-opacity: 80%;
+    --glass-gleam: 38%;
+    --glass-tint: 3%;
+    --glass-ambient: 12%;
+    --glass-depth: 5%;
+}
+body[data-liquid-glass="vibrant"] {
+    --glass-blur: 22px;
+    --glass-saturation: 158%;
+    --glass-opacity: 65%;
+    --glass-gleam: 54%;
+    --glass-tint: 14%;
+    --glass-ambient: 24%;
+    --glass-depth: 8%;
+}
+body[data-liquid-glass="crystal"] {
+    --glass-blur: 8px;
+    --glass-saturation: 135%;
+    --glass-opacity: 48%;
+    --glass-gleam: 90%;
+    --glass-tint: 6%;
+    --glass-ambient: 19%;
+    --glass-depth: 10%;
+}
+
+body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) {
+    --glass-base: var(--surface-container-lowest);
+    --glass-ground: var(--surface-container-lowest);
+    --glass-haze: color-mix(in oklab, var(--primary) 64%, oklch(.70 .12 275));
+    --glass-sheen: color-mix(in oklab, var(--glass-haze) 30%, oklch(.75 .10 282));
+    --glass-light: white;
+    --glass-glint: color-mix(in srgb, var(--glass-light) var(--glass-gleam), transparent);
+    --glass-border: color-mix(in srgb, var(--outline-variant) 44%, transparent);
+    --glass-weight: color-mix(in srgb, var(--mc-shadow, #000) var(--glass-depth), transparent);
+    --glass-shade: color-mix(in srgb, var(--primary) var(--glass-depth), transparent);
+    --glass-coat: linear-gradient(122deg,
+        color-mix(in srgb, var(--glass-glint) 42%, transparent), transparent 28%, transparent 71%,
+        color-mix(in srgb, var(--glass-haze) var(--glass-tint), transparent)),
+        linear-gradient(155deg, color-mix(in srgb, var(--glass-sheen) var(--glass-tint), transparent), transparent 62%);
+    --glass-line: inset 0 1px 0 var(--glass-glint), inset 1px 0 1px var(--glass-glint),
+        inset -1px -1px 1px var(--glass-border);
+    --glass-lift: 0 2px 4px -2px var(--glass-weight), 0 10px 26px -12px var(--glass-weight);
+    --glass-sky: radial-gradient(ellipse 62% 32rem at 14% 24%, color-mix(in srgb, var(--glass-haze) var(--glass-ambient), transparent), transparent),
+        radial-gradient(ellipse 52% 35rem at 95% 58%, color-mix(in srgb, var(--glass-sheen) var(--glass-ambient), transparent), transparent);
+}
+/* Neutral navy foundations for the dashboard, including opaque panels,
+   forms and menus. Keep active controls on the user's chosen accent hue. */
+html.dark body[data-admin-shell],
+html.dark body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) {
+    --surface-container-lowest: oklch(.224 .022 263);
+    --surface-dim: oklch(.224 .022 263);
+    --surface: oklch(.254 .023 263);
+    --surface-container-low: oklch(.273 .023 263);
+    --surface-container: oklch(.298 .024 263);
+    --surface-container-high: oklch(.321 .026 263);
+    --surface-container-highest: oklch(.359 .027 263);
+    --surface-variant: var(--surface-container-highest);
+    --surface-bright: var(--surface-container-high);
+    --on-surface: oklch(.943 .012 263);
+    --on-surface-variant: oklch(.801 .022 263);
+    --outline-variant: oklch(.476 .028 263);
+    --glass-ground: oklch(.224 .022 263);
+    --glass-base: oklch(.278 .025 263);
+    --glass-light: color-mix(in srgb, var(--on-surface) 22%, transparent);
+    --glass-haze: color-mix(in oklab, var(--primary) 22%, oklch(.65 .10 264));
+    --glass-sheen: oklch(.65 .085 277);
+    --glass-border: color-mix(in srgb, var(--on-surface) 10%, transparent);
+    --glass-shade: color-mix(in srgb, var(--glass-haze) var(--glass-depth), transparent);
+    --glass-min: 65%;
+}
+html.dark body[data-liquid-glass="vibrant"] {
+    --glass-tint: 9%;
+    --glass-ambient: 16%;
+}
+html.dark body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]):not([data-admin-shell]) {
+    background-color: var(--glass-ground);
+}
+body[data-liquid-glass="crystal"] {
+    --glass-line: inset 0 1px 0 var(--glass-glint), inset 1px 0 1px var(--glass-glint),
+        inset -1px -1px 1px var(--glass-border), inset 0 -2px 2px var(--glass-glint),
+        inset 0 0 8px var(--glass-shade);
+}
+body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]):not([data-admin-shell]) {
+    background-image: var(--glass-sky);
+    background-repeat: no-repeat;
+    background-size: 100% max(95rem, 100vh);
+}
+body[data-admin-shell]:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"])
+    :is([data-admin-root], [data-admin-pending], [data-writing-page] > [data-content-editor]) {
+    background-image: var(--glass-sky);
+    background-color: var(--glass-ground);
+}
+
+/* Floating menus need enough backing to cover the text below them. */
+body[data-liquid-glass] :is(.float-panel, #display-setting, #search-panel, .nav-menu-panel, .shirine-dropdown,
+    .top-app-bar__submenu, .site-drawer__panel, .music-info-pill, .post-card, .auth-card, .account-drawer,
+    #post-settings, [data-admin-header], .admin-navigation, dialog[open], .admin-access, .inbox, .tools-dock) {
+    --glass-min: 88%;
+}
+body[data-liquid-glass] :is(.m3-card, .card-base):has(.custom-md) { --glass-min: 92%; }
+body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"])
+:is(.m3-card, .card-base, .m3-blog-postcard, #category-bar, #navbar, .nav-menu-panel,
+    .float-panel, #display-setting, #search-panel, .shirine-dropdown, .top-app-bar__submenu,
+    .site-drawer__panel, .music-info-pill, dialog.account-modal > div:not([aria-hidden]),
+    dialog.admin-modal > div, dialog.friend-apply > div,
+    [data-admin-header], .admin-navigation, .admin-access > .max-w-md,
+    .overview .totals, .overview .tasks > button, .overview .panel, [data-writing-calendar],
+    main[data-admin-scroll] > .rounded-3xl, main[data-admin-scroll] > .grid > .rounded-3xl,
+    main[data-admin-scroll] > .space-y-6 > .rounded-3xl, [data-glass-panel],
+    .media-panel > div.rounded-2xl, .inbox .list, .inbox article, .inbox .mute-row, [data-moment-id],
+    [data-writing-page] [data-content-editor] > header, [data-writing-page] [data-content-editor] > footer,
+    [data-writing-page] #post-settings, [data-writing-page] .tools-dock):not(:where(.prose *, .custom-md *, .m3-card .m3-card, .card-base .m3-card)) {
+    background-color: color-mix(in srgb, var(--glass-base) max(var(--glass-min, 0%), var(--glass-opacity)), transparent) !important;
+    background-image: var(--glass-coat) !important;
+    border-color: var(--glass-border) !important;
+    box-shadow: var(--glass-line), var(--glass-lift) !important;
+    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) !important;
+}
+/* Preserve the white icon palette over banner imagery in both themes. */
+body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #navbar.top-app-bar--transparent {
+    background-color: color-mix(in srgb, var(--mc-scrim, #000) 52%, transparent) !important;
+    background-image: none !important;
+    box-shadow: inset 0 -1px color-mix(in srgb, white 15%, transparent) !important;
+}
+body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #display-setting .m3-panel-stack {
+    background: transparent;
+}
+body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #display-setting .m3-panel-stack > .p-4 {
+    background: color-mix(in srgb, var(--surface-container-high) 64%, transparent);
+}
+/* Browsers with prefixed support only. Keep separate to survive minification. */
+@supports (-webkit-backdrop-filter: blur(1px)) and (not (backdrop-filter: blur(1px))) {
+    body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"])
+    :is(.m3-card, .card-base, .m3-blog-postcard, #navbar, .nav-menu-panel, .float-panel,
+        #display-setting, #search-panel, .site-drawer__panel, [data-admin-header], .admin-navigation,
+        [data-glass-panel], .overview .panel, [data-writing-page] #post-settings) {
+        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) !important;
+    }
+}
+@media (max-width: 48rem), (pointer: coarse) {
+    body[data-liquid-glass="vibrant"] { --glass-blur: 14px; }
+    body[data-liquid-glass="crystal"] { --glass-opacity: 64%; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    body[data-liquid-glass] { --glass-opacity: 96%; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    body[data-liquid-glass] {
+        --glass-opacity: 100%;
+        --glass-blur: 0px;
+        --glass-saturation: 100%;
+        --glass-coat: none;
+        --glass-sky: none;
+        --glass-glint: transparent;
+        --glass-line: inset 0 0 0 1px var(--outline);
+        --glass-lift: 0 0 transparent;
+    }
+    body[data-liquid-glass]:not([data-liquid-glass="none"]) #navbar.top-app-bar--transparent {
+        background-color: var(--mc-scrim, #000) !important;
+    }
+}

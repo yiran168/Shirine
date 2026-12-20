@@ -1,0 +1,56 @@
+import { Hono } from "hono";
+import type { Env, Variables } from "../types";
+import { requireAdmin, requireAuth } from "../core/middleware";
+import { canManage } from "../../../shared/workspace-access";
+import { readEmailConfig } from "../core/email-config";
+import { readBot, validBot, writeBot } from "../core/notifications";
+
+export const notificationsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+notificationsRouter.use("*", async (c, next) => {
+  c.header("Cache-Control","private, no-store");
+  await next();
+});
+
+notificationsRouter.get("/", requireAuth, async c => {
+  const user = c.get("user")!;
+  const row = await c.env.DB.prepare("SELECT replies,comments,friends FROM notification_preferences WHERE user_id=?")
+    .bind(user.id).first<{ replies: number; comments: number; friends: number }>();
+  const manager = canManage(user);
+  return c.json({ success: true, userId: user.id, manager, replies: !!row?.replies,
+    comments: manager && !!row?.comments, friends: manager && !!row?.friends });
+});
+
+notificationsRouter.put("/", requireAuth, async c => {
+  const user = c.get("user")!;
+  const data = await c.req.json().catch(() => null);
+  if (!data || data.userId !== user.id || ["replies","comments","friends"].some(k => typeof data[k] !== "boolean"))
+    return c.json({ success: false, error: "通知设置无效" }, 400);
+  if ((data.comments || data.friends) && !canManage(user))
+    return c.json({ success: false, error: "需要管理员权限" }, 403);
+  if ((data.replies || data.comments || data.friends) && (!(await readEmailConfig(c.env)).notificationsEnabled ||
+    !await c.env.DB.prepare("SELECT 1 FROM verified_emails v JOIN users u ON u.id=v.user_id WHERE v.user_id=? AND v.email=lower(u.email)")
+      .bind(user.id).first())) return c.json({ success: false, error: "需先开启邮件通知并验证邮箱" }, 403);
+  await c.env.DB.prepare(`INSERT INTO notification_preferences(user_id,replies,comments,friends) VALUES(?,?,?,?)
+    ON CONFLICT(user_id) DO UPDATE SET replies=excluded.replies,comments=excluded.comments,
+    friends=excluded.friends,updated_at=unixepoch()`).bind(user.id, +data.replies, +data.comments, +data.friends).run();
+  return c.json({ success: true });
+});
+
+notificationsRouter.get("/bot", requireAdmin, async c => {
+  const { hook, secret, comments, friends } = await readBot(c.env);
+  return c.json({ success: true, configured: !!hook, signed: !!secret, comments, friends });
+});
+
+notificationsRouter.put("/bot", requireAdmin, async c => {
+  const data = await c.req.json().catch(() => null);
+  if (!data || typeof data.comments !== "boolean" || typeof data.friends !== "boolean"
+    || typeof data.hook !== "string" || typeof data.secret !== "string"
+    || (data.hook && !validBot(data.hook)) || (data.secret && !/^[\w-]{8,128}$/.test(data.secret)))
+    return c.json({ success: false, error: "飞书机器人设置无效" }, 400);
+  const saved = await readBot(c.env);
+  const hook = data.clear ? "" : data.hook || saved.hook;
+  const secret = !hook || data.clearSecret ? "" : data.secret || (hook === saved.hook ? saved.secret : "");
+  if ((data.comments || data.friends) && !validBot(hook)) return c.json({ success: false, error: "请填写飞书机器人地址" }, 400);
+  await writeBot(c.env, { comments: data.comments, friends: data.friends, hook, secret });
+  return c.json({ success: true });
+});

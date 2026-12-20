@@ -1,12 +1,36 @@
 import type { Context } from "hono";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, gt, or, sql } from "drizzle-orm";
 import { verifyPostGrant, verifyAlbumGrant } from "./auth";
+import { previewParent } from "./thumbnails";
 import { verifyMediaSignature } from "./media-access";
 import { mediaMatcher, objectCandidates } from "./media-matcher";
 import { memberContent } from "../../../shared/member-content";
 import { storageAdapter, parseStorageObjectKey, StorageError, StorageRangeError, mediaMimeType } from "./storage";
+
+// Read complete candidate rows in bounded groups. A single article can be
+// nearly 2 MB. Use an increasing primary key so deleting a previous match
+// cannot shift a protected match past the next page. The budget is shared by
+// all source tables. Any incomplete authorization fails before storage access.
+function mediaScan() {
+  let remaining = 36;
+  return async function* scan<Key extends number | string, T>(
+    load: (after: Key | undefined, limit: number) => PromiseLike<T[]>, keyOf: (row: T) => Key,
+  ) {
+    const limit = 10;
+    let cursor: Key | undefined;
+    for (;;) {
+      if (!remaining--) throw new Error("Media scan needs more queries");
+      const rows = await load(cursor, limit);
+      yield* rows;
+      if (rows.length < limit) break;
+      const next = keyOf(rows[rows.length-1]);
+      if (next === cursor) throw new Error("Stalled media scan");
+      cursor = next;
+    }
+  };
+}
 
 /**
  * Handles /api/blob/* and /api/upload/blob/* requests with fail-closed security,
@@ -37,6 +61,13 @@ export async function handleBlobStream(
     if (!c.env.DB) return c.text("Media authorization unavailable", 503);
     if (c.get("authBackendError")) return c.text("Media authorization backend unavailable",503);
 
+    // Sign the preview itself, but authorize against its original. Do not let
+    // posting a preview URL elsewhere make a protected image public.
+    const objectKey = decodedKey;
+    const parent = await previewParent(c.env, objectKey);
+    if (!parent) return c.text("Object not found", 404);
+    decodedKey = parent;
+
     // Admin sessions have already been checked against D1 by authMiddleware.
     // Media-library previews do not need to scan every post for every thumbnail.
     if (!adminPreview) {
@@ -48,12 +79,21 @@ export async function handleBlobStream(
         const user = c.get("user");
 
         // A. Check ALL Album photos matching this asset key (V10-P0-13: no findFirst single-match race)
-        const photoMatches = await db.select({url:schema.albumPhotos.url,album:schema.albums})
+        // Resolve every unlock in the original query. Reusing a file in
+        // multiple gated albums or posts must not issue one read per match.
+        const viewerId=user?.id ?? null;
+        const scan = mediaScan();
+        const photoMatches = scan((after: number | undefined, limit) => db.select({id:schema.albumPhotos.id, url:schema.albumPhotos.url,album:{
+            id:schema.albums.id,permissionType:schema.albums.permissionType,draft:schema.albums.draft,
+            encrypted:schema.albums.encrypted,password:schema.albums.password,passwordVersion:schema.albums.passwordVersion,uid:schema.albums.uid,
+          }, bought:sql<number>`EXISTS(SELECT 1 FROM album_unlocks a WHERE a.album_id=${schema.albums.id} AND a.user_id=${viewerId})`})
           .from(schema.albumPhotos)
           .innerJoin(schema.albums,eq(schema.albums.id,schema.albumPhotos.albumId))
-          .where(objectCandidates(schema.albumPhotos.url, decodedKey));
+          .where(and(objectCandidates(schema.albumPhotos.url, decodedKey),
+            after === undefined ? undefined : gt(schema.albumPhotos.id, after)))
+          .orderBy(schema.albumPhotos.id).limit(limit), row => row.id);
 
-        for (const {url,album} of photoMatches) {
+        for await (const {url,album,bought} of photoMatches) {
           if (!referencesObject(url, decodedKey)) continue;
           if (album) {
             const hasPassword = album.permissionType === "password" || album.encrypted === 1 || Boolean(album.password);
@@ -70,13 +110,7 @@ export async function handleBlobStream(
                 }
                 if (album.permissionType === "points_required") {
                   if (!user) return c.text("Authentication required", 401);
-                  const unlock = await db.query.albumUnlocks.findFirst({
-                    where: and(
-                      eq(schema.albumUnlocks.userId, user!.id),
-                      eq(schema.albumUnlocks.albumId, album.id)
-                    ),
-                  });
-                  if (!unlock) {
+                  if (!bought) {
                     return c.text("Forbidden: Album must be unlocked before accessing media", 403);
                   }
                 }
@@ -96,14 +130,17 @@ export async function handleBlobStream(
         }
 
         // B. Check ALL Posts referencing this asset key (V10-P0-16: Post media ACL)
-        const postMatches = await db.query.posts.findMany({
-          where: or(
+        const postMatches = scan((after: number | undefined, limit) => db.query.posts.findMany({
+          columns:{id:true,uid:true,permissionType:true,draft:true,image:true,content:true,encrypted:true,password:true,passwordVersion:true},
+          extras:{bought:sql<number>`EXISTS(SELECT 1 FROM post_unlocks pu WHERE pu.post_id=${schema.posts.id} AND pu.user_id=${viewerId})`.as("bought")},
+          where: and(or(
             objectCandidates(schema.posts.image, decodedKey),
             objectCandidates(schema.posts.content, decodedKey)
-          ),
-        });
+          ), after === undefined ? undefined : gt(schema.posts.id, after)),
+          orderBy: schema.posts.id, limit,
+        }), row => row.id);
 
-        for (const post of postMatches) {
+        for await (const post of postMatches) {
           const isCover = referencesObject(post.image, decodedKey);
           if (!isCover && !referencesObject(post.content, decodedKey)) continue;
           if (!user && !isCover && !referencesObject(memberContent(post.content,false,false), decodedKey)) {
@@ -128,13 +165,7 @@ export async function handleBlobStream(
               }
 
               if (post.permissionType === "points_required") {
-                const unlock = await db.query.postUnlocks.findFirst({
-                  where: and(
-                    eq(schema.postUnlocks.userId, user!.id),
-                    eq(schema.postUnlocks.postId, post.id)
-                  ),
-                });
-                if (!unlock) {
+                if (!post.bought) {
                   return c.text("Forbidden: Post must be unlocked before accessing media", 403);
                 }
               }
@@ -179,11 +210,13 @@ export async function handleBlobStream(
         }
 
         // C. Check Custom Pages referencing this asset key (V10-P0-16)
-        const pageMatches = await db.query.pages.findMany({
-          where: objectCandidates(schema.pages.content, decodedKey),
-        });
+        const pageMatches = scan((after: number | undefined, limit) => db.query.pages.findMany({
+          columns:{id:true,content:true,draft:true},
+          where: and(objectCandidates(schema.pages.content, decodedKey), after === undefined ? undefined : gt(schema.pages.id, after)),
+          orderBy: schema.pages.id, limit,
+        }), row => row.id);
 
-        for (const page of pageMatches) {
+        for await (const page of pageMatches) {
           if (!referencesObject(page.content, decodedKey)) continue;
           if (page.draft === 1) {
             return c.text("Forbidden: Draft page media is unpublished", 403);
@@ -193,15 +226,19 @@ export async function handleBlobStream(
         }
 
         // D. Check Moments referencing this asset key (V10-P0-16)
-        const momentMatches = await db.query.moments.findMany({
-          where: or(
+        const momentMatches = scan((after: number | undefined, limit) => db.query.moments.findMany({
+          columns:{id:true,content:true,images:true,video:true,draft:true},
+          where: and(or(
             objectCandidates(schema.moments.content, decodedKey),
-            objectCandidates(schema.moments.images, decodedKey)
-          ),
-        });
+            objectCandidates(schema.moments.images, decodedKey),
+            objectCandidates(schema.moments.video, decodedKey)
+          ), after === undefined ? undefined : gt(schema.moments.id, after)),
+          orderBy: schema.moments.id, limit,
+        }), row => row.id);
 
-        for (const moment of momentMatches) {
-          if (!referencesObject(moment.content, decodedKey) && !referencesObject(moment.images, decodedKey)) continue;
+        for await (const moment of momentMatches) {
+          if (!referencesObject(moment.content, decodedKey) && !referencesObject(moment.images, decodedKey) &&
+              !referencesObject(moment.video, decodedKey)) continue;
           if (moment.draft === 1) {
             return c.text("Forbidden: Draft moment media is unpublished", 403);
           } else {
@@ -211,29 +248,46 @@ export async function handleBlobStream(
 
         // E. Check Site Configs, Friends, and User avatars for public references
         if (!hasPublicReference && !isProtected) {
-          const covers = await db.query.albums.findMany({ columns: {cover:true}, where: and(objectCandidates(schema.albums.cover, decodedKey), eq(schema.albums.draft, 0)) });
-          hasPublicReference = covers.some(album => referencesObject(album.cover, decodedKey));
+          const covers = scan((after: number | undefined, limit) => db.query.albums.findMany({
+            columns:{id:true,cover:true},
+            where: and(objectCandidates(schema.albums.cover, decodedKey), eq(schema.albums.draft, 0),
+              after === undefined ? undefined : gt(schema.albums.id, after)),
+            orderBy: schema.albums.id, limit,
+          }), row => row.id);
+          for await (const album of covers) {
+            if (referencesObject(album.cover, decodedKey)) { hasPublicReference = true; break; }
+          }
         }
         if (!hasPublicReference && !isProtected) {
-          const friendMatches = await db.query.friends.findMany({
-            columns: {avatar:true},
-            where: and(objectCandidates(schema.friends.avatar, decodedKey), eq(schema.friends.accepted, 1)),
-          });
-          hasPublicReference = friendMatches.some(friend => referencesObject(friend.avatar, decodedKey));
+          const friendMatches = scan((after: number | undefined, limit) => db.query.friends.findMany({
+            columns:{id:true,avatar:true},
+            where: and(objectCandidates(schema.friends.avatar, decodedKey), eq(schema.friends.accepted, 1),
+              after === undefined ? undefined : gt(schema.friends.id, after)),
+            orderBy: schema.friends.id, limit,
+          }), row => row.id);
+          for await (const friend of friendMatches) {
+            if (referencesObject(friend.avatar, decodedKey)) { hasPublicReference = true; break; }
+          }
         }
         if (!hasPublicReference && !isProtected) {
-          const userMatches = await db.query.users.findMany({
-            columns: {avatar:true},
-            where: objectCandidates(schema.users.avatar, decodedKey),
-          });
-          hasPublicReference = userMatches.some(user => referencesObject(user.avatar, decodedKey));
+          const userMatches = scan((after: number | undefined, limit) => db.query.users.findMany({
+            columns:{id:true,avatar:true},
+            where: and(objectCandidates(schema.users.avatar, decodedKey), after === undefined ? undefined : gt(schema.users.id, after)),
+            orderBy: schema.users.id, limit,
+          }), row => row.id);
+          for await (const user of userMatches) {
+            if (referencesObject(user.avatar, decodedKey)) { hasPublicReference = true; break; }
+          }
         }
         if (!hasPublicReference && !isProtected) {
-          const siteMatches = await db.query.siteConfigs.findMany({
-            columns: {value:true},
-            where: objectCandidates(schema.siteConfigs.value, decodedKey),
-          });
-          hasPublicReference = siteMatches.some(config => referencesObject(config.value, decodedKey));
+          const siteMatches = scan((after: string | undefined, limit) => db.query.siteConfigs.findMany({
+            columns:{key:true,value:true},
+            where: and(objectCandidates(schema.siteConfigs.value, decodedKey), after === undefined ? undefined : gt(schema.siteConfigs.key, after)),
+            orderBy: schema.siteConfigs.key, limit,
+          }), row => row.key);
+          for await (const config of siteMatches) {
+            if (referencesObject(config.value, decodedKey)) { hasPublicReference = true; break; }
+          }
         }
 
         // F. Unattached / Unpublished Asset Gating (V10-P0-17)
@@ -250,7 +304,7 @@ export async function handleBlobStream(
     }
 
     // Fetch only after checking access. Forward one byte range, never client credentials.
-    const destination = parseStorageObjectKey(decodedKey);
+    const destination = parseStorageObjectKey(objectKey);
     const { bucket } = await storageAdapter(c.env, destination.id);
     const requested = c.req.header("Range");
     const ranged = requested && !c.req.header("If-Range") && /^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/i.test(requested);

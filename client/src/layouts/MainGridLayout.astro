@@ -141,7 +141,7 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 </div>
 
 {/* These overlays are closed until a client event. Keep the visible top bar server-rendered. */}
-{!isVisit && <SiteNavigationDrawer client:only="svelte" pages={navigationPages} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />}
+{!isVisit && <SiteNavigationDrawer client:only="svelte" pages={navigationPages} navigation={site.navigation} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />}
 {!isVisit && contextMenuConfig.enable && (
 	<ContextMenu
 		actions={contextMenuConfig.actions}

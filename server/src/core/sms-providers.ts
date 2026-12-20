@@ -1,3 +1,4 @@
+import { readBoundedText } from "./response-json";
 import { safeSmsEndpoint, type SmsProvider, type SmsValues } from "./sms-config";
 
 const enc = new TextEncoder();
@@ -95,15 +96,17 @@ export async function buildSmsRequest(id: SmsProvider, v: SmsValues, phone: stri
     headers = { ...headers, "content-type": "application/x-www-form-urlencoded", authorization: `AccessKey ${v.apiKey}` };
     body = new URLSearchParams({ recipients: phone.slice(1), originator: v.sender, body: text, datacoding: "unicode" }).toString();
   }
-  return new Request(url, { method: "POST", headers, body, redirect: "error" });
+  return new Request(url, { method: "POST", headers, body, redirect: "manual" });
 }
 
 export async function sendSms(id: SmsProvider, values: SmsValues, phone: string, code: string): Promise<void> {
   const request = await buildSmsRequest(id, values, phone, code);
-  const response = await fetch(request, { signal: AbortSignal.timeout(10000), redirect: "error" });
-  if (!response.ok) throw new Error("短信服务商未接受请求，请检查配置或稍后重试");
-  const text = await response.text();
-  if (text.length > 256 * 1024) throw new Error("短信服务商响应异常");
+  const response = await fetch(request, { signal: AbortSignal.timeout(10000), redirect: "manual" });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error("短信服务商未接受请求，请检查配置或稍后重试");
+  }
+  const text = await readBoundedText(response, 256 * 1024);
   if (id === "aws") {
     if (!/<MessageId>[a-z\d-]+<\/MessageId>/i.test(text) || /<Error>/.test(text)) throw new Error("短信发送未被确认");
     return;

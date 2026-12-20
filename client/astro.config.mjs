@@ -164,7 +164,7 @@ function adminPreloads(manifest, dir) {
 		const workspace = dashboard ? script(dashboard) : "";
 		page.styles = page.styles.filter(style => {
 			if (style.type !== "external") return true;
-			if (/^_astro\/AdminDashboard\.[\w-]+\.css$/.test(style.src)) return !entry.includes(style.src);
+			if (/^_astro\/(AdminDashboard|Workbench)\.[\w-]+\.css$/.test(style.src)) return !entry.includes(style.src);
 			if (/^_astro\/(writing-tools|account-settings|DiscussionModeration|StorageSettings)\.[\w-]+\.css$/.test(style.src)) {
 				return !workspace.includes(style.src);
 			}

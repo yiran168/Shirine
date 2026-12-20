@@ -14,6 +14,8 @@
  * 9. Builds and deploys the frontend Astro application to Cloudflare Pages.
  */
 
+import { checkBindings } from "./cloudflare-sizes.mjs";
+import { serverReport } from "./check-cloudflare-server.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -311,6 +313,13 @@ export async function migrateDatabase(): Promise<void> {
 
   // Ensure existing deployments have all newly added columns
   const migrationCommands = [
+    "ALTER TABLE posts ADD COLUMN published_at INTEGER;",
+    "ALTER TABLE moments ADD COLUMN published_at INTEGER;",
+    "ALTER TABLE moments ADD COLUMN category TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE moments ADD COLUMN video TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE posts ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE albums ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE post_revisions ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';",
     // albums
     "ALTER TABLE albums ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;",
     "ALTER TABLE albums ADD COLUMN password TEXT DEFAULT '';",
@@ -371,6 +380,9 @@ export async function migrateDatabase(): Promise<void> {
     "ALTER TABLE friends ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;",
     "ALTER TABLE friends ADD COLUMN accepted INTEGER NOT NULL DEFAULT 1;",
     "ALTER TABLE friends ADD COLUMN uid INTEGER REFERENCES users(id) ON DELETE SET NULL;",
+    "ALTER TABLE friends ADD COLUMN applicant_id INTEGER REFERENCES users(id) ON DELETE SET NULL;",
+    "ALTER TABLE friends ADD COLUMN return_reason TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE friends ADD COLUMN review_version INTEGER NOT NULL DEFAULT 0;",
 
     // pages
     "ALTER TABLE pages ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;",
@@ -403,6 +415,12 @@ export async function deployServer(): Promise<void> {
   if (!databaseId || databaseId === "shirine-db-id") {
     throw new Error("Missing D1 database UUID. Check D1 permissions or set D1_DATABASE_ID.");
   }
+  // Check the actual production configuration before changing remote data.
+  const config = JSON.parse(readFileSync(path.join(serverDir,"wrangler.json"),"utf8"));
+  checkBindings({ ...config.vars, ...collectWorkerSecrets() });
+  const preview = runWrangler(["deploy", "--dry-run", "--config", "wrangler.json", "--outdir=dist"], serverDir);
+  if (preview.exitCode !== 0) throw new Error("API Worker preflight failed. Remote migrations were not run.");
+  console.log("Cloudflare API Worker preflight",serverReport());
   await migrateDatabase();
 
   console.log("🚀 Running wrangler deploy in ./server ...");

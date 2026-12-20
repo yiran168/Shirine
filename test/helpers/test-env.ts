@@ -2,7 +2,7 @@ import app from "../../server/src/index";
 import { signedMediaUrl } from "../../server/src/core/media-access";
 import { getDb, schema } from "../../server/src/db";
 import { hashPassword, generateSalt, signToken } from "../../server/src/core/auth";
-import { createMockD1Database, type MockD1Database } from "./d1-mock";
+import { withD1Budget, createMockD1Database, type MockD1Database } from "./d1-mock";
 import { createMockR2Bucket, type MockR2Bucket } from "./r2-mock";
 import type { Env } from "../../server/src/types";
 
@@ -45,10 +45,14 @@ export class TestEnvironment {
     this.db = getDb(this.d1 as any);
   }
 
+  peakD1Queries = 0;
+
   async request(path: string, options: RequestInit = {}): Promise<Response> {
     const url = path.startsWith("http") ? path : `http://localhost${path}`;
     const req = new Request(url, options);
-    return await app.fetch(req, this.env as any);
+    return withD1Budget(async()=>app.fetch(req,this.env as any), count=>{
+      this.peakD1Queries = Math.max(this.peakD1Queries,count);
+    });
   }
 
   // Existing ACL tests intentionally start with a valid presentation signature

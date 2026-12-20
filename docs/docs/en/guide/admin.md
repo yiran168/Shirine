@@ -4,6 +4,12 @@ Open `/admin/` on the blog domain. A fresh site uses the [setup method chosen du
 
 Review [workspace access](./permissions) before appointing collaborators. Each person sees the actions allowed for their account.
 
+## Common tasks
+
+- In the overview, check [database usage](./capacity) and open the 12-week writing calendar. Select a day to see entries. Sort posts and moments by comment count.
+- Manage [categories, tags, cover focus and video cards](./writing) in the relevant content section. Preview bulk changes before applying them.
+- Open the [AI workbench](./workbench) for confirmation, automatic moderation and full access modes. Staff roles and workbench execution settings are separate.
+
 ## Publish content
 
 - **Posts.** Save a draft or publish Markdown, a slug, cover, categories, tags and access rules. Select a paragraph and use the login-only editor action for a [member section](./comments-storage).
@@ -28,7 +34,7 @@ Choose 7 or 30 days to inspect recent activity. **Content likes** counts active 
 
 Set a discussion policy for each post, moment or album. Comments publish immediately by default. To review them first, choose guest comments or all comments from non-administrators. Open the inbox to check the original content and replies, approve or delete messages, pin a comment or temporarily mute a reader. AI suggestions go to the reply box for review. See [moderation](./comments-storage) for details.
 
-Review friend-link applications in the friend manager. See [roles and points](./permissions) before editing accounts.
+Review friend-link applications in the friend manager. Return a signed-in user's application with a private reason so they can edit and resubmit it. A guest's submission has no associated account. Enable [reminders](./webhook) for pending comments and applications. See [roles and points](./permissions) before editing accounts.
 
 ## System settings
 
@@ -37,6 +43,12 @@ Review friend-link applications in the friend manager. See [roles and points](./
 - Configure [Turnstile](./turnstile), [OAuth](./oauth), [email verification](./email) and [optional phone signup](./sms). Use the save control in the corresponding settings section.
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
 - The optional [writing assistant](./writing) requires a provider key. Set the endpoint, key and model, then save the settings. Review the material before sending a request and decide which suggestions to use.
+
+### Navigation, glass and reading
+
+Reorder navigation items with the drag handle or arrows. Changing an item's group moves it to the end of the new group. Publish terms and a privacy policy as pages, then associate a default and optional translations with registration, third-party authentication and the footer.
+
+Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Music resumes the saved track and playback position. Add plain or timestamped lyrics to a track for readers to open on demand.
 
 ### Allow registration
 

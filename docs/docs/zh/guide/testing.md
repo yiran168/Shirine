@@ -11,12 +11,14 @@ bun scripts/audit-source.mjs
 bun run check
 bun run build
 node scripts/check-docs-links.mjs
-bun scripts/check-cloudflare-limits.mjs
+bun run check:cloudflare
 node scripts/check-pages-render.mjs
 bun test
 ```
 
-源码清单检查会统计文件并检查可解析的脚本。它还会核对原子组件目录与清单，报告漏登、重复、文件缺失或元数据不完整的组件。可以单独运行 `bun run check:manifest`。`bun run check` 运行服务端 TypeScript 和前端 Astro 检查，`bun run build` 打包 Worker、Pages 和 Rspress 文档。体积检查读取新生成的 `client/dist`，因此需要先构建。
+源码清单检查会统计文件并检查可解析的脚本。它还会核对原子组件目录与清单，报告漏登、重复、文件缺失或元数据不完整的组件。可以单独运行 `bun run check:manifest`。`bun run check` 运行服务端 TypeScript 和前端 Astro 检查，`bun run build` 打包 Worker、Pages 和 Rspress 文档。[容量检查](./capacity)读取新生成的 `server/dist` 和 `client/dist`，因此需要先构建。
+
+单独运行 `node scripts/check-api-runtime.mjs` 可复查 API 的运行时兼容性。脚本使用项目固定的 Wrangler 和 `server/wrangler.jsonc`，将所有外部请求交给本地模拟服务。它会检查 AI 分类和标签、确认前不发布、私有 S3 上传、歌词、OAuth 回调、验证码和 30 条回复的批量通知，也会确认接口收到跳转响应时不会转发密钥。
 
 按 [Pages 免费方案](https://developers.cloudflare.com/pages/platform/limits/)检查静态资源，最多 20,000 个文件，单个文件不超过 25 MiB。`workerUncompressedMiB` 统计 Pages Worker 各模块未压缩的合计大小，[上限为 64 MiB](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/)。`workerGzipMiB` 供跟踪压缩体积变化。
 

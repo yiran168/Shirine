@@ -10,6 +10,7 @@ export type NavBarLink = {
 	/** 页面标识（home/archive/categories/tags/about/github…），驱动高亮 */
 	pageKey?: string;
 	external?: boolean;
+	newWindow?: boolean;
 	children?: NavBarLink[];
 };
 

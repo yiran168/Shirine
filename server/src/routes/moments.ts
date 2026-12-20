@@ -1,4 +1,8 @@
+import { contentWindow } from "../core/content-window";
+import { fitsContentRow, tooLarge } from "../../../shared/content-size";
+import { momentVideo, storedVideo } from "../../../shared/moment-video";
 import { momentInteractions, interaction } from "../core/interaction";
+import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, count, and, sql } from "drizzle-orm";
@@ -12,7 +16,7 @@ import type { MomentDto, MomentImageDto } from "../types/dto";
 
 export const momentsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
-const momentFields = ["content", "mood", "location", "images", "tags", "pinned", "draft"] as const;
+const momentFields = ["content", "category", "mood", "location", "images", "video", "tags", "pinned", "draft"] as const;
 const momentToken = (moment: typeof schema.moments.$inferSelect) =>
   digest(JSON.stringify([moment.id, ...momentFields.map(key => moment[key])]));
 
@@ -44,8 +48,9 @@ function normalizeMomentImages(raw: any): MomentImageDto[] {
 function validMomentFields(body: unknown): body is Record<string, any> {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
   const fields = body as Record<string, unknown>;
-  if (["location", "mood"].some(key => key in fields && typeof fields[key] !== "string")) return false;
+  if (["location", "mood", "category"].some(key => key in fields && typeof fields[key] !== "string")) return false;
   if (["draft", "pinned"].some(key => key in fields && typeof fields[key] !== "boolean" && fields[key] !== 0 && fields[key] !== 1)) return false;
+  if (fields.video != null && !momentVideo(fields.video)) return false;
   if ("tags" in fields && !Array.isArray(fields.tags)) return false;
   // Keep both the legacy stringified array and the photos alias. Never turn
   // an invalid payload into a successful save that erases existing images.
@@ -71,6 +76,28 @@ function duplicateContent(error: unknown): boolean {
 }
 const duplicate = { success: false, code: "MOMENT_DUPLICATE", error: "已有相同正文的动态，请修改内容后重试" };
 
+// Return filter choices without transferring or rendering the rest of the
+// timeline. A malformed legacy tag list must not break the first ten cards.
+// Limit the number and length of chips rendered on the first screen. Later
+// cards still contribute their own tags, and direct links are never truncated.
+async function publicFilters(db: D1Database) {
+  const [total, categories, tags] = await db.batch<{total?:number; label?:string}>([
+    db.prepare("SELECT count(*) AS total FROM moments WHERE draft=0"),
+    db.prepare(`SELECT DISTINCT category AS label FROM moments
+      WHERE draft=0 AND length(category) BETWEEN 1 AND 160 ORDER BY label LIMIT 300`),
+    db.prepare(`SELECT DISTINCT trim(j.value) AS label FROM moments m,
+        json_each(CASE WHEN json_valid(m.tags) THEN
+          CASE WHEN json_type(m.tags)='array' THEN m.tags ELSE '[]' END ELSE '[]' END) j
+      WHERE m.draft=0 AND j.type='text' AND length(trim(j.value)) BETWEEN 1 AND 160
+      ORDER BY label LIMIT 300`),
+  ]);
+  return {
+    total: Number(total.results[0]?.total),
+    categories: categories.results.map(row=>String(row.label)),
+    tags: tags.results.map(row=>String(row.label)),
+  };
+}
+
 // List moments
 momentsRouter.get("/", async (c) => {
   try {
@@ -80,7 +107,7 @@ momentsRouter.get("/", async (c) => {
       const [row] = await db.select({ total: count() }).from(schema.moments).where(eq(schema.moments.draft, 0));
       return c.json({ success: true, total: row.total });
     }
-    const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
+    const isAdmin = c.req.query("public") !== "1" && user && (user.role === "superadmin" || user.role === "admin");
 
     if (c.req.query("view") === "interactions") {
       // One request for all mounted and as-yet unmounted cards on account change.
@@ -89,23 +116,27 @@ momentsRouter.get("/", async (c) => {
         200, { "Cache-Control": "private, no-store" });
     }
 
-    const [allMoments, summaries] = await Promise.all([
-      db.query.moments.findMany({
-        where: !isAdmin ? eq(schema.moments.draft, 0) : undefined,
-        orderBy: [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)],
-      }),
-      momentInteractions(c),
-    ]);
+    const staffCounts = isAdmin ? new Map<string,number>() : undefined;
+    const where = isAdmin ? undefined : eq(schema.moments.draft, 0);
+    const orderBy = [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)];
+    const {offset,limit,nextOffset} = await contentWindow(db,schema.moments,where,orderBy,c.req.query("offset"),
+      c.req.query("initial")==="1" ? 10 : 100);
+    const allMoments = limit ? await db.query.moments.findMany({ where, orderBy, limit, offset }) : [];
+    const summaries = await momentInteractions(c, staffCounts, allMoments.map(row=>row.id));
 
     const formatted: MomentDto[] = await Promise.all(allMoments.map(async (m) => {
       return {
         id: m.id,
+        ...(staffCounts ? { commentCount: staffCounts.get("moment:" + m.id) ?? 0 } : {}),
+        ...(isAdmin && !m.draft ? { publishedAt: m.publishedAt ?? m.createdAt } : {}),
         interaction: summaries.get("moment:" + m.id) ?? interaction(null, !!user),
         editToken: isAdmin ? await momentToken(m) : undefined,
         content: m.content,
         location: m.location || "",
         mood: m.mood || "",
+        category: m.category || "",
         images: normalizeMomentImages(m.images),
+        video: storedVideo(m.video),
         tags: storedTags(m.tags),
         pinned: m.pinned === 1,
         draft: m.draft === 1,
@@ -114,7 +145,9 @@ momentsRouter.get("/", async (c) => {
       };
     }));
 
-    return c.json({ success: true, data: formatted });
+    const filters = !isAdmin && !offset && nextOffset !== null && c.req.query("initial")==="1"
+      ? await publicFilters(c.env.DB).catch(() => undefined) : undefined;
+    return c.json({ success: true, data: formatted, nextOffset, filters });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to fetch moments" }, 500);
   }
@@ -140,18 +173,20 @@ momentsRouter.post("/", requireEditor, async (c) => {
     if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
       return c.json({ success: false, error: "评论权限无效" }, 400);
     }
-    const insert = db
-      .insert(schema.moments)
-      .values({
+    const values = {
         content: content.trim(),
         location: location?.trim() || "",
         mood: mood?.trim() || "",
+        category: body.category?.trim() || "",
         images: JSON.stringify(normalizedImages),
+        video: body.video == null ? "" : JSON.stringify(momentVideo(body.video)),
         tags: JSON.stringify(contentTags(tags)),
         pinned: pinned ? 1 : 0,
         draft: draft ? 1 : 0,
         uid: user.id,
-      });
+    };
+    if (!fitsContentRow(values)) return c.json(tooLarge,413);
+    const insert = db.insert(schema.moments).values(values);
     let moment;
     if (commentPolicy === undefined) {
       [moment] = await insert.returning();
@@ -166,8 +201,8 @@ momentsRouter.post("/", requireEditor, async (c) => {
 
     return c.json({
       success: true,
-      data: moment,
-      moment,
+      data: moment ? { ...moment, video: storedVideo(moment.video) } : moment,
+      moment: moment ? { ...moment, video: storedVideo(moment.video) } : moment,
     });
   } catch (err: any) {
     if (duplicateContent(err)) return c.json(duplicate, 409);
@@ -199,10 +234,14 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
     };
     const conflict = { success: false, code: "MOMENT_CONFLICT", error: "动态已在其他窗口修改，请暂存后重新打开" };
     if (body.editToken !== undefined && body.editToken !== await momentToken(existing)) return c.json(conflict, 409);
+    const taxonomy = validateTaxonomy(body, existing);
+    if (taxonomy === "invalid") return c.json({ success: false, error: "动态分类或标签格式无效" }, 400);
+    if (taxonomy === "changed") return c.json(conflict, 409);
     if (body.content !== undefined && (typeof body.content !== "string" || !body.content.trim())) {
       return c.json({ success: false, error: "动态内容不能为空" }, 400);
     }
     if (body.content !== undefined) updates.content = body.content.trim();
+    if (body.category !== undefined) updates.category = body.category.trim();
     if (body.location !== undefined) updates.location = body.location.trim();
     if (body.mood !== undefined) updates.mood = body.mood.trim();
     if (body.images !== undefined || body.photos !== undefined) {
@@ -212,20 +251,29 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
     if (body.tags !== undefined) {
       updates.tags = JSON.stringify(contentTags(body.tags));
     }
+    if (body.video !== undefined) updates.video = body.video === null ? "" : JSON.stringify(momentVideo(body.video));
     if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
-    if (body.draft !== undefined) updates.draft = body.draft ? 1 : 0;
+    if (body.draft !== undefined) {
+      updates.draft = body.draft ? 1 : 0;
+      // Anchor an old publication before withdrawal. A genuine draft receives
+      // its first publication day only when released, even on a later date.
+      if (!existing.publishedAt && updates.draft !== existing.draft)
+        updates.publishedAt = existing.draft ? updates.updatedAt : existing.createdAt;
+    }
 
+    if (!fitsContentRow({...existing,...updates})) return c.json(tooLarge,413);
     const updated = await db
       .update(schema.moments)
       .set(updates)
       .where(and(eq(schema.moments.id, id), ...momentFields.map(key => sql`${schema.moments[key]} IS ${existing[key]}`)))
       .returning();
     if (!updated[0]) return c.json(conflict, 409);
+    if (body.taxonomyOnly === true) return c.json({ success: true });
 
     return c.json({
       success: true,
-      data: updated[0],
-      moment: updated[0],
+      data: { ...updated[0], video: storedVideo(updated[0].video) },
+      moment: { ...updated[0], video: storedVideo(updated[0].video) },
     });
   } catch (err: any) {
     if (duplicateContent(err)) return c.json(duplicate, 409);

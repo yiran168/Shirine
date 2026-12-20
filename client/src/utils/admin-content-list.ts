@@ -1,14 +1,15 @@
+import { collectWindows } from "./content-window";
 import { momentsApi, postsApi } from "../services/api";
 
 type Entry = { id: number; [key: string]: unknown };
 type Page = { success: boolean; data?: unknown; pagination?: { totalPages?: number; total?: number } };
 type Sources = {
-  posts: (page: number, signal: AbortSignal) => Promise<Page>;
+  posts: (page: number, signal: AbortSignal, offset: number) => Promise<Page>;
   moments: (signal: AbortSignal) => Promise<Page>;
 };
 
 const sources: Sources = {
-  posts: (page, signal) => postsApi.list({ page, pageSize: 500, view: "metadata" }, signal),
+  posts: (page, signal, offset) => postsApi.list({ page, offset, pageSize: 500, view: "metadata" }, signal),
   moments: signal => momentsApi.list(signal),
 };
 
@@ -23,28 +24,14 @@ export function createContentListReader(api = sources) {
   }
 
   async function collect(tab: "posts" | "moments", request: AbortController) {
-    const byId = new Map<number, Entry>();
-    for (let page = 1; ; page++) {
+    const response = await collectWindows(async(offset,page)=>{
       const timeout = setTimeout(() => request.abort(), 30_000);
-      let response: Page;
       try {
-        response = await (tab === "posts" ? api.posts(page, request.signal) : api.moments(request.signal));
-      } finally {
-        clearTimeout(timeout);
-      }
-      if (request.signal.aborted || !response.success || !Array.isArray(response.data)) return null;
-      for (const item of response.data) {
-        if (!Number.isSafeInteger(item?.id) || item.id < 1) return null;
-        byId.set(item.id, item);
-      }
-      const { totalPages = 1, total } = response.pagination ?? {};
-      if (tab === "moments" || page >= totalPages) {
-        // Inserts between page requests can shift rows and leave a gap.
-        if (total !== undefined && total !== byId.size) return null;
-        return [...byId.values()];
-      }
-      if (!response.data.length) return null;
-    }
+        const result = await (tab === "posts" ? api.posts(page,request.signal,offset) : api.moments(request.signal));
+        return request.signal.aborted ? null : result;
+      } finally { clearTimeout(timeout); }
+    });
+    return response?.data ?? null;
   }
 
   async function read(tab: "posts" | "moments", commit: (items: Entry[] | null) => void) {

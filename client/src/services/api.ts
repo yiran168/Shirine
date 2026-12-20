@@ -3,6 +3,9 @@
  * Centralized API client for communicating with Cloudflare Workers backend.
  */
 
+import { collectWindows } from "../utils/content-window";
+import { audioSizeLimit, streamAudioAt } from "../../../shared/audio-format";
+
 export function normalizeApiUrl(rawUrl?: string): string {
   if (!rawUrl) return "";
   let base = rawUrl.trim().replace(/\/+$/, "");
@@ -170,9 +173,10 @@ export function postEndpoint(key: number | string, action: "" | "/password/verif
   return `/posts/${encodeURIComponent(String(key))}${action}?by=${typeof key === "number" ? "id" : "slug"}`;
 }
 export const postsApi = {
-  list: (params?: { page?: number; pageSize?: number; category?: string; tag?: string; search?: string; view?: "metadata" }, signal?: AbortSignal) => {
+  list: (params?: { page?: number; offset?:number; pageSize?: number; category?: string; tag?: string; search?: string; view?: "metadata" }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
     if (params?.view) query.set("view", params.view);
+    if (params?.offset != null) { query.set("window","1"); query.set("offset",String(params.offset)); }
     if (params?.page) query.set("page", String(params.page));
     if (params?.pageSize) query.set("pageSize", String(params.pageSize));
     if (params?.category) query.set("category", params.category);
@@ -197,8 +201,12 @@ export const postsApi = {
 export function albumEndpoint(id: number | string, action: "" | "/password/verify" | "/unlock" = "") {
   return `/albums/${encodeURIComponent(String(id))}${action}${typeof id === "number" ? "?by=id" : ""}`;
 }
+async function completeList(path: "/pages"|"/albums"|"/moments",signal?:AbortSignal) {
+  const result = await collectWindows(offset=>request(offset ? path+"?offset="+offset : path,{signal}));
+  return result ?? {success:false, data:[], legal:undefined, linkedPages:[]};
+}
 export const albumsApi = {
-  list: () => request("/albums"),
+  list: () => completeList("/albums"),
   get: (id: number | string) => request(albumEndpoint(id)),
   verifyPassword: (id: number | string, password: string) =>
     request(albumEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
@@ -215,7 +223,7 @@ export const albumsApi = {
 // Moments API
 // -------------------------------------------------------------
 export const momentsApi = {
-  list: (signal?: AbortSignal) => request("/moments", { signal }),
+  list: (signal?: AbortSignal) => completeList("/moments", signal),
   create: (body: any) => request("/moments", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/moments/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number) => request(`/moments/${id}`, { method: "DELETE" }),
@@ -225,11 +233,11 @@ export const momentsApi = {
 // Custom Pages API
 // -------------------------------------------------------------
 export const pagesApi = {
-  list: () => request("/pages"),
+  list: () => completeList("/pages"),
   get: (slug: string) => request(`/pages/${slug}`),
   create: (body: any) => request("/pages", { method: "POST", body: JSON.stringify(body) }),
-  update: (slug: string, body: any) => request(`/pages/${slug}`, { method: "PUT", body: JSON.stringify(body) }),
-  delete: (id: number) => request(`/pages/${id}`, { method: "DELETE" }),
+  update: (slug: string, body: any) => request(`/pages/${encodeURIComponent(slug)}`, { method: "PUT", body: JSON.stringify(body) }),
+  delete: (id: number, linked = false) => request(`/pages/${id}${linked ? "?confirmLegalPage=" + id : ""}`, { method: "DELETE" }),
 };
 
 // -------------------------------------------------------------
@@ -237,7 +245,10 @@ export const pagesApi = {
 // -------------------------------------------------------------
 export const friendsApi = {
   list: () => request("/friends"),
-  apply: (body: { name: string; avatar: string; url: string; desc?: string }) =>
+  mine: () => request("/friends/mine"),
+  resubmit: (id: number, body: {name:string;avatar:string;url:string;desc:string;reviewVersion:number}) =>
+    request(`/friends/${id}/resubmit`, { method:"PUT", body:JSON.stringify(body) }),
+  apply: (body: { name: string; avatar: string; url: string; desc?: string; owner?: number | null }) =>
     request("/friends/apply", { method: "POST", body: JSON.stringify(body) }),
   create: (body: any) => request("/friends", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/friends/${id}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -249,6 +260,7 @@ export const friendsApi = {
 // -------------------------------------------------------------
 export const configApi = {
   getSite: () => request("/config/site"),
+  getSiteForEditing: () => request("/config/site?view=music-editor"),
   updateSite: (body: any) => request("/config/site", { method: "PUT", body: JSON.stringify(body) }),
   getSystem: () => request("/config/system"),
   getAdminSystem: () => request("/config/system/admin"),
@@ -259,6 +271,8 @@ export const configApi = {
 // Admin Management API
 // -------------------------------------------------------------
 export const adminApi = {
+  writingCalendar: (week: number | undefined, signal: AbortSignal) =>
+    request("/admin/writing-calendar" + (week === undefined ? "" : "?week=" + week), { signal }),
   getStats: (activity = false) => request("/admin/stats" + (activity ? "?activity=1" : "")),
   indexArticles: () => request("/admin/editor/search-index", { method: "POST" }),
   getUsers: (params?: { page?: number; pageSize?: number; search?: string }) => {
@@ -286,6 +300,11 @@ export const adminApi = {
 // Media Library API (R2 and S3)
 // -------------------------------------------------------------
 export const mediaApi = {
+  usage: (storage: string, keys: string[], signal: AbortSignal) =>
+    request("/upload/usage", { method: "POST", body: JSON.stringify({ storage, keys }), signal }),
+  presetNames: (signal?: AbortSignal) => request("/upload/preset-names", { signal, cache: "no-store" }),
+  rename: (key: string, preset: boolean, name: string, previous: string) =>
+    request("/upload/name", { method: "PUT", body: JSON.stringify({ key, preset, name, previous }) }),
   list: (cursor?: string, signal?: AbortSignal, storage?: string) => request(`/upload?${new URLSearchParams({...(cursor?{cursor}:{}),...(storage?{storage}:{})})}`, { signal }),
   references: (key: string, signal?: AbortSignal) =>
     request(`/upload/references?${new URLSearchParams({ key })}`, { signal, cache: "no-store" }),
@@ -308,9 +327,16 @@ export const aiApi = {
 // -------------------------------------------------------------
 // Upload API (R2 and S3)
 // -------------------------------------------------------------
-export async function uploadFile(file: File, storage?: string): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; uploaded?: string; originalName?: string; error?: string }> {
+export async function uploadFile(file: File, storage?: string): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; thumbnail?: string; thumbnailBytes?: number; uploaded?: string; originalName?: string; error?: string }> {
+  const audio = file.type.startsWith("audio/");
+  if (audio && file.size > audioSizeLimit) return {success:false,error:"音频不能超过 50 MiB"};
+  const stream = audio && file.size >= streamAudioAt;
   const formData = new FormData();
-  formData.append("file", file);
+  if (!stream) formData.append("file", file);
+  if (file.type.startsWith("image/")) {
+    const preview = await import("@utils/image-thumbnail").then(module => module.imageThumbnail(file)).catch(() => undefined);
+    if (preview) formData.append("thumbnail", preview, "preview.webp");
+  }
   if (storage) formData.append("storage", storage);
 
   const base = getApiBase().replace(/\/$/, "");
@@ -319,7 +345,15 @@ export async function uploadFile(file: File, storage?: string): Promise<{ succes
   try {
     const res = await fetch(url, {
       method: "POST",
-      body: formData,
+      ...(stream ? {
+        body: file,
+        headers: {
+          "Content-Type": file.type,
+          "X-Shirine-Size": String(file.size),
+          "X-Shirine-Filename": encodeURIComponent(file.name),
+          ...(storage ? {"X-Shirine-Storage": storage} : {}),
+        },
+      } : { body: formData }),
       credentials: "include",
     });
 

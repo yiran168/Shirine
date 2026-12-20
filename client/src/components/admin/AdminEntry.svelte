@@ -1,9 +1,10 @@
 <script lang="ts">
   import "@utils/media-refresh";
-  import { workspaceAccess } from "../../../../shared/workspace-access";
+  import { canManage, workspaceAccess } from "../../../../shared/workspace-access";
   import { workspaceText } from "@i18n/workspace";
   import { browserStorage } from "@utils/browser-storage";
   import { onMount, onDestroy } from "svelte";
+  import { bindPressFeedback } from "@utils/interaction-feedback";
   import { menuFade } from "@utils/motion";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import OAuthButtons from "@components/auth/OAuthButtons.svelte";
@@ -18,6 +19,7 @@
   let { labels }: {
     labels: Record<string, { switchLanguage: string; message: string; reload: string; close: string; cursor: CursorLabels }>;
   } = $props();
+  const workbench = typeof location !== "undefined" && /^\/admin\/ai\/?$/.test(location.pathname);
   let errorMsg = $state("");
   let successMsg = $state("");
 
@@ -38,7 +40,7 @@
   const shared = $derived(labels[adminLang]);
   $effect(() => {
     document.documentElement.lang = adminLang.replace("_", "-");
-    document.title = `Shirine ${at.adminConsole}`;
+    document.title = `Shirine ${workbench && canManage(authStore.user) ? workspaceText(adminLang).ai : at.adminConsole}`;
     const recovery = document.querySelector<HTMLScriptElement>("script[data-asset-recovery]");
     if (recovery) {
       recovery.dataset.message = shared.message;
@@ -169,6 +171,7 @@
     }
   }
 
+  onMount(bindPressFeedback);
   onMount(() => {
     const events = new AbortController();
     if (typeof window !== "undefined") {
@@ -200,7 +203,7 @@
   });
 </script>
 
-<div data-protected-content={isAdmin ? "admin" : undefined}
+<div data-admin-root data-protected-content={isAdmin ? "admin" : undefined}
   class="h-screen supports-[height:100dvh]:h-dvh overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
   <!-- Toast Messages -->
   {#if errorMsg}
@@ -217,7 +220,7 @@
   {/if}
 
   <!-- Admin Header -->
-  <header class="h-16 shrink-0 px-3 sm:px-6 border-b border-[var(--outline-variant)]/20 bg-[var(--surface)]/80 backdrop-blur-md flex items-center justify-between gap-2 z-30">
+  <header data-admin-header class="h-16 shrink-0 px-3 sm:px-6 border-b border-[var(--outline-variant)]/20 bg-[var(--surface)]/80 backdrop-blur-md flex items-center justify-between gap-2 z-30">
     <div class="flex items-center gap-4 min-w-0">
       <a href="/" aria-label={at.adminTitle} class="flex items-center gap-2 whitespace-nowrap text-primary font-bold text-lg hover:opacity-80 transition-opacity">
         <span class="w-8 h-8 shrink-0 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-black">S</span>
@@ -383,7 +386,7 @@
               <p id="setup-help" class="mt-1.5 text-xs text-[var(--on-surface-variant)]">{at.setupKeyHelp}</p>
             </div>
             <button
-              type="submit"
+              type="submit" aria-busy={setupLoading}
               disabled={setupLoading}
               class="w-full py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all disabled:opacity-50 mt-4"
             >
@@ -431,7 +434,7 @@
             <TurnstileGate lang={adminLang} bind:token={loginVerificationToken} bind:ready={loginVerificationReady} refreshKey={loginVerificationReset} />
             <OAuthButtons ready={loginVerificationReady && !loginLoading} token={loginVerificationToken} bind:busy={oauthLoginBusy} onfailure={() => { loginVerificationReset++; }} />
             <button
-              type="submit"
+              type="submit" aria-busy={loginLoading}
               disabled={loginLoading || oauthLoginBusy || !loginVerificationReady}
               class="w-full py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all disabled:opacity-50 mt-4"
             >
@@ -442,6 +445,22 @@
         </div>
     {/if}
     </main>
+  {:else if workbench && canManage(authStore.user)}
+    {#await import("./workbench/Workbench.svelte")}
+      <main data-admin-scroll class="flex-1 grid place-content-center p-4">
+        <p role="status">{accountText.loadingPanel}</p>
+      </main>
+    {:then { default: Workbench }}
+      {#key authStore.user?.id}
+        <Workbench lang={adminLang} />
+      {/key}
+    {:catch}
+      <main data-admin-scroll class="flex-1 overflow-y-auto p-4 text-center">
+        <p role="alert" class="mt-8 mb-4">{shared.message}</p>
+        <button type="button" data-asset-retry class="m3-state-layer min-h-11 rounded-full bg-primary px-5 text-on-primary"
+          onclick={() => location.reload()}>{shared.reload}</button>
+      </main>
+    {/await}
   {:else}
     <!-- Keep the workspace, writing tools and private data requests off the login path. -->
     {#await import("./AdminDashboard.svelte")}

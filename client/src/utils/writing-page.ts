@@ -1,6 +1,21 @@
 export type WritingKind = "post" | "moment";
 export type WritingPage = { kind: WritingKind; id: number };
 
+/** The fragment denotes a reader visit. Never accept a destination URL. */
+export function readerEditPath(page: WritingPage, lang: string) {
+  return writingPath(page, new URLSearchParams({ lang }).toString()) + "#reader";
+}
+
+export function readerPath(page: WritingPage, slug: string | null | undefined, lang: string): string | null {
+  if (!Number.isSafeInteger(page.id) || page.id < 1) return null;
+  const query = lang ? "?" + new URLSearchParams({ lang }) : "";
+  if (page.kind === "moment") return "/moments/" + query + "#moment-" + page.id;
+  if (!slug || typeof slug !== "string") return null;
+  const parts = slug.split("/").filter(Boolean);
+  if (!parts.length || parts.some(s => s === "." || s === ".." || s.includes("\\"))) return null;
+  return "/posts/" + parts.map(s => encodeURIComponent(s)).join("/") + "/" + query;
+}
+
 /** Match only the authenticated writing workspace. Nothing from the working
  * document, return URLs, permissions or credentials belongs in browser history. */
 export function writingPage(path: string): WritingPage | null {

@@ -61,7 +61,7 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 			if (readPreference('mc-motion') === 'reduced') document.documentElement.classList.add('motion-reduced');
 		</script>
 	</head>
-	<body data-no-swup class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
+	<body data-no-swup data-admin-shell data-liquid-glass={publicSystemConfig?.liquidGlassMode || "none"} class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
 		<EntryLoader lang={currentAdminLang} admin />
 		<AdminEntry client:only="svelte" {labels}>
 			<AdminPending slot="fallback" lang={currentAdminLang} />

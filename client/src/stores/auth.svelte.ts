@@ -1,7 +1,7 @@
 /**
  * Shirine Client State Management (Svelte 5 Runes)
  */
-import { authApi, SESSION_EVENT_KEY, userApi } from "../services/api";
+import { authApi, SESSION_EVENT_KEY, userApi, request } from "../services/api";
 import { createProtectedHistory } from "../utils/protected-history";
 
 export interface UserState {
@@ -25,6 +25,33 @@ class StoreManager {
   authModalOpen = $state(false);
   authModalTab = $state<"login" | "register">("login");
   userDrawerOpen = $state(false);
+  unreadReplies = $state(false);
+  private replyRevision = 0;
+
+  async refreshReplies() {
+    const userId = this.user?.id;
+    const revision = ++this.replyRevision;
+    if (!userId) { this.unreadReplies = false; return; }
+    let before = "";
+    do {
+      const result = await request("/discussions/activity?view=unread&badge=1" + before);
+      if (revision !== this.replyRevision || this.user?.id !== userId || !result.success) return;
+      if (result.unread || !result.cursor) {
+        this.unreadReplies = result.unread === true;
+        return;
+      }
+      before = "&before=" + result.cursor;
+    } while (before);
+  }
+
+  async readReply(target: string, id: number) {
+    const user = this.user;
+    if (!user) return;
+    const result = await request("/discussions/activity/read", {
+      method: "PUT", body: JSON.stringify({ target, id }), keepalive: true,
+    });
+    if (result.success && this.user === user) await this.refreshReplies();
+  }
   editingNickname = $state(false);
   avatarModalOpen = $state(false);
   checkinLoading = $state(false);
@@ -62,6 +89,8 @@ class StoreManager {
   setUser(user: UserState | null) {
     this.sessionRevision++;
     if (user?.id !== this.user?.id) {
+      this.unreadReplies = false;
+      this.replyRevision++;
       this.userDrawerOpen = false;
       this.editingNickname = false;
       this.avatarModalOpen = false;

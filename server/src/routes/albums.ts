@@ -1,3 +1,7 @@
+import { contentWindow } from "../core/content-window";
+import { fitsContentRow, tooLarge } from "../../../shared/content-size";
+import { albumPreviews } from "../core/thumbnails";
+import { validFocus } from "../../../shared/cover-focus";
 import { Hono } from "hono";
 import { eq, desc, and, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
@@ -34,13 +38,14 @@ function albumTags(raw: unknown): string[] {
 }
 
 /** Only read after access is granted. Every unlock route returns the same metadata. */
-async function readAlbumPhotos(db: ReturnType<typeof getDb>, album: typeof schema.albums.$inferSelect): Promise<AlbumPhotoDto[]> {
+async function readAlbumPhotos(env: Env, db: ReturnType<typeof getDb>, album: typeof schema.albums.$inferSelect): Promise<AlbumPhotoDto[]> {
   const rows = await db.query.albumPhotos.findMany({
     where: eq(schema.albumPhotos.albumId, album.id),
     orderBy: [schema.albumPhotos.sortOrder, schema.albumPhotos.id],
   });
-  return rows.map(p => ({
-    id: p.id, src: p.url, url: p.url,
+  const previews = await albumPreviews(env, rows.map(p => p.url));
+  return rows.map((p,i) => ({
+    id: p.id, src: p.url, url: p.url, thumbnail: previews[i],
     alt: p.alt || p.title || album.title,
     title: p.title || "", description: p.description || "",
     tags: albumTags(p.tags), sortOrder: p.sortOrder,
@@ -105,32 +110,31 @@ albumsRouter.get("/", async (c) => {
     const db = getDb(c.env.DB);
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
-    const allAlbums = await db.query.albums.findMany({
-      where: isAdmin ? undefined : and(eq(schema.albums.draft, 0), eq(schema.albums.hidden, 0)),
-      orderBy: [desc(schema.albums.createdAt), desc(schema.albums.id)],
-    });
+    const where = isAdmin && c.req.query("public")!=="1" ? undefined : and(eq(schema.albums.draft,0),eq(schema.albums.hidden,0));
+    const orderBy = [desc(schema.albums.createdAt),desc(schema.albums.id)];
+    const {offset,limit,nextOffset} = await contentWindow(db,schema.albums,where,orderBy,c.req.query("offset"));
+    const allAlbums = limit ? await db.query.albums.findMany({where,orderBy,limit,offset}) : [];
 
     if (allAlbums.length === 0) {
       return c.json({ success: true, data: [] });
     }
 
-    // Get unlocked album IDs for current user
+    // A single parameter scopes purchases and counts to this page, including windows over 100 IDs.
+    const pageIds = JSON.stringify(allAlbums.map(album => album.id));
     let unlockedAlbumIds = new Set<number>();
-    if (user) {
+    if (user && allAlbums.some(album => album.permissionType === "points_required")) {
       const userUnlocks = await db.query.albumUnlocks.findMany({
-        where: eq(schema.albumUnlocks.userId, user.id),
+        columns: { albumId: true },
+        where: and(eq(schema.albumUnlocks.userId, user.id),
+          sql`${schema.albumUnlocks.albumId} IN (SELECT value FROM json_each(${pageIds}))`),
       });
       unlockedAlbumIds = new Set(userUnlocks.map((u) => u.albumId));
     }
 
-    // Group by the indexed foreign key. Binding every album ID hits D1's
-    // parameter limit on large libraries. Only visible albums are mapped below.
     const photoCountRows = await db
-      .select({
-        albumId: schema.albumPhotos.albumId,
-        count: sql<number>`count(*)`,
-      })
+      .select({ albumId: schema.albumPhotos.albumId, count: sql<number>`count(*)` })
       .from(schema.albumPhotos)
+      .where(sql`${schema.albumPhotos.albumId} IN (SELECT value FROM json_each(${pageIds}))`)
       .groupBy(schema.albumPhotos.albumId);
 
     const countMap = new Map<number, number>();
@@ -138,8 +142,9 @@ albumsRouter.get("/", async (c) => {
       countMap.set(row.albumId, row.count);
     }
 
+    const covers = await albumPreviews(c.env, allAlbums.map(a => a.cover));
     const albumsWithPerms: AlbumIndexDto[] = await Promise.all(
-      allAlbums.map(async (album) => {
+      allAlbums.map(async (album, i) => {
         const { hasPassword, isPurchased, isUnlocked } = await albumAccess(c, album, unlockedAlbumIds);
 
         const photoCount = countMap.get(album.id) ?? 0;
@@ -150,6 +155,8 @@ albumsRouter.get("/", async (c) => {
           title: album.title,
           description: album.description,
           cover: album.cover,
+          coverThumbnail: covers[i],
+          coverFocus: album.coverFocus,
           photoCount,
           count: photoCount, // legacy alias
           permissionType: album.permissionType as any,
@@ -171,7 +178,7 @@ albumsRouter.get("/", async (c) => {
       })
     );
 
-    return c.json({ success: true, data: albumsWithPerms });
+    return c.json({ success: true, data: albumsWithPerms, nextOffset });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to fetch albums" }, 500);
   }
@@ -210,7 +217,7 @@ albumsRouter.get("/:id", async (c) => {
     }
 
     const [photos, interaction] = await Promise.all([
-      isUnlocked ? readAlbumPhotos(db, album) : [],
+      isUnlocked ? readAlbumPhotos(c.env, db, album) : [],
       isUnlocked ? contentInteraction(c, "album:" + album.id) : undefined,
     ]);
 
@@ -225,6 +232,7 @@ albumsRouter.get("/:id", async (c) => {
       title: album.title,
       description: album.description,
       cover: album.cover,
+      coverFocus: album.coverFocus,
       layout: (album.layout as "grid" | "masonry") || "masonry",
       columns: album.columns || 3,
       photoCount: totalPhotoCount,
@@ -288,7 +296,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       return c.json({
         success: true, isUnlocked: true,
         message: isAdmin || user.id === album.uid ? "Album unlocked (privileged access)" : "Album already unlocked",
-        photos: await readAlbumPhotos(db, album),
+        photos: await readAlbumPhotos(c.env, db, album),
       });
     }
 
@@ -302,7 +310,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
 
       return c.json({
         success: true, isUnlocked: true, message: "Album unlocked",
-        photos: await readAlbumPhotos(db, album),
+        photos: await readAlbumPhotos(c.env, db, album),
       });
     }
 
@@ -334,7 +342,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       if (existingUnlockAfterError) {
         return c.json({
           success: true, isUnlocked: true, message: "Album already unlocked",
-          photos: await readAlbumPhotos(db, album),
+          photos: await readAlbumPhotos(c.env, db, album),
         });
       }
       throw err;
@@ -366,7 +374,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       success: true, isUnlocked: true,
       message: `Successfully unlocked album! Spent ${album.requiredPoints} points.`,
       remainingPoints: updatedUser?.points ?? 0,
-      photos: await readAlbumPhotos(db, album),
+      photos: await readAlbumPhotos(c.env, db, album),
     });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to unlock album" }, 500);
@@ -399,7 +407,7 @@ albumsRouter.post("/:id/password/verify", async (c) => {
         success: true,
         message: "This album does not require a password",
         isUnlocked: true,
-        photos: await readAlbumPhotos(db, album),
+        photos: await readAlbumPhotos(c.env, db, album),
       });
     }
 
@@ -441,7 +449,7 @@ albumsRouter.post("/:id/password/verify", async (c) => {
       message: "相册解锁成功",
       isUnlocked: true,
       grant,
-      photos: await readAlbumPhotos(db, album),
+      photos: await readAlbumPhotos(c.env, db, album),
     });
   } catch (err: any) {
     return c.json({ success: false, error: "Password verification failed" }, 500);
@@ -503,11 +511,13 @@ albumsRouter.post("/", requireEditor, async (c) => {
       permissionType === "password" || (password && password.trim().length > 0)
     );
 
+    if ("coverFocus" in body && !validFocus(body.coverFocus)) return c.json({ success: false, error: "封面焦点无效" }, 400);
     const valuesToInsert = {
       title: title.trim(),
       slug: slug?.trim() || null,
       description: description?.trim() || "",
       cover: cover?.trim() || "",
+      coverFocus: cover?.trim() ? body.coverFocus || "" : "",
       layout: layout === "grid" ? "grid" : "masonry",
       columns: Math.max(2, Math.min(4, Number(columns) || 3)),
       tags: JSON.stringify(albumTags(body.tags)),
@@ -522,6 +532,7 @@ albumsRouter.post("/", requireEditor, async (c) => {
       uid: user.id,
     };
 
+    if (!fitsContentRow(valuesToInsert) || (Array.isArray(photos) && photos.some(p=>!fitsContentRow({p})))) return c.json(tooLarge,413);
     const createAlbum = async () => {
       const insert = db.insert(schema.albums).values(valuesToInsert).toSQL();
       const statements = [c.env.DB.prepare(insert.sql).bind(...insert.params)];
@@ -599,7 +610,10 @@ albumsRouter.put("/:id", requireEditor, async (c) => {
     }
     if (body.slug !== undefined) updates.slug = body.slug?.trim() || null;
     if (body.description !== undefined) updates.description = body.description;
+    if ("coverFocus" in body && !validFocus(body.coverFocus)) return c.json({ success: false, error: "封面焦点无效" }, 400);
     if (body.cover !== undefined) updates.cover = body.cover;
+    if (body.coverFocus !== undefined || (body.cover !== undefined && body.cover !== existing.cover))
+      updates.coverFocus = (updates.cover ?? existing.cover) ? body.coverFocus || "" : "";
     if (body.layout !== undefined) updates.layout = body.layout === "grid" ? "grid" : "masonry";
     if (body.columns !== undefined) updates.columns = Math.max(2, Math.min(4, Number(body.columns) || 3));
     if (Array.isArray(body.tags)) updates.tags = JSON.stringify(albumTags(body.tags));
@@ -642,6 +656,8 @@ albumsRouter.put("/:id", requireEditor, async (c) => {
       return c.json({ success: false, error: "请先设置相册访问密码" }, 400);
     }
 
+    if (!fitsContentRow({...existing,...updates}) || (Array.isArray(body.photos) && body.photos.some((p:unknown)=>!fitsContentRow({p}))))
+      return c.json(tooLarge,413);
     // Replace metadata and photos in one transaction: a failed insert must
     // never erase the previous gallery or leave a partially saved album.
     const statements = () => {
@@ -739,6 +755,7 @@ albumsRouter.post("/:id/photos", requireEditor, async (c) => {
       return c.json({ success: false, error: "Photo URL is required" }, 400);
     }
 
+    if (!fitsContentRow(body)) return c.json(tooLarge,413);
     const inserted = await db
       .insert(schema.albumPhotos)
       .values({

@@ -10,7 +10,6 @@
 import Button from "@components/atoms/action/Button.svelte";
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
-import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte";
 import TextField from "@components/atoms/input/TextField.svelte";
 import AnimeCard from "@components/molecules/AnimeCard.svelte";
 import PageHeader from "@components/molecules/PageHeader.svelte";
@@ -33,11 +32,6 @@ let query = $state("");
 let selectedStatus = $state("");
 let shownCount = $state(ANIME_PAGE_SIZE);
 let initialized = false;
-/** 状态筛选过渡三段态：loading 展示指示器 → out 指示器淡出 → idle 列表 stagger 揭幕 */
-type FilterPhase = "idle" | "loading" | "out";
-let phase = $state<FilterPhase>("idle");
-let phaseTimers: ReturnType<typeof setTimeout>[] = [];
-
 /** 布局形态：番剧页专属独立偏好，默认海报网格 (grid) */
 let listMode = $state<AnimeLayoutMode>("grid");
 let listEl = $state<HTMLElement | null>(null);
@@ -78,16 +72,6 @@ function countLabel(count: number) {
 	return `${count} ${i18n(I18nKey.animeCounts)}`;
 }
 
-/** 状态筛选：指示器展示 → 淡出 → 网格 stagger 揭幕 */
-function onStatusChange() {
-	phaseTimers.forEach(clearTimeout);
-	phase = "loading";
-	phaseTimers = [
-		setTimeout(() => (phase = "out"), 300),
-		setTimeout(() => (phase = "idle"), 300 + 150),
-	];
-}
-
 function readStoredLayoutMode(): AnimeLayoutMode {
 	try {
 		const stored = localStorage.getItem(ANIME_LAYOUT_KEY);
@@ -112,7 +96,7 @@ function switchLayoutMode(mode: AnimeLayoutMode) {
 		/* Ignore local storage access failure */
 	}
 	requestAnimationFrame(() => {
-		cards.forEach((card, index) => flipFromRect(card, before[index], 400));
+		cards.forEach((card, index) => flipFromRect(card, before[index], 220));
 	});
 }
 
@@ -148,9 +132,6 @@ onMount(() => {
 	query = params.get("q") || "";
 	listMode = readStoredLayoutMode();
 	initialized = true;
-	return () => {
-		phaseTimers.forEach(clearTimeout);
-	};
 });
 </script>
 
@@ -221,7 +202,6 @@ onMount(() => {
 							items={statusItems}
 							variant="filter"
 							bind:value={selectedStatus}
-							onchange={onStatusChange}
 						/>
 					</div>
 				{/if}
@@ -233,22 +213,12 @@ onMount(() => {
 		</div>
 	{/if}
 
-	{#if phase !== "idle"}
-		<!-- 状态筛选过渡：contained 指示器展示后淡出，再由网格 stagger 揭幕 -->
-		<div
-			class="anime-section__loading"
-			class:anime-section__loading--out={phase === "out"}
-		>
-			<LoadingIndicator contained size={64} />
+	{#if visibleAnimes.length > 0}
+		<div class="anime-list {LIST_MODE_CLASS[listMode]}" bind:this={listEl}>
+			{#each visibleAnimes as anime, i (anime.title)}
+				<AnimeCard {anime} delay={Math.min(i, 4) * 18} />
+			{/each}
 		</div>
-	{:else if visibleAnimes.length > 0}
-		{#key `${selectedStatus}|${query}`}
-			<div class="anime-list {LIST_MODE_CLASS[listMode]}" bind:this={listEl}>
-				{#each visibleAnimes as anime, i (anime.title)}
-					<AnimeCard {anime} delay={Math.min(i, 7) * 45} />
-				{/each}
-			</div>
-		{/key}
 		{#if hasMore}
 			<div class="anime-section__more">
 				<Button
@@ -381,17 +351,6 @@ onMount(() => {
 				background: var(--primary-container)
 				color: var(--on-primary-container)
 
-	/* 状态筛选过渡：区块位置的大号 contained LoadingIndicator（out = 淡出退场） */
-	&__loading
-		display: flex
-		align-items: center
-		justify-content: center
-		min-height: 11rem
-		padding-top: 1.5rem
-
-		&--out
-			animation: anime-loading-out var(--m3e-duration-short) var(--m3e-easing-emphasized-accelerate) both
-
 	&__more
 		display: flex
 		justify-content: center
@@ -457,14 +416,6 @@ onMount(() => {
 	:global(.anime-card__desc)
 		-webkit-line-clamp: 3
 
-/* 指示器退场：淡出 + 轻微收拢（reduced-motion 由全局规则压至终态） */
-@keyframes anime-loading-out
-	from
-		opacity: 1
-		transform: none
-	to
-		opacity: 0
-		transform: scale(0.96)
 @media (max-width: bp-sm - 1px)
 	.anime-list
 		padding-top: 1rem

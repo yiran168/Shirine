@@ -43,7 +43,7 @@ Under **Variables** you can override `WORKER_NAME`, `PAGES_NAME`, `DB_NAME` and 
 - **Missing JWT_SECRET.** Check the target Worker's secret names and the secret synchronization step. Keep the previous key during upgrades.
 - **Admin cannot read configuration.** Check that `/api/auth/setup/status` returns JSON on the blog domain and that `SHIRINE_SERVER` points to the intended Worker in the same account.
 - **Turnstile fails to render.** Check the allowed frontend hostname and matching site and secret keys. Keep an admin window open while testing a new sign-in in a separate browser session.
-- **Build exceeds a limit.** Run `bun scripts/check-cloudflare-limits.mjs` after the client build. Move oversized media to private storage and build again.
+- **Build exceeds a limit.** Run `bun run build` and then `bun run check:cloudflare` to check [assets, the renderer and the API](./capacity). Move oversized media to private storage and build again.
 
 ## Next steps
 

@@ -41,6 +41,9 @@ export interface UserDto {
 export type PermissionType = import("../../../shared/content-access").ContentAccessMode;
 
 export interface PostListDto {
+  publishedAt?: Date;
+  commentCount?: number;
+  unpublishedChanges?: boolean;
   id: number;
   slug: string;
   alias?: string | null;
@@ -48,6 +51,7 @@ export interface PostListDto {
   title: string;
   description: string;
   image: string;
+  coverFocus?: string;
   category: string;
   tags: string[];
   pinned: boolean;
@@ -96,6 +100,7 @@ export interface PostDetailDto extends PostListDto {
 
 // Album DTOs
 export interface AlbumPhotoDto {
+  thumbnail?: string;
   id: number;
   url: string;
   alt: string;
@@ -111,6 +116,8 @@ export interface AlbumIndexDto {
   title: string;
   description: string;
   cover: string;
+  coverFocus?: string;
+  coverThumbnail?: string;
   photoCount: number;
   count?: number; // legacy alias
   permissionType: PermissionType;
@@ -147,12 +154,16 @@ export interface MomentImageDto {
 }
 
 export interface MomentDto {
+  video?: import("../../../shared/moment-video").MomentVideo | null;
+  commentCount?: number;
+  publishedAt?: Date;
   interaction?: import("../../../shared/discussion").Interaction;
   editToken?: string;
   id: number;
   content: string;
   location: string;
   mood: string;
+  category?: string;
   images: MomentImageDto[];
   tags: string[];
   pinned: boolean;
@@ -169,7 +180,10 @@ export interface FriendDto {
   avatar: string;
   url: string;
   accepted: number; // 1 = approved, 0 = pending
-  status?: string; // "approved" | "pending"
+  status?: string; // "approved" | "pending" | "returned"
+  reviewVersion?: number;
+  returnReason?: string;
+  canReturn?: boolean;
   sortOrder: number;
   createdAt: number | Date;
   updatedAt: number | Date;

@@ -28,6 +28,8 @@ describe("Tier 4 - Scenario: Shirine deployment workflows", () => {
         expect(workflow.jobs["deploy-server"].needs).toBe("validate");
         expect(workflow.jobs["deploy-client"].needs).toBe("deploy-server");
         const steps = workflow.jobs.validate.steps.map((step: any) => step.run);
+        expect(steps.indexOf("bun run build:server")).toBeGreaterThan(-1);
+        expect(steps.indexOf("node scripts/check-api-runtime.mjs")).toBeGreaterThan(steps.indexOf("bun run build:server"));
         expect(steps.indexOf("bun run build:client")).toBeGreaterThan(-1);
         expect(steps.indexOf("node scripts/check-pages-render.mjs")).toBeGreaterThan(steps.indexOf("bun run build:client"));
       } else {
@@ -37,6 +39,7 @@ describe("Tier 4 - Scenario: Shirine deployment workflows", () => {
         expect(build).toBeGreaterThan(-1);
         expect(checkLinks).toBeGreaterThan(build);
         if (file === "ci") {
+          expect(steps.findIndex((s: any) => s.run === "node scripts/check-api-runtime.mjs")).toBeGreaterThan(build);
           expect(steps.findIndex((s: any) => s.run === "node scripts/check-pages-render.mjs")).toBeGreaterThan(build);
         }
         if (file === "docs") {

@@ -3,6 +3,10 @@
  * 页脚（消费 blog/FooterBar 原子）。
  * 只负责配置数据：版权名称/年份、RSS/Atom/Sitemap 链接、Powered by、FooterConfig.html 文件注入。
  */
+import { getPublicSystemConfig } from "@utils/system-config";
+import { normalizePermissionLang } from "@i18n/permission";
+import { getUserMenuText } from "@i18n/userMenu";
+import { legalHrefs } from "../../../../shared/legal-pages";
 import FooterBar from "@components/atoms/blog/FooterBar.astro";
 import { url } from "@utils/url-utils";
 import { footerConfig as staticFooterConfig } from "@/config";
@@ -10,11 +14,17 @@ import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import rawFooterHtml from "@/config/FooterConfig.html?raw";
 import packageMetadata from "../../../package.json";
 
-const { profile: profileConfig, footer: dynamicFooterConfig } = await getDynamicSiteConfig(Astro.request);
+const [{ profile: profileConfig, footer: dynamicFooterConfig, site }, system] = await Promise.all([
+	getDynamicSiteConfig(Astro.request),
+	Astro.request.headers.get("X-Requested-With") === "swup" ? null : getPublicSystemConfig(Astro.request),
+]);
+const lang = normalizePermissionLang(Astro.locals.lang || site.lang);
+const t = getUserMenuText(lang);
 const footerConfig = dynamicFooterConfig || staticFooterConfig;
 
 const currentYear = new Date().getFullYear();
 const links = [
+	...legalHrefs(system?.legalLinks,lang).map(({kind,href}) => ({label:t[kind],href,external:true})),
 	{ label: "RSS", href: url("rss/") },
 	{ label: "Atom", href: url("atom/") },
 	{ label: "Sitemap", href: url("sitemap-index.xml"), external: true },

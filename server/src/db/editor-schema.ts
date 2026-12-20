@@ -11,7 +11,7 @@ export const editorSchema = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
     title TEXT NOT NULL, content TEXT NOT NULL, description TEXT NOT NULL,
-    category TEXT NOT NULL, tags TEXT NOT NULL, image TEXT NOT NULL,
+    category TEXT NOT NULL, tags TEXT NOT NULL, image TEXT NOT NULL, cover_focus TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL DEFAULT (unixepoch())
   )`,
   `CREATE INDEX IF NOT EXISTS post_revisions_post_idx ON post_revisions(post_id, id)`,

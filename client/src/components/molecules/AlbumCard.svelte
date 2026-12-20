@@ -1,4 +1,5 @@
 <script lang="ts">
+import { focusStyle } from "../../../../shared/cover-focus";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
@@ -15,7 +16,8 @@ let { album }: { album: any } = $props();
 		<div class="album-card__cover">
 			{#if album.cover}
 				<img
-					src={url(album.cover)}
+					src={url(album.coverThumbnail || album.cover)}
+					style:object-position={focusStyle(album.coverFocus)}
 					alt={album.title}
 					loading="lazy"
 					decoding="async"

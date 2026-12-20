@@ -12,6 +12,30 @@ describe("Signed media and durable album access", () => {
     }
     env.close();
   });
+  it("follows every candidate page before granting access and fails closed at the read limit", async () => {
+    const env = createTestEnv();
+    try {
+      const key = "uploads/reused.webp";
+      await env.storage.put(key, new Uint8Array([3]));
+      const link = await signedMediaUrl(key, env.env);
+      const db = env.d1.sqlite;
+      const insert = db.query("INSERT INTO posts(slug,title,content) VALUES(?,?,?)");
+      for (let i=0;i<26;i++) insert.run("post-"+i, "Photo", "![photo](/api/blob/"+key+")");
+      expect((await env.request(link)).status).toBe(200);
+      db.exec("UPDATE posts SET permission_type='login_required' WHERE slug='post-25'");
+      expect((await env.request(link)).status).toBe(401);
+      db.exec("UPDATE posts SET permission_type='public'");
+      for (let i=0;i<22;i++) db.query("INSERT INTO pages(slug,title,content,draft) VALUES(?,?,?,?)")
+        .run("page-"+i, "Photo", "![photo](/api/blob/"+key+")", i===21?1:0);
+      expect((await env.request(link)).status).toBe(403);
+      db.exec("UPDATE pages SET draft=0");
+      expect((await env.request(link)).status).toBe(200);
+      for (let i=26;i<370;i++) insert.run("post-"+i, "Photo", "![photo](/api/blob/"+key+")");
+      expect((await env.request(link)).status).toBe(503);
+      expect(env.peakD1Queries).toBeLessThan(45);
+    } finally { env.close(); }
+  });
+
   it("rejects unsigned, modified, expired and cross-site URLs before reading R2", async () => {
     const env = createTestEnv();
     const key = "uploads/public.png";

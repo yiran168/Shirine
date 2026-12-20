@@ -1,4 +1,5 @@
 ---
+import { focusStyle } from "../../../../shared/cover-focus";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
@@ -11,7 +12,7 @@ interface Props {
 }
 
 const { album } = Astro.props;
-const imageSource = album.cover ? url(album.cover) : "";
+const imageSource = album.cover ? url(album.coverThumbnail || album.cover) : "";
 const albumUrl = url(albumPath(album));
 ---
 
@@ -20,6 +21,7 @@ const albumUrl = url(albumPath(album));
 		<div class="album-card__cover">
 			{imageSource && <img
 				src={imageSource}
+				style={album.coverFocus ? "object-position:" + focusStyle(album.coverFocus) : undefined}
 				alt={album.title}
 				loading="lazy"
 				decoding="async"

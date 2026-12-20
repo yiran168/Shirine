@@ -1,10 +1,14 @@
+import { contentWindow } from "../core/content-window";
+import { fitsContentRow, tooLarge } from "../../../shared/content-size";
+import { legalSettings } from "../core/legal-pages";
+import { legalIds, legalSlug } from "../../../shared/legal-pages";
+import { canManage } from "../../../shared/workspace-access";
 import { Hono } from "hono";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and, notInArray } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAdmin, requireEditor } from "../core/middleware";
 import type { PageDto } from "../types/dto";
-import { ensureD1Schema } from "../db/migrate";
 
 export const pagesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -40,22 +44,24 @@ pagesRouter.get("/", async (c) => {
 
     // Navigation is public, including when rendered on behalf of an administrator.
     if (c.req.query("view") === "navigation") {
-      const items = await db.query.pages.findMany({
-        columns: { slug: true, title: true, icon: true },
+      const [policies,items] = await Promise.all([legalSettings(c.env),db.query.pages.findMany({
+        columns: { id: true, slug: true, title: true, icon: true },
         where: eq(schema.pages.draft, 0),
         orderBy: [desc(schema.pages.createdAt), desc(schema.pages.id)],
-      });
-      return c.json({ success: true, data: items.filter((p) => !MANAGED_SLUGS.has(p.slug)) });
+      })]);
+      const hidden = new Set(policies.inMenu ? [] : legalIds(policies));
+      return c.json({ success: true, data: items.filter(p => !MANAGED_SLUGS.has(p.slug) && !hidden.has(p.id))
+        .map(({slug,title,icon}) => ({slug,title,icon})) });
     }
 
-    const allPages = await db.query.pages.findMany({
-      where: !isAdmin ? eq(schema.pages.draft, 0) : undefined,
-      orderBy: [desc(schema.pages.createdAt), desc(schema.pages.id)],
-    });
+    const where = and(isAdmin ? undefined : eq(schema.pages.draft, 0), notInArray(schema.pages.slug,[...MANAGED_SLUGS]));
+    const orderBy = [desc(schema.pages.createdAt), desc(schema.pages.id)];
+    const {offset,limit,nextOffset} = await contentWindow(db,schema.pages,where,orderBy,c.req.query("offset"));
+    const allPages = limit ? await db.query.pages.findMany({where, orderBy, limit, offset}) : [];
 
     // Dedicated feature managers own these routes. Keep legacy rows intact,
     // but do not advertise a second editor or duplicate navigation entry.
-    const formatted: (PageDto & { status?: string })[] = allPages.filter((p) => !MANAGED_SLUGS.has(p.slug)).map((p) => ({
+    const formatted: (PageDto & { status?: string })[] = allPages.map((p) => ({
       id: p.id,
       slug: p.slug,
       title: p.title,
@@ -67,7 +73,10 @@ pagesRouter.get("/", async (c) => {
       updatedAt: p.updatedAt,
     }));
 
-    return c.json({ success: true, data: formatted });
+    const policies = isAdmin ? await legalSettings(c.env) : null;
+    return c.json({ success: true, data: formatted, nextOffset, ...(policies ? {
+      linkedPages: legalIds(policies), ...(canManage(user) ? { legal: policies } : {}),
+    } : {}) });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to fetch pages" }, 500);
   }
@@ -119,7 +128,6 @@ pagesRouter.post("/", requireEditor, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
-    await ensureD1Schema(c.env.DB, db);
     const body = await c.req.json();
     const { slug, title, content, icon = "" } = body;
     const isDraft = body.draft !== undefined ? Boolean(body.draft) : body.status === "draft";
@@ -153,6 +161,7 @@ pagesRouter.post("/", requireEditor, async (c) => {
       return c.json({ success: false, error: `Page slug "${cleanSlug}" already exists` }, 409);
     }
 
+    if (!fitsContentRow({title,slug:cleanSlug,content,icon})) return c.json(tooLarge,413);
     const inserted = await db
       .insert(schema.pages)
       .values({
@@ -225,6 +234,15 @@ pagesRouter.put("/:idOrSlug", requireEditor, async (c) => {
       updates.slug = cleanSlug;
     }
 
+    if (legalIds(await legalSettings(c.env)).includes(existing.id)) {
+      if (updates.draft && body.confirmLegalPage !== existing.id) return c.json({
+        success:false, code:"LEGAL_PAGE_IN_USE",error:"页面已用于注册与页脚，撤回后会隐藏相关链接",
+      },409);
+      if (updates.slug !== undefined && !legalSlug(updates.slug)) return c.json({success:false,error:"请使用有效的独立页路径"},400);
+      if (!updates.draft && body.content !== undefined && (typeof body.content !== "string" || !body.content.trim()))
+        return c.json({success:false,error:"已关联页面的正文不能为空"},400);
+    }
+    if (!fitsContentRow({...existing,...updates})) return c.json(tooLarge,413);
     const updated = await db
       .update(schema.pages)
       .set(updates)
@@ -270,6 +288,8 @@ pagesRouter.delete("/:idOrSlug", requireAdmin, async (c) => {
       return c.json({ success: false, error: "Page not found" }, 404);
     }
 
+    if (legalIds(await legalSettings(c.env)).includes(existing.id) && c.req.query("confirmLegalPage") !== String(existing.id))
+      return c.json({success:false,code:"LEGAL_PAGE_IN_USE",error:"页面已用于注册与页脚，删除后会隐藏相关链接"},409);
     await db.delete(schema.pages).where(eq(schema.pages.id, existing.id));
     return c.json({ success: true, message: "Page deleted successfully" });
   } catch (err: any) {

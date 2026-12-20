@@ -25,6 +25,7 @@ Shirine 是一个使用 Astro 7 和 Svelte 5 构建的个人博客，运行在 C
 ## 主要功能
 
 - **内容发布**支持可视化与 Markdown 编辑、实时预览、私有暂存、历史版本和可选的 AI 写作助手。可发布博文、动态、相册和独立页面，给文章段落设置登录可见，或为整篇文章和相册设置阅读条件。
+- **[AI 管理工作台](https://yiran168.github.io/Shirine/guide/workbench.html)** 默认暂停，可选逐次确认、自动审核或完全权限。博文和动态可一起生成分类、标签，再到后台统一整理。发布内容、处理评论和管理普通账号均有操作记录。
 - **原生评论**默认折叠，正文和评论可以分别点赞。支持楼内回复、查看对话、个人评论记录、表情和 HTTPS 图片。后台可以按原文筛选、审核、批量处理、回复和置顶。
 - **媒体库**支持绑定的 R2 和多个私有 S3 兼容存储桶。可在各上传入口选择存储桶，在正文中插入已有图片和可试听的音频。Worker 通过同源短期签名链接提供文件。
 - **账号管理**支持邮箱注册、可选手机号注册、Turnstile 和 11 种第三方账号。协作者可以分配只读、编辑或管理权限。
@@ -48,7 +49,7 @@ bun run dev:server
 
 **请使用博客专用的 R2 桶。** 部署工作流会关闭该桶的公开域名。已有站点请先[备份 D1 并核对部署目标](https://yiran168.github.io/Shirine/guide/migration.html)，保留原来的 `JWT_SECRET`，以便继续读取加密凭据。
 
-[编辑器与 AI 写作](https://yiran168.github.io/Shirine/guide/writing.html) · [评论与存储](https://yiran168.github.io/Shirine/guide/comments-storage.html) · [第三方登录](https://yiran168.github.io/Shirine/guide/oauth.html) · [邮箱和 SMTP](https://yiran168.github.io/Shirine/guide/email.html) · [手机号注册](https://yiran168.github.io/Shirine/guide/sms.html)
+[Cloudflare 容量与用量](https://yiran168.github.io/Shirine/guide/capacity.html) · [编辑器与 AI 写作](https://yiran168.github.io/Shirine/guide/writing.html) · [评论与存储](https://yiran168.github.io/Shirine/guide/comments-storage.html) · [第三方登录](https://yiran168.github.io/Shirine/guide/oauth.html) · [邮箱和 SMTP](https://yiran168.github.io/Shirine/guide/email.html) · [手机号注册](https://yiran168.github.io/Shirine/guide/sms.html)
 
 ## 开源许可
 

@@ -3,6 +3,7 @@
   import { audioCaptions, publicExcerpt } from "../../../../shared/content-excerpt";
   import { workspaceText } from "@i18n/workspace";
   import { contentTags, inputTags } from "../../../../shared/content-tags";
+  import { postFormFrom } from "@utils/post-review";
   import { getContentText } from "@i18n/adminContent";
   import MascotSettings from "./MascotSettings.svelte";
   import { defaultMascotModel, defaultMascotLibrary, readMascotLibrary } from "../../../../shared/mascot-models";
@@ -12,20 +13,25 @@
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { panelChange } from "@utils/motion";
   import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../../shared/cursor-effect";
+  import GlassSettings from "./GlassSettings.svelte";
+  import { publishGlass, watchGlass } from "@utils/glass";
+  import { readGlass } from "../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
   import { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
   import CursorEffects from "@components/organisms/CursorEffects.svelte";
   import { onDestroy, onMount, tick } from "svelte";
-  import { writingPage, writingPath, type WritingPage } from "@utils/writing-page";
+  import { readerPath, writingPage, writingPath, type WritingPage } from "@utils/writing-page";
   import {
-    collectMediaPages, editorMediaPath, stableEditorMedia, mergeMediaFiles, missingPresets, orderMedia, runMediaBatch, sourceName, type MediaOrder,
+    estimatedBytes, collectMediaPages, editorMediaPath, stableEditorMedia, matchesMedia, mediaName, namedPresets, mergeMediaFiles, missingPresets, orderMedia, runMediaBatch, sourceName, type MediaOrder,
     type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
   } from "@utils/media-library";
+  import CoverFocus from "./CoverFocus.svelte";
   import type PostStudioComponent from "./PostStudio.svelte";
   import type MomentComposerComponent from "./MomentComposer.svelte";
   import { createContentListReader } from "@utils/admin-content-list";
+  import { momentVideo } from "../../../../shared/moment-video";
   import { emptyMoment, type MomentForm } from "@utils/moment-form";
   import { getUserMenuText } from "@i18n/userMenu";
   import { hasAccessPassword, validPointCost } from "../../../../shared/content-access";
@@ -34,6 +40,7 @@
   import { defaultProfileLinks } from "../../../../shared/profile-links";
   import { requireUploadStorage, storageChoices } from "../../services/storage";
   import MediaRemoval from "./MediaRemoval.svelte";
+  import MediaNameDialog from "./MediaNameDialog.svelte";
   import { albumPath } from "@utils/album-path";
   import StoragePicker from "./StoragePicker.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
@@ -102,6 +109,27 @@
   }
   const accessible = (tab: TabType) => manager || ["overview", "posts", "albums", "moments", "pages", "comments", "media", "guide"].includes(tab);
 
+  import { commentTotal, orderWriting, writingDay, dayDate, type WritingKind, type WritingFilter } from "../../../../shared/writing-calendar";
+  let postDay = $state<WritingFilter | null>(null);
+  let momentDay = $state<WritingFilter | null>(null);
+  let momentOrder = $state("");
+  const dateLocale = $derived(adminLang.replace("_", "-"));
+  function dateColumn(day: WritingFilter | null, order: string) {
+    if (day) return day.measure === "updated" ? "updatedAt" : "publishedAt";
+    return order === "createdAt" || order === "updatedAt" ? order : "publishedAt";
+  }
+  const momentDate = $derived(dateColumn(momentDay, momentOrder));
+  function resetMomentFilters() {
+    momentSearch = momentOrder = momentTag = momentCategory = "";
+    momentFilter = "all";
+    momentPage = 1;
+    momentDay = null;
+  }
+  function visitWritingDay(kind: WritingKind, filter: WritingFilter) {
+    if (kind === "posts") { resetPostFilters(); postDay = filter; }
+    else { resetMomentFilters(); momentDay = filter; }
+    switchTab(kind);
+  }
   let overview = $state<AdminOverview>();
   let resumeSlot = $state("");
 
@@ -113,7 +141,10 @@
       resetPostFilters();
       if (item === "drafts") postFilter = "draft";
       switchTab("posts");
-    } else switchTab(item);
+    } else {
+      if (item === "moments") resetMomentFilters();
+      switchTab(item);
+    }
   }
   function resumeWriting(slot: string) {
     const moment = slot.startsWith("moment-");
@@ -135,26 +166,29 @@
   let userQuery = $state("");
   let postSearch = $state("");
   let postFilter = $state("all");
-  let postCategory = $state("");
-  let postTag = $state("");
+  let postCategory = $state<string | false>("");
+  let postTag = $state<string | false>("");
   let postOrder = $state("");
+  const postDate = $derived(dateColumn(postDay, postOrder));
   const listSize = 30;
-  const filtersSet = $derived(!!(postSearch || postFilter !== "all" || postCategory || postTag || postOrder));
+  const filtersSet = $derived(!!(postDay || postSearch || postFilter !== "all" || postCategory !== "" || postTag !== "" || postOrder));
   function resetPostFilters() {
+    postDay = null;
     postFilter = "all"; postSearch = postCategory = postTag = postOrder = ""; postPage = 1;
   }
   const matchingPosts = $derived.by(() => {
     const term = postSearch.trim().toLowerCase();
     const matches = posts.filter(p => {
+      if (!writingDay(p, postDay)) return false;
+      if (postFilter === "changed" && !p.unpublishedChanges) return false;
       if (postFilter === "pinned" && !p.pinned || postFilter === "draft" && !p.draft ||
           postFilter === "published" && p.draft || postFilter === "restricted" && !p.requiresPassword && p.permissionType === "public") return false;
-      if (postCategory && p.category?.trim() !== postCategory) return false;
-      const tags = Array.isArray(p.tags) ? p.tags : [];
-      if (postTag && !tags.some((s: string) => s.trim() === postTag)) return false;
+      const tags = postTags(p.tags);
+      if (!matchesLabels(p.category, tags, postCategory, postTag)) return false;
       return !term || [p.title, p.slug, p.category, ...tags]
         .some(field => typeof field === "string" && field.toLowerCase().includes(term));
     });
-    return postOrder ? matches.sort((a,b) => Date.parse(b[postOrder]) - Date.parse(a[postOrder]) || b.id-a.id) : matches;
+    return orderWriting(matches, postOrder);
   });
   const postPages = $derived(Math.max(1, Math.ceil(matchingPosts.length / listSize)));
   const contentList = createContentListReader();
@@ -191,6 +225,7 @@
     category: "",
     tags: "",
     image: "",
+    coverFocus: "",
     pinned: false,
     draft: false,
     encrypted: false,
@@ -214,6 +249,7 @@
     slug: "",
     description: "",
     cover: "",
+    coverFocus: "",
     layout: "masonry",
     columns: 3,
     permissionType: "public",
@@ -254,33 +290,87 @@
     return Object.entries(map).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
   });
 
+  let markdownOpen=$state(false);
+  let importingArticle=$state(false);
+  async function openedImport(id:number) {
+    markdownOpen=false;
+    resetPostFilters();
+    void loadContentList("posts");
+    await tick();
+    if (currentTab==="posts" && !writing) void loadWriting({kind:"post",id});
+  }
+
   let postStudio = $state<PostStudioComponent>();
   let composer = $state<MomentComposerComponent>();
+
+  import TaxonomyReview from "./TaxonomyReview.svelte";
+  import { taxonomyPreview, retryTaxonomy, runTaxonomy, type TaxonomyPlan, type Taxonomy } from "@utils/post-taxonomy";
+  let taxonomy = $state<Taxonomy>("tag");
+  let taxPlan = $state<TaxonomyPlan>();
+  let taxPending = $state(false);
+  let taxPaused = $state(false);
+  let taxMerging = $state(false);
+  const categoryCounts = $derived(groupedNames(posts.map(p => p.category || "")));
+  // A separate non-string value keeps names such as "all" or "未分类" selectable.
+  function matchesLabels(value:string | undefined, labels:string[], category:string | false, tag:string | false) {
+    if (category === false ? !!value?.trim() : category && value?.trim() !== category) return false;
+    return tag === false ? labels.length === 0 : !tag || labels.includes(tag);
+  }
+  function missingLabels(rows:{category?:string;tags:unknown}[]) {
+    return {category:rows.filter(row=>!row.category?.trim()).length, tag:rows.filter(row=>!postTags(row.tags).length).length};
+  }
+  const missingPosts=$derived(missingLabels(posts));
 
   // Tag Manager State
   let tagManagerModalOpen = $state(false);
   let renamingOldTag = $state("");
   let renamingNewTag = $state("");
+  let fillMissing = $state(false);
 
   // Moments State
   let moments = $state<any[]>([]);
   let momentSearch = $state("");
+  let momentTag = $state<string | false>("");
+  let momentCategory = $state<string | false>("");
+  const momentRows = $derived(moments.map(m => ({ id:m.id, draft:!!m.draft, tags:postTags(m.tags),
+    category:m.category || "", title:publicExcerpt(m.content || "").slice(0,80) || "#" + m.id })));
+  function groupedNames(values: string[]) {
+    const counts = new Map<string,number>();
+    for (const name of values) if (name.trim()) counts.set(name.trim(),(counts.get(name.trim()) || 0)+1);
+    return [...counts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count || a.name.localeCompare(b.name));
+  }
+  const momentCategories = $derived(groupedNames(momentRows.map(row=>row.category)));
+  const momentTags = $derived(groupedNames(momentRows.flatMap(row=>row.tags)));
+  const taxSource = $derived(currentTab === "moments" ? "moments" : "posts");
+  const missingMoments=$derived(missingLabels(momentRows));
+  const missingCount=$derived((taxSource==="moments"?missingMoments:missingPosts)[taxonomy]);
+  const taxItems = $derived(taxSource === "moments" ? momentRows : posts);
+  const taxonomyRows = $derived(taxSource === "moments"
+    ? taxonomy === "tag" ? momentTags : momentCategories
+    : taxonomy === "tag" ? existingTagsWithCount : categoryCounts);
   let momentFilter = $state("all");
   let momentPage = $state(1);
   const matchingMoments = $derived.by(() => {
     const term = momentSearch.trim().toLowerCase();
-    return moments.filter(m => {
+    const matches = moments.filter(m => {
+      if (!writingDay(m, momentDay)) return false;
       if (momentFilter === "pinned" && !m.pinned || momentFilter === "draft" && !m.draft || momentFilter === "published" && m.draft) return false;
-      return !term || [m.content,m.location,m.mood,...(Array.isArray(m.tags) ? m.tags : [])]
+      if (!matchesLabels(m.category,postTags(m.tags),momentCategory,momentTag)) return false;
+      return !term || [m.content,m.category,m.location,m.mood,...(Array.isArray(m.tags) ? m.tags : [])]
         .some(field => typeof field === "string" && field.toLowerCase().includes(term));
     });
+    return orderWriting(matches, momentOrder);
   });
   const momentPages = $derived(Math.max(1, Math.ceil(matchingMoments.length / listSize)));
   let momentForm = $state(emptyMoment());
   let editingMoment = $state<any>(null);
 
   // Pages State
+  import LegalSettingsPanel from "./LegalSettings.svelte";
+  import { parseLegal, legalIds, type LegalSettings } from "../../../../shared/legal-pages";
   let pages = $state<any[]>([]);
+  let policies = $state.raw<LegalSettings | null>(null);
+  let linkedPages = $state.raw<number[]>([]);
   const pageModalOpen = $derived(activeEditor === "page");
   let editingPage = $state<any>(null);
   let pageForm = $state({
@@ -317,6 +407,8 @@
 
   // Friends State
   let friends = $state<any[]>([]);
+  import FriendReturn from "./FriendReturn.svelte";
+  let returning = $state<{id:number;name:string;reviewVersion:number} | null>(null);
   let friendModalOpen = $state(false);
   let friendForm = $state({
     id: 0,
@@ -348,6 +440,7 @@
     wallpaperMode: "banner",
     texturePreset: "starlight",
     textureOpacity: 0.12,
+    bannerFocus: { desktop: "", mobile: "" },
     bannerDesktop: "/assets/images/banner/desktop/1.webp",
     bannerMobile: "/assets/images/banner/mobile/1.webp",
     bannerSubtitles: "特別なことはないけど、君がいると十分です\n今でもあなたは私の光\n君ってさ、知らないうちに我的毎日になってたよ\n君と话すと、なんか毎日がちょっと楽しくなるんだ\n今日はなんでもない日。但是、ちょっとだけいい日",
@@ -394,6 +487,7 @@
     registrationEnabled: true,
     turnstileEnable: false,
     commentTurnstileEnabled: false,
+    recoveryTurnstileEnabled: false,
     turnstileSiteKey: "",
     turnstileSecretKey: "",
     live2dGuestEnable: true,
@@ -455,11 +549,16 @@
     mediaLoadError = "";
     mediaSearch = "";
     mediaFilter = "all";
-    mediaFiles = [...PRESET_MEDIA];
+    clearScan();
+    bucketFiles = [];
+    renaming = null;
     uploadsDuringMediaLoad.clear();
     if (currentTab === "media" && mediaStorage) void loadMediaLibrary();
   }
-  let mediaFiles = $state<MediaFile[]>([...PRESET_MEDIA]);
+  let bucketFiles = $state.raw<MediaFile[]>([]);
+  let presetLabels = $state.raw<Record<string, string>>({});
+  let presetError = $state(false);
+  const mediaFiles = $derived([...bucketFiles, ...namedPresets(PRESET_MEDIA, presetLabels)]);
   let mediaVisibleCount = $state(100);
   let mediaFilter = $state<"all" | "image" | "audio" | "preset" | "uploaded">("all");
   let mediaSearch = $state("");
@@ -469,15 +568,41 @@
   let removingMedia = $state(false);
   let previewModalImage = $state<string | null>(null);
   let previewCopied = $state("");
-  let customMediaNames = $state<Record<string, string>>({});
+  let renaming = $state.raw<MediaFile | null>(null);
   let audioDurations = $state<Record<string, number>>({});
-
-  function setMediaCustomName(key: string, name: string) {
-    customMediaNames = { ...customMediaNames, [key]: name.trim() };
-    if (typeof window !== "undefined") {
-      try {
-        browserStorage.setItem("shirine_media_custom_names", JSON.stringify(customMediaNames));
-      } catch {}
+  let legacyNames = $state.raw<Record<string, string>>({});
+  const legacyKey = "shirine_media_custom_names";
+  function oldNames(): Record<string, string> {
+    try {
+      const cached = JSON.parse(browserStorage.getItem(legacyKey) || "{}");
+      return Object.fromEntries(Object.entries(cached).filter((entry): entry is [string, string] =>
+        typeof entry[1] === "string" && !!entry[1].trim()));
+    } catch { return {}; }
+  }
+  function oldName(file: MediaFile) {
+    return Object.hasOwn(legacyNames, file.key) ? legacyNames[file.key] : "";
+  }
+  function clearOldName(key: string) {
+    const latest = oldNames();
+    if (latest[key] !== legacyNames[key]) return;
+    delete latest[key];
+    legacyNames = latest;
+    if (Object.keys(latest).length) browserStorage.setItem(legacyKey, JSON.stringify(latest));
+    else browserStorage.removeItem(legacyKey);
+  }
+  function renamedMedia(name: string, saved: boolean) {
+    const file = renaming;
+    if (!file) return;
+    if (file.isPreset) presetLabels = { ...presetLabels, [file.key]: name };
+    else {
+      const updated = { ...file, displayName: name };
+      bucketFiles = bucketFiles.map(f => f.key === file.key ? updated : f);
+      if (mediaLoading || uploadsDuringMediaLoad.has(file.key)) uploadsDuringMediaLoad.set(file.key, updated);
+    }
+    if (saved) {
+      clearOldName(file.key);
+      renaming = null;
+      showMessage(at.library.nameSaved);
     }
   }
 
@@ -488,8 +613,52 @@
     return `${m < 10 ? "0" : ""}${m}:${s < 10 ? "0" : ""}${s}`;
   }
 
+  let scanController: AbortController | undefined;
+  let unused = $state.raw<Set<string> | null>(null);
+  let scanning = $state(false);
+  let scanError = $state(false);
+  let scanCount = $state(0);
+  let scanAge = $state(0);
+  let scanTime = $state(0);
+  function clearScan() {
+    scanController?.abort();
+    unused = null;
+    scanning = scanError = false;
+    scanCount = 0;
+  }
+  onDestroy(clearScan);
+  async function scanMedia() {
+    if (!manager || mediaLoading || mediaLoadError || !mediaStorage || scanning) return;
+    clearScan();
+    scanning = true;
+    const storage = mediaStorage;
+    const files = bucketFiles;
+    const current = new AbortController();
+    scanController = current;
+    const matches = new Set<string>();
+    try {
+      for (let i = 0; i < files.length; i += 30) {
+        const keys = files.slice(i,i+30).map(file => file.key);
+        const result = await mediaApi.usage(storage, keys, current.signal);
+        if (current.signal.aborted || storage !== mediaStorage) return;
+        if (!result.success || !Array.isArray(result.unused)) { scanError = true; return; }
+        for (const key of result.unused) matches.add(key);
+        scanCount = i + keys.length;
+      }
+      unused = matches;
+      scanTime = Date.now();
+      mediaFilter = "all";
+      mediaSearch = "";
+      mediaOrder = "largest";
+      mediaVisibleCount = 100;
+    } catch {
+      if (!current.signal.aborted && scanController === current) scanError = true;
+    } finally { if (scanController === current) scanning = false; }
+  }
   const filteredMediaFiles = $derived.by(() => {
     let list = mediaFiles || [];
+    if (unused) list = list.filter(f => !f.isPreset && unused!.has(f.key) &&
+      (!scanAge || Date.parse(f.uploaded) <= scanTime - scanAge * 86400000));
     if (mediaFilter === "image") {
       list = list.filter((f) => /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i.test(f.key) || f.httpMetadata?.contentType?.startsWith("image/"));
     } else if (mediaFilter === "audio") {
@@ -501,13 +670,14 @@
     }
     if (mediaSearch.trim()) {
       const q = mediaSearch.trim().toLowerCase();
-      list = list.filter((f) => [f.key, f.originalName, customMediaNames[f.key], f.url].some(value => value?.toLowerCase().includes(q)));
+      list = list.filter(f => matchesMedia(f, q) || oldName(f).toLowerCase().includes(q));
     }
-    return mediaOrder === "recent" ? list : orderMedia(list, mediaOrder, f => customMediaNames[f.key] || f.originalName || f.key);
+    return mediaOrder === "recent" ? list : orderMedia(list, mediaOrder);
   });
 
-  const bucketFiles = $derived(mediaFiles.filter(f => !f.isPreset));
-  const totalMediaStorageBytes = $derived(bucketFiles.reduce((acc, f) => acc + (f.size || 0), 0));
+  const unusedSize = $derived(unused ? filteredMediaFiles.reduce((sum,f) => sum + estimatedBytes(f),0) : 0);
+  const hasLocalNames = $derived(mediaFiles.some(f => oldName(f) && oldName(f) !== f.displayName));
+  const totalMediaStorageBytes = $derived(bucketFiles.reduce((acc, f) => acc + (f.size || 0) + (f.thumbnailBytes || 0), 0));
 
   // AI Writing Assistant state
   let clearAiApiKey = $state(false);
@@ -551,7 +721,7 @@
     });
   }
 
-  onDestroy(() => { settingsRequest++; });
+  onDestroy(() => { navigationRequest++; settingsRequest++; });
   let friendSettingsReady = $state(false);
 
   async function loadContentList(tab: "posts" | "moments") {
@@ -577,37 +747,58 @@
   async function loadUsers(page: number): Promise<void> {
     if (currentTab !== "users") return;
     const revision = ++userRequest;
+    failedTab = undefined;
     listBusy = true;
     try {
       const res = await adminApi.getUsers({ page, pageSize: listSize, search: userQuery });
       if (revision !== userRequest) return;
-      if (!res.success) return showMessage(res.error || "用户列表加载失败", true);
+      if (!res.success) { failedTab = "users"; return; }
       userPages = Math.max(1, res.pagination?.totalPages || 1);
       if (page > userPages) return loadUsers(userPages);
       userPage = page;
       users = res.data || [];
+    } catch {
+      if (revision === userRequest) failedTab = "users";
     } finally {
       if (revision === userRequest) listBusy = false;
     }
   }
 
+  let navigationRequest = 0;
+  let loadingTab = $state<TabType>();
+  let failedTab = $state<TabType>();
+
+  // Only the active request may apply list data or settle its loading state.
   async function loadTabData(tab: TabType) {
-    if (!isAdmin || !accessible(tab)) return;
+    if (!isAdmin || !accessible(tab) || currentTab !== tab) return;
+    const revision = ++navigationRequest;
+    failedTab = undefined;
+    loadingTab = tab;
     let ticket = 0;
     try {
       if (tab === "posts" || tab === "moments") {
         await loadContentList(tab);
       } else if (tab === "albums") {
         const res = await albumsApi.list();
+        if (revision !== navigationRequest) return;
         if (res.success) albums = res.data || [];
+        else failedTab = tab;
       } else if (tab === "pages") {
         const res = await pagesApi.list();
-        if (res.success) pages = res.data || [];
+        if (revision !== navigationRequest) return;
+        if (!res.success) failedTab = tab;
+        else {
+          pages = res.data || [];
+          policies = parseLegal(res.legal);
+          linkedPages = res.linkedPages || [];
+        }
       } else if (tab === "friends") {
         const [friendsRes, siteRes] = await Promise.all([
           friendsApi.list(),
           configApi.getSite(),
         ]);
+        if (revision !== navigationRequest) return;
+        if (!friendsRes.success || !siteRes.success) failedTab = tab;
         if (friendsRes.success) friends = friendsRes.data || [];
         friendSettingsReady = Boolean(siteRes.success && siteRes.data);
         if (siteRes.success && siteRes.data?.friendApplyInfo) {
@@ -628,7 +819,7 @@
         settingsReady = false;
         settingsFailed = false;
         const [siteRes, sysRes] = await Promise.all([
-          configApi.getSite(),
+          configApi.getSiteForEditing(),
           configApi.getAdminSystem(),
         ]);
         if (ticket !== settingsRequest) return;
@@ -648,7 +839,7 @@
             subtitle: s.subtitle ?? siteConfigState.subtitle,
             lang: s.lang ?? siteConfigState.lang,
             githubUrl: s.githubUrl ?? siteConfigState.githubUrl,
-            liquidGlassMode: ["subtle", "vibrant", "crystal"].includes(s.liquidGlassMode) ? s.liquidGlassMode : "none",
+            liquidGlassMode: readGlass(s.liquidGlassMode),
             cursorEffect: readCursorEffect(s.cursorEffect ?? siteRes.data.cursorEffect),
             themeHue: s.themeColor?.hue ?? siteConfigState.themeHue,
             themeStyle: s.themeColor?.style ?? siteConfigState.themeStyle,
@@ -656,6 +847,7 @@
             wallpaperMode: s.wallpaperMode?.defaultMode ?? siteConfigState.wallpaperMode,
             texturePreset: s.texture?.defaultPreset ?? siteConfigState.texturePreset,
             textureOpacity: s.texture?.defaultOpacity ?? siteConfigState.textureOpacity,
+            bannerFocus: { desktop: s.bannerFocus?.desktop || "", mobile: s.bannerFocus?.mobile || "" },
             bannerDesktop: Array.isArray(s.banner?.src?.desktop)
               ? s.banner.src.desktop.join("\n")
               : (s.banner?.src?.desktop ?? siteConfigState.bannerDesktop),
@@ -713,6 +905,7 @@
             ...systemConfigState,
             ...sysRes.data,
             registrationEnabled: sysRes.data.registrationEnabled ?? true,
+            recoveryTurnstileEnabled: sysRes.data.recoveryTurnstileEnabled ?? sysRes.data.turnstileEnable ?? false,
             commentTurnstileEnabled: sysRes.data.commentTurnstileEnabled ?? sysRes.data.turnstileEnable ?? false,
             live2dModel: savedMascot,
             live2dModels: readMascotLibrary(sysRes.data.live2dModels),
@@ -724,10 +917,12 @@
           }
         }
         savedSettings = currentSettings();
+        document.body.dataset.liquidGlass = siteConfigState.liquidGlassMode;
         cursorConflict = null;
         settingsReady = true;
       }
     } catch (err) {
+      if (revision !== navigationRequest) return;
       if (ticket) {
         if (ticket !== settingsRequest) return;
         settingsReady = false;
@@ -735,9 +930,22 @@
         showMessage(copy.settingsFailure, true);
         return;
       }
+      failedTab = tab;
       console.error(err);
+    } finally {
+      if (revision === navigationRequest) loadingTab = undefined;
     }
   }
+
+  $effect(() => {
+    if (writing) return;
+    const selected = currentTab;
+    void tick().then(() => {
+      if (selected !== currentTab || writing) return;
+      listElement?.parentElement?.querySelector<HTMLElement>('.admin-navigation [aria-current="page"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    });
+  });
 
   function switchTab(tab: TabType, writerLoadsList = false) {
     if (!accessible(tab)) return;
@@ -746,16 +954,19 @@
       if (currentTab === "comments") { commentStart = "published"; sourceFilter = undefined; }
       if (currentTab !== "overview") resumeSlot = "";
       mediaInspection = null;
+      renaming = null;
       if (activeEditor && !closeEditor()) return;
       document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
       previewModalImage = null;
       contentList.cancel();
       listFailed = false;
       userRequest++;
+      navigationRequest++;
+      loadingTab = failedTab = undefined;
       settingsRequest++;
       editorRequest++;
       listBusy = false;
-      if (currentTab === "media") mediaLoadController?.abort();
+      if (currentTab === "media") { mediaLoadController?.abort(); clearScan(); }
     }
     if (tab === "overview" && currentTab === "overview") void overview?.refresh();
     currentTab = tab;
@@ -808,11 +1019,23 @@
     writingError = "";
   }
 
-  function returnToList(navigated: boolean) {
+  let leavingForReader = false;
+  function readerDestination(page: WritingPage, slug?: string) {
+    if (location.hash !== "#reader" || !writing || writing.kind !== page.kind ||
+        (writing.id && writing.id !== page.id)) return null;
+    return readerPath(page, slug, adminLang);
+  }
+
+  function returnToList(navigated: boolean, destination?: string | null) {
     if (!writing) return;
     writing = null;
     writingError = "";
     editorRequest++;
+    if (destination && !navigated) {
+      leavingForReader = true;
+      window.location.replace(destination);
+      return;
+    }
     if (!navigated && writingPage(location.pathname)) {
       if (history.state?.shirineWriter) history.back();
       else history.replaceState(history.state, "", writingPath(null, location.search));
@@ -834,10 +1057,13 @@
         : Array.isArray(moment.photos) ? moment.photos : [];
       momentForm = {
         id: moment.id,
+        videoUrl: moment.video?.url ?? "", videoTitle: moment.video?.title ?? "",
+        videoCover: editorMediaPath(moment.video?.cover || ""),
         imageUrl: "",
         tags: Array.isArray(moment.tags) ? moment.tags.join(", ") : "",
         content: stableEditorMedia(moment.content || ""),
         mood: moment.mood || "✨",
+        category: moment.category || "",
         location: moment.location || "",
         photos: photos.map(img => typeof img === "string" ? { src: editorMediaPath(img), alt: "" }
           : { src: editorMediaPath(img?.src || ""), alt: img?.alt || "" }).filter(photo => photo.src),
@@ -855,6 +1081,7 @@
     const request = ++editorRequest;
     const { kind, id } = page;
     if (kind === "post") {
+      if (id && posts.some(p => p.id === id && p.unpublishedChanges)) resumeSlot = String(id);
       if (!id) startPost();
       else await readPost(id, request);
     } else if (!id || row?.id === id) {
@@ -897,6 +1124,14 @@
   }
 
   onMount(() => {
+    if (!writing && manager && location.hash === "#ai-service") {
+      switchTab("settings");
+      void tick().then(() => {
+        const panel = document.getElementById("ai-service");
+        panel?.scrollIntoView({block:"start"});
+        panel?.focus({preventScroll:true});
+      });
+    }
     if (writing) {
       const page = writing;
       writing = null;
@@ -909,11 +1144,18 @@
       event.preventDefault();
       closeEditor();
     };
+    const stopGlass = watchGlass(next => {
+      if (!savedSettings || !settingsReady || currentTab !== "settings") return;
+      if (siteConfigState.liquidGlassMode === savedSettings.site.liquidGlassMode)
+        siteConfigState.liquidGlassMode = next;
+      savedSettings.site.liquidGlassMode = next;
+    });
     window.addEventListener("storage", receiveCursorChange);
     window.addEventListener("keydown", cancelLoading);
     window.addEventListener("popstate", readLocation);
     return () => {
       editorRequest++;
+      stopGlass();
       window.removeEventListener("storage", receiveCursorChange);
       window.removeEventListener("keydown", cancelLoading);
       window.removeEventListener("popstate", readLocation);
@@ -933,6 +1175,7 @@
       category: "Default",
       tags: "",
       image: "",
+      coverFocus: "",
       pinned: false,
       draft: false,
       encrypted: false,
@@ -955,24 +1198,7 @@
         return;
       }
       editingPost = p;
-      postForm = {
-        id: p.id,
-        title: p.title || "",
-        slug: p.slug || "",
-        content: stableEditorMedia(p.content),
-        description: stableEditorMedia(p.description || ""),
-        category: p.category || "Default",
-        tags: Array.isArray(p.tags) ? p.tags.join(", ") : p.tags || "",
-        image: editorMediaPath(p.image || ""),
-        pinned: Boolean(p.pinned),
-        draft: Boolean(p.draft),
-        encrypted: Boolean(p.requiresPassword || p.encrypted || p.password),
-        password: "",
-        passwordHint: p.passwordHint || "",
-        hideHomeContent: p.hideHomeContent !== undefined ? Boolean(p.hideHomeContent) : true,
-        permissionType: p.permissionType === "public" && p.requiresPassword ? "password" : p.permissionType || "public",
-        requiredPoints: p.requiredPoints || 0,
-      };
+      postForm = postFormFrom(p);
       beginEditor("post");
     } catch {
       if (request === editorRequest) writingError = copy.readFailure;
@@ -1012,7 +1238,13 @@
       if (res.success) {
         const cleared = current === postForm && await postStudio?.complete();
         showMessage(!cleared ? copy.savedConflict : payload.draft ? copy.draftSaved : copy.postPublished, !cleared);
-        if (current === postForm) finishEditor();
+        if (current === postForm) {
+          const saved = res.data ?? res.post;
+          const destination = cleared && !payload.draft
+            ? readerDestination({ kind: "post", id: saved?.id }, saved?.slug) : null;
+          finishEditor(false, destination);
+          if (destination) return;
+        }
         if (!payload.id) resetPostFilters();
         if (currentTab === "overview") void overview?.refresh();
         if (currentTab === "posts") void loadTabData("posts");
@@ -1056,6 +1288,7 @@
       slug: "",
       description: "",
       cover: "",
+      coverFocus: "",
       layout: "masonry",
       columns: 3,
       permissionType: "public",
@@ -1089,6 +1322,7 @@
         slug: a.slug || "",
         description: a.description || "",
         cover: a.cover || "",
+        coverFocus: a.coverFocus || "",
         layout: a.layout || "masonry",
         columns: a.columns || 3,
         permissionType: a.permissionType === "public" && a.requiresPassword ? "password" : a.permissionType || "public",
@@ -1165,6 +1399,21 @@
     if (tagBusy) return;
     newTagName = renamingOldTag = renamingNewTag = "";
     tagManagerModalOpen = false;
+    fillMissing = false;
+    taxPlan = undefined;
+  }
+
+  function focusTaxonomy(name: string | false, kind: Taxonomy) {
+    if (tagBusy) return;
+    closeTagManager();
+    if (taxSource === "moments") {
+      resetMomentFilters();
+      if (kind === "category") momentCategory = name; else momentTag = name;
+    } else {
+      resetPostFilters();
+      if (kind === "category") postCategory = name; else postTag = name;
+    }
+    listElement?.scrollTo({top:0,behavior:"instant"});
   }
 
   function handleAddNewTag() {
@@ -1176,42 +1425,47 @@
     newTagName = "";
   }
 
-  async function updateTag(oldName: string, replacement?: string) {
+  function updateTag(oldName: string, replacement?: string) {
     if (rowsLocked) return;
-    const next = replacement?.trim();
-    if (replacement !== undefined) {
-      if (!next || next === oldName) { renamingOldTag = ""; return; }
-      if (/[,，]/.test(next)) return showMessage(copy.oneTag, true);
-      if (existingTagsWithCount.some(tag => tag.name === next)
-        && !confirm(copy.tagMerge.replace("{tag}", () => next))) return;
-    } else if (!confirm(copy.tagDelete.replace("{tag}", () => oldName))) return;
+    const next = replacement?.trim() || "";
+    if (replacement !== undefined && (!next || next === oldName)) { renamingOldTag = ""; return; }
+    if (taxonomy === "tag" && /[,，]/.test(next)) return showMessage(copy.oneTag, true);
+    taxPlan = taxonomyPreview(taxItems, taxonomy, oldName, next);
+    fillMissing = false;
+    taxMerging = !!oldName && !!next && taxonomyRows.some(tag => tag.name === next);
+    taxPending = taxPaused = false;
+    renamingOldTag = renamingNewTag = "";
+  }
 
+  async function prepareRemaining() {
+    if (!taxPlan || rowsLocked) return;
+    const current = taxPlan;
+    await loadContentList(taxSource);
+    if (listFailed || listBusy || current !== taxPlan) return;
+    taxPlan = retryTaxonomy(current, taxItems);
+    taxPending = taxPaused = false;
+  }
+
+  async function applyTaxonomy() {
+    if (!taxPlan || rowsLocked || taxPending) return;
+    const plan = taxPlan;
     tagBusy = true;
-    let saved = 0;
+    taxPending = true;
     try {
-      for (const post of posts) {
-        const previousTags = postTags(post.tags);
-        if (!previousTags.includes(oldName)) continue;
-        const tags = next ? contentTags(previousTags.map(tag => tag === oldName ? next : tag))
-          : previousTags.filter(tag => tag !== oldName);
-        const result = await postsApi.update(post.id, { previousTags, tags });
-        if (!result.success) {
-          const message = result.code === "POST_CONFLICT" ? copy.tagConflict : copy.tagFailed;
-          return showMessage(message.replace("{n}", String(saved)), true);
-        }
-        saved++;
-      }
-      customTags = next ? contentTags(customTags.map(tag => tag === oldName ? next : tag))
-        : customTags.filter(tag => tag !== oldName);
-      if (postTag === oldName) { postTag = next ?? ""; postPage = 1; }
-      if (saved) showMessage(copy.tagUpdated.replace("{n}", String(saved)));
-    } catch {
-      showMessage(copy.tagFailed.replace("{n}", String(saved)), true);
+      const writer = taxSource === "moments" ? momentsApi : postsApi;
+      await runTaxonomy(plan, (id, data) => writer.update(id, data), () => taxPaused);
+      if (!plan.rows.every(row => row.status === "saved" || row.status === "skipped")) return;
+      if (taxSource === "moments") {
+        if (plan.kind === "tag" && momentTag === (plan.from || false)) momentTag = plan.to;
+        if (plan.kind === "category" && momentCategory === (plan.from || false)) momentCategory = plan.to;
+        momentPage = 1;
+      } else if (plan.kind === "tag") {
+        customTags = contentTags(customTags.map(tag => tag === plan.from ? plan.to : tag));
+        if (postTag === (plan.from || false)) { postTag = plan.to; postPage = 1; }
+      } else if (postCategory === (plan.from || false)) { postCategory = plan.to; postPage = 1; }
+      if (!plan.rows.length) taxPlan = undefined;
     } finally {
-      renamingOldTag = renamingNewTag = "";
-      tagBusy = false;
-      // An interrupted batch can already have committed a prefix of the posts.
-      void loadTabData("posts");
+      try { await loadContentList(taxSource); } finally { tagBusy = false; }
     }
   }
 
@@ -1235,9 +1489,12 @@
     const editing = !!form.id;
     if (!form.content.trim()) return showMessage(copy.enterMoment, true);
     if (form.imageUrl.trim()) return showMessage(at.pendingImage, true);
+    const video = momentVideo({url:form.videoUrl,title:form.videoTitle,cover:form.videoCover});
+    if ((form.videoUrl || form.videoCover || form.videoTitle) && !video) return showMessage(at.writing.badVideo,true);
     try {
       const payload = {
-        content: form.content.trim(), mood: form.mood.trim(), location: form.location.trim(),
+        content: form.content.trim(), category: form.category.trim(), mood: form.mood.trim(), location: form.location.trim(),
+        video,
         images: form.photos.map(({ src, alt }) => ({ src, alt: alt.trim() })),
         pinned: form.pinned, draft: form.draft, tags: inputTags(form.tags),
       };
@@ -1246,8 +1503,13 @@
         : await momentsApi.create({ ...payload, commentPolicy: momentCommentPolicy });
       if (!res.success) return showMessage(res.error || at.inbox.failed, true);
       const cleared = await composer?.complete();
-      if (form === momentForm) finishEditor();
-      if (!editing) { momentSearch = ""; momentFilter = "all"; momentPage = 1; }
+      if (form === momentForm) {
+        const destination = cleared && !form.draft
+          ? readerDestination({ kind: "moment", id: (res.data ?? res.moment)?.id }) : null;
+        finishEditor(false, destination);
+        if (destination) return;
+      }
+      if (!editing) resetMomentFilters();
       showMessage(!cleared ? copy.savedConflict : form.draft ? copy.draftSaved : editing ? copy.momentUpdated : copy.momentPublished, !cleared);
       if (currentTab === "moments") void loadTabData("moments");
       else if (currentTab === "overview") void overview?.refresh();
@@ -1299,7 +1561,12 @@
     try {
       let res;
       if (editingPage) {
-        res = await pagesApi.update(editingPage.slug, payload);
+        const id = editingPage.id;
+        const linked = isDraft && linkedPages.includes(id);
+        if (linked && !confirm(at.composer.legalConfirm)) return;
+        res = await pagesApi.update(String(id), linked ? { ...payload, confirmLegalPage:id } : payload);
+        if (!linked && res.code === "LEGAL_PAGE_IN_USE" && confirm(at.composer.legalConfirm))
+          res = await pagesApi.update(String(id),{...payload,confirmLegalPage:id});
       } else {
         res = await pagesApi.create(payload);
       }
@@ -1316,9 +1583,11 @@
   }
 
   async function deletePage(id: number) {
-    if (!confirm("确定要删除此自定义独立页面吗？")) return;
+    const linked = linkedPages.includes(id);
+    if (!confirm(linked ? at.composer.legalConfirm : "确定要删除此自定义独立页面吗？")) return;
     try {
-      const res = await pagesApi.delete(id);
+      let res = await pagesApi.delete(id,linked);
+      if (!linked && res.code === "LEGAL_PAGE_IN_USE" && confirm(at.composer.legalConfirm)) res = await pagesApi.delete(id,true);
       if (res.success) {
         showMessage("页面已删除");
         loadTabData("pages");
@@ -1374,7 +1643,7 @@
     };
     try {
       if (editingFriend) {
-        const res = await friendsApi.update(editingFriend.id, payload);
+        const res = await friendsApi.update(editingFriend.id, { ...payload, reviewVersion: editingFriend.reviewVersion });
         if (res.success) {
           showMessage("友链信息更新成功！");
           friendModalOpen = false;
@@ -1399,7 +1668,7 @@
 
   async function approveFriend(id: number) {
     try {
-      const res = await friendsApi.update(id, { status: "approved", accepted: 1 });
+      const res = await friendsApi.update(id, { status: "approved", accepted: 1, reviewVersion: friends.find(f => f.id === id)?.reviewVersion });
       if (res.success) {
         showMessage("已批准该友链申请");
         loadTabData("friends");
@@ -2004,13 +2273,15 @@
       // A user may switch the browser's media bucket while an upload is in flight.
       if (mediaStorage && uploadedStorage !== mediaStorage) return result;
       const uploaded: MediaFile = {
+        thumbnail: result.thumbnail, thumbnailBytes: result.thumbnailBytes,
         key: result.key, url: result.url, size: result.size ?? file.size,
         uploaded: result.uploaded || new Date().toISOString(),
         originalName: result.originalName || file.name,
         httpMetadata: { contentType: result.type || file.type },
       };
+      clearScan();
       uploadsDuringMediaLoad.set(uploaded.key, uploaded);
-      mediaFiles = mergeMediaFiles([...mediaFiles.filter(f => !f.isPreset), uploaded], PRESET_MEDIA);
+      bucketFiles = mergeMediaFiles([...bucketFiles, uploaded], []);
     }
     return result;
   }
@@ -2063,14 +2334,25 @@
 
   // --- Media Library Operations ---
   let mediaLoading = $state(false);
+  const waitingForTab = $derived(loadingTab === currentTab ||
+    (listBusy && ["posts","moments","users"].includes(currentTab)) ||
+    (currentTab === "media" && mediaLoading));
   let mediaLoadError = $state("");
   let mediaLoadController: AbortController | undefined;
   onDestroy(() => mediaLoadController?.abort());
   async function loadMediaLibrary() {
+    clearScan();
     mediaLoadController?.abort();
     const controller = new AbortController();
     mediaLoadController = controller;
-    const previousUploads = mediaFiles.filter(f => !f.isPreset);
+    const previousUploads = bucketFiles;
+    legacyNames = editor ? oldNames() : {};
+    presetError = false;
+    void mediaApi.presetNames(controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.success) presetLabels = result.names;
+      else presetError = true;
+    });
     uploadsDuringMediaLoad = new Map();
     mediaVisibleCount = 100;
     mediaLoadError = "";
@@ -2078,17 +2360,10 @@
     try {
       const selectedStorage = mediaStorage || undefined;
       await collectMediaPages((cursor,signal)=>mediaApi.list(cursor,signal,selectedStorage), (files, complete) => {
-        mediaFiles = mergeMediaFiles([
+        bucketFiles = mergeMediaFiles([
           ...(complete ? [] : previousUploads), ...files, ...uploadsDuringMediaLoad.values(),
-        ], PRESET_MEDIA);
+        ], []);
       }, controller.signal);
-      if (controller.signal.aborted) return;
-      if (typeof window !== "undefined") {
-        try {
-          const savedNames = browserStorage.getItem("shirine_media_custom_names");
-          if (savedNames) customMediaNames = JSON.parse(savedNames);
-        } catch {}
-      }
     } catch (err: any) {
       if (controller.signal.aborted) return;
       console.error(err);
@@ -2105,7 +2380,7 @@
       : $storageChoices.config?.channels.find(c => c.id === mediaStorage)?.name || mediaStorage;
     mediaInspection = {
       key: file.key, destination: mediaStorage, bucket, inspectOnly,
-      name: customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key,
+      name: mediaName(file),
     };
   }
 
@@ -2114,12 +2389,9 @@
     const { key, destination } = mediaInspection;
     mediaInspection = null;
     showMessage(at.mediaRemoved);
-    if (Object.hasOwn(customMediaNames, key)) {
-      delete customMediaNames[key];
-      try { browserStorage.setItem("shirine_media_custom_names", JSON.stringify(customMediaNames)); } catch {}
-    }
+    clearOldName(key);
     if (mediaStorage !== destination || currentTab !== "media") return;
-    mediaFiles = mediaFiles.filter(file => file.key !== key);
+    bucketFiles = bucketFiles.filter(file => file.key !== key);
     uploadsDuringMediaLoad.delete(key);
     void loadMediaLibrary();
   }
@@ -2253,7 +2525,7 @@
     return activeEditor !== null && originalContent !== editorSnapshot(activeEditor);
   }
 
-  function finishEditor(navigated = false) {
+  function finishEditor(navigated = false, destination?: string | null) {
     resumeSlot = "";
     if (activeEditor === "post") { postForm.password = ""; editingPost = null; }
     if (albumModalOpen) { albumForm.password = ""; editingAlbum = null; }
@@ -2261,23 +2533,28 @@
     if (pageModalOpen) editingPage = null;
     originalContent = "";
     activeEditor = null;
-    returnToList(navigated);
+    returnToList(navigated, destination);
   }
 
   function requestExit(navigated: boolean) {
     if (editorBusy) { showMessage(at.waitForTransfer, true); return false; }
     if (editorChanged() && !window.confirm(at.discardEdits)) return false;
-    finishEditor(navigated);
+    const source = activeEditor === "post" ? editingPost : editingMoment;
+    const back = !navigated && writing?.id && source && !source.draft
+      ? readerDestination(writing, source.slug) : null;
+    const refresh = activeEditor === "post" && currentTab === "posts" && !back;
+    finishEditor(navigated, back);
+    if (refresh) void loadContentList("posts");
     return true;
   }
 
   function closeEditor() { return requestExit(false); }
 
-  const pendingTransfer = $derived(editorBusy || deletingContent || tagBusy || batchBusy || removingMedia || commentSending);
+  const pendingTransfer = $derived(importingArticle || editorBusy || deletingContent || tagBusy || batchBusy || removingMedia || commentSending);
   $effect(() => {
     if (!isAdmin || signingOut || !(activeEditor || pendingTransfer || pendingReply)) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (!pendingTransfer && !pendingReply && !editorChanged()) return;
+      if (leavingForReader || (!pendingTransfer && !pendingReply && !editorChanged())) return;
       event.preventDefault();
       event.returnValue = true;
     };
@@ -2344,8 +2621,8 @@
       }
     }
     if (!domainOnly) {
-      if (Object.keys(systemPatch).some(key => key.startsWith("turnstile") || key === "commentTurnstileEnabled")
-          && (snapshot.system.turnstileEnable || snapshot.system.commentTurnstileEnabled)
+      if (Object.keys(systemPatch).some(key => key.startsWith("turnstile") || key === "commentTurnstileEnabled" || key === "recoveryTurnstileEnabled")
+          && (snapshot.system.turnstileEnable || snapshot.system.commentTurnstileEnabled || snapshot.system.recoveryTurnstileEnabled)
           && (!snapshot.system.turnstileSiteKey.trim() || !snapshot.system.turnstileSecretKey.trim())) {
         return showMessage(at.verifyKeysRequired, true);
       }
@@ -2372,6 +2649,7 @@
           return showMessage(result.error || "保存失败", true);
         }
         Object.assign(baseline.site, fields);
+        if (!domainOnly && sitePatch.liquidGlassMode) publishGlass(sitePatch.liquidGlassMode);
         if (!domainOnly && sitePatch.cursorEffect) {
           publishCursorPreference(sitePatch.cursorEffect);
           if (request === settingsRequest && cursorConflict && sameCursor(cursorConflict, sitePatch.cursorEffect)) {
@@ -2436,7 +2714,7 @@
   async function handleAlbumCoverUpload(e: Event) {
     const album = albumForm;
     await handleGenericUpload(e, url => {
-      if (album === albumForm) album.cover = url;
+      if (album === albumForm) { album.cover = url; album.coverFocus = ""; }
     });
   }
 
@@ -2505,6 +2783,23 @@
   {/if}
 {/snippet}
 
+{#snippet dateFilter(filter: WritingFilter | null, kind: WritingKind)}
+  {#if filter}
+    <button type="button" class="content-filter m3-state-layer" data-day-filter title={at.overviewPanel.reset}
+      onclick={() => { if (kind === "posts") { postDay = null; postPage = 1; } else { momentDay = null; momentPage = 1; } }}>
+      {dayDate(filter.day).toLocaleDateString(dateLocale, {timeZone:"UTC"})} · {filter.measure === "updated" ? at.overviewPanel.oldEdit : at.overviewPanel.firstRelease} ×
+    </button>
+  {/if}
+{/snippet}
+
+{#snippet writingOptions()}
+  <option value="">{at.overviewPanel.default}</option>
+  <option value="updatedAt">{at.overviewPanel.updated}</option>
+  <option value="publishedAt">{at.overviewPanel.recentPublish}</option>
+  <option value="createdAt">{at.overviewPanel.published}</option>
+  <option value="comments">{at.overviewPanel.mostComments}</option>
+{/snippet}
+
 {#snippet listFeedback(tab: "posts" | "moments")}
   {#if listFailed}
     <div class="flex w-full flex-wrap items-center gap-2 text-sm">
@@ -2537,6 +2832,7 @@
       <aside class="admin-navigation w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
         <button
           onclick={() => switchTab("overview")}
+          aria-current={currentTab === "overview" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'overview' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
@@ -2545,6 +2841,7 @@
 
         <button
           onclick={() => switchTab("posts")}
+          aria-current={currentTab === "posts" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'posts' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"/></svg>
@@ -2553,6 +2850,7 @@
 
         <button
           onclick={() => switchTab("albums")}
+          aria-current={currentTab === "albums" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'albums' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
@@ -2561,6 +2859,7 @@
 
         <button
           onclick={() => switchTab("moments")}
+          aria-current={currentTab === "moments" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'moments' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
@@ -2569,6 +2868,7 @@
 
         <button
           onclick={() => switchTab("pages")}
+          aria-current={currentTab === "pages" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'pages' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
@@ -2578,6 +2878,7 @@
         {#if manager}
           <button
             onclick={() => switchTab("friends")}
+            aria-current={currentTab === "friends" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'friends' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
@@ -2586,6 +2887,7 @@
 
           <button
             onclick={() => switchTab("projects")}
+            aria-current={currentTab === "projects" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'projects' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
@@ -2594,6 +2896,7 @@
 
           <button
             onclick={() => switchTab("devices")}
+            aria-current={currentTab === "devices" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'devices' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
@@ -2602,6 +2905,7 @@
 
           <button
             onclick={() => switchTab("skills")}
+            aria-current={currentTab === "skills" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'skills' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
@@ -2610,6 +2914,7 @@
 
           <button
             onclick={() => switchTab("compass")}
+            aria-current={currentTab === "compass" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'compass' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"/></svg>
@@ -2618,6 +2923,7 @@
 
           <button
             onclick={() => switchTab("anime")}
+            aria-current={currentTab === "anime" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'anime' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
@@ -2626,6 +2932,7 @@
 
           <button
             onclick={() => switchTab("timeline")}
+            aria-current={currentTab === "timeline" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'timeline' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -2640,6 +2947,7 @@
           }}
           aria-describedby={waitingComments ? "sidebar-review-count" : undefined}
           title={waitingComments ? reviewCount : undefined}
+          aria-current={currentTab === "comments" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'comments' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9h8m-8 4h5M5 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4z"/></svg>
@@ -2651,6 +2959,7 @@
         </button>
         <button
           onclick={() => switchTab("media")}
+          aria-current={currentTab === "media" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'media' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
@@ -2659,6 +2968,7 @@
 
         <button
           onclick={() => switchTab("guide")}
+          aria-current={currentTab === "guide" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'guide' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
@@ -2666,8 +2976,15 @@
         </button>
 
         {#if manager}
+          <a data-no-swup href={`/admin/ai/?lang=${adminLang}`} class="m3-state-layer flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap text-[var(--on-surface-variant)]">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="5"/><path d="m6.5 9 3 3-3 3M12 15h5M14 8h4m-2-2v4"/>
+            </svg>
+            <span>{levels.ai}</span>
+          </a>
           <button
             onclick={() => switchTab("users")}
+            aria-current={currentTab === "users" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'users' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
@@ -2676,6 +2993,7 @@
 
           <button
             onclick={() => switchTab("settings")}
+            aria-current={currentTab === "settings" ? "page" : undefined}
             class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'settings' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
           >
             <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
@@ -2686,10 +3004,21 @@
 
       <!-- Main Workspace -->
       <main bind:this={listElement} use:panelChange={writing ? "" : currentTab}
-        data-admin-scroll={!writing || undefined} tabindex="-1" class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
+        aria-busy={waitingForTab} data-admin-scroll={!writing || undefined} tabindex="-1" class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 overflow-y-auto min-h-0">
+        {#if waitingForTab}
+          <div class="workspace-progress" role="progressbar" aria-label={getUserMenuText(adminLang).loadingPanel}></div>
+        {/if}
+        {#if failedTab === currentTab || (settingsFailed && ["compass","anime","projects","devices","skills","timeline"].includes(currentTab))}
+          <div class="flex flex-wrap items-center gap-3 mb-4 text-sm">
+            <span role="alert" class="text-error">{at.overviewPanel.listFailed}</span>
+            <button type="button" class="content-filter m3-state-layer" onclick={() => loadTabData(currentTab)}>
+              {getUserMenuText(adminLang).retry}
+            </button>
+          </div>
+        {/if}
         {#if currentTab === "overview"}
           <AdminOverview {manager} {editor} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
-            navigate={visitOverviewItem} resume={resumeWriting} onpending={updateWaitingComments} />
+            navigate={visitOverviewItem} onday={visitWritingDay} resume={resumeWriting} onpending={updateWaitingComments} />
 
           {#if editor}
           <!-- Quick Actions -->
@@ -2786,7 +3115,14 @@
                   class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
                 >
                   <svg class="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
-                  <span>{copy.tags} ({existingTagsWithCount.length})</span>
+                  <span>{at.composer.taxTitle} ({existingTagsWithCount.length + categoryCounts.length})</span>
+                </button>
+                <button type="button" class="m3-state-layer content-filter inline-flex items-center gap-2 font-semibold"
+                  disabled={rowsLocked || markdownOpen} onclick={()=>markdownOpen=true}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+                    <path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M12 3v12m-5-5 5 5 5-5"/>
+                  </svg>
+                  {at.composer.importMarkdown}
                 </button>
                 <button
                   onclick={() => loadWriting({ kind: "post", id: 0 })}
@@ -2805,22 +3141,24 @@
               aria-label={at.overviewPanel.search} placeholder={at.overviewPanel.search} />
             <select class="content-filter" bind:value={postFilter} aria-label={at.composer.status} onchange={() => postPage = 1}>
               <option value="all">{at.overviewPanel.allPosts}</option>
+              {#if editor}<option value="changed">{at.composer.changed}</option>{/if}
               <option value="draft">{at.draft}</option><option value="published">{at.inbox.published}</option>
               <option value="pinned">{at.inbox.pinned}</option><option value="restricted">{at.overviewPanel.restricted}</option>
             </select>
             <select class="content-filter" bind:value={postCategory} aria-label={at.composer.category} onchange={() => postPage = 1}>
               <option value="">{at.overviewPanel.allCategories}</option>
-              {#each existingCategories as category}<option value={category}>{category}</option>{/each}
+              {#if missingPosts.category || postCategory===false}<option value={false}>{at.composer.unclassified} · {missingPosts.category}</option>{/if}
+              {#each categoryCounts as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
             </select>
             <select class="content-filter" bind:value={postTag} aria-label={at.composer.tags} onchange={() => postPage = 1}>
               <option value="">{at.overviewPanel.allTags}</option>
+              {#if missingPosts.tag || postTag===false}<option value={false}>{at.composer.untagged} · {missingPosts.tag}</option>{/if}
               {#each existingTagsWithCount as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
             </select>
             <select class="content-filter" bind:value={postOrder} aria-label={at.library.order} onchange={() => postPage = 1}>
-              <option value="">{at.overviewPanel.default}</option>
-              <option value="updatedAt">{at.overviewPanel.updated}</option>
-              <option value="createdAt">{at.overviewPanel.published}</option>
+              {@render writingOptions()}
             </select>
+            {@render dateFilter(postDay, "posts")}
             {#if filtersSet}<button type="button" class="content-filter m3-state-layer" onclick={resetPostFilters}>{at.overviewPanel.reset}</button>{/if}
             {#if !tagManagerModalOpen}{@render listFeedback("posts")}{/if}
             {#if !listBusy && !listFailed}
@@ -2834,7 +3172,7 @@
                   <th class="px-6 py-3.5">{copy.title}</th>
                   <th class="px-4 py-3.5">{at.composer.category} / {at.composer.tags}</th>
                   <th class="px-4 py-3.5">{copy.access}</th>
-                  <th class="px-4 py-3.5">{copy.date}</th>
+                  <th class="px-4 py-3.5">{postDate === "updatedAt" ? at.overviewPanel.updated : postDate === "createdAt" ? at.overviewPanel.published : copy.date}</th>
                   <th class="px-6 py-3.5 text-right">{at.actions}</th>
                 </tr>
               </thead>
@@ -2845,14 +3183,26 @@
                       <div class="font-semibold text-[var(--on-surface)] flex items-center gap-2">
                         {#if post.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">{at.inbox.pinned}</span>{/if}
                         {#if post.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">{at.draft}</span>{/if}
+                        {#if editor && post.unpublishedChanges}<span class="text-[10px] rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-2 py-1">{at.composer.changed}</span>{/if}
                         <span class="break-all">{post.title}</span>
                       </div>
                       <span class="text-xs text-[var(--on-surface-variant)]">{post.slug}</span>
                     </td>
                     <td class="px-4 py-4 text-xs">
-                      <span class="px-2 py-0.5 rounded-md bg-[var(--surface-container)] font-medium">{post.category || copy.defaultCategory}</span>
-                      {#if Array.isArray(post.tags) && post.tags.length}
-                        <div class="mt-1.5 break-words text-[var(--on-surface-variant)]">{post.tags.join(" · ")}</div>
+                      {#if post.category?.trim()}
+                        <button type="button" class="m3-state-layer text-primary bg-primary/10 rounded-full px-3 py-2"
+                          onclick={() => focusTaxonomy(post.category.trim(),"category")}>{post.category}</button>
+                      {:else}
+                        <button type="button" class="m3-state-layer px-2 py-2 rounded-full text-[var(--on-surface-variant)]"
+                          onclick={() => focusTaxonomy(false,"category")}>{at.composer.unclassified}</button>
+                      {/if}
+                      {#if postTags(post.tags).length}
+                        <div class="flex flex-wrap mt-1">
+                          {#each postTags(post.tags) as tag (tag)}
+                            <button type="button" class="m3-state-layer text-primary rounded-full px-2 py-2"
+                              onclick={() => focusTaxonomy(tag,"tag")}>#{tag}</button>
+                          {/each}
+                        </div>
                       {/if}
                     </td>
                     <td class="px-4 py-4 text-xs">
@@ -2868,11 +3218,11 @@
                       {/if}
                     </td>
                     <td class="px-4 py-4 text-xs text-[var(--on-surface-variant)]">
-                      {new Date(post.createdAt).toLocaleDateString(adminLang.replace("_","-"))}
+                      {new Date(post[postDate] || post.createdAt).toLocaleDateString(dateLocale, { timeZone:"Asia/Shanghai" })}
                     </td>
                     <td class="px-6 py-4 text-right space-x-2">
                       <button type="button" class="text-primary hover:underline text-xs font-medium" disabled={rowsLocked}
-                        title={commentsText.sameContent} onclick={() => openComments("post:" + post.id, post.title)}>{at.overviewPanel.comments}</button>
+                        title={commentsText.sameContent} onclick={() => openComments("post:" + post.id, post.title)}>{at.overviewPanel.comments} · {commentTotal(post)}</button>
                       {#if !editor}
                         <a href={`/posts/${(post.slug || String(post.id)).split("/").map(encodeURIComponent).join("/")}/`} target="_blank" rel="noopener" class="text-primary font-medium">{levels.browse}</a>
                       {:else}
@@ -2969,11 +3319,20 @@
               <p class="text-xs text-[var(--on-surface-variant)] mt-1">{copy.momentHint}</p>
             </div>
             {#if editor}
+              <div class="flex flex-wrap gap-2 items-center">
+              <button
+                  disabled={rowsLocked} onclick={() => (tagManagerModalOpen = true)}
+                  class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
+                >
+                  <svg class="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+                  <span>{at.composer.taxTitle} ({momentTags.length + momentCategories.length})</span>
+                </button>
               <button type="button" class="m3-state-layer flex items-center gap-2 rounded-full bg-primary text-on-primary px-5 min-h-11 text-sm font-semibold"
                 onclick={() => loadWriting({ kind: "moment", id: 0 })}>
                 <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M5 12h14M12 5v14"/></svg>
                 {at.composer.newMoment}
               </button>
+              </div>
             {/if}
           </div>
           <div class="flex flex-wrap items-center gap-3 mb-4">
@@ -2984,12 +3343,29 @@
               <option value="all">{at.overviewPanel.allMoments}</option><option value="published">{at.inbox.published}</option>
               <option value="draft">{at.draft}</option><option value="pinned">{at.inbox.pinned}</option>
             </select>
-            {#if momentSearch || momentFilter !== "all"}
-              <button type="button" class="content-filter m3-state-layer" onclick={() => { momentSearch = ""; momentFilter = "all"; momentPage = 1; }}>
+            <select class="content-filter" bind:value={momentCategory} aria-label={at.composer.category} onchange={() => momentPage = 1}>
+              <option value="">{at.overviewPanel.allCategories}</option>
+              {#if missingMoments.category || momentCategory===false}<option value={false}>{at.composer.unclassified} · {missingMoments.category}</option>{/if}
+              {#each momentCategories as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
+            </select>
+            <select class="content-filter" bind:value={momentTag} aria-label={at.composer.tags} onchange={() => momentPage = 1}>
+              <option value="">{at.overviewPanel.allTags}</option>
+              {#if missingMoments.tag || momentTag===false}<option value={false}>{at.composer.untagged} · {missingMoments.tag}</option>{/if}
+              {#each momentTags as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
+            </select>
+            <select class="content-filter" bind:value={momentOrder} aria-label={at.library.order} onchange={() => momentPage = 1}>
+              {@render writingOptions()}
+            </select>
+            {@render dateFilter(momentDay, "moments")}
+            {#if momentSearch || momentCategory !== "" || momentTag !== "" || momentFilter !== "all" || momentDay || momentOrder}
+              <button type="button" class="content-filter m3-state-layer" onclick={resetMomentFilters}>
                 {at.overviewPanel.reset}
               </button>
             {/if}
-            {@render listFeedback("moments")}
+            {#if !tagManagerModalOpen}{@render listFeedback("moments")}{/if}
+            {#if !listBusy && !listFailed}
+              <span role="status" class="text-xs text-[var(--on-surface-variant)]">{at.composer.momentCount.replace("{n}",String(matchingMoments.length))}</span>
+            {/if}
           </div>
           <!-- Moments List -->
           <div class="space-y-4 max-w-2xl" aria-busy={listBusy}>
@@ -2998,12 +3374,27 @@
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center gap-2 mb-2 text-xs flex-wrap">
                     <span class="text-base">{moment.mood || "✨"}</span>
-                    <span class="font-semibold text-[var(--on-surface)]">{new Date(moment.createdAt).toLocaleString(adminLang.replace("_","-"))}</span>
+                    <span class="font-semibold text-[var(--on-surface)]">{new Date(moment[momentDate] || moment.createdAt).toLocaleString(dateLocale, {timeZone:"Asia/Shanghai"})}</span>
                     {#if moment.location}<span class="text-[var(--on-surface-variant)]">· {moment.location}</span>{/if}
                     {#if moment.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">{at.inbox.pinned}</span>{/if}
                     {#if moment.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 font-bold">{at.draft}</span>{/if}
                   </div>
                   <p class="text-sm leading-relaxed whitespace-pre-wrap">{audioCaptions(moment.content)}</p>
+                  {#if moment.category || moment.tags?.length}
+                    <div class="flex flex-wrap gap-2 mt-2">
+                      {#if moment.category}
+                        <button class="m3-state-layer text-xs text-primary bg-primary/10 rounded-full px-3 py-2"
+                          onclick={() => focusTaxonomy(moment.category,"category")}>{moment.category}</button>
+                      {/if}
+                      {#each postTags(moment.tags) as tag (tag)}
+                        <button class="m3-state-layer text-xs text-primary rounded-full px-2 py-2"
+                          onclick={() => focusTaxonomy(tag,"tag")}>#{tag}</button>
+                      {/each}
+                    </div>
+                  {/if}
+                  {#if moment.video}
+                    <span class="text-xs text-[var(--primary)] break-all">▷ {moment.video.title || moment.video.id} · {moment.video.provider === "bilibili" ? "Bilibili" : "YouTube"}</span>
+                  {/if}
                   {#if (moment.images && moment.images.length > 0) || (moment.photos && moment.photos.length > 0)}
                     <div class="flex gap-2 mt-3 overflow-x-auto">
                       {#each (moment.images || moment.photos) as img}
@@ -3014,7 +3405,7 @@
                 </div>
                 <div class="flex flex-wrap gap-2 justify-end ml-2">
                   <button type="button" class="text-xs text-primary font-medium hover:underline" disabled={rowsLocked}
-                    title={commentsText.sameContent} onclick={() => openComments("moment:" + moment.id, publicExcerpt(moment.content.slice(0, 96)))}>{at.overviewPanel.comments}</button>
+                    title={commentsText.sameContent} onclick={() => openComments("moment:" + moment.id, publicExcerpt(moment.content.slice(0, 96)))}>{at.overviewPanel.comments} · {commentTotal(moment)}</button>
                   {#if editor}
                     <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "moment", id: moment.id }, true, moment)} class="text-xs text-primary hover:underline font-medium disabled:opacity-40">{at.edit}</button>
                   {/if}
@@ -3049,6 +3440,12 @@
               </button>
             {/if}
           </div>
+          {#if manager && policies}
+            {#key pages}
+              <LegalSettingsPanel lang={adminLang} {pages} current={policies}
+                saved={settings => { policies = settings; linkedPages = legalIds(settings); }}/>
+            {/key}
+          {/if}
 
           <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
             <table class="admin-record-table w-full min-w-[40rem] text-left text-sm">
@@ -3070,6 +3467,7 @@
                           <span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-container-high)] text-primary font-mono">{page.icon}</span>
                         {/if}
                         <span>{page.title}</span>
+                        {#if linkedPages.includes(page.id)}<small class="text-primary">{getUserMenuText(adminLang).legalPages}</small>{/if}
                       </div>
                     </td>
                     <td class="px-4 py-4 text-xs font-mono text-primary">
@@ -3208,26 +3606,34 @@
                 {#each friends as friend}
                   <tr class="hover:bg-[var(--surface-container-lowest)] transition-colors">
                     <td class="px-6 py-4 flex items-center gap-3">
-                      <img src={friend.avatar} alt={friend.name} class="w-8 h-8 rounded-full object-cover bg-surface" />
+                      <img src={friend.avatar} referrerpolicy="no-referrer" loading="lazy" alt={friend.name} class="w-8 h-8 rounded-full object-cover bg-surface" />
                       <div>
                         <span class="font-semibold text-[var(--on-surface)] block">{friend.name}</span>
                         <span class="text-xs text-[var(--on-surface-variant)]">{friend.desc || "无描述"}</span>
                       </div>
                     </td>
                     <td class="px-4 py-4 text-xs">
-                      <a href={friend.url} target="_blank" class="text-primary hover:underline">{friend.url}</a>
+                      <a href={friend.url} target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{friend.url}</a>
                     </td>
                     <td class="px-4 py-4 text-xs">
                       {#if friend.status === 'approved' || friend.accepted === 1}
                         <span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 font-medium">已批准</span>
+                      {:else if friend.status === "returned"}
+                        <span class="text-primary">{at.composer.friendReturned}</span>
+                        <details class="mt-1 max-w-56 whitespace-pre-wrap break-words"><summary>{at.composer.friendReason}</summary>{friend.returnReason}</details>
                       {:else}
                         <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-500 font-medium">待审核</span>
                       {/if}
                     </td>
                     <td class="px-6 py-4 text-right space-x-2">
-                      <button onclick={() => openEditFriendModal(friend)} class="text-primary font-medium text-xs hover:underline">编辑</button>
-                      {#if friend.status !== 'approved' && friend.accepted !== 1}
-                        <button onclick={() => approveFriend(friend.id)} class="text-emerald-600 font-medium text-xs hover:underline">批准通过</button>
+                      {#if friend.status !== "returned"}
+                        <button onclick={() => openEditFriendModal(friend)} class="m3-state-layer rounded-xl min-h-11 px-2 text-primary font-medium text-xs">编辑</button>
+                        {#if friend.status === "pending"}
+                          <button onclick={() => approveFriend(friend.id)} class="m3-state-layer rounded-xl min-h-11 px-2 text-primary font-medium text-xs">批准通过</button>
+                          {#if friend.canReturn}
+                            <button type="button" onclick={() => returning = friend} class="m3-state-layer rounded-xl min-h-11 px-2 text-primary font-medium text-xs">{at.composer.friendReturn}</button>
+                          {/if}
+                        {/if}
                       {/if}
                       <button onclick={() => deleteFriend(friend.id)} class="text-error font-medium text-xs hover:underline">删除</button>
                     </td>
@@ -4458,7 +4864,7 @@
             <button
               type="button"
               onclick={() => saveSettings()}
-              disabled={isSavingAllSettings || !settingsReady}
+              aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
               class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 shrink-0 self-start sm:self-auto disabled:opacity-50"
             >
               {#if isSavingAllSettings}
@@ -4516,7 +4922,7 @@
                 </div>
               </div>
             </section>
-            {#snippet accountSwitch(key: "registrationEnabled" | "turnstileEnable" | "commentTurnstileEnabled", label: string, hint?: string)}
+            {#snippet accountSwitch(key: "registrationEnabled" | "turnstileEnable" | "commentTurnstileEnabled" | "recoveryTurnstileEnabled", label: string, hint?: string)}
               <label class="flex min-h-12 items-center justify-between gap-4 cursor-pointer">
                 <span class="text-sm font-medium">{label}</span>
                 <span class="relative inline-flex shrink-0">
@@ -4534,9 +4940,10 @@
 
               <h3 class="text-base font-bold mt-5 pt-4 border-t border-[var(--outline-variant)]/40">Cloudflare {at.turnstile}</h3>
               {@render accountSwitch("turnstileEnable", at.verifyAccounts)}
+              {@render accountSwitch("recoveryTurnstileEnabled", at.composer.verifyRecovery)}
               {@render accountSwitch("commentTurnstileEnabled", at.verifyComments, "verify-comments-hint")}
               <p id="verify-comments-hint" class="text-xs leading-relaxed text-[var(--on-surface-variant)] mb-4">{at.verifyCommentsHint}</p>
-              {#if systemConfigState.turnstileEnable || systemConfigState.commentTurnstileEnabled}
+              {#if systemConfigState.turnstileEnable || systemConfigState.commentTurnstileEnabled || systemConfigState.recoveryTurnstileEnabled}
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label for="config-system-turnstile-site-key" class="text-xs font-semibold block mb-1.5">{at.siteKeyLabel} (Site Key)</label>
@@ -4559,7 +4966,7 @@
                 </div>
               {/if}
               <button type="button" id="save-account-settings" onclick={() => saveSettings("accounts")}
-                disabled={isSavingAllSettings || !settingsReady}
+                aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
                 class="mt-2 min-h-11 px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-bold hover:brightness-105 active:scale-98 transition-all disabled:opacity-50">
                 {at.saveAccountSettings}
               </button>
@@ -4567,9 +4974,10 @@
 
             {#await import("./account-settings")}
               {@render moduleStatus(false)}
-            {:then { OAuthSettings, EmailSettings, SmsSettings }}
+            {:then { OAuthSettings, EmailSettings, SmsSettings, NotificationSettings }}
               <OAuthSettings />
-              <EmailSettings />
+              <EmailSettings lang={adminLang} />
+              <NotificationSettings lang={adminLang} />
               <SmsSettings />
             {:catch}
               {@render moduleStatus(false, true)}
@@ -4646,7 +5054,7 @@
                 <button
                   type="button"
                   onclick={() => saveSettings("domain")}
-                  disabled={isSavingAllSettings || !settingsReady}
+                  aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
                   class="px-3.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >
                   <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -4692,7 +5100,7 @@
               lang={adminLang} busy={!settingsReady || isSavingAllSettings} />
 
             <!-- AI Writing Assistant Settings -->
-            <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+            <div id="ai-service" tabindex="-1" class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
               <div class="flex items-center justify-between mb-1">
                 <h2 class="text-lg font-bold flex items-center gap-2">
                   <span>{at.assistantSettings.title}</span>
@@ -4781,6 +5189,11 @@
               {/if}
             </div>
 
+            {#if settingsReady}
+              {#await import("./NavigationSettings.svelte") then module}
+                <module.default lang={adminLang} githubUrl={siteConfigState.githubUrl} />
+              {/await}
+            {/if}
             <!-- Site Core Settings -->
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
               <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
@@ -4868,6 +5281,7 @@
                       placeholder="/assets/images/banner/desktop/1.webp 或 https://...&#10;支持多图，每行一张"
                       class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono"
                     ></textarea>
+                    <CoverFocus lang={adminLang} kind="desktop" source={siteConfigState.bannerDesktop} bind:value={siteConfigState.bannerFocus.desktop} />
                   </div>
                   <div>
                     <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
@@ -4886,6 +5300,7 @@
                       placeholder="/assets/images/banner/mobile/1.webp 或 https://...&#10;支持多图，每行一张"
                       class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none font-mono"
                     ></textarea>
+                    <CoverFocus lang={adminLang} kind="mobile" source={siteConfigState.bannerMobile} bind:value={siteConfigState.bannerFocus.mobile} />
                   </div>
                 </div>
 
@@ -4944,14 +5359,8 @@
               </div>
             </div>
 
-            <section class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="glass-settings-title">
-              <h2 id="glass-settings-title" class="text-lg font-bold mb-2">液态玻璃效果</h2>
-              <p class="text-xs text-[var(--on-surface-variant)] mb-4">独立于横幅和壁纸设置，应用到前台导航、菜单与卡片。正文和图片保持清晰。</p>
-              <label for="settings-liquid-glass" class="text-xs font-semibold block mb-2">效果风格</label>
-              <select id="settings-liquid-glass" bind:value={siteConfigState.liquidGlassMode} class="w-full max-w-md px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm">
-                <option value="none">关闭</option><option value="subtle">轻雾玻璃 · 柔和微透</option><option value="vibrant">流彩玻璃 · 染色高光</option><option value="crystal">水晶玻璃 · 清透折射</option>
-              </select>
-            </section>
+            <GlassSettings lang={adminLang} disabled={!settingsReady || isSavingAllSettings}
+              bind:mode={siteConfigState.liquidGlassMode} />
 
             <!-- Profile & Bio Settings -->
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -5371,6 +5780,13 @@
                                   </button>
                                 {/if}
                               </div>
+                              <details class="mt-1 text-xs">
+                                <summary class="cursor-pointer py-2 font-medium text-[var(--primary)]">{at.composer.trackLyrics}</summary>
+                                <textarea rows="5" maxlength="10000" aria-label={at.composer.trackLyrics}
+                                  placeholder={at.composer.lyricsHint} bind:value={track.lyrics}
+                                  class="w-full p-3 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm leading-relaxed"></textarea>
+                                <p class="mt-1 text-[var(--on-surface-variant)]">{at.composer.lyricsHint}</p>
+                              </details>
                             </div>
                             <button
                               onclick={() => removeMusicTrack(idx)}
@@ -5420,7 +5836,7 @@
             <!-- Save Button -->
             <button
               onclick={() => saveSettings()}
-              disabled={isSavingAllSettings || !settingsReady}
+              aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
               class="px-8 py-3 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 disabled:opacity-50"
             >
               {#if isSavingAllSettings}
@@ -5817,7 +6233,7 @@
                 <button
                   type="button"
                   aria-pressed={mediaFilter === "preset"}
-                  onclick={() => { mediaFilter = "preset"; mediaVisibleCount = 100; }}
+                  onclick={() => { clearScan(); mediaFilter = "preset"; mediaVisibleCount = 100; }}
                   class="px-2.5 py-1 rounded-lg transition-colors {mediaFilter === 'preset' ? 'bg-primary text-on-primary font-bold shadow-xs' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
                 >
                   全站预设 ({mediaFiles.length - bucketFiles.length})
@@ -5842,13 +6258,40 @@
             </div>
           </div>
 
+          {#if manager && mediaStorage}
+            <section class="p-4 mb-4 rounded-2xl bg-[var(--surface-container-low)] text-sm" data-media-scan>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" class="m3-state-layer min-h-11 rounded-full px-4 font-semibold bg-[var(--primary-container)] text-[var(--on-primary-container)] disabled:opacity-50"
+                  disabled={mediaLoading || mediaUploading || !!mediaLoadError || !bucketFiles.length || scanning} onclick={scanMedia}>
+                  {scanning ? at.composer.scanning : at.composer.scan}
+                </button>
+                <label>{at.composer.minAge}
+                  <select bind:value={scanAge} class="min-h-11 rounded-xl px-2 bg-[var(--surface)]">
+                    <option value={0}>{at.composer.anyAge}</option>
+                    {#each [7,30,90,180,365] as days}<option value={days}>{days} {at.composer.ageDays}</option>{/each}
+                  </select>
+                </label>
+                {#if scanning || unused}
+                  <button type="button" class="m3-state-layer min-h-11 rounded-full px-3 text-primary" onclick={clearScan}>{at.composer.showMedia}</button>
+                {/if}
+              </div>
+              <p class="mt-2 text-xs leading-relaxed text-[var(--on-surface-variant)]">{at.composer.scanHelp}</p>
+              {#if scanError}<p role="alert" class="text-error">{at.composer.scanFailed}</p>
+              {:else if scanning}<p role="status">{at.composer.scanning} · {scanCount} / {bucketFiles.length}</p>
+              {:else if unused}<p role="status" class="mt-2 text-primary">{at.composer.unused} · {filteredMediaFiles.length} · {at.composer.estimated} {formatFileSize(unusedSize)}</p>{/if}
+            </section>
+          {/if}
+          {#if presetError}<p role="alert" class="text-sm mb-3">{at.library.nameUnavailable}</p>{/if}
+          {#if editor && hasLocalNames}
+            <p class="text-xs mb-3 text-primary">{at.library.namesAvailable}</p>
+          {/if}
           <!-- Media Files Grid -->
           <p class="mb-4 text-xs text-[var(--on-surface-variant)]" aria-live="polite">
             {!mediaStorage ? "请选择要查看的存储桶。" : mediaLoading ? "正在读取云端文件，列表将持续更新…" : mediaLoadError ? `列表未完整加载，${mediaLoadError}。请点击刷新重试。` : "云端文件已全部读取。外站链接和内置预设不会自动上传到存储桶。"}
           </p>
           {#if filteredMediaFiles.length > 0}
             <div class="grid media-grid gap-4">
-              {#each filteredMediaFiles.slice(0, mediaVisibleCount) as file (file.key)}
+              {#each filteredMediaFiles.slice(0, mediaVisibleCount) as file ((file.isPreset ? "p:" : "b:") + file.key)}
                 {@const copyPath = editorMediaPath(file.url)}
                 {@const isImage = /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("image/")}
                 {@const isAudio = /\.(mp3|flac|wav|ogg|m4a|aac)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("audio/")}
@@ -5862,11 +6305,12 @@
                         title="点击打开大图预览"
                       >
                         <img
-                          src={file.url}
-                          alt={customMediaNames[file.key] || file.originalName || file.key}
+                          src={file.thumbnail || file.url}
+                          alt={mediaName(file)}
                           onerror={(e) => {
                             const target = e.currentTarget as HTMLImageElement;
-                            if (file.fallbackUrl && target.getAttribute("src") !== file.fallbackUrl) {
+                            if (file.thumbnail && target.getAttribute("src") === file.thumbnail) target.src = file.url;
+                            else if (file.fallbackUrl && target.getAttribute("src") !== file.fallbackUrl) {
                               target.src = file.fallbackUrl;
                             }
                           }}
@@ -5892,33 +6336,35 @@
                       {file.isPreset ? '预设' : '云端文件'}
                     </span>
                     <span class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/60 text-white text-[9px] font-mono backdrop-blur-xs">
-                      {formatFileSize(file.size)}
+                      {formatFileSize(estimatedBytes(file))}
                     </span>
                   </div>
 
                   <div class="p-3 flex-1 flex flex-col justify-between">
                     <div>
                       <div class="flex items-center justify-between gap-1 mb-1">
-                        <p class="text-xs font-semibold text-[var(--on-surface)] truncate" title={customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key}>
-                          {customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key}
+                        <p class="text-xs font-semibold text-[var(--on-surface)] truncate" title={mediaName(file)}>
+                          {mediaName(file)}
                         </p>
                         {#if editor}
                           <button
                             type="button"
-                            onclick={() => {
-                              const cur = customMediaNames[file.key] || file.originalName || file.key.split("/").pop() || file.key;
-                              const next = prompt("为此媒体自定义显示名称：", cur);
-                              if (next !== null && next.trim()) {
-                                setMediaCustomName(file.key, next.trim());
-                              }
-                            }}
+                            onclick={() => renaming = file}
+                            disabled={mediaLoading || (file.isPreset && presetError)}
+                            data-rename-media
                             class="p-1 text-[var(--on-surface-variant)] hover:text-primary rounded hover:bg-[var(--surface-container)] shrink-0 transition-colors"
-                            title="自定义显示名字"
+                            title={at.library.rename} aria-label={at.library.rename + " · " + mediaName(file)}
                           >
                             <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                           </button>
                         {/if}
                       </div>
+                      {#if editor && oldName(file) && oldName(file) !== file.displayName}
+                        <button type="button" class="m3-state-layer text-xs text-primary rounded-lg text-left px-2 min-h-10 w-full truncate"
+                          disabled={mediaLoading || (file.isPreset && presetError)} onclick={() => renaming = file}>
+                          {at.library.previousName} · {oldName(file)}
+                        </button>
+                      {/if}
                       <p class="text-[10px] text-[var(--on-surface-variant)] font-mono truncate" title={copyPath}>{copyPath}</p>
                       {#if isAudio}
                         <audio
@@ -5991,6 +6437,11 @@
 
           </section>
 
+          {#if renaming && editor}
+            <MediaNameDialog file={renaming} lang={adminLang} legacy={oldName(renaming)}
+              onclose={() => renaming = null} onname={renamedMedia} />
+          {/if}
+
           {#if mediaInspection}
             <MediaRemoval objectKey={mediaInspection.key} name={mediaInspection.name}
               bucket={mediaInspection.bucket} inspectOnly={mediaInspection.inspectOnly}
@@ -6062,13 +6513,13 @@
           {@render writerStatus(false)}
         {:then { PostStudio, MomentComposer }}
           {#if activeEditor === "post"}
-            <PostStudio resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
+            <PostStudio liveToken={editingPost && !editingPost.draft ? editingPost.editToken : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
               bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
               busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
               categories={existingCategories} tags={existingTagsWithCount} error={errorMsg} message={successMsg}
               onclose={closeEditor} onsave={() => submitContent(savePost)} />
           {:else}
-            <MomentComposer resume={resumeSlot === "moment-" + (momentForm.id || "new")} bind:this={composer} bind:form={momentForm} bind:policy={momentCommentPolicy}
+            <MomentComposer categories={momentCategories.map(item=>item.name)} tags={momentTags.map(item=>item.name)} resume={resumeSlot === "moment-" + (momentForm.id || "new")} bind:this={composer} bind:form={momentForm} bind:policy={momentCommentPolicy}
               lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
               busy={editorBusy} saving={savingContent || signingOut} message={errorMsg} avatar={authStore.user?.avatar || ""}
               name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onclose={closeEditor}
@@ -6133,7 +6584,7 @@
           <div>
             <label for="config-album-form-cover" class="text-xs font-semibold block mb-1">封面图片 URL</label>
             <div class="flex gap-2 flex-wrap min-w-0">
-              <input id="config-album-form-cover" type="text" bind:value={albumForm.cover} class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
+              <input id="config-album-form-cover" type="text" oninput={() => albumForm.coverFocus = ""} bind:value={albumForm.cover} class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none" />
               <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
               <label class="px-4 py-2 rounded-xl bg-[var(--surface-container)] hover:bg-[var(--surface-container-high)] text-xs font-medium cursor-pointer flex items-center gap-1.5 shrink-0">
                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
@@ -6142,6 +6593,7 @@
               </label>
             </div>
             {#if albumForm.cover}
+              <CoverFocus lang={adminLang} kind="album" source={albumForm.cover} bind:value={albumForm.coverFocus} />
               <div class="mt-1 flex items-center gap-2 text-xs text-[var(--on-surface-variant)]">
                 <span class="truncate">封面链接: {albumForm.cover}</span>
                 <button type="button" class="text-primary hover:underline shrink-0" onclick={() => copyToClipboard(albumForm.cover)}>复制链接</button>
@@ -6363,6 +6815,13 @@
   {/if}
 
   <!-- Friend Modal -->
+  {#if returning}
+    <FriendReturn lang={adminLang} record={returning} close={saved => {
+      returning = null;
+      if (saved) { showMessage(at.composer.friendReturned); void loadTabData("friends"); }
+    }}/>
+  {/if}
+
   {#if friendModalOpen}
     <dialog use:showModalDialog out:dialogExit class="admin-modal" closedby="any"
       oncancel={e => { e.preventDefault(); friendModalOpen = false; }}
@@ -6438,52 +6897,109 @@
     </dialog>
   {/if}
 
+  {#if markdownOpen && editor}
+    {#await import("./MarkdownImport.svelte")}
+      <div class="fixed inset-x-0 bottom-4 mx-auto w-fit z-50 rounded-full bg-[var(--surface)] p-3" role="status">{at.inbox.loading}</div>
+    {:then {default:MarkdownImport}}
+      <MarkdownImport lang={adminLang} bind:busy={importingArticle} bind:storage={mediaStorage} changeStorage={changeMediaStorage}
+        upload={uploadFile} open={openedImport} close={()=>markdownOpen=false}/>
+    {:catch}
+      <dialog use:showModalDialog class="admin-modal" oncancel={()=>markdownOpen=false}>
+        <div class="p-5 flex gap-4">
+          <p role="alert">{at.inbox.failed}</p>
+          <button class="m3-state-layer" type="button" onclick={()=>markdownOpen=false}>{at.writing.close}</button>
+        </div>
+      </dialog>
+    {/await}
+  {/if}
+
   {#if tagManagerModalOpen}
     <dialog use:showModalDialog out:dialogExit class="admin-modal tag-manager" closedby={tagBusy ? "none" : "any"}
       oncancel={e => { e.preventDefault(); closeTagManager(); }} aria-labelledby="tags-heading">
       <div class="tags-content">
         <header>
-          <h2 id="tags-heading">{copy.tagTitle}</h2>
+          <h2 id="tags-heading">{at.composer.taxTitle}</h2>
           <button type="button" aria-label={at.writing.close} class="m3-state-layer" data-dialog-close
             disabled={tagBusy} onclick={closeTagManager}>×</button>
         </header>
+        {#if taxPlan}
+          {@render listFeedback(taxSource)}
+          <TaxonomyReview lang={adminLang} plan={taxPlan} moment={taxSource==="moments"} busy={tagBusy} locked={rowsLocked} merging={taxMerging}
+            pending={taxPending} paused={taxPaused} onrun={applyTaxonomy} onretry={prepareRemaining}
+            onpause={() => taxPaused = true} onback={() => taxPlan = undefined}/>
+        {:else}
+        <div class="flex flex-wrap gap-2">
+          {#each ["tag", "category"] as kind}
+            <button type="button" class="m3-state-layer" class:primary={kind === taxonomy} aria-pressed={kind === taxonomy}
+              onclick={() => { taxonomy = kind as Taxonomy; fillMissing=false; renamingOldTag = renamingNewTag = ""; }}>
+              {kind === "tag" ? at.composer.tags : at.composer.category}
+            </button>
+          {/each}
+        </div>
+        {#if taxSource === "moments"}
+        <p>{at.composer.momentTaxHelp}</p>
+        {:else if taxonomy === "tag"}
         <p>{copy.tagHelp}</p>
         <form onsubmit={e => { e.preventDefault(); handleAddNewTag(); }}>
           <input type="text" bind:value={newTagName} placeholder={copy.tagName} aria-label={copy.tagName} disabled={rowsLocked} />
           <button type="submit" class="primary m3-state-layer" disabled={rowsLocked || !newTagName.trim()}>{copy.addTag}</button>
         </form>
+        {:else}<p>{at.composer.taxHelp}</p>{/if}
         {#if errorMsg}<p role="alert" class="text-error">{errorMsg}</p>{/if}
         {#if successMsg}<p role="status">{successMsg}</p>{/if}
         {#if tagBusy}<span role="status">{at.inbox.loading}</span>{/if}
-        {@render listFeedback("posts")}
+        {@render listFeedback(taxSource)}
         <ul aria-busy={tagBusy || listBusy}>
-          {#each existingTagsWithCount as tag (tag.name)}
+          {#if missingCount}
             <li>
               <div>
-                <strong>#{tag.name}</strong>
-                <small>{copy.count.replace("{n}", String(tag.count))}</small>
+                <button class="m3-state-layer" type="button" disabled={rowsLocked}
+                  onclick={() => focusTaxonomy(false,taxonomy)}>{taxonomy==="tag"?at.composer.untagged:at.composer.unclassified}</button>
+                <small>{(taxSource==="moments"?at.composer.momentCount:copy.count).replace("{n}",String(missingCount))}</small>
+              </div>
+              {#if fillMissing}
+                <form onsubmit={e => {e.preventDefault(); updateTag("",renamingNewTag);}}>
+                  <input type="text" bind:value={renamingNewTag} disabled={rowsLocked} list="fill-choices"
+                    aria-label={taxonomy === "tag" ? copy.tagName : at.composer.category}/>
+                  <datalist id="fill-choices">{#each taxonomyRows as row}<option value={row.name}></option>{/each}</datalist>
+                  <button type="submit" class="primary m3-state-layer" disabled={rowsLocked || !renamingNewTag.trim()}>{at.composer.taxReview}</button>
+                  <button type="button" class="m3-state-layer" onclick={() => {fillMissing=false;renamingNewTag="";}}>{at.cancel}</button>
+                </form>
+              {:else}
+                <button type="button" class="m3-state-layer" disabled={rowsLocked}
+                  onclick={()=>{fillMissing=true;renamingOldTag=renamingNewTag="";}}>{at.composer.fillMetadata}</button>
+              {/if}
+            </li>
+          {/if}
+          {#each taxonomyRows as tag (tag.name)}
+            <li>
+              <div>
+                <button class="m3-state-layer tax-link" type="button" disabled={rowsLocked || !tag.count}
+                onclick={() => focusTaxonomy(tag.name,taxonomy)}><strong>{taxonomy === "tag" ? "#" : ""}{tag.name}</strong></button>
+                <small>{(taxSource==="moments"?at.composer.momentCount:copy.count).replace("{n}", String(tag.count))}</small>
               </div>
               {#if renamingOldTag === tag.name}
                 <form onsubmit={e => { e.preventDefault(); updateTag(tag.name, renamingNewTag); }}>
                   <input type="text" bind:value={renamingNewTag} disabled={rowsLocked}
-                    placeholder={copy.tagName} aria-label={copy.tagName} />
-                  <button type="submit" class="primary m3-state-layer" disabled={rowsLocked || !renamingNewTag.trim()}>{copy.confirm}</button>
+                    placeholder={taxonomy === "tag" ? copy.tagName : at.composer.category} aria-label={taxonomy === "tag" ? copy.tagName : at.composer.category} />
+                  <button type="submit" class="primary m3-state-layer" disabled={rowsLocked || !renamingNewTag.trim() || renamingNewTag.trim() === tag.name}>{at.composer.taxReview}</button>
                   <button type="button" class="m3-state-layer" disabled={tagBusy}
                     onclick={() => { renamingOldTag = renamingNewTag = ""; }}>{at.cancel}</button>
                 </form>
               {:else}
                 <div>
                   <button type="button" class="m3-state-layer" disabled={rowsLocked}
-                    onclick={() => { renamingOldTag = tag.name; renamingNewTag = tag.name; }}>{copy.rename}</button>
+                    onclick={() => { fillMissing=false; renamingOldTag = tag.name; renamingNewTag = tag.name; }}>{copy.rename}</button>
                   <button type="button" class="remove m3-state-layer" disabled={rowsLocked}
                     onclick={() => updateTag(tag.name)}>{at.delete}</button>
                 </div>
               {/if}
             </li>
           {:else}
-            {#if !listBusy && !listFailed}<li>{copy.noTags}</li>{/if}
+            {#if !missingCount && !listBusy && !listFailed}<li>{taxonomy === "tag" ? copy.noTags : at.composer.taxEmpty}</li>{/if}
           {/each}
         </ul>
+        {/if}
       </div>
     </dialog>
   {/if}
@@ -6523,9 +7039,9 @@
     color: var(--on-surface);
     overscroll-behavior: contain;
   }
-  .tag-manager { width: min(94vw, 34rem); }
+  .tag-manager { width: min(94vw, 38rem); }
   .tags-content {
-    display: flex; flex-direction: column; max-height: 92dvh; gap: .75rem; padding: 1.25rem;
+    display: flex; flex-direction: column; max-height: 92dvh; overflow-y: auto; gap: .75rem; padding: 1.25rem;
     font-size: .88rem; overflow-wrap: anywhere;
   }
   .tags-content :is(header, form, li, li > div) {
@@ -6548,6 +7064,7 @@
   .tags-content header button { font-size: 1.3rem; }
   .tags-content .primary { background: var(--primary); color: var(--on-primary); }
   .tags-content .remove { color: var(--error); }
+  .tags-content .tax-link { padding-inline: .25rem; color:var(--primary); max-width:100%; overflow-wrap:anywhere; text-align:start; }
   @media (max-height: 450px) {
     .tags-content { display: block; }
     .tags-content ul, .tags-content form { margin-top: .75rem; }
@@ -6594,11 +7111,11 @@
       min-width: 44px;
     }
     .media-panel input[type="search"] { font-size: 16px; }
-    .media-panel button[title="自定义显示名字"] { display: grid; place-items: center; }
+    .media-panel button[data-rename-media] { display: grid; place-items: center; }
   }
   @media (max-width: 767px) {
     .admin-navigation { padding: .45rem .75rem; scroll-padding-inline: .75rem; }
-    .admin-navigation > button { flex: 0 0 auto; gap: .4rem; padding-inline: .85rem; }
+    .admin-navigation > :is(button,a) { flex: 0 0 auto; gap: .4rem; padding-inline: .85rem; }
     [data-admin-scroll] { scroll-padding-block: 1rem 9rem; }
     .admin-record-table td:first-child span:not(.break-all) {
       flex-shrink: 0;

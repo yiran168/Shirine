@@ -4,7 +4,7 @@
   import { mediaApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
-  import { collectMediaPages, editorMediaPath, imageAddress, mergeMediaFiles, orderMedia,
+  import { collectMediaPages, editorMediaPath, fileName, imageAddress, matchesMedia, mediaName, namedPresets, orderMedia,
     type MediaOrder, type MediaFile } from "@utils/media-library";
   import { audioLabel, audioSource, type AudioClip } from "@utils/audio-embed";
   import StoragePicker from "./StoragePicker.svelte";
@@ -16,7 +16,8 @@
   } = $props();
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.library);
-  const presets = mergeMediaFiles([], __SHIRINE_PRESET_MEDIA__);
+  let presetLabels = $state.raw<Record<string, string>>({});
+  const presets = $derived(namedPresets(__SHIRINE_PRESET_MEDIA__, presetLabels));
   let destination = $state(untrack(() => storage));
   let source = $state<"bucket" | "presets" | "url">(untrack(() => storage ? "bucket" : "presets"));
   let busy = $state(false);
@@ -32,7 +33,7 @@
   let limit = $state(36);
   let reload = $state(0);
   const filePath = (file: MediaFile) => editorMediaPath(file.url);
-  const name = (file: MediaFile) => file.originalName || file.key.split("/").pop() || file.key;
+  let presetError = $state(false);
   const matches = $derived.by(() => {
     const files = source === "presets" ? presets : uploaded;
     const q = search.trim().toLowerCase();
@@ -42,11 +43,23 @@
         (/^audio\//i.test(type) || /\.(?:mp3|flac|m4a|ogg|wav|aac|opus|webm)$/i.test(f.key));
       return /^image\/(?:webp|png|jpeg|gif|avif|svg\+xml)$/i.test(type) || /\.(?:png|jpe?g|webp|gif|avif|svg)$/i.test(f.key);
     })
-      .filter(f => !q || (name(f) + " " + f.key).toLowerCase().includes(q)), order);
+      .filter(f => !q || matchesMedia(f, q)), order);
   });
   $effect(() => {
     const bucket = destination;
     reload;
+    if (source === "presets") {
+      const request = new AbortController();
+      busy = false;
+      issue = "";
+      presetError = false;
+      void mediaApi.presetNames(request.signal).then(result => {
+        if (request.signal.aborted) return;
+        if (result.success) presetLabels = result.names;
+        else presetError = true;
+      });
+      return () => request.abort();
+    }
     if (source !== "bucket" || !bucket) { busy = false; return; }
     const controller = new AbortController();
     busy = true;
@@ -131,6 +144,7 @@
       </select>
     </div>
     <section>
+      {#if source === "presets" && presetError}<p role="alert">{tr.nameUnavailable} <button type="button" onclick={() => reload++}>{ui.writing.retry}</button></p>{/if}
       {#if busy}<p role="status">{audio ? tr.loadingAudio : tr.loading}</p>{/if}
       {#if issue}
         <p role="alert">{issue} <button type="button" onclick={() => reload++}>{ui.writing.retry}</button></p>
@@ -139,11 +153,11 @@
         {#each matches.slice(0,limit) as file (file.key)}
           {@const path = filePath(file)}
           {@const index = chosen.indexOf(path)}
-          {@const label = name(file)}
+          {@const label = mediaName(file)}
           {#if audio}
             <div class="track" class:selected={index >= 0}>
               <button type="button" class="m3-state-layer" aria-pressed={index >= 0} title={label}
-                disabled={chosen.length >= 8 && index < 0} onclick={() => toggle(path, label)}>
+                disabled={chosen.length >= 8 && index < 0} onclick={() => toggle(path, fileName(file))}>
                 <b>{index >= 0 ? index + 1 : ""}</b>
                 <span>{label}</span>
               </button>
@@ -154,7 +168,9 @@
           {:else}
             <button type="button" class="m3-state-layer tile" aria-pressed={index >= 0} title={label}
               disabled={!single && chosen.length >= 8 && index < 0} onclick={() => toggle(path)}>
-              <img src={file.url} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"/>
+              <img src={file.thumbnail || file.url} alt="" onerror={event => {
+                if (file.thumbnail && event.currentTarget.getAttribute("src") === file.thumbnail) event.currentTarget.setAttribute("src", file.url);
+              }} loading="lazy" decoding="async" referrerpolicy="no-referrer"/>
               <span>{label}</span>{#if index >= 0}<b>{index + 1}</b>{/if}
             </button>
           {/if}

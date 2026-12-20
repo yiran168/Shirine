@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { eq, desc, and } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
+import { claimSmsBudget, SmsError } from "../core/sms-registration";
 import { requireAuth } from "../core/middleware";
 import { hashPassword, generateSalt, verifyPassword, signToken, isManagedAdmin } from "../core/auth";
 import { validDisplayName } from "../core/display-name";
@@ -203,6 +204,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
     if (!user) {
       return c.json({ success: false, error: "User not found" }, 404);
     }
+    if (current.sessionVersion !== user.sessionVersion) return c.json({ success: false, error: "请重新登录" }, 409);
 
     const updates: Partial<typeof schema.users.$inferInsert> = {
       updatedAt: new Date(),
@@ -222,7 +224,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
     }
 
     // Password change
-    if (newPassword) {
+    if (newPassword !== undefined) {
       if (isManagedAdmin(user, c.env)) {
         return c.json({ success: false, error: "此账号的密码由部署配置管理，请在部署密钥中更新 ADMIN_PASSWORD。" }, 409);
       }
@@ -233,6 +235,16 @@ userRouter.put("/profile", requireAuth, async (c) => {
         return c.json({ success: false, error: "New password must be between 6 and 128 characters" }, 400);
       }
 
+      if (await c.env.DB.prepare("SELECT 1 FROM oauth_accounts WHERE user_id=?").bind(user.id).first()) {
+        return c.json({ success: false, error: "请在第三方账号平台修改密码" }, 409);
+      }
+      const now = Math.floor(Date.now() / 1000);
+      try {
+        await claimSmsBudget(c.env, `password-change:${user.id}:${Math.floor(now / 900)}`, 8, now + 900);
+      } catch (err) {
+        if (err instanceof SmsError) return c.json({ success: false, error: err.message }, err.status);
+        throw err;
+      }
       const isOldMatch = await verifyPassword(oldPassword, user.salt, user.passwordHash);
       if (!isOldMatch) {
         return c.json({ success: false, error: "Current password is incorrect" }, 400);

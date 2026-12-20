@@ -1,3 +1,4 @@
+import { readBoundedJson } from "./response-json";
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from "jose";
 import { providerDisplayName } from "./display-name";
 import { digest, type OAuthProvider, type ProviderConfig } from "./oauth-config";
@@ -39,11 +40,12 @@ export async function authorizeUrl(id: OAuthProvider, config: ProviderConfig, fl
 
 // URLs are fixed provider endpoints. Never follow redirects with a code or secret.
 async function json(url: string | URL, init: RequestInit = {}): Promise<any> {
-  const response = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(10000), headers: { Accept: "application/json", "User-Agent": "Shirine-OAuth", ...init.headers } });
-  if (!response.ok) throw new Error("PROVIDER_UNAVAILABLE");
-  const body = await response.text();
-  if (body.length > 1024 * 1024) throw new Error("INVALID_PROVIDER_RESPONSE");
-  const data = JSON.parse(body);
+  const response = await fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(10000), headers: { Accept: "application/json", "User-Agent": "Shirine-OAuth", ...init.headers } });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error("PROVIDER_UNAVAILABLE");
+  }
+  const data = await readBoundedJson(response, 1024 * 1024);
   if (!data || typeof data !== "object" || data.error || data.errcode || (data.code !== undefined && String(data.code) !== "0")) throw new Error("PROVIDER_REJECTED");
   return data;
 }

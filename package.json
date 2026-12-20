@@ -14,6 +14,7 @@
     "dev:server": "bun run --cwd server dev",
     "dev:client": "SHIRINE_LOCAL_API=1 bun run --cwd client dev",
     "dev:docs": "bun run --cwd docs dev",
+    "check:cloudflare": "bun scripts/check-cloudflare-server.mjs && bun scripts/check-cloudflare-limits.mjs && node scripts/check-api-runtime.mjs",
     "build:server": "bun run --cwd server build",
     "build:client": "bun run --cwd client build",
     "build:docs": "bun run --cwd docs build",

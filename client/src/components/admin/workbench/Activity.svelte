@@ -1,0 +1,80 @@
+<script lang="ts">
+  import { workText } from "@i18n/workbench";
+  import { localTime, workbench, type RecordView } from "@utils/workbench";
+  import type { WorkJob } from "../../../../../shared/workbench";
+  import Mark from "./Mark.svelte";
+
+  let { lang,selection,revision,open }:{
+    lang:string;selection:number|undefined;revision:number;open:(id:number)=>void;
+  }=$props();
+  const t=$derived(workText(lang));
+  let loading=$state(false), failed=$state(false), more=$state(false);
+  let rows=$state<WorkJob[]>([]);
+  const filters=["all","ready","trash","failed"] as const;
+  let view=$state<RecordView>("all");
+  let controller:AbortController|undefined;
+  async function load(type:RecordView,before?:number) {
+    controller?.abort();
+    const request=controller=new AbortController();
+    loading=true;
+    failed=false;
+    try {
+      const result=await workbench.jobs(type,before,request.signal);
+      if (request.signal.aborted) return;
+      rows=before?[...rows,...result.items]:result.items;
+      more=result.more;
+    } catch {
+      if (!request.signal.aborted) failed=true;
+    } finally {
+      if (!request.signal.aborted) loading=false;
+    }
+  }
+  $effect(()=>{
+    void revision;
+    void load(view);
+    return ()=>controller?.abort();
+  });
+</script>
+
+<section class="wb-log wb-stack" aria-labelledby="wb-log-title" aria-busy={loading}>
+  <div class="wb-row">
+    <h2 id="wb-log-title"><Mark name="activity"/>{t.feed}</h2>
+    <button class="m3-state-layer wb-icon" type="button" aria-label={t.refresh} disabled={loading} onclick={()=>load(view)}><Mark name="refresh"/></button>
+  </div>
+  <div role="group" class="wb-filter" aria-label={t.feed}>
+    {#each filters as filter}
+      <button type="button" class="m3-state-layer" aria-pressed={view===filter}
+        onclick={()=>{if (view!==filter) {rows=[];view=filter;}}}>{t[filter]}</button>
+    {/each}
+  </div>
+  {#if failed}
+    <p role="alert" class="wb-warning">{t.unavailable}</p>
+  {/if}
+  {#if rows.length}
+    <ol>
+      {#each rows as row (row.id)}
+        <li>
+          <button type="button" class="wb-job m3-state-layer" data-job={row.id}
+            aria-current={selection===row.id?"true":undefined} onclick={()=>open(row.id)}>
+            <span class="wb-badge"><Mark name={row.kind==="queue"?"comment":row.kind}/></span>
+            <span class="wb-info">
+              <b>{row.title || t[row.kind]}{#if row.targetId} · #{row.targetId}{/if}</b>
+              <small>{t[row.action]} {row.amount?row.amount:""} · {localTime(row.createdAt,lang)}</small>
+            </span>
+            <span class="wb-state" data-state={row.stale?"expired":row.state}>{row.stale?t.expired:t[row.state]}</span>
+          </button>
+        </li>
+      {/each}
+    </ol>
+  {:else if !failed}
+    <div class="wb-empty" role="status">
+      <Mark name="empty" size={32}/>
+      <span>{loading?t.loading:view==="all"?t.empty:t.emptyFilter}</span>
+    </div>
+  {/if}
+  {#if more && rows.length}
+    <button type="button" class="m3-state-layer wb-soft" disabled={loading} aria-busy={loading}
+      onclick={()=>load(view,rows.at(-1)?.id)}>{t.more}</button>
+  {/if}
+  <small>{t.hold}</small>
+</section>

@@ -32,6 +32,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun scripts/audit-source.mjs
       - run: bun run check
+      - run: bun run build:server
+      - run: bun scripts/check-cloudflare-server.mjs
+      - run: node scripts/check-api-runtime.mjs
       - run: bun run build:client
       - run: bun scripts/check-cloudflare-limits.mjs
       - run: node scripts/check-pages-render.mjs

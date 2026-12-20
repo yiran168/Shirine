@@ -6,6 +6,8 @@ import { Placeholder } from "@tiptap/extension-placeholder";
 import { Markdown } from "@tiptap/markdown";
 import type { Tool } from "./editor-tools";
 import { TextSelection } from "@tiptap/pm/state";
+import type { Node as PMNode } from "@tiptap/pm/model";
+import { allowedTableAction, validSize, type Size, type TableAction } from "./writing-table";
 import sanitizeHtml from "sanitize-html";
 import { equivalentMarkdown, looksLikeMarkdown } from "./editor-markdown";
 import { specialSyntax } from "./writing-assistant";
@@ -174,7 +176,74 @@ export function insertSuggestion(editor: Editor, from: number, to: number, text:
   return blocks?.length ? chain.insertContentAt({ from, to }, blocks).run() : false;
 }
 
-export function richCommand(editor: Editor, tool: Tool | "undo" | "redo" | "row" | "column" | "removeTable", href = "") {
+export function insertGrid(editor:Editor, size:Size) {
+  if (!validSize(size.rows,size.columns) || editor.isActive("table") || editor.isActive("codeBlock")) return false;
+  return editor.chain().focus().setTextSelection(editor.state.selection.to)
+    .insertTable({rows:size.rows,cols:size.columns,withHeaderRow:true}).run();
+}
+
+export function richCell(editor:Editor) {
+  const { $from, $to } = editor.state.selection;
+  for (let depth=$from.depth-2;depth>0;depth--) {
+    const table = $from.node(depth);
+    if (table.type.name !== "table") continue;
+    if ($to.depth < depth+2 || !$from.sameParent($to)) return null;
+    const row = $from.index(depth), column = $from.index(depth+1);
+    if (row>=table.childCount || column>=table.child(row).childCount) return null;
+    return { table, at:$from.before(depth),row,column,rows:table.childCount,columns:table.child(row).childCount };
+  }
+  return null;
+}
+
+export function adjustGrid(editor:Editor, action:TableAction) {
+  const cell = richCell(editor);
+  if (!cell || !allowedTableAction(cell,action)) return false;
+  if (action === "removeTable") return editor.chain().focus().deleteTable().run();
+  const { table, at, columns } = cell;
+  let {row,column} = cell;
+  const { schema } = editor.state;
+  const grid: (PMNode | null)[][] = [];
+  for (let i=0;i<table.childCount;i++) {
+    const line = table.child(i);
+    if (line.childCount!==columns) return false;
+    const cells: PMNode[] = [];
+    for (let j=0;j<columns;j++) {
+      const node = line.child(j);
+      if (node.childCount!==1 || node.attrs.colspan!==1 || node.attrs.rowspan!==1) return false;
+      cells.push(node);
+    }
+    grid.push(cells);
+  }
+  if (action==="rowBefore" || action==="rowAfter") {
+    if (action==="rowAfter") row++;
+    grid.splice(row,0,Array(columns).fill(null));
+  } else if (action==="deleteRow") {
+    grid.splice(row,1);
+    row = Math.min(row,grid.length-1);
+  } else if (action==="deleteColumn") {
+    for (const line of grid) line.splice(column,1);
+    column = Math.min(column,columns-2);
+  } else {
+    if (action==="columnAfter") column++;
+    for (const line of grid) line.splice(column,0,null);
+  }
+  try {
+    const rows = grid.map((cells,i) => schema.nodes.tableRow.createChecked(null,cells.map(node => {
+      const kind = i===0 ? schema.nodes.tableHeader : schema.nodes.tableCell;
+      return kind.createChecked(node?.attrs || null, node?.content || schema.nodes.paragraph.create());
+    })));
+    const next = schema.nodes.table.createChecked(table.attrs, rows);
+    const tr = editor.state.tr.replaceWith(at, at+table.nodeSize, next);
+    const pos = at + 4 + rows.slice(0,row).reduce((n,line)=>n+line.nodeSize,0) +
+      Array.from({length:column},(_,j)=>rows[row].child(j).nodeSize).reduce((a,b)=>a+b,0);
+    tr.setSelection(TextSelection.create(tr.doc,pos));
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.view.focus();
+    return true;
+  } catch { return false; }
+}
+
+export function richCommand(editor: Editor, tool: Tool | "undo" | "redo", href = "") {
   const chain = editor.chain().focus();
   switch (tool) {
     case "bold": return chain.toggleBold().run();
@@ -194,10 +263,7 @@ export function richCommand(editor: Editor, tool: Tool | "undo" | "redo" | "row"
         return chain.insertContent({ type: "text", text: href, marks: [{ type: "link", attrs: { href } }] }).run();
       }
       return chain.extendMarkRange("link").setLink({ href }).run();
-    case "table": return chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
-    case "row": return chain.addRowAfter().run();
-    case "column": return chain.addColumnAfter().run();
-    case "removeTable": return chain.deleteTable().run();
+    case "table": return insertGrid(editor,{rows:3,columns:3});
     case "undo": return chain.undo().run();
     case "redo": return chain.redo().run();
     default: return false;

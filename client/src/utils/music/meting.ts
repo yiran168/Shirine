@@ -128,8 +128,26 @@ export function parseMetingSong(
 		duration = undefined;
 	}
 
+	const remoteId = server + ":" + (rawId || JSON.stringify([title, artist, source.split(/[?#]/, 1)[0]]));
+	const lrc = typeof song.lrc === "string" ? song.lrc.trim() : "";
+	const inlineLyrics = lrc.length <= 65536 && /^\s*\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\]/m.test(lrc) ? lrc : undefined;
+	const query = new URLSearchParams({ server, id: rawId });
+	if (lrc.startsWith("https://")) {
+		try {
+			const resource = new URL(lrc);
+			const resolver = METING_APIS.slice(0, 2).findIndex(api => new URL(api).origin === resource.origin);
+			const auth = resource.searchParams.get("auth");
+			if (resolver >= 0 && resource.searchParams.get("id") === rawId &&
+				resource.searchParams.get("type") === "lrc" && auth && /^[a-zA-Z0-9]{1,128}$/.test(auth)) {
+				query.set("auth", auth);
+				query.set("endpoint", String(resolver));
+			}
+		} catch { /* The track is still playable. */ }
+	}
+	const lyricsId = /^(netease|tencent|kugou)$/.test(server) && /^[a-zA-Z0-9_-]{1,100}$/.test(rawId) ? query.toString() : undefined;
+
 	return Object.freeze({
-		id,
+		id, remoteId, inlineLyrics, lyricsId,
 		title,
 		source,
 		artist,

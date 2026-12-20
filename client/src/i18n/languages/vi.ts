@@ -23,6 +23,8 @@ export const vi: Translation = {
 	[Key.friendsCounts]: "liên kết bạn bè",
 
 	[Key.moments]: "Khoảnh khắc",
+	[Key.momentsLoading]: "Đang tải khoảnh khắc…",
+	[Key.momentsLoadFailed]: "Không thể tải khoảnh khắc. Vui lòng thử lại.",
 	[Key.momentsNoResults]: "Không có khoảnh khắc nào khớp bộ lọc",
 	[Key.momentsBanner]:
 		"Ghi chú ngắn — cuộc sống, công việc và những niềm vui nhỏ.",

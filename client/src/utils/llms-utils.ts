@@ -196,7 +196,7 @@ export function generateLlmsTxt(options: GenerateLlmsTxtOptions): string {
 	if (config.generateFull !== false) {
 		output += "## Full Text Dump\n";
 		const fullUrl = toAbsoluteUrl("/llms-full.txt", baseUrl);
-		output += `- [Full Text Archive](${fullUrl}): Complete, concatenated Markdown content of all public articles for full-context ingestion.\n`;
+		output += `- [Full Text Archive](${fullUrl}): Public articles in Markdown with a continuation link for large archives.\n`;
 	}
 
 	return output.trim();
@@ -219,7 +219,7 @@ export function generateLlmsFullTxt(
 	const dateStr = new Intl.DateTimeFormat("en-CA").format(new Date());
 
 	let output = `# ${siteTitle} - Full Content Archive\n\n`;
-	output += `> Generated on ${dateStr}. Contains full text of all public articles for LLM ingestion.\n\n`;
+	output += `> Generated on ${dateStr}. Public articles in Markdown. Follow the next page link when present.\n\n`;
 
 	for (let i = 0; i < posts.length; i++) {
 		const post = posts[i];

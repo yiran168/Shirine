@@ -26,6 +26,14 @@ Open the avatar menu and select your name to edit your display name, see your co
 
 Choose from 50 preset character avatars. The menu updates when a new avatar is saved. A reader who has checked in sees **Checked in today** until the next day. Administrators have no daily points action.
 
+## Security and recovery
+
+Open account security from your avatar. Changing a local password requires the current password and signs out other devices. Signing out everywhere also ends the current session, so save your work first. Manage a third-party account's password on its provider's site.
+
+Configure [email](./email), enable verified-email recovery and save. Existing readers can verify their address from account security. A password reset requires a verified mailbox and a code valid for five minutes. Complete Turnstile first if enabled. Closing registration leaves recovery available. Verified readers can also opt in to [email notifications](./webhook).
+
+Only owners and managers can access the [AI workbench](./workbench) to moderate comments, create posts and moments or manage individual reader accounts. Change staff permissions in user management.
+
 ## Access rules
 
 - **Public** content is readable without an account. A public article may contain individual [members-only sections](./comments-storage).

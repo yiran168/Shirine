@@ -1,3 +1,4 @@
+import { emailContent, type EmailContent } from "./email-content";
 import type { EmailConfig } from "./email-config";
 type SmtpSocket={readable:ReadableStream<Uint8Array>;writable:WritableStream<Uint8Array>;opened:Promise<unknown>;closed:Promise<unknown>;close:()=>Promise<void>;startTls:()=>SmtpSocket};
 export type SmtpConnect=(address:{hostname:string;port:number},options:{secureTransport:"on"|"starttls"})=>SmtpSocket;
@@ -6,7 +7,7 @@ const base64=(value:string)=>btoa(String.fromCharCode(...bytes.encode(value)));
 export function validateSmtpHost(host:string) {
   if(host.length>253 || !/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,63}$/i.test(host) || /(?:^|\.)(?:localhost|local|internal|test|invalid|onion)$/i.test(host)) throw new Error("SMTP 服务器必须为公网域名，不能填写 IP、内网地址或 URL");
 }
-export async function sendSmtp(config:EmailConfig,to:string,code:string,connectOverride?:SmtpConnect):Promise<void> {
+export async function sendSmtp(config:EmailConfig,to:string,code:EmailContent,connectOverride?:SmtpConnect):Promise<void> {
   validateSmtpHost(config.smtpHost || "");
   if(!config.smtpUser || !config.apiKey || ![465,587,994].includes(config.smtpPort || 465)) throw new Error("SMTP 配置不完整");
   const connect=connectOverride || (await import("cloudflare:sockets")).connect as unknown as SmtpConnect;
@@ -44,8 +45,9 @@ export async function sendSmtp(config:EmailConfig,to:string,code:string,connectO
         else if(/^250[ -]AUTH[^\n]*\bLOGIN\b/im.test(capabilities)) {await send("AUTH LOGIN");await reply([334]);await send(base64(config.smtpUser!));await reply([334]);await send(base64(config.apiKey));await reply([235]);}
         else throw new Error("SMTP server does not support password authentication");
         await send(`MAIL FROM:<${config.sender}>`);await reply([250]);await send(`RCPT TO:<${to}>`);await reply([250,251]);await send("DATA");await reply([354]);
-        const body=base64(`你的 Shirine 注册验证码是 ${code}，5 分钟内有效。请勿泄露；如非本人操作，请忽略此邮件。`).match(/.{1,76}/g)!.join("\r\n");
-        await send([`From: =?UTF-8?B?${base64(config.senderName)}?= <${config.sender}>`,`To: <${to}>`,`Subject: =?UTF-8?B?${base64("Shirine 注册验证码")}?=`,`Date: ${new Date().toUTCString()}`,`Message-ID: <${crypto.randomUUID()}@${config.sender.split("@")[1]}>`,"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",body,"."].join("\r\n"));
+        const {subject,text}=emailContent(code);
+        const body=base64(text).match(/.{1,76}/g)!.join("\r\n");
+        await send([`From: =?UTF-8?B?${base64(config.senderName)}?= <${config.sender}>`,`To: <${to}>`,`Subject: =?UTF-8?B?${base64(subject)}?=`,`Date: ${new Date().toUTCString()}`,`Message-ID: <${crypto.randomUUID()}@${config.sender.split("@")[1]}>`,"MIME-Version: 1.0","Content-Type: text/plain; charset=UTF-8","Content-Transfer-Encoding: base64","",body,"."].join("\r\n"));
         await reply([250]);
         // Acceptance has already happened. A failed QUIT must not encourage a paid resend.
         void send("QUIT").catch(()=>{});

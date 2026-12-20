@@ -1,5 +1,9 @@
+import { contentWindow } from "../core/content-window";
+import { fitsContentRow, tooLarge } from "../../../shared/content-size";
+import { validFocus } from "../../../shared/cover-focus";
 import { publicExcerpt } from "../../../shared/content-excerpt";
 import { contentInteraction } from "../core/interaction";
+import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
@@ -9,7 +13,7 @@ import { editToken, updateWithRevision } from "../core/editor";
 import { indexPublicText, searchPosts } from "../core/post-search";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
-import { canManage } from "../../../shared/workspace-access";
+import { canEdit, canManage } from "../../../shared/workspace-access";
 import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { signPostGrant, verifyPostGrant } from "../core/auth";
@@ -25,14 +29,17 @@ postsRouter.get("/", async (c) => {
     const { page = "1", pageSize = "10", category, tag, search } = c.req.query();
 
     const p = Math.max(1, parseInt(page) || 1);
-    const limit = Math.max(1, Math.min(500, parseInt(pageSize) || 10));
+    // A response with full bodies can approach the 50 MB D1 result cap.
+    // Metadata listings still use the original 500-item pagination.
+    const limit = Math.max(1, Math.min(c.req.query("view")==="metadata" ? 500 : 10, parseInt(pageSize) || 10));
     const offset = (p - 1) * limit;
 
     // Filter conditions
     const conditions = [];
     // Only admins can see drafts
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
-    if (!isAdmin) {
+    const dashboard = isAdmin && c.req.query("public") !== "1";
+    if (!dashboard) {
       conditions.push(eq(schema.posts.draft, 0));
     }
     if (category) {
@@ -50,16 +57,19 @@ postsRouter.get("/", async (c) => {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const metadata = c.req.query("view") === "metadata";
-    const options = {
-      where: whereClause, limit, offset,
-      orderBy: [desc(schema.posts.pinned), desc(schema.posts.createdAt), desc(schema.posts.id)],
-    };
+    const orderBy=[desc(schema.posts.pinned),desc(schema.posts.createdAt),desc(schema.posts.id)];
+    const window = c.req.query("window")==="1"
+      ? await contentWindow(db,schema.posts,whereClause,orderBy,c.req.query("offset"),metadata ? 500 : 100,metadata)
+      : undefined;
+    const options = { where:whereClause, orderBy, limit:window?.limit ?? limit, offset:window?.offset ?? offset };
     // Listing and tag administration do not need hundreds of full Markdown bodies.
     const allPosts = metadata
       ? await db.query.posts.findMany({
           ...options,
           columns: { content: false },
           extras: {
+            ...(dashboard ? { commentCount: sql<number>`(SELECT count(*) FROM discussion_comments AS dc
+              WHERE dc.thread_key = 'post:' || "posts"."id" AND dc.deleted = 0)`.as("comment_count") } : {}),
             memberBlock: sql<number>`instr(${schema.posts.content}, ':::') > 0
               AND instr(${schema.posts.content}, 'login') > 0`.as("member_block"),
             preview: sql<string>`substr(${schema.posts.content}, 1, 220)`.as("preview"),
@@ -69,19 +79,42 @@ postsRouter.get("/", async (c) => {
         })
       : await db.query.posts.findMany(options);
 
-    const countRes = await db
+    const countRes = window ? [] : await db
       .select({ count: sql<number>`count(*)` })
       .from(schema.posts)
       .where(whereClause);
     const total = countRes[0]?.count ?? 0;
 
-    // Get unlocked post IDs for current user if logged in
+    // Keep purchases and draft comparisons scoped to this window, even for long-lived accounts.
+    const pageIds = JSON.stringify(allPosts.map(post => post.id));
     let unlockedPostIds = new Set<number>();
-    if (user) {
+    if (user && allPosts.some(post => post.permissionType === "points_required")) {
       const userUnlocks = await db.query.postUnlocks.findMany({
-        where: eq(schema.postUnlocks.userId, user.id),
+        columns: { postId: true },
+        where: and(eq(schema.postUnlocks.userId, user.id),
+          sql`${schema.postUnlocks.postId} IN (SELECT value FROM json_each(${pageIds}))`),
       });
       unlockedPostIds = new Set(userUnlocks.map((u) => u.postId));
+    }
+
+    // Only the current editor's changed working copies belong in the dashboard.
+    // Compare inside D1, so listing never downloads another copy of any body.
+    const pending = new Set<number>();
+    if (metadata && dashboard && user && canEdit(user) && allPosts.length) {
+      const rows = await c.env.DB.prepare(`SELECT p.id FROM editor_drafts d
+        JOIN posts p ON p.id = d.post_id
+        WHERE d.user_id = ? AND p.draft = 0 AND p.id IN (SELECT value FROM json_each(?))
+          AND d.updated_at > unixepoch()-2592000 AND (
+          json_extract(d.document, '$.content') IS NOT p.content OR
+          coalesce(json_extract(d.document, '$.title'), p.title) IS NOT p.title OR
+          coalesce(json_extract(d.document, '$.description'), p.description) IS NOT p.description OR
+          coalesce(json_extract(d.document, '$.image'), p.image) IS NOT p.image OR
+          coalesce(json_extract(d.document, '$.coverFocus'), p.cover_focus) IS NOT p.cover_focus OR
+          coalesce(json_extract(d.document, '$.category'), p.category) IS NOT p.category OR
+          (json_extract(d.document, '$.tags') IS NOT NULL AND json_extract(d.document, '$.tags') IS NOT
+            coalesce((SELECT group_concat(value, ', ') FROM json_each(CASE WHEN json_valid(p.tags) THEN p.tags ELSE '[]' END)), ''))
+        )`).bind(user.id,pageIds).all<{id: number}>();
+      for (const { id } of rows.results) pending.add(id);
     }
 
     // Map posts with permission flags
@@ -106,6 +139,7 @@ postsRouter.get("/", async (c) => {
         lang: post.lang || "",
         description: post.hideHomeContent === 1 && hasPassword ? "" : post.description,
         image: post.image,
+        coverFocus: post.coverFocus,
         category: post.category,
         tags: parsedTags,
         pinned: post.pinned === 1,
@@ -119,6 +153,9 @@ postsRouter.get("/", async (c) => {
         isAuthenticated: Boolean(user),
         lockReason,
         words,
+        ...(metadata && dashboard && !post.draft ? { publishedAt: post.publishedAt ?? post.createdAt } : {}),
+        ...("commentCount" in post && typeof post.commentCount === "number" ? { commentCount: post.commentCount } : {}),
+        ...(pending.has(post.id) ? { unpublishedChanges: true } : {}),
         ...("memberBlock" in post && post.memberBlock ? { hasMemberContent: true } : {}),
         ...("preview" in post && !post.memberBlock && !post.description?.trim()
           && post.permissionType === "public" && !hasPassword && !post.draft
@@ -134,12 +171,12 @@ postsRouter.get("/", async (c) => {
     return c.json({
       success: true,
       data: postsWithPerms,
-      pagination: {
+      ...(window ? {nextOffset:window.nextOffset} : {pagination: {
         page: p,
         pageSize: limit,
         total,
         totalPages: Math.ceil(total / limit),
-      },
+      }}),
     });
   } catch (err: any) {
     console.error("List posts error:", err instanceof Error ? err.name : "Unexpected error");
@@ -371,6 +408,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       title: post.title,
       description: post.hideHomeContent === 1 && hasPassword && !isUnlocked ? "" : post.description,
       image: post.image,
+      coverFocus: post.coverFocus,
       category: post.category,
       tags: parsedTags,
       pinned: post.pinned === 1,
@@ -673,6 +711,7 @@ function validPostFields(input: unknown): input is Record<string, any> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const body = input as Record<string, unknown>;
   if (["title", "content"].some(k => k in body && (typeof body[k] !== "string" || !body[k].trim()))) return false;
+  if ("coverFocus" in body && !validFocus(body.coverFocus)) return false;
   if (["description", "image", "category"].some(k => k in body && typeof body[k] !== "string")) return false;
   if ("tags" in body && !Array.isArray(body.tags)) return false;
   if (["slug", "alias", "permalink"].some(k => body[k] != null && typeof body[k] !== "string")) return false;
@@ -766,6 +805,7 @@ postsRouter.post("/", requireEditor, async (c) => {
       content,
       description: description?.trim() || "",
       image: image?.trim() || "",
+      coverFocus: image?.trim() ? body.coverFocus || "" : "",
       category: category?.trim() || "",
       tags: JSON.stringify(contentTags(tags)),
       pinned: pinned ? 1 : 0,
@@ -781,6 +821,7 @@ postsRouter.post("/", requireEditor, async (c) => {
       uid: user.id,
     };
 
+    if (!fitsContentRow(valuesToInsert)) return c.json(tooLarge,413);
     const createPost = async () => {
       const insert = db.insert(schema.posts).values(valuesToInsert);
       const query = insert.toSQL();
@@ -835,16 +876,9 @@ postsRouter.put("/:id", requireEditor, async (c) => {
 
     const conflict = { success: false, code: "POST_CONFLICT", error: "文章已在其他窗口修改，请备份当前文稿后重新打开，避免覆盖新版" };
     if (body.editToken !== undefined && body.editToken !== await editToken(existing)) return c.json(conflict, 409);
-    // The tag manager reads metadata without the body or its full edit token.
-    // Guard its snapshot here. updateWithRevision also checks the row at write time.
-    if (body.previousTags !== undefined) {
-      if (!Array.isArray(body.tags) || !Array.isArray(body.previousTags) ||
-          body.previousTags.some((tag: unknown) => typeof tag !== "string")) return c.json(invalidFields, 400);
-      const tags = storedTags(existing.tags);
-      if (body.previousTags.length !== tags.length || tags.some((tag, i) => body.previousTags[i] !== tag)) {
-        return c.json(conflict, 409);
-      }
-    }
+    const taxonomy = validateTaxonomy(body, existing);
+    if (taxonomy === "invalid") return c.json(invalidFields, 400);
+    if (taxonomy === "changed") return c.json(conflict, 409);
 
     const updates: Partial<typeof schema.posts.$inferInsert> = {
       updatedAt: new Date(),
@@ -861,12 +895,20 @@ postsRouter.put("/:id", requireEditor, async (c) => {
     if (body.content !== undefined) updates.content = body.content;
     if (body.description !== undefined) updates.description = body.description;
     if (body.image !== undefined) updates.image = body.image;
+    if (body.coverFocus !== undefined || (body.image !== undefined && body.image !== existing.image))
+      updates.coverFocus = (updates.image ?? existing.image) ? body.coverFocus || "" : "";
     if (body.category !== undefined) updates.category = body.category;
     if (body.tags !== undefined) {
       updates.tags = JSON.stringify(contentTags(body.tags));
     }
     if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
-    if (body.draft !== undefined) updates.draft = body.draft ? 1 : 0;
+    if (body.draft !== undefined) {
+      updates.draft = body.draft ? 1 : 0;
+      // Anchor an old publication before withdrawal. A genuine draft receives
+      // its first publication day only when released, even on a later date.
+      if (!existing.publishedAt && updates.draft !== existing.draft)
+        updates.publishedAt = existing.draft ? updates.updatedAt : existing.createdAt;
+    }
     if (body.commentEnabled !== undefined) updates.commentEnabled = body.commentEnabled ? 1 : 0;
     if (body.permissionType !== undefined) {
       if (!isAccessMode(body.permissionType)) return c.json({ success: false, error: "文章权限类型无效" }, 400);
@@ -909,6 +951,7 @@ postsRouter.put("/:id", requireEditor, async (c) => {
       updates.passwordVersion = (existing.passwordVersion || 1) + 1;
     }
 
+    if (!fitsContentRow({...existing,...updates})) return c.json(tooLarge,413);
     const savePost = () => updateWithRevision(c.env.DB, db, existing, updates);
     let updated;
     try {
@@ -924,6 +967,7 @@ postsRouter.put("/:id", requireEditor, async (c) => {
     }
 
     if (!updated) return c.json(conflict, 409);
+    if (body.taxonomyOnly === true) return c.json({ success: true });
     const result = { ...updated, password: undefined };
     return c.json({ success: true, data: result, post: result });
   } catch (err: any) {

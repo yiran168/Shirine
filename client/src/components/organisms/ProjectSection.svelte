@@ -1,8 +1,7 @@
 <script lang="ts">
-/** 项目页主体（有机体）：实时搜索 + 按分类筛选（带 LoadingIndicator 过渡） + 瀑布流瓷砖网格。 */
+/** 项目页主体（有机体）：实时搜索 + 按分类筛选 + 瀑布流瓷砖网格。 */
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
-import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte";
 import TextField from "@components/atoms/input/TextField.svelte";
 import PageHeader from "@components/molecules/PageHeader.svelte";
 import ProjectCard from "@components/molecules/ProjectCard.svelte";
@@ -22,11 +21,6 @@ let query = $state("");
 let selectedCategory = $state("");
 let initialized = false;
 let gridEl: HTMLElement | undefined = $state();
-
-/** 筛选过渡三段态：loading 展示指示器 → out 指示器淡出 → idle 列表 stagger 揭幕 */
-type FilterPhase = "idle" | "loading" | "out";
-let phase = $state<FilterPhase>("idle");
-let phaseTimers: ReturnType<typeof setTimeout>[] = [];
 
 const enabledItems = $derived(items.filter((item) => item.enable !== false));
 const activeCategories = $derived(
@@ -64,16 +58,6 @@ const filteredItems = $derived.by(() => {
 	});
 });
 
-/** 分类筛选：指示器展示 → 淡出 → 网格 stagger 揭幕 */
-function onCategoryChange() {
-	phaseTimers.forEach(clearTimeout);
-	phase = "loading";
-	phaseTimers = [
-		setTimeout(() => (phase = "out"), 300),
-		setTimeout(() => (phase = "idle"), 300 + 150),
-	];
-}
-
 // URL 参数同步（?category= / ?q=）
 $effect(() => {
 	const c = selectedCategory;
@@ -100,21 +84,15 @@ onMount(() => {
 	selectedCategory = params.get("category") || "";
 	query = params.get("q") || "";
 	initialized = true;
-
-	if (!gridEl) return;
-	setupMasonry(gridEl);
-	document.fonts?.ready.then(() => { if (gridEl?.isConnected) packMasonry(gridEl); }).catch(() => {});
-	return () => {
-		phaseTimers.forEach(clearTimeout);
-	};
 });
 
 $effect(() => {
-	// 依赖 filteredItems 与 phase：过滤完成回到 idle 状态后重新打包
+	if (gridEl) return setupMasonry(gridEl);
+});
+
+$effect(() => {
 	filteredItems;
-	if (phase === "idle" && gridEl) {
-		requestAnimationFrame(() => { if (gridEl?.isConnected) packMasonry(gridEl); });
-	}
+	if (gridEl) packMasonry(gridEl);
 });
 </script>
 
@@ -163,7 +141,6 @@ $effect(() => {
 							items={categoryItems}
 							variant="filter"
 							bind:value={selectedCategory}
-							onchange={onCategoryChange}
 						/>
 					</div>
 				{/if}
@@ -176,26 +153,16 @@ $effect(() => {
 		</div>
 	{/if}
 
-	{#if phase !== "idle"}
-		<!-- 筛选过渡：contained 指示器展示后淡出，再由网格 stagger 揭幕 -->
+	{#if filteredItems.length > 0}
 		<div
-			class="projects-section__loading"
-			class:projects-section__loading--out={phase === "out"}
+			class="projects-section__grid"
+			aria-live="polite"
+			bind:this={gridEl}
 		>
-			<LoadingIndicator contained size={64} />
+			{#each filteredItems as project, index (project.key)}
+				<ProjectCard {project} delay={Math.min(index, 4) * 18} />
+			{/each}
 		</div>
-	{:else if filteredItems.length > 0}
-		{#key `${selectedCategory}|${query}`}
-			<div
-				class="projects-section__grid"
-				aria-live="polite"
-				bind:this={gridEl}
-			>
-				{#each filteredItems as project, index (project.key)}
-					<ProjectCard {project} delay={Math.min(index, 7) * 45} />
-				{/each}
-			</div>
-		{/key}
 	{:else}
 		<div class="projects-section__empty">
 			<Icon icon="material-symbols:folder-off-outline-rounded" aria-hidden="true" />
@@ -274,17 +241,6 @@ $effect(() => {
 		font: var(--m3e-type-body-small)
 		white-space: nowrap
 
-	/* 筛选过渡：区块位置的大号 contained LoadingIndicator（out = 淡出退场） */
-	&__loading
-		display: flex
-		align-items: center
-		justify-content: center
-		min-height: 11rem
-		padding-top: 1.5rem
-
-		&--out
-			animation: project-loading-out var(--m3e-duration-short) var(--m3e-easing-emphasized-accelerate) both
-
 	&__empty
 		display: flex
 		flex-direction: column
@@ -317,12 +273,4 @@ $effect(() => {
 			row-gap: 0
 			column-gap: var(--m3e-space-4)
 
-/* 指示器退场：淡出 + 轻微收拢（reduced-motion 由全局规则压至终态） */
-@keyframes project-loading-out
-	from
-		opacity: 1
-		transform: none
-	to
-		opacity: 0
-		transform: scale(0.96)
 </style>

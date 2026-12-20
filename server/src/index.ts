@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { audioLength } from "./core/audio-stream";
 import { bodyLimit } from "hono/body-limit";
 import type { Env, Variables } from "./types";
 import { canManage } from "../../shared/workspace-access";
@@ -8,6 +9,8 @@ import { handleBlobStream } from "./core/blob-handler";
 import { authRouter } from "./routes/auth";
 import { oauthRouter } from "./routes/oauth";
 import { smsRouter } from "./routes/sms";
+import { notificationsRouter } from "./routes/notifications";
+import { securityRouter } from "./routes/security";
 import { emailRouter } from "./routes/email";
 import { userRouter } from "./routes/user";
 import { postsRouter } from "./routes/posts";
@@ -62,7 +65,7 @@ app.use(
       return "";
     },
     allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowHeaders: ["Content-Type", "Authorization", "X-Post-Grant", "X-Shirine-Session"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Post-Grant", "X-Shirine-Session", "X-Shirine-Size", "X-Shirine-Storage", "X-Shirine-Filename"],
     credentials: true,
   })
 );
@@ -87,7 +90,8 @@ app.use("/api/*", async (c, next) => {
 // Global JWT Extraction Middleware
 app.use("/api/*", authMiddleware);
 
-// Only authenticated administrators may submit the larger multipart upload body.
+// Admit uploads only after authentication. A request with no Content-Length
+// would be fully buffered by bodyLimit, so byte-count audio in the stream.
 app.use("/api/*", async (c, next) => {
   const upload = c.req.method === "POST" && c.req.path === "/api/upload";
   const limit = bodyLimit({
@@ -95,6 +99,13 @@ app.use("/api/*", async (c, next) => {
     onError: c => c.json({ success: false, error: "Payload Too Large" }, 413),
   });
   if (upload) return requireEditor(c, async () => {
+    if (/^audio\//i.test(c.req.header("Content-Type") || "")) {
+      if (!audioLength(c.req.raw)) {
+        c.res = c.json({ success:false, code:"UPLOAD_SIZE", error:"音频大小无效，最多 50 MiB" },413);
+        return;
+      }
+      return next();
+    }
     const response = await limit(c, next);
     if (response instanceof Response) c.res = response;
   });
@@ -113,21 +124,27 @@ app.use("/api/*", async (c, next) => {
   if (isMediaStream(c.req.path) || !c.res.headers.get("content-type")?.includes("application/json")) return;
   c.header("Cache-Control", "private, no-store");
   if (c.req.path === "/api/media/refresh") return;
-  const body = await c.res.clone().text();
+  // Reading a clone also buffers the unused original stream in Workers.
+  // Consume JSON once and preserve response status and cookies on both paths.
+  const original = c.res;
+  const body = await original.text();
   const user = c.get("user");
   const admin = user?.role === "admin" || user?.role === "superadmin";
   const filterMembers = !admin && /^\/api\/posts(?:\/|$)/.test(c.req.path) && body.includes(":::");
   const signMedia = body.includes("http") || body.includes("/api/blob/") || body.includes("/api/upload/blob/") || body.includes("avatar_") || body.includes("publicR2Url");
-  if (!filterMembers && !signMedia) return;
+  if (!filterMembers && !signMedia) {
+    c.res = new Response(body, {status:original.status, headers:original.headers});
+    return;
+  }
 
   let data: unknown = JSON.parse(body);
   if (filterMembers) data = filterPostPayload(data, Boolean(user));
   if (signMedia) {
     data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, canManage(user), mediaProxyOrigins(c.env, c.req.url));
   }
-  const headers = new Headers(c.res.headers);
-  headers.delete("Content-Length");
-  c.res = new Response(JSON.stringify(data), { status: c.res.status, headers });
+  // Hono carries the previous headers forward when assigning c.res.
+  original.headers.delete("Content-Length");
+  c.res = new Response(JSON.stringify(data), { status: original.status, headers:original.headers });
 });
 
 // Health Check
@@ -145,6 +162,8 @@ app.route("/api/auth", authRouter);
 app.route("/api/auth/oauth", oauthRouter);
 app.route("/api/auth/sms", smsRouter);
 app.route("/api/auth/email", emailRouter);
+app.route("/api/auth/security", securityRouter);
+app.route("/api/notifications", notificationsRouter);
 app.route("/api/user", userRouter);
 app.route("/api/posts", postsRouter);
 app.route("/api/albums", albumsRouter);

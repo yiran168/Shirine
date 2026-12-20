@@ -23,6 +23,8 @@ export const id: Translation = {
 	[Key.friendsCounts]: "teman",
 
 	[Key.moments]: "Momen",
+	[Key.momentsLoading]: "Memuat momen…",
+	[Key.momentsLoadFailed]: "Momen gagal dimuat. Silakan coba lagi.",
 	[Key.momentsNoResults]: "Tidak ada momen yang cocok dengan filter",
 	[Key.momentsBanner]:
 		"Catatan singkat — kehidupan, karya, dan kebahagiaan kecil.",

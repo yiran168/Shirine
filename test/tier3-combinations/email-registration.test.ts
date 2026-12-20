@@ -95,7 +95,7 @@ const responses:Record<Exclude<EmailProvider,"smtp">,unknown>={resend:{id:"id"},
 describe("Mail provider protocols",()=>{
   for(const provider of emailProviders.filter(p=>p.id!=="smtp"))it(`${provider.id}: accepts only confirmed single-recipient sends`,async()=>{
     const config={...defaultEmailConfig(),provider:provider.id,sender:"noreply@example.com",apiKey:"test-key",accessKeyId:"test-id",domain:"mail.example.com",templateId:"123",cloudRegion:provider.id==="tencent"?"ap-guangzhou":"cn-hangzhou"};
-    const request=await buildEmailRequest(config,"recipient@example.com","123456");expect(request.redirect).toBe("error");expect(request.url).toStartWith("https://");expect(new URL(request.url).search).toBe("");
+    const request=await buildEmailRequest(config,"recipient@example.com","123456");expect(request.redirect).toBe("manual");expect(request.url).toStartWith("https://");expect(new URL(request.url).search).toBe("");
     const body=decodeURIComponent(await request.clone().text());expect(body).toContain("123456");expect(body).toContain("recipient@example.com");
     if(provider.id==="tencent"){const json=await request.json() as any;expect(json.Template.TemplateID).toBe(123);expect(json.Simple).toBeUndefined();}
     globalThis.fetch=(async()=>provider.id==="sendgrid"?new Response(null,{status:202}):Response.json(responses[provider.id as Exclude<EmailProvider,"smtp">])) as typeof fetch;

@@ -23,6 +23,8 @@ enum I18nKey {
 	friendsCounts = "friendsCounts",
 
 	moments = "moments",
+	momentsLoading = "momentsLoading",
+	momentsLoadFailed = "momentsLoadFailed",
 	momentsNoResults = "momentsNoResults",
 	momentsBanner = "momentsBanner",
 	momentsCount = "momentsCount",

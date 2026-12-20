@@ -1,12 +1,19 @@
+import { fitsContentRow, tooLarge } from "../../../shared/content-size";
+import { legalKey, publicLegal, storedLegal } from "../core/legal-pages";
+import { legalIds, parseLegal } from "../../../shared/legal-pages";
 import { Hono } from "hono";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { AIInputError, hasAIUpdate, prepareAIUpdate } from "../core/ai-config";
 import { requireAdmin } from "../core/middleware";
-import { commentTurnstileEnabled } from "../core/turnstile";
+import { commentTurnstileEnabled, recoveryTurnstileEnabled } from "../core/turnstile";
 import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
+import { readGlass, validGlass } from "../../../shared/appearance";
+import { validBannerFocus } from "../../../shared/cover-focus";
+import { navigationIssue, pageKey, safeNavigation } from "../../../shared/navigation";
+import { canManage } from "../../../shared/workspace-access";
 import { musicTrackError, trackId } from "../../../shared/music";
 import { defaultProfileLinks } from "../../../shared/profile-links";
 import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../shared/cursor-effect";
@@ -726,7 +733,9 @@ configRouter.get("/site", async (c) => {
       const requestUrl = new URL(c.req.url);
       flatSite.site = requestUrl.hostname === "shirine-internal" ? "" : requestUrl.origin;
     }
+    flatSite.liquidGlassMode = readGlass(flatSite.liquidGlassMode);
     flatSite.cursorEffect = readCursorEffect(flatSite.cursorEffect);
+    flatSite.navigation = safeNavigation(flatSite.navigation);
     merged.site = flatSite;
     const r2Row = rows.find(row => row.key === "publicR2Url");
     let customPublicR2Url = "";
@@ -748,6 +757,15 @@ configRouter.get("/site", async (c) => {
     const fallbackR2Url = defaultR2Origin(c.env);
     const effectivePublicR2Url = customPublicR2Url || fallbackR2Url;
 
+    // A page needs song metadata only. Never put a playlist of lyrics in SSR props.
+    if (Array.isArray(merged.music?.tracks) &&
+        !(c.req.query("view") === "music-editor" && canManage(c.get("user")))) {
+      merged.music = { ...merged.music, tracks: merged.music.tracks.map((item: any) => {
+        if (!item || typeof item !== "object") return item;
+        const { lyrics, hasLyrics: _flag, ...track } = item;
+        return typeof lyrics === "string" && lyrics.trim() ? { ...track, hasLyrics: true } : track;
+      }) };
+    }
     const responseData = {
       ...flatSite,
       ...merged,
@@ -869,6 +887,50 @@ function patchSiteDomain(
   });
 }
 
+class NavigationConflict extends Error {}
+configRouter.put("/legal-pages", requireAdmin, async c => {
+  const body = await c.req.json().catch(() => null);
+  const next = parseLegal(body?.settings);
+  const previous = parseLegal(body?.previous);
+  if (!previous || !next) return c.json({success:false,error:"请检查页面选择"},400);
+  const { available } = await publicLegal(c.env,next);
+  if (available.size !== legalIds(next).length) return c.json({success:false,error:"请使用公开、非空且已发布的独立页面"},400);
+  try {
+    await updateConfigRow(getDb(c.env.DB),schema.systemConfigs,legalKey,stored => {
+      const current = JSON.stringify(storedLegal(JSON.stringify(stored)));
+      if (JSON.stringify(previous) !== current && JSON.stringify(next) !== current) throw new NavigationConflict();
+      return next;
+    });
+    return c.json({success:true,data:next});
+  } catch (error) {
+    if (error instanceof NavigationConflict) return c.json({success:false,code:"LEGAL_CHANGED",error:"页面设置已变更，请重新加载"},409);
+    return c.json({success:false,error:"保存协议与隐私页失败"},500);
+  }
+});
+
+configRouter.put("/navigation", requireAdmin, async c => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || !Array.isArray(body.previous) || !Array.isArray(body.entries)) {
+    return c.json({ success: false, error: "导航格式无效" }, 400);
+  }
+  const db = getDb(c.env.DB);
+  const pages = await db.query.pages.findMany({ columns: { slug: true }, where: eq(schema.pages.draft, 0) });
+  const available = new Set(pages.filter(p => !["devices","skills","projects"].includes(p.slug)).map(p => pageKey(p.slug)));
+  const issue = navigationIssue(body.entries, available);
+  if (issue) return c.json({ success: false, code: issue, error: "请检查导航分组、页面及外链" }, 400);
+  try {
+    await updateConfigRow(db, schema.siteConfigs, "site", stored => {
+      const current = JSON.stringify(safeNavigation(stored.navigation));
+      if (current !== JSON.stringify(body.previous) && current !== JSON.stringify(body.entries)) throw new NavigationConflict();
+      return { ...stored, navigation: body.entries };
+    });
+    return c.json({ success: true });
+  } catch (err) {
+    if (err instanceof NavigationConflict) return c.json({ success: false, code: "CONFLICT", error: "导航已更改，请重新加载" }, 409);
+    return c.json({ success: false, error: "导航保存失败" }, 503);
+  }
+});
+
 // Admin: Save Site Configs (supports both domain updates and flat admin form #23, #76)
 configRouter.put("/site", requireAdmin, async (c) => {
   try {
@@ -878,8 +940,14 @@ configRouter.put("/site", requireAdmin, async (c) => {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return c.json({ success: false, error: "站点配置格式不正确" }, 400);
     }
+    if (Object.values(body).some(v=>!fitsContentRow({v}))) return c.json(tooLarge,413);
     // Validate every supported request shape before writing any site settings.
     for (const site of [body, body.site, body.domain === "site" ? body.config : undefined]) {
+      if (site?.liquidGlassMode !== undefined && !validGlass(site.liquidGlassMode))
+        return c.json({ success: false, error: "Invalid liquid glass style" }, 400);
+      if (site?.bannerFocus !== undefined && !validBannerFocus(site.bannerFocus))
+        return c.json({ success: false, error: "横幅焦点无效" }, 400);
+      if (site?.navigation !== undefined) return c.json({ success: false, error: "请使用独立导航设置" }, 400);
       if (site && site.cursorEffect !== undefined && !validCursorEffect(site.cursorEffect)) {
         return c.json({ success: false, code: "INVALID_CURSOR_EFFECT", error: "Invalid cursor effect" }, 400);
       }
@@ -921,7 +989,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
       "bannerMobile" in body ||
       "bannerSubtitles" in body ||
       "publicR2Url" in body ||
-      "cursorEffect" in body || "liquidGlassMode" in body || "githubUrl" in body
+      "bannerFocus" in body || "cursorEffect" in body || "liquidGlassMode" in body || "githubUrl" in body
     ) {
       const siteUpdates: Record<string, any> = {};
       if (body.title !== undefined) {
@@ -934,13 +1002,9 @@ configRouter.put("/site", requireAdmin, async (c) => {
       if (body.lang !== undefined || body.defaultLang !== undefined) {
         siteUpdates.lang = body.lang || body.defaultLang;
       }
+      if (body.bannerFocus !== undefined) siteUpdates.bannerFocus = body.bannerFocus;
       if (body.cursorEffect !== undefined) siteUpdates.cursorEffect = readCursorEffect(body.cursorEffect);
-      if (body.liquidGlassMode !== undefined) {
-        if (!["none", "subtle", "vibrant", "crystal"].includes(body.liquidGlassMode)) {
-          return c.json({ success: false, error: "Invalid liquid glass style" }, 400);
-        }
-        siteUpdates.liquidGlassMode = body.liquidGlassMode;
-      }
+      if (body.liquidGlassMode !== undefined) siteUpdates.liquidGlassMode = body.liquidGlassMode;
       if (body.githubUrl !== undefined) {
         try {
           const link = new URL(String(body.githubUrl));
@@ -1230,6 +1294,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
         } catch {}
       }
       const mergedVal = deepMerge(baseVal, body.config);
+      if (!fitsContentRow({domainKey,mergedVal})) return c.json(tooLarge,413);
       await db
         .insert(schema.siteConfigs)
         .values({
@@ -1257,6 +1322,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
           } catch {}
         }
         const mergedVal = deepMerge(baseDomain, val);
+        if (!fitsContentRow({key,mergedVal})) return c.json(tooLarge,413);
         await db
           .insert(schema.siteConfigs)
           .values({
@@ -1284,9 +1350,14 @@ configRouter.put("/site", requireAdmin, async (c) => {
 configRouter.get("/system", async (c) => {
   try {
     const db = getDb(c.env.DB);
-    const rows = await db.query.systemConfigs.findMany({
-      where: inArray(schema.systemConfigs.key, ["registration", "turnstile", "i18n", "live2d"]),
-    });
+    // Include just the glass mode for the admin shell in the same D1 read.
+    // Never transfer the site document or an arbitrary system key.
+    const rows = await db.all<{key:string; value:string}>(sql`
+      SELECT key,value FROM system_configs WHERE key IN ('registration','turnstile','i18n','live2d',${legalKey})
+      UNION ALL
+      SELECT 'glass', json_quote(CASE WHEN json_valid(value) THEN json_extract(value,'$.liquidGlassMode') END)
+        FROM site_configs WHERE key='site'
+    `);
 
     const sys = { ...defaultSystemConfig };
     for (const row of rows) {
@@ -1300,10 +1371,15 @@ configRouter.get("/system", async (c) => {
     // The public page needs just the displayed model. Never expose the inactive
     // library or stored addresses from an administrator's unfinished setup.
     const mascot = readMascotSettings(sys.live2d);
+    const policies = storedLegal(rows.find(row => row.key === legalKey)?.value);
+    const { links } = await publicLegal(c.env,policies);
     const publicConfig = {
+      liquidGlassMode: readGlass((sys as {glass?:unknown}).glass),
+      ...(Object.keys(links).length ? { legalLinks:links } : {}),
       registrationEnabled: sys.registration?.enabled === true,
       turnstileEnabled: sys.turnstile.enabled,
       commentTurnstileEnabled: commentTurnstileEnabled(sys.turnstile),
+      recoveryTurnstileEnabled: recoveryTurnstileEnabled(sys.turnstile),
       turnstileSiteKey: sys.turnstile.siteKey,
       defaultLang: sys.i18n.defaultLang,
       live2dGuestEnabled: mascot.guestEnabled,
@@ -1399,6 +1475,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
       registrationEnabled: sys.registration?.enabled === true,
       turnstileEnable: sys.turnstile?.enabled ?? false,
       commentTurnstileEnabled: commentTurnstileEnabled(sys.turnstile),
+      recoveryTurnstileEnabled: recoveryTurnstileEnabled(sys.turnstile),
       turnstileSiteKey: sys.turnstile?.siteKey || "",
       turnstileSecretKey: hasTurnstileSecret ? "••••••••" : "",
       live2dGuestEnable: sys.live2d?.guestEnabled ?? true,
@@ -1437,13 +1514,14 @@ configRouter.put("/system", requireAdmin, async (c) => {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return c.json({ success: false, error: "系统设置格式无效" }, 400);
     }
+    if (legalKey in body || body.key === legalKey) return c.json({success:false,error:"请在独立页面管理中关联协议"},400);
     const hasRegistration = "registrationEnabled" in body;
     if ((hasRegistration && typeof body.registrationEnabled !== "boolean")
         || "registration" in body || body.key === "registration" || body.key === "registrationEnabled") {
       return c.json({ success: false, error: "请使用布尔值 registrationEnabled 设置是否开放注册" }, 400);
     }
-    const hasTurnstile = ["turnstileEnable", "commentTurnstileEnabled", "turnstileSiteKey", "turnstileSecretKey"].some(key => key in body);
-    if (hasTurnstile && (["turnstileEnable", "commentTurnstileEnabled"].some(key => key in body && typeof body[key] !== "boolean")
+    const hasTurnstile = ["turnstileEnable", "commentTurnstileEnabled", "recoveryTurnstileEnabled", "turnstileSiteKey", "turnstileSecretKey"].some(key => key in body);
+    if (hasTurnstile && (["turnstileEnable", "commentTurnstileEnabled", "recoveryTurnstileEnabled"].some(key => key in body && typeof body[key] !== "boolean")
         || ["turnstileSiteKey", "turnstileSecretKey"].some(key => key in body && typeof body[key] !== "string"))) {
       return c.json({ success: false, error: "人机验证设置格式无效" }, 400);
     }
@@ -1457,18 +1535,19 @@ configRouter.put("/system", requireAdmin, async (c) => {
       const secret = body.turnstileSecretKey?.trim();
       const next = {
         enabled: body.turnstileEnable ?? base.enabled,
+        recoveryEnabled: body.recoveryTurnstileEnabled ?? stored.recoveryEnabled,
         commentsEnabled: body.commentTurnstileEnabled ?? commentTurnstileEnabled(base),
         siteKey: body.turnstileSiteKey?.trim() ?? base.siteKey,
         secretKey: secret && secret !== "••••••••" ? secret : base.secretKey,
       };
-      if ((next.enabled || next.commentsEnabled) && (!next.siteKey || !(c.env.CF_TURNSTILE_SECRET || next.secretKey))) {
+      if ((next.enabled || next.commentsEnabled || next.recoveryEnabled) && (!next.siteKey || !(c.env.CF_TURNSTILE_SECRET || next.secretKey))) {
         throw new TurnstileSettingsError("开启人机验证前，请先配置站点密钥和服务端密钥");
       }
       return next;
     };
     // A combined form must reject missing keys before writing unrelated settings.
     // The write below also revalidates after concurrent configuration changes.
-    if (hasTurnstile && Object.keys(body).some(key => !key.startsWith("turnstile") && key !== "commentTurnstileEnabled")) {
+    if (hasTurnstile && Object.keys(body).some(key => !key.startsWith("turnstile") && key !== "commentTurnstileEnabled" && key !== "recoveryTurnstileEnabled")) {
       const previous = await db.query.systemConfigs.findFirst({ where: eq(schema.systemConfigs.key, "turnstile") });
       mergeTurnstile(previous ? JSON.parse(previous.value) : {});
     }

@@ -8,10 +8,11 @@ export type DocumentFields = {
   category: string;
   tags: string;
   image: string;
+  coverFocus?: string;
 };
 export function documentFields(source: DocumentFields): DocumentFields {
   const { title, content, description, category, tags, image } = source;
-  return { title, content, description, category, tags, image };
+  return { title, content, description, category, tags, image, ...(source.coverFocus === undefined ? {} : { coverFocus: source.coverFocus }) };
 }
 
 export const tools = ["h2", "h3", "bold", "italic", "strike", "quote", "list", "numbered", "link", "inline", "code", "table", "divider", "video", "formula", "login"] as const;

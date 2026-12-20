@@ -2,7 +2,7 @@ import { memberContent } from "../../../shared/member-content";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { getPublishedInstant, getUpdatedInstant } from "@utils/content-date";
-import { getSortedPosts } from "@utils/content-utils";
+import { exportPosts } from "@utils/content-utils";
 import { isEncryptedPost } from "@utils/post-encryption";
 import { getPostUrl } from "@utils/url-utils";
 import MarkdownIt from "markdown-it";
@@ -53,10 +53,11 @@ export function stripInvalidXmlChars(str: string): string {
 	);
 }
 
-export async function getFeedPosts(site: URL): Promise<FeedPostItem[]> {
-	const blog = await getSortedPosts();
-
-	return blog.filter(post => !post.data.draft).map((post) => {
+export async function getFeedPosts(url: URL) {
+	const batch = await exportPosts(url);
+	if (!batch) return null;
+	const site = new URL("/",url);
+	const items: FeedPostItem[] = batch.posts.filter(post => !post.data.draft).map((post) => {
 		const isEncrypted = isEncryptedPost(post.data);
 		const permissionType = (post.data as any).permissionType || "public";
 		const isProtected = isEncrypted || permissionType !== "public";
@@ -100,6 +101,7 @@ export async function getFeedPosts(site: URL): Promise<FeedPostItem[]> {
 			isEncrypted: isProtected,
 		};
 	});
+	return {items,next:batch.next};
 }
 
 export interface BuildAtomXmlOptions {
@@ -109,6 +111,7 @@ export interface BuildAtomXmlOptions {
 	author: string;
 	siteUrl: string;
 	feedUrl: string;
+	next?: string|null;
 	items: FeedPostItem[];
 }
 
@@ -119,6 +122,7 @@ export function buildAtomXml({
 	author,
 	siteUrl,
 	feedUrl,
+	next,
 	items,
 }: BuildAtomXmlOptions): string {
 	const latestUpdated = items.reduce(
@@ -151,7 +155,7 @@ export function buildAtomXml({
   <title>${escapeXml(title)}</title>
   <subtitle>${escapeXml(subtitle)}</subtitle>
   <link href="${escapeXml(siteUrl)}" rel="alternate" type="text/html"/>
-  <link href="${escapeXml(feedUrl)}" rel="self" type="application/atom+xml"/>
+  <link href="${escapeXml(feedUrl)}" rel="self" type="application/atom+xml"/>${next?`\n  <link href="${escapeXml(next)}" rel="next" type="application/atom+xml"/>`:""}
   <id>${escapeXml(siteUrl)}</id>
   <updated>${latestUpdated.toISOString()}</updated>
 ${entries}

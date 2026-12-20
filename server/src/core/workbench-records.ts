@@ -1,0 +1,112 @@
+import { isReview, isWriting, workLifetime, workPage, type WorkComment, type WorkDetail, type WorkJob, type WorkKind, type WorkMember } from "../../../shared/workbench";
+import { publicExcerpt } from "../../../shared/content-excerpt";
+import { parseArticle, parseMoment } from "./workbench-model";
+import { WorkError } from "./workbench-data";
+
+// No email address, password, avatar URL or account settings are read by
+// the model. The version stamp stays on the server for the next write.
+export const memberStamp = `json_array(u.session_version,u.status,u.points,u.updated_at,
+  COALESCE((SELECT until_at FROM discussion_mutes WHERE user_id=u.id AND until_at>unixepoch()),0))`;
+export const memberWhere = "u.role='user'";
+export const reviewTable = (kind: WorkKind) => kind === "queue" ? "discussion_queue" : "discussion_comments";
+export const reviewStamp = "json_array(c.thread_key,c.user_id,c.created_at,c.parent_id)";
+export const reviewWhere = (kind: WorkKind) => `(c.user_id IS NULL OR EXISTS(SELECT 1 FROM users WHERE id=c.user_id AND role='user'))
+  AND length(trim(c.content))>0 ${kind === "queue" ? "" : "AND c.deleted=0 AND c.pinned=0 AND NOT EXISTS(SELECT 1 FROM discussion_handled WHERE comment_id=c.id)"}`;
+const memberQuery = `SELECT u.id,COALESCE(NULLIF(u.nickname,''),u.username) name,u.points,u.status,
+  COALESCE((SELECT until_at FROM discussion_mutes WHERE user_id=u.id AND until_at>unixepoch()),0) mutedUntil`;
+const source = `coalesce(p.title,a.title,substr(m.content,1,94),c.thread_key)`;
+const reviewColumns = `c.id,c.content,c.created_at createdAt,c.thread_key AS thread,
+  COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name,${source} AS source`;
+const reviewJoins = ` JOIN discussion_threads t ON t.key=c.thread_key
+  LEFT JOIN users u ON u.id=c.user_id LEFT JOIN posts p ON t.post_id=p.id
+  LEFT JOIN albums a ON t.album_id=a.id LEFT JOIN moments m ON t.moment_id=m.id`;
+type RawComment = WorkComment & { thread: string };
+function cleanComment(row: RawComment): WorkComment {
+  return { id:row.id, content:row.content, createdAt:row.createdAt, name:row.name,
+    source:row.thread.startsWith("moment:") ? publicExcerpt(row.source) : row.source };
+}
+
+export async function candidates(db: D1Database, kind: WorkKind, term: string, before: number) {
+  if (isWriting(kind) || term.length > 80) throw new WorkError("invalid");
+  if (kind === "member") {
+    const rows = await db.prepare(`${memberQuery} FROM users u WHERE ${memberWhere} AND u.id<?
+      AND (instr(lower(u.username||char(10)||coalesce(u.nickname,'')), lower(?))>0 OR cast(u.id as text)=?)
+      ORDER BY u.id DESC LIMIT ?`).bind(before,term,term,workPage+1).all<WorkMember>();
+    return { items:rows.results.slice(0,workPage), more:rows.results.length>workPage };
+  }
+  const rows = await db.prepare(`SELECT ${reviewColumns} FROM ${reviewTable(kind)} c ${reviewJoins}
+    WHERE c.id<? AND ${reviewWhere(kind)} AND
+    (instr(lower(c.content||char(10)||${source}),lower(?))>0 OR cast(c.id as text)=?)
+    ORDER BY c.id DESC LIMIT ?`).bind(before,term,term,workPage+1).all<RawComment>();
+  return { items:rows.results.slice(0,workPage).map(cleanComment), more:rows.results.length>workPage };
+}
+
+export type Subject = {stamp:string | null; member?:WorkMember; comment?:WorkComment};
+export async function subject(db: D1Database, kind: WorkKind, id: number | null): Promise<Subject | null> {
+  if (isWriting(kind)) return {stamp:null};
+  if (kind === "member") {
+    const row = await db.prepare(`${memberQuery},${memberStamp} stamp FROM users u WHERE u.id=? AND ${memberWhere}`)
+      .bind(id).first<WorkMember & {stamp:string}>();
+    if (!row) return null;
+    const {stamp,...member}=row;
+    return {stamp,member};
+  }
+  const row = await db.prepare(`SELECT ${reviewColumns}, ${reviewStamp} stamp FROM ${reviewTable(kind)} c ${reviewJoins}
+    WHERE c.id=? AND ${reviewWhere(kind)}`).bind(id).first<RawComment & {stamp:string}>();
+  return row ? { stamp:row.stamp, comment:cleanComment(row) } : null;
+}
+
+export interface JobRecord extends WorkJob {
+  stamp: string | null;
+  payload: string;
+  version: number;
+}
+const jobSelect = `SELECT j.id,j.kind,j.action,j.target_id targetId,j.automatic auto,j.state,j.reason,j.confidence,
+  j.amount,j.created_at createdAt,j.finished_at finishedAt,
+  COALESCE(NULLIF(a.nickname,''),a.username,'') author,COALESCE(NULLIF(b.nickname,''),b.username,'') operator,
+  CASE WHEN j.kind='moment' THEN substr(coalesce(m.content,CASE WHEN json_valid(j.payload) THEN json_extract(j.payload,'$.content') END,''),1,90)
+    WHEN j.kind='article' THEN COALESCE(p.title,CASE WHEN json_valid(j.payload) THEN json_extract(j.payload,'$.title') END,'')
+    WHEN j.kind='member' THEN coalesce(NULLIF(u.nickname,''),u.username,'') ELSE '' END title, p.slug,
+  EXISTS(SELECT 1 FROM workbench_trash t WHERE t.job_id=j.id AND expires_at>unixepoch()) AS recoverable,
+  j.state='ready' AND NOT EXISTS(SELECT 1 FROM workbench_rules r WHERE r.enabled=1 AND r.version=j.version) stale`;
+const jobJoins = ` FROM workbench_jobs j
+  LEFT JOIN users a ON j.author_id=a.id LEFT JOIN users b ON j.operator_id=b.id
+  LEFT JOIN moments m ON j.kind='moment' AND j.target_id=m.id
+  LEFT JOIN posts p ON j.kind='article' AND j.target_id=p.id
+  LEFT JOIN users u ON j.kind='member' AND j.target_id=u.id`;
+function jobView(row: WorkJob): WorkJob {
+  const expired = row.state==="ready" && row.createdAt<=Math.floor(Date.now()/1000)-workLifetime;
+  return { ...row, state:expired ? "expired" : row.state, title:expired ? "" : row.kind==="moment" ? publicExcerpt(row.title) : row.title, auto: !!row.auto, recoverable: !!row.recoverable, stale: !!row.stale };
+}
+export async function jobs(db: D1Database, view: string, before: number) {
+  const filter = view==="ready" ? " AND j.state='ready'" :
+    view==="trash" ? " AND j.id IN (SELECT job_id FROM workbench_trash WHERE expires_at>unixepoch())" :
+    view==="failed" ? " AND j.state IN ('failed','expired')" : "";
+  const rows=await db.prepare(jobSelect + jobJoins + " WHERE j.id<?"+filter+" ORDER BY j.id DESC LIMIT ?")
+    .bind(before,workPage+1).all<WorkJob>();
+  return { items:rows.results.slice(0,workPage).map(jobView), more:rows.results.length>workPage };
+}
+export async function record(db: D1Database,id: number) {
+  const row=await db.prepare(jobSelect + ",j.payload,j.stamp,j.version"+jobJoins+" WHERE j.id=?").bind(id).first<JobRecord>();
+  if (!row) throw new WorkError("missing",404);
+  return row;
+}
+export async function detail(db: D1Database,id: number): Promise<WorkDetail> {
+  const {stamp,payload,version:_,...row}=await record(db,id);
+  const result: WorkDetail={job:jobView(row)};
+  if (result.job.state==="expired") return result;
+  if (row.kind==="moment" && row.state==="ready") result.moment=parseMoment(JSON.parse(payload));
+  if (row.kind==="article" && row.state==="ready") result.article=parseArticle(JSON.parse(payload));
+  if (row.recoverable && isReview(row.kind)) {
+    const removed=await db.prepare(`SELECT c.job_id AS id,c.content,c.created_at createdAt,c.thread_key AS thread,
+      COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) name,${source} AS source
+      FROM workbench_trash c ${reviewJoins} WHERE c.job_id=? AND expires_at>unixepoch()`).bind(id).first<RawComment>();
+    if (removed) result.comment=cleanComment({...removed,id:row.targetId!});
+  } else if (row.state==="ready" || row.state==="skipped" || row.kind==="member") {
+    const target=await subject(db,row.kind,row.targetId);
+    if (row.state==="ready" && (!target || target.stamp!==stamp)) result.job.stale=true;
+    result.member=target?.member;
+    result.comment=target?.comment;
+  }
+  return result;
+}

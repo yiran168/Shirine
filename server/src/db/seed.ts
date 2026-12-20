@@ -1,6 +1,4 @@
-import { eq, sql } from "drizzle-orm";
 import type { getDb } from "./index";
-import { schema } from "./index";
 import {
   PRESET_POSTS,
   PRESET_MOMENTS,
@@ -51,300 +49,87 @@ export async function seedPresetData(
   overwrite = false,
   d1?: D1Database
 ) {
-  // 0. Ensure schema migrations and missing columns are created
-  await ensureD1Schema(d1, db);
+  const conn=d1 ?? db.$client;
+  await ensureD1Schema(conn);
+  const owner=await conn.prepare("SELECT id FROM users WHERE role='superadmin' ORDER BY id LIMIT 1").first<{id:number}>();
+  const uid=owner?.id ?? null;
+  const summary={posts:0,moments:0,albums:0,photos:0,friends:0,pages:0};
+  const writes:D1PreparedStatement[]=[];
+  const counted=new Map<number,keyof typeof summary>();
+  function add(statement:D1PreparedStatement,kind?:keyof typeof summary) {
+    if (kind) counted.set(writes.length,kind);
+    writes.push(statement);
+  }
 
-  const summary = {
-    posts: 0,
-    moments: 0,
-    albums: 0,
-    photos: 0,
-    friends: 0,
-    pages: 0,
-  };
-
-  // 1. Resolve SuperAdmin if already registered via /setup/admin
-  const existingAdmin = await db.query.users.findFirst({
-    where: eq(schema.users.role, "superadmin"),
-  });
-  const adminUid = existingAdmin ? existingAdmin.id : null;
-
-  // 2. Friends
+  // Column names and tables come exclusively from the fixed definitions
+  // below. All values, including preset rich text, use bound parameters.
+  function preset(table:"friends"|"moments"|"albums"|"posts"|"pages", key:string, row:Record<string,string|number|null>) {
+    const fields=Object.keys(row);
+    const changes=overwrite ? fields.filter(field=>field!==key && field!=="created_at")
+      .map(field=>`"${field}"=excluded."${field}"`) : [];
+    changes.push("uid=coalesce(uid,excluded.uid)","updated_at=unixepoch()");
+    const sql=`INSERT INTO ${table} (${fields.map(k=>'"'+k+'"').join(",")},uid)
+      VALUES (${fields.map(()=>"?").join(",")},?)
+      ON CONFLICT("${key}") DO UPDATE SET ${changes.join(",")}
+      ${overwrite ? "" : "WHERE uid IS NULL AND excluded.uid IS NOT NULL"}`;
+    add(conn.prepare(sql).bind(...Object.values(row),uid),table);
+  }
   for (const f of PRESET_FRIENDS) {
-    const existing = await db.query.friends.findFirst({
-      where: eq(schema.friends.url, f.url),
-    });
-    if (!existing) {
-      await db.insert(schema.friends).values({
-        name: f.name,
-        desc: f.desc,
-        avatar: f.avatar,
-        url: f.url,
-        accepted: f.accepted,
-        sortOrder: f.sortOrder,
-        uid: adminUid,
-      });
-      summary.friends++;
-    } else if (overwrite || (existing.uid === null && adminUid !== null)) {
-      await db
-        .update(schema.friends)
-        .set({
-          ...(overwrite ? {
-            name: f.name,
-            desc: f.desc,
-            avatar: f.avatar,
-            accepted: f.accepted,
-            sortOrder: f.sortOrder,
-          } : {}),
-          uid: existing.uid ?? adminUid,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.friends.id, existing.id));
-      summary.friends++;
-    }
+    preset("friends","url",{url:f.url,name:f.name,desc:f.desc,avatar:f.avatar,accepted:f.accepted,sort_order:f.sortOrder});
   }
-
-  // 3. Moments
   for (const m of PRESET_MOMENTS) {
-    const existing = await db.query.moments.findFirst({
-      where: eq(schema.moments.content, m.content),
+    preset("moments","content",{
+      content:m.content,location:m.location,mood:m.mood,images:JSON.stringify(m.images),tags:JSON.stringify(m.tags),
+      pinned:m.pinned,created_at:Math.floor(m.createdAt/1000),
     });
-    if (!existing) {
-      await db.insert(schema.moments).values({
-        content: m.content,
-        location: m.location,
-        mood: m.mood,
-        images: JSON.stringify(m.images),
-        tags: JSON.stringify(m.tags),
-        pinned: m.pinned,
-        uid: adminUid,
-        createdAt: new Date(m.createdAt),
-      });
-      summary.moments++;
-    } else if (overwrite || (existing.uid === null && adminUid !== null)) {
-      await db
-        .update(schema.moments)
-        .set({
-          ...(overwrite ? {
-            location: m.location,
-            mood: m.mood,
-            images: JSON.stringify(m.images),
-            tags: JSON.stringify(m.tags),
-            pinned: m.pinned,
-          } : {}),
-          uid: existing.uid ?? adminUid,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.moments.id, existing.id));
-      summary.moments++;
-    }
   }
-
-  // 4. Albums & Photos
   for (const a of PRESET_ALBUMS) {
-    let albumId: number | null = null;
-    const existing = await db.query.albums.findFirst({
-      where: eq(schema.albums.slug, a.slug),
-    });
-
-    if (!existing) {
-      const inserted = await db
-        .insert(schema.albums)
-        .values({
-          slug: a.slug,
-          title: a.title,
-          description: a.description,
-          cover: a.cover,
-          layout: a.layout,
-          columns: a.columns,
-          tags: JSON.stringify(a.tags),
-          hidden: a.hidden,
-          permissionType: a.permissionType,
-          requiredPoints: a.requiredPoints,
-          draft: a.draft,
-          uid: adminUid,
-        })
-        .returning();
-      albumId = inserted[0]?.id;
-      summary.albums++;
+    const values={slug:a.slug,title:a.title,description:a.description,cover:a.cover,layout:a.layout,columns:a.columns,
+      tags:JSON.stringify(a.tags),hidden:a.hidden,permission_type:a.permissionType,required_points:a.requiredPoints,draft:a.draft};
+    if (overwrite) {
+      preset("albums","slug",values);
+      add(conn.prepare("DELETE FROM album_photos WHERE album_id=(SELECT id FROM albums WHERE slug=?)").bind(a.slug));
     } else {
-      albumId = existing.id;
-      if (overwrite || (existing.uid === null && adminUid !== null)) {
-        await db
-          .update(schema.albums)
-          .set({
-            ...(overwrite ? {
-              title: a.title,
-              description: a.description,
-              cover: a.cover,
-              layout: a.layout,
-              columns: a.columns,
-              tags: JSON.stringify(a.tags),
-              hidden: a.hidden,
-              permissionType: a.permissionType,
-              requiredPoints: a.requiredPoints,
-              draft: a.draft,
-            } : {}),
-            uid: existing.uid ?? adminUid,
-            updatedAt: new Date(),
-          })
-          .where(eq(schema.albums.id, existing.id));
-        summary.albums++;
-      }
+      // Only add photos to an album created in this batch. Claiming an
+      // unowned album must not repopulate photos that its editor removed.
+      add(conn.prepare(`INSERT INTO albums(slug,title,description,cover,layout,columns,tags,hidden,permission_type,required_points,draft,uid)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(slug) DO NOTHING`).bind(...Object.values(values),uid),"albums");
     }
-
-    if (albumId && (overwrite || !existing)) {
-      if (overwrite) {
-        await db.delete(schema.albumPhotos).where(eq(schema.albumPhotos.albumId, albumId));
-      }
-      for (const p of a.photos) {
-        await db
-          .insert(schema.albumPhotos)
-          .values({
-            albumId,
-            url: p.url,
-            alt: p.alt,
-            title: p.title,
-            description: p.description,
-            tags: JSON.stringify(p.tags),
-            sortOrder: p.sortOrder,
-          })
-          .onConflictDoUpdate({
-            target: [schema.albumPhotos.albumId, schema.albumPhotos.url],
-            set: {
-              alt: p.alt,
-              title: p.title,
-              description: p.description,
-              tags: JSON.stringify(p.tags),
-              sortOrder: p.sortOrder,
-            },
-          });
-        summary.photos++;
-      }
-    }
+    // A single SELECT processes even large photo sets with three parameters.
+    add(conn.prepare(`INSERT INTO album_photos(album_id,url,alt,title,description,tags,sort_order)
+      SELECT a.id,json_extract(p.value,'$.url'),json_extract(p.value,'$.alt'),json_extract(p.value,'$.title'),
+        json_extract(p.value,'$.description'),json_extract(p.value,'$.tags'),json_extract(p.value,'$.sortOrder')
+      FROM albums a, json_each(?) p WHERE a.slug=? AND (?=1 OR changes()>0)
+      ON CONFLICT(album_id,url) DO UPDATE SET alt=excluded.alt,title=excluded.title,description=excluded.description,
+        tags=excluded.tags,sort_order=excluded.sort_order`).bind(JSON.stringify(a.photos),a.slug,Number(overwrite)),"photos");
+    if (!overwrite && uid!=null) add(conn.prepare(`UPDATE albums SET uid=?,updated_at=unixepoch()
+      WHERE slug=? AND uid IS NULL`).bind(uid,a.slug),"albums");
   }
-
-  // 5. Posts
   for (const p of PRESET_POSTS) {
-    const existing = await db.query.posts.findFirst({
-      where: eq(schema.posts.slug, p.slug),
+    preset("posts","slug",{
+      slug:p.slug,alias:p.alias??null,permalink:p.permalink??null,title:p.title,description:p.description,content:p.content,
+      image:p.image,category:p.category,tags:JSON.stringify(p.tags),lang:p.lang||"zh_CN",pinned:p.pinned,draft:p.draft,
+      comment_enabled:p.commentEnabled,permission_type:p.permissionType,required_points:p.requiredPoints,
+      encrypted:p.encrypted||0,password:p.password||"",password_hint:p.passwordHint||"",hide_home_content:p.hideHomeContent??1,
+      created_at:Math.floor(p.createdAt/1000),
     });
-
-    if (!existing) {
-      await db.insert(schema.posts).values({
-        slug: p.slug,
-        alias: p.alias,
-        permalink: p.permalink,
-        title: p.title,
-        description: p.description,
-        content: p.content,
-        image: p.image,
-        category: p.category,
-        tags: JSON.stringify(p.tags),
-        lang: p.lang || "zh_CN",
-        pinned: p.pinned,
-        draft: p.draft,
-        commentEnabled: p.commentEnabled,
-        permissionType: p.permissionType,
-        requiredPoints: p.requiredPoints,
-        encrypted: p.encrypted || 0,
-        password: p.password || "",
-        passwordHint: p.passwordHint || "",
-        hideHomeContent: p.hideHomeContent ?? 1,
-        uid: adminUid,
-        createdAt: new Date(p.createdAt),
-      });
-      summary.posts++;
-    } else if (overwrite || (existing.uid === null && adminUid !== null)) {
-      await db
-        .update(schema.posts)
-        .set({
-          ...(overwrite ? {
-            alias: p.alias,
-            permalink: p.permalink,
-            title: p.title,
-            description: p.description,
-            content: p.content,
-            image: p.image,
-            category: p.category,
-            tags: JSON.stringify(p.tags),
-            lang: p.lang || "zh_CN",
-            pinned: p.pinned,
-            draft: p.draft,
-            commentEnabled: p.commentEnabled,
-            permissionType: p.permissionType,
-            requiredPoints: p.requiredPoints,
-            encrypted: p.encrypted || 0,
-            password: p.password || "",
-            passwordHint: p.passwordHint || "",
-            hideHomeContent: p.hideHomeContent ?? 1,
-          } : {}),
-          uid: existing.uid ?? adminUid,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.posts.id, existing.id));
-      summary.posts++;
-    }
-    if (d1 && (!existing || overwrite) && !p.draft && !p.encrypted && !p.password && p.permissionType === "public") {
-      await indexPublicText(d1, p.slug, p.content).run();
-    }
+    if (!p.draft && !p.encrypted && !p.password && p.permissionType==="public") add(indexPublicText(conn,p.slug,p.content));
   }
-
-  // 6. Custom Pages
-  try {
-    await db.delete(schema.pages).where(sql`${schema.pages.slug} IN ('projects', 'devices', 'skills')`);
-  } catch {}
   for (const page of PRESET_PAGES) {
-    const existing = await db.query.pages.findFirst({
-      where: eq(schema.pages.slug, page.slug),
-    });
-    if (!existing) {
-      await db.insert(schema.pages).values({
-        slug: page.slug,
-        title: page.title,
-        content: page.content,
-        draft: 0,
-        uid: adminUid,
-      });
-      summary.pages++;
-    } else if (overwrite || (existing.uid === null && adminUid !== null)) {
-      await db
-        .update(schema.pages)
-        .set({
-          ...(overwrite ? {
-            title: page.title,
-            content: page.content,
-            draft: 0,
-          } : {}),
-          uid: existing.uid ?? adminUid,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.pages.id, existing.id));
-      summary.pages++;
-    }
+    preset("pages","slug",{slug:page.slug,title:page.title,content:page.content,draft:0});
   }
-
-  // 7. Default Site Configs
-  for (const [key, value] of Object.entries(defaultSiteConfig)) {
-    const existing = await db.query.siteConfigs.findFirst({
-      where: eq(schema.siteConfigs.key, key),
-    });
-    if (!existing) {
-      await db.insert(schema.siteConfigs).values({
-        key,
-        value: JSON.stringify(value),
-      });
-    } else if (overwrite) {
-      await db
-        .update(schema.siteConfigs)
-        .set({
-          value: JSON.stringify(value),
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.siteConfigs.key, key));
-    }
+  for (const [key,value] of Object.entries(defaultSiteConfig)) {
+    add(conn.prepare(`INSERT INTO site_configs(key,value) VALUES (?,?)
+      ON CONFLICT(key) DO ${overwrite?"UPDATE SET value=excluded.value,updated_at=unixepoch()":"NOTHING"}`)
+      .bind(key,JSON.stringify(value)));
   }
-
+  // D1 commits the entire seed or rolls it back. One network call avoids
+  // two round trips per preset and does not charge one subrequest per row.
+  const results=await conn.batch(writes);
+  for (const [index,kind] of counted) {
+    const changes=results[index].meta.changes;
+    // A post update can also invalidate its search row via a trigger.
+    summary[kind]+=kind==="photos" ? changes : Number(changes>0);
+  }
   return summary;
 }
-

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "./markdown/audio-clip.css";
+@import "./glass.css";
+@import "./interaction.css";
 
 /* Tailwind v4 discovers utility classes by scanning the project, and it always
    skips `node_modules`. That is exactly where the theme lives once it is
@@ -96,9 +98,6 @@ dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
 }
 
 @layer components {
-    h1, h2, h3, h4, h5, h6, p, a, span, li, ul, ol, blockquote, code, pre, table, th, td, strong {
-        @apply transition;
-    }
     .link {
         @apply relative before:ease-out before:transition active:bg-none hover:before:bg-[var(--btn-plain-bg-hover)] active:before:bg-[var(--btn-plain-bg-active)] z-0
         before:absolute before:rounded-[inherit] before:inset-0 before:scale-[0.85] hover:before:scale-100 before:-z-10
@@ -170,10 +169,10 @@ dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
         transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard);
         pointer-events: none;
     }
-    .m3-state-layer:hover::before {
-        opacity: 1;
+    @media (hover: hover) {
+        .m3-state-layer:not(:disabled):hover::before { opacity: 1; }
     }
-    .m3-state-layer:focus-within::before {
+    .m3-state-layer:has(:focus-visible)::before {
         opacity: 1;
         background: color-mix(in oklab, var(--m3e-state-color, var(--on-surface)) var(--m3e-state-focus-alpha, 10%), transparent);
     }
@@ -262,32 +261,6 @@ html.motion-reduced *::after {
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
-}
-
-/* Liquid glass is independent of banner / wallpaper mode. */
-body[data-liquid-glass="subtle"] { --glass-opacity: 76%; --glass-blur: 12px; --glass-saturation: 125%; --glass-tint: 3%; --glass-edge: 30%; }
-body[data-liquid-glass="vibrant"] { --glass-opacity: 56%; --glass-blur: 22px; --glass-saturation: 165%; --glass-tint: 17%; --glass-edge: 52%; }
-body[data-liquid-glass="crystal"] { --glass-opacity: 35%; --glass-blur: 8px; --glass-saturation: 135%; --glass-tint: 6%; --glass-edge: 72%; }
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) :is(.m3-card, .m3-blog-postcard, .card-base, #navbar, .nav-menu-panel, #display-setting, #search-panel):not(.prose *, .custom-md *) {
-    background-color: color-mix(in srgb, var(--surface) var(--glass-opacity), transparent) !important;
-    background-image: linear-gradient(135deg, color-mix(in srgb, var(--primary) var(--glass-tint), transparent), transparent 48%, color-mix(in srgb, var(--tertiary) var(--glass-tint), transparent)) !important;
-    backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) !important;
-    box-shadow: 0 6px 24px rgb(0 0 0 / .08), inset 0 1px 1px color-mix(in srgb, white var(--glass-edge), transparent), inset 0 -1px 1px color-mix(in srgb, var(--primary) 10%, transparent) !important;
-    border: 1px solid color-mix(in srgb, var(--outline-variant) var(--glass-edge), transparent) !important;
-}
-
-/* The banner uses white controls, including in the light theme. */
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #navbar.top-app-bar--transparent {
-    background-color: color-mix(in srgb, var(--mc-scrim, #000) 55%, transparent) !important;
-    background-image: none !important;
-}
-
-/* Keep the prefixed fallback separate. Putting both declarations in the
-   same rule lets the production minifier discard one of them. */
-@supports (-webkit-backdrop-filter: blur(1px)) and (not (backdrop-filter: blur(1px))) {
-    body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) :is(.m3-card, .m3-blog-postcard, .card-base, #navbar, .nav-menu-panel, #display-setting, #search-panel):not(.prose *, .custom-md *) {
-        -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) !important;
-    }
 }
 
 /* Keep the article itself clear. */

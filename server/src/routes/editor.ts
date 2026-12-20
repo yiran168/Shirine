@@ -1,4 +1,6 @@
+import { momentVideo } from "../../../shared/moment-video";
 import { storedTags } from "../../../shared/content-tags";
+import { validFocus } from "../../../shared/cover-focus";
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
@@ -33,7 +35,7 @@ editorRouter.get("/history/:id/:version", async c => {
   const id = positiveId(c.req.param("id"));
   const version = positiveId(c.req.param("version"));
   if (!id || !version) return c.json(invalid, 400);
-  const row = await c.env.DB.prepare(`SELECT title,content,description,category,tags,image,created_at AS createdAt
+  const row = await c.env.DB.prepare(`SELECT title,content,description,category,tags,image,cover_focus AS coverFocus,created_at AS createdAt
     FROM post_revisions WHERE post_id = ? AND id = ?`).bind(id, version).first<{ tags: string }>();
   if (!row) return c.json(invalid, 404);
   const tags = storedTags(row.tags).join(", ");
@@ -59,8 +61,16 @@ editorRouter.put("/draft/:slot", authAttemptBudget(80, 60, "editor-drafts"), asy
   const moment = slot.startsWith("moment-");
   const doc: Record<string, string | string[]> = {};
   // No passwords, access configuration, signed tokens or arbitrary form fields.
-  for (const key of moment ? ["content", "location", "mood", "tags"] : ["title", "content", "description", "category", "tags", "image"]) {
+  for (const key of moment ? ["content", "location", "mood", "tags", "category"] : ["title", "content", "description", "category", "tags", "image"]) {
     if (typeof source[key] === "string") doc[key] = source[key];
+  }
+  if (!moment && validFocus(source.coverFocus)) doc.coverFocus = source.coverFocus;
+  if (moment && (source.videoUrl || source.videoCover || source.videoTitle)) {
+    const video = momentVideo({ url:source.videoUrl, cover:source.videoCover, title:source.videoTitle });
+    if (!video) return c.json(invalid, 400);
+    doc.videoUrl = video.url;
+    doc.videoTitle = video.title;
+    doc.videoCover = video.cover;
   }
   if (moment && "photos" in source) {
     if (!Array.isArray(source.photos) || source.photos.some((s: unknown) => typeof s !== "string" || !s.trim())) return c.json(invalid, 400);

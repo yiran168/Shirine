@@ -8,9 +8,11 @@ import { writingPage, writingPath } from "@utils/writing-page";
 
 const { lang } = Astro.props as { lang: AdminLang };
 const admin = getAdminText(lang);
-// The shared shell is rewritten to /admin/. Retry the original editor
+// The shared shell is rewritten to /admin/. Retry the original workspace
 // without copying unrelated query parameters into the public response.
-const retry = writingPath(writingPage(Astro.originPathname), "?lang=" + lang);
+const retry = /^\/admin\/ai\/?$/.test(Astro.originPathname)
+  ? "/admin/ai/?lang=" + encodeURIComponent(lang)
+  : writingPath(writingPage(Astro.originPathname), "?lang=" + lang);
 ---
 
 <!-- This slot stays usable while the client-only dashboard downloads. The

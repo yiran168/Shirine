@@ -25,6 +25,10 @@ export interface TrackDescriptor {
 	readonly title: string;
 	readonly artist?: string;
 	readonly source: string;
+	readonly remoteId?: string;
+	readonly lyricsId?: string;
+	readonly inlineLyrics?: string;
+	readonly hasLyrics?: boolean;
 	readonly cover?: string;
 	/** 构建期生成的封面候选；远程 Meting 曲目保持为空。 */
 	readonly coverSrcset?: string;
@@ -69,6 +73,7 @@ export interface MusicSnapshot {
 	readonly status: MusicStatus;
 	/** A user can cancel playback even while its playlist or URL is resolving. */
 	readonly pendingPlay: boolean;
+	readonly resumePending?: boolean;
 	readonly currentTime: number;
 	readonly duration: number;
 	readonly volume: number;

@@ -4,6 +4,7 @@
   import { getCurrentLang } from "@i18n/translation";
   import { getUserMenuText, pointUnit } from "@i18n/userMenu";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
+  import AccountSecurity from "./AccountSecurity.svelte";
   import CommentActivity from "./CommentActivity.svelte";
   import { authStore } from "../../stores/auth";
 
@@ -206,7 +207,10 @@
 
       {/if}
 
-      {#key authStore.user.id}<CommentActivity />{/key}
+      {#key authStore.user.id}
+        <AccountSecurity userId={authStore.user.id} />
+        <CommentActivity />
+      {/key}
 
       <!-- Quick Navigations -->
       <div class="space-y-2 flex-1">

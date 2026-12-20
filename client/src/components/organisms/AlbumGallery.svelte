@@ -92,6 +92,9 @@ function ratio(photo: AlbumPhoto): string {
 					decoding="async"
 					referrerpolicy="no-referrer"
 					onload={(event) => rememberNaturalRatio(photo, event)}
+					onerror={event => {
+						if (photo.thumbnail && event.currentTarget.getAttribute("src") === url(photo.thumbnail)) event.currentTarget.setAttribute("src", url(photo.src));
+					}}
 				/>
 			</button>
 		{/each}

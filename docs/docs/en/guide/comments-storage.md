@@ -14,6 +14,8 @@ You can paste a full image URL from this site. Shirine saves a relative media pa
 
 ## Review and reply
 
+Readers can open unread replies from their avatar and [subscribe to email](./webhook). Managers can use the [AI workbench](./workbench) for pending and published text comments. Workbench removals have a seven-day recovery period.
+
 Use the comments shortcut beside a post, moment or album in the dashboard to open its conversation. The inbox also lets you narrow the list to a single source and clear that filter.
 
 The inbox defaults to immediate publication. You can review only guests or all non-administrator comments and replies. Reading access and each item's comment policy still apply. A pending submission is only available in the admin queue. Changing the mode leaves existing submissions in the queue.
@@ -42,6 +44,10 @@ Guests never receive the fragment from post APIs or feeds. An unclosed block sta
 Under System settings → Media storage, configure an R2 binding or named S3-compatible channels. Set the endpoint, bucket, region, credentials and addressing style, save, test connectivity and choose the default upload bucket. You can choose a destination for images in posts and standalone pages, moments, albums, covers, banners, profile images and music. A temporary selection is shared across the current admin session without changing the global default. Each batch keeps its original destination. In the media library the same picker controls browsing and uploading. Disabled channels remain available for browsing. Uploads stop if the chosen bucket is unavailable.
 
 Batch uploads show the current file and progress. To retry only the failed items, return to the original bucket and use the retry button. Pending files stay in memory until you refresh or sign out. If the connection dropped, refresh the list first to check whether the bucket already received the file.
+
+Saving a media display name makes it searchable in the post, moment, page and music pickers. The original filename, storage key and published links stay unchanged. Review legacy browser-only names on the original device before syncing them.
+
+Private thumbnails inherit access from their original image. Check the selected bucket and review usage after filtering for unreferenced files. Working copies, revisions and comments in the workbench recovery area may still use them.
 
 Copying a file link in the library gives you a stable path for the editor. Previews and published pages use temporary links. A copied path does not give visitors direct access to your storage.
 

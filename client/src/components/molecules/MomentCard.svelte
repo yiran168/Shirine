@@ -7,6 +7,8 @@
  */
 import Avatar from "@components/atoms/display/Avatar.svelte";
 import Icon from "@components/atoms/display/Icon.svelte";
+import WriterLink from "@components/molecules/WriterLink.svelte";
+import MomentVideo from "@components/molecules/MomentVideo.svelte";
 import MomentGallery from "@components/molecules/MomentGallery.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
@@ -39,12 +41,14 @@ let {
 	delay = 0,
 	class: className = "",
 	interactions,
+	filterLink,
 }: {
 	moment: MomentItem;
 	author: MomentAuthor;
 	delay?: number;
 	class?: string;
 	interactions?: Snippet<[Snippet]>;
+	filterLink: (kind: "category" | "tag", value: string) => string;
 } = $props();
 
 const publishedAt = $derived(new Date(moment.published));
@@ -105,14 +109,23 @@ async function shareMoment() {
 			{/if}
 		</div>
 
-		<time class="moment-card__time" datetime={moment.published}>{timeText}</time>
+		<div class="moment-card__time">
+			<time datetime={moment.published}>{timeText}</time>
+			{#if moment.dbId}<WriterLink kind="moment" id={moment.dbId} />{/if}
+		</div>
 	</header>
 
 	{#if moment.html.trim()}
 		<div class="moment-card__content custom-md" use:enhanceContent={moment.html}>
-			<!-- 数据库动态在服务端完成 Markdown 渲染与 HTML 清理。 -->
+			<!-- 首屏和后续页面使用同一套 Markdown 渲染与 HTML 清理。 -->
 			{@html moment.html}
 		</div>
+	{/if}
+
+	{#if moment.video}
+		{#key moment.video.url}
+			<MomentVideo video={moment.video} />
+		{/key}
 	{/if}
 
 	{#if moment.images.length > 0}
@@ -126,8 +139,14 @@ async function shareMoment() {
 			<Icon icon="material-symbols:share-outline-rounded" width="18" />
 		</button>
 	{/snippet}
-	{#if moment.location || moment.tags.length || !interactions}
+	{#if moment.category || moment.location || moment.tags.length || !interactions}
 		<footer class="moment-card__footer">
+			{#if moment.category}
+				<a class="moment-card__location moment-card__filter m3-state-layer" href={filterLink("category", moment.category)}>
+					<Icon icon="material-symbols:folder-outline-rounded" aria-hidden="true" />
+					{moment.category}
+				</a>
+			{/if}
 			{#if moment.location}
 				<span class="moment-card__location">
 					<Icon icon="material-symbols:location-on-outline-rounded" aria-hidden="true" />
@@ -137,7 +156,7 @@ async function shareMoment() {
 			{#if moment.tags.length > 0}
 				<div class="moment-card__tags">
 					{#each moment.tags as tag (tag)}
-						<span class="moment-card__tag">#{tag}</span>
+						<a class="moment-card__tag moment-card__filter m3-state-layer" href={filterLink("tag", tag)}>#{tag}</a>
 					{/each}
 				</div>
 			{/if}
@@ -166,6 +185,7 @@ async function shareMoment() {
 
 	&__header
 		display: flex
+		flex-wrap: wrap
 		align-items: center
 		gap: 0.75rem
 
@@ -212,8 +232,15 @@ async function shareMoment() {
 			color: var(--on-primary-container)
 
 	&__time
+		display: flex
+		align-items: center
 		margin-left: auto
+		min-width: 0
 		flex-shrink: 0
+		@media (max-width: 480px)
+			time
+				max-width: 6rem
+				text-align: right
 		color: var(--on-surface-variant)
 		font: var(--m3e-type-body-small)
 
@@ -263,6 +290,16 @@ async function shareMoment() {
 		display: flex
 		flex-wrap: wrap
 		gap: 0.375rem
+
+	&__filter
+		display: inline-flex
+		align-items: center
+		border-radius: var(--shape-corner-s)
+		min-height: 2rem
+		max-width: 100%
+		padding-inline: .32rem
+		&:hover, &:focus-visible
+			color: var(--primary)
 
 	&__tag
 		color: var(--on-surface-variant)

@@ -12,10 +12,11 @@ import { onMount, tick } from "svelte";
 import { getDynamicNavBarConfig } from "@/config/navBarConfig";
 import { getCurrentLang } from "../../i18n/translation";
 
-let { title, subtitle, githubUrl, pages }: {
+let { title, subtitle, githubUrl, pages, navigation }: {
 	title: string;
 	subtitle: string;
 	githubUrl?: string;
+	navigation?: import("../../../../shared/navigation").NavigationEntry[];
 	pages: NavigationPage[];
 } = $props();
 
@@ -28,7 +29,7 @@ let currentLang = $state(getCurrentLang());
 
 const primaryItems = $derived.by(() => {
 	const activeConfig = getDynamicNavBarConfig(currentLang, githubUrl);
-	const links = navigationWithPages(activeConfig.links, pages);
+	const links = navigationWithPages(activeConfig.links, pages, navigation);
 	return links.map((link) => {
 		const key = (link.pageKey || link.name).toLowerCase();
 		const children = link.children?.map((child) => ({
@@ -41,6 +42,7 @@ const primaryItems = $derived.by(() => {
 					: url(child.url)
 				: undefined,
 			external: !!child.external,
+			newWindow: child.newWindow,
 			pageKey: child.pageKey ?? "",
 		}));
 
@@ -50,6 +52,7 @@ const primaryItems = $derived.by(() => {
 			icon: link.icon,
 			href: link.url ? (link.external ? link.url : url(link.url)) : undefined,
 			external: !!link.external,
+			newWindow: link.newWindow,
 			pageKey: link.pageKey ?? "",
 			children,
 		};
@@ -167,7 +170,7 @@ onMount(() => {
 						{#if openGroups[item.value]}
 							<div class="site-drawer__group-body">
 								{#each item.children as child (child.value)}
-									<a href={child.href} class="site-drawer__item site-drawer__item--child" class:site-drawer__item--active={activePrimary === child.value} aria-current={activePrimary === child.value ? "page" : undefined} target={child.external ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
+									<a href={child.href} class="site-drawer__item site-drawer__item--child" class:site-drawer__item--active={activePrimary === child.value} aria-current={activePrimary === child.value ? "page" : undefined} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
 										{#if child.icon}<span class="site-drawer__item-icon" aria-hidden="true"><Icon icon={child.icon} /></span>{/if}
 										<span class="site-drawer__item-label">{child.label}</span>
 									</a>
@@ -176,7 +179,7 @@ onMount(() => {
 						{/if}
 					</div>
 				{:else if item.href}
-					<a href={item.href} class="site-drawer__item" class:site-drawer__item--active={activePrimary === item.value} aria-current={activePrimary === item.value ? "page" : undefined} target={item.external ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
+					<a href={item.href} class="site-drawer__item" class:site-drawer__item--active={activePrimary === item.value} aria-current={activePrimary === item.value ? "page" : undefined} target={item.external && item.newWindow !== false ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
 						{#if item.icon}<span class="site-drawer__item-icon" aria-hidden="true"><Icon icon={item.icon} /></span>{/if}
 						<span class="site-drawer__item-label">{item.label}</span>
 					</a>

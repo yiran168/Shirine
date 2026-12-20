@@ -1,3 +1,4 @@
+import { navCustom, navGroup, safeNavigation, type NavigationEntry } from "../../../shared/navigation";
 import type { NavBarLink } from "@/types/navBarConfig";
 import manifest from "../generated/icon-manifest.json";
 
@@ -27,7 +28,7 @@ export function resolveNavBarLinks(links: NavBarLink[]): ResolvedNavBarLink[] {
 }
 
 /** Keep the desktop menu and mobile drawer in the same order without mutating presets. */
-export function navigationWithPages(links: NavBarLink[], pages: NavigationPage[]) {
+export function navigationWithPages(links: NavBarLink[], pages: NavigationPage[], saved?: NavigationEntry[]) {
 	const resolved = resolveNavBarLinks(links);
 	const children = resolved.find((link) => link.pageKey === "more")?.children;
 	if (!children) return resolved;
@@ -48,7 +49,48 @@ export function navigationWithPages(links: NavBarLink[], pages: NavigationPage[]
 	}
 	const index = children.findIndex((child) => child.pageKey === "about" || child.pageKey === "github");
 	children.splice(index < 0 ? children.length : index, 0, ...extra);
-	return resolved;
+	const order = safeNavigation(saved);
+	return order.length ? arrangeNavigation(resolved, order) : resolved;
+}
+
+export function navigationEntries(links: ResolvedNavBarLink[]): NavigationEntry[] {
+	return links.flatMap(link => [
+		{ key: link.pageKey! },
+		...(link.children || []).map(child => ({ key: child.pageKey!, group: link.pageKey! })),
+	]);
+}
+
+export function arrangeNavigation(links: ResolvedNavBarLink[], order: NavigationEntry[]) {
+	const catalog = new Map(links.flatMap(link => [link, ...(link.children || [])]).map(link => [link.pageKey, link]));
+	const roots: ResolvedNavBarLink[] = [];
+	const groups = new Map<string, ResolvedNavBarLink>();
+	for (const entry of order) {
+		if (!navGroup(entry.key)) continue;
+		const group: ResolvedNavBarLink = {
+			pageKey: entry.key, icon: "material-symbols:apps-rounded",
+			name: entry.key === "more" ? catalog.get("more")!.name : entry.name!, children: [],
+		};
+		groups.set(entry.key, group);
+	}
+	const used = new Set<string>();
+	for (const entry of order) {
+		const { key } = entry;
+		if (used.has(key)) continue;
+		used.add(key);
+		const item: ResolvedNavBarLink | undefined = groups.get(key) || (navCustom(key)
+			? { name: entry.name!, pageKey: key, url: entry.url, external: true, newWindow: entry.blank,
+				icon: "material-symbols:arrow-outward-rounded" }
+			: catalog.get(key));
+		if (!item) continue;
+		const destination = entry.group ? groups.get(entry.group)?.children : roots;
+		destination?.push(item);
+	}
+	// Future pages appear automatically. Withdrawn pages leave no empty groups.
+	for (const [key, link] of catalog) {
+		if (!key || used.has(key) || link.children) continue;
+		(groups.get("more")?.children || roots).push(link);
+	}
+	return roots.filter(link => !link.children || link.children.length);
 }
 
 /**

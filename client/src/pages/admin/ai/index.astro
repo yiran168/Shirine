@@ -1,0 +1,10 @@
+---
+export const prerender = false;
+
+import { writingPath } from "@utils/writing-page";
+
+// Reuse the normal sign-in shell and its offline fallback. The authenticated
+// manager loads a dedicated module without loading the entire dashboard.
+const target = writingPath(null, Astro.url.search);
+return Astro.rewrite(target);
+---

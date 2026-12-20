@@ -22,6 +22,8 @@ export const zh_TW: Translation = {
 	[Key.friendsCounts]: "個友鏈",
 
 	[Key.moments]: "動態",
+	[Key.momentsLoading]: "正在載入動態…",
+	[Key.momentsLoadFailed]: "動態載入失敗，請重試",
 	[Key.momentsNoResults]: "沒有符合條件的動態",
 	[Key.momentsBanner]: "隨手記錄的碎碎念 —— 生活、折騰與一切小確幸。",
 	[Key.momentsCount]: "則動態",

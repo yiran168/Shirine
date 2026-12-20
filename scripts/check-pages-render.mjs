@@ -33,6 +33,7 @@ const profileLinks = [
 const initialReads = new Set(["/api/config/site", "/api/config/system", "/api/pages", "/api/posts", "/api/moments"]);
 let releaseReads;
 let firstVisit;
+let exportMode = false;
 async function api(request) {
   const { pathname: path, origin } = new URL(request.url);
   if (path.startsWith("/api/posts/slug/") || path === "/api/albums/qa") contentOrigins.add(origin);
@@ -49,6 +50,15 @@ async function api(request) {
       liquidGlassMode: snapshot === "a" ? "crystal" : "none",
       cursorEffect: { enabled: snapshot === "a", style: snapshot === "a" ? "stars" : "ripple", intensity: 37 },
     } });
+  }
+  if (exportMode && path === "/api/posts") {
+    assert.equal(request.headers.get("cookie"),null,"A public feed forwarded a staff cookie");
+    const offset=Number(new URL(request.url).searchParams.get("offset"));
+    const row={id:1,slug:"export-1",category:"Public",permissionType:"public",isUnlocked:true,
+      title:"First entry",createdAt:"2026-03-04T00:00:00Z",tags:[],content:"Before export\n\n::: login\nhidden-marker\n:::\n\nAfter export"};
+    if (offset===2) return Response.json({success:true,data:[{...row,id:3,slug:"export-3",title:"Last entry",content:"Final article"}],nextOffset:null});
+    return Response.json({success:true,data:[row,{...row,id:2,slug:"export-2",permissionType:"points_required",
+      isUnlocked:false,title:"Subscribers",content:"never-print-this"},{...row,id:4,draft:true,title:"draft-marker"}],nextOffset:2});
   }
   if (snapshot && path === "/api/posts") {
     const data = [{
@@ -141,7 +151,7 @@ try {
   for (const visible of [true, false]) {
     enabled = visible;
     const routes = visible ? ["/", "/moments/", "/albums/", "/archive/", "/about/", "/admin/",
-      "/admin/write/post/new/", "/admin/write/moment/42/",
+      "/admin/write/post/new/", "/admin/write/moment/42/", "/admin/ai/",
       "/posts/qa-enabled/", "/posts/qa-disabled/", "/posts/qa-locked/"] : ["/", "/admin/"];
     for (const route of routes) {
       const mode = route.startsWith("/admin/") ? "admin" : "guest";
@@ -211,7 +221,7 @@ try {
       } else {
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
-        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|writing-tools|account-settings|DiscussionModeration|StorageSettings|WritingGuide)\./,
+        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|writing-tools|account-settings|DiscussionModeration|StorageSettings|WritingGuide)\./,
           "No editor scripts or styles before authentication");
         const entry = html.match(/component-url="(\/_astro\/AdminEntry\.[\w-]+\.js)"/)?.[1];
         const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
@@ -221,6 +231,8 @@ try {
         const loginScript = readFileSync(join(dist, entry), "utf8");
         const workspace = loginScript.match(/import\(["'`]\.\/(AdminDashboard\.[\w-]+\.js)["'`]\)/)?.[1];
         assert.ok(workspace, "The dashboard must be dynamically imported");
+        assert.match(loginScript, /import\(["'`]\.\/Workbench\.[\w-]+\.js["'`]\)/);
+        assert.match(loginScript, /_astro\/Workbench\.[\w-]+\.css/);
         assert.match(loginScript, /_astro\/AdminDashboard\.[\w-]+\.css/);
         assert.ok(!loginScript.includes("config-system-ai-enabled"), "Settings are part of the private workspace");
         const dashboard = readFileSync(join(dist, "_astro", workspace), "utf8");
@@ -230,7 +242,7 @@ try {
         assert.ok(!dashboard.includes("/admin/editor/draft/"), "Writing tools must not be part of the overview");
         for (const path of hints) {
           assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
-          assert.doesNotMatch(path, /AdminDashboard|editor-markdown|video-directive|translation\.|Icon\./);
+          assert.doesNotMatch(path, /AdminDashboard|Workbench|editor-markdown|video-directive|translation\.|Icon\./);
           readFileSync(join(dist, path));
         }
       }
@@ -434,6 +446,22 @@ try {
   assert.equal(media.headers.get("content-range"), "bytes 0-3/8");
   assert.deepEqual([...new Uint8Array(await media.arrayBuffer())], [0, 255, 7, 12]);
   console.log("API range response verified");
+  exportMode=true;
+  for (const route of ["rss.xml","atom.xml","llms-full.txt"]) {
+    const url="https://shirine.example/"+route;
+    const pages=await runtime.dispatchFetch(url,{headers:{Cookie:"qa=staff"}});
+    assert.equal(pages.status,200,route);
+    const content=await pages.text();
+    assert.ok(content.includes("Before export") && content.includes("After export"),route+" missing public text");
+    assert.doesNotMatch(content,/hidden-marker|never-print-this|draft-marker|Final article/);
+    assert.ok(content.includes(url+"?offset=2"),route+" missing continuation URL");
+    assert.equal(pages.headers.get("Link"),"<"+url+'?offset=2>; rel="next"');
+    const last=await runtime.dispatchFetch(url+"?offset=2");
+    assert.equal(last.status,200,route);
+    assert.equal(last.headers.get("Link"),null);
+    assert.match(await last.text(),/Final article/);
+  }
+  console.log("RSS, Atom and full text continuation and private fragments verified");
 } finally {
   await runtime.dispose();
 }

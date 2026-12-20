@@ -5,14 +5,14 @@ import { stableEditorMedia } from "./media-library";
 // Only fields edited on this page belong in its save request. The lists,
 // friend submissions and provider credentials have independent editors.
 const siteKeys = [
-  "cursorEffect", "title", "subtitle", "lang", "githubUrl", "liquidGlassMode",
+  "cursorEffect", "bannerFocus", "title", "subtitle", "lang", "githubUrl", "liquidGlassMode",
   "themeHue", "themeStyle", "topAppBarAlign", "wallpaperMode", "texturePreset", "textureOpacity",
   "avatar", "authorName", "bio", "profileLinks", "announcementEnable",
   "announcementTitle", "announcementContent", "announcementLinks", "musicEnable", "musicAutoplay",
   "musicProvider", "musicVolume", "musicMetingServer", "musicMetingId", "musicTracks",
 ] as const;
 const accountKeys = [
-  "registrationEnabled", "turnstileEnable", "commentTurnstileEnabled", "turnstileSiteKey", "turnstileSecretKey",
+  "registrationEnabled", "turnstileEnable", "commentTurnstileEnabled", "recoveryTurnstileEnabled", "turnstileSiteKey", "turnstileSecretKey",
 ] as const;
 const systemKeys = [
   "checkinMode", "checkinFixedPoints", "checkinRandomMin", "checkinRandomMax",

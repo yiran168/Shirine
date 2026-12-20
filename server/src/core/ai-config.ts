@@ -75,8 +75,13 @@ export async function prepareAIUpdate(env: Env, body: Input, saved: SavedAI): Pr
   return { enabled, apiUrl, model, encryptedKey: secret ? await seal(secret, env, "ai:" + apiUrl) : undefined };
 }
 
-export async function resolveAI(env: Env, input: Input) {
-  const saved = await savedAI(env);
+export function aiDestination(saved: SavedAI) {
+  const apiUrl = endpoint(saved.apiUrl || defaultEndpoint);
+  return { apiUrl, model: modelName(saved.model || defaultModel), configured: saved.enabled !== false && !!(saved.encryptedKey || saved.apiKey) };
+}
+
+export async function resolveAI(env: Env, input: Input, snapshot?: SavedAI) {
+  const saved = snapshot ?? await savedAI(env);
   if (saved.enabled === false) throw new AIInputError("AI 写作助手已暂停，请在系统设置中启用并保存");
   const apiUrl = endpoint(input.apiUrl || saved.apiUrl || defaultEndpoint);
   const model = modelName(input.model || saved.model || defaultModel);

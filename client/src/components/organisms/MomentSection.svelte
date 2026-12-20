@@ -1,14 +1,12 @@
 <script lang="ts">
 /**
  * 动态页主体（有机体）：页头 + 搜索/标签筛选 + 动态流 + 加载更多。
- * 数据由页面层构建期渲染后以 props 传入（零运行时请求）；
- * 筛选状态同步 URL（?q= / ?tag=），与友链页同一交互语言。
+ * 首屏服务端渲染，后续动态分批获取。筛选、分享和评论定位共用同一个列表。
  */
 import Button from "@components/atoms/action/Button.svelte";
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
 import Icon from "@components/atoms/display/Icon.svelte";
-import LoadingIndicator from "@components/atoms/feedback/LoadingIndicator.svelte";
 import TextField from "@components/atoms/input/TextField.svelte";
 import MomentCard, {
 	type MomentAuthor,
@@ -16,20 +14,87 @@ import MomentCard, {
 import PageHeader from "@components/molecules/PageHeader.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import type { MomentItem } from "@utils/content-utils";
+import { momentItem, type MomentItem, type MomentFilters } from "@utils/moment-data";
 import type { Interaction } from "../../../../shared/discussion";
 import { request } from "@/services/api";
 import { authStore } from "@/stores/auth";
 import { initFancyboxRuntime } from "@utils/fancybox-runtime";
-import { onMount, tick } from "svelte";
+import { onMount, tick, untrack } from "svelte";
 import Discussion from "@components/organisms/comment/Discussion.svelte";
 
 let {
-	moments = [] as MomentItem[],
+	moments: initial = [] as MomentItem[],
+	nextOffset = null,
+	filters,
 	author = { name: "", avatar: "", url: "/about/" } as MomentAuthor,
-}: { moments?: MomentItem[]; author?: MomentAuthor } = $props();
+}: { moments?: MomentItem[]; nextOffset?: number | null; filters?: MomentFilters; author?: MomentAuthor } = $props();
 
 const MOMENTS_PAGE_SIZE = 10;
+let moments = $state.raw<MomentItem[]>(untrack(() => initial));
+let cursor = $state(untrack(() => nextOffset));
+let loadFailed = $state(false);
+let loadingMore = $state(false);
+let disposed = false;
+let active: Promise<boolean> | null = null;
+let revealLinkedMoment: () => Promise<void> = async () => {};
+const aborter = new AbortController();
+
+async function readMore() {
+	const offset = cursor;
+	if (offset === null || disposed) return false;
+	loadingMore = true;
+	try {
+		const [response, renderer] = await Promise.all([
+			request<any[]>("/moments?public=1&offset=" + offset, {
+				signal: AbortSignal.any([aborter.signal, AbortSignal.timeout(20000)]),
+			}),
+			import("@utils/dynamic-markdown"),
+		]);
+		if (disposed) return false;
+		if (!response.success || !Array.isArray(response.data)) throw new Error("moments");
+		const rows = response.data.filter(m => !m.draft);
+		const next = response.nextOffset ?? null;
+		if (next !== null && (!Number.isSafeInteger(next) || next <= offset)) throw new Error("offset");
+		const unique = new Map(moments.map(m => [m.id,m]));
+		for (const row of rows) {
+			const id = String(row.id);
+			if (!unique.has(id)) unique.set(id, momentItem(row, renderer.renderDynamicMarkdown));
+		}
+		if (next !== null && unique.size === moments.length) throw new Error("progress");
+		moments = [...unique.values()];
+		cursor = next;
+		loadFailed = false;
+		return true;
+	} catch {
+		if (!disposed) loadFailed = true;
+		return false;
+	} finally {
+		loadingMore = false;
+	}
+}
+
+function nextBatch() {
+	return active ??= readMore().finally(() => { active = null; });
+}
+
+async function fillMatches() {
+	while (!disposed && cursor !== null && !loadFailed && (query.trim() || selectedTag || selectedCategory)
+		&& filtered.length < shownCount) {
+		if (!await nextBatch()) break;
+	}
+}
+
+async function showMore() {
+	const retry = loadFailed;
+	loadFailed = false;
+	if (retry) {
+		await revealLinkedMoment();
+		if (!loadFailed && cursor !== null) await nextBatch();
+	} else shownCount += MOMENTS_PAGE_SIZE;
+	while (!disposed && !loadFailed && cursor !== null && filtered.length < shownCount) {
+		if (!await nextBatch()) break;
+	}
+}
 
 // Filtering remounts cards. Keep changes in this feed instance and discard
 // them on account changes. All cards share one compact refresh on sign-in.
@@ -55,7 +120,7 @@ function remember(key: string, state: Interaction) {
 async function refreshMoments(key: string) {
 	alignViewer();
 	const requestedBy = viewer;
-	refreshing ??= request<Record<string, Interaction>>("/moments?view=interactions", { cache: "no-store" })
+	refreshing ??= request<Record<string, Interaction>>("/moments?view=interactions&public=1", { cache: "no-store" })
 		.then(res => res.success && !!res.authenticated === (requestedBy != null) ? res.data : undefined);
 	const pending = refreshing;
 	const result = await pending;
@@ -71,15 +136,14 @@ async function refreshMoments(key: string) {
 
 let query = $state("");
 let selectedTag = $state("");
+let selectedCategory = $state("");
+const categories = $derived([...new Set([
+	...(filters?.categories ?? []), ...moments.flatMap(m => m.category ? [m.category] : []),
+])].sort((a,b)=>a.localeCompare(b)));
 let shownCount = $state(MOMENTS_PAGE_SIZE);
 let initialized = false;
-/** 分类（标签）筛选过渡三段态：loading 展示指示器 → out 指示器淡出 → idle 列表 stagger 揭幕 */
-type FilterPhase = "idle" | "loading" | "out";
-let phase = $state<FilterPhase>("idle");
-let phaseTimers: ReturnType<typeof setTimeout>[] = [];
-
 const tagItems = $derived(
-	Array.from(new Set(moments.flatMap((moment) => moment.tags)))
+	Array.from(new Set([...(filters?.tags ?? []), ...moments.flatMap((moment) => moment.tags)]))
 		.sort((a, b) => a.localeCompare(b))
 		.map((tag) => ({ value: tag, label: tag })),
 );
@@ -91,7 +155,7 @@ const searchTexts = $derived.by(() => {
 		const plain = moment.html.replace(/<[^>]+>/g, " ");
 		map.set(
 			moment.id,
-			[plain, moment.location, ...moment.tags].join(" ").toLowerCase(),
+			[plain, moment.category, moment.location, moment.video?.title, ...moment.tags].join(" ").toLowerCase(),
 		);
 	}
 	return map;
@@ -101,6 +165,7 @@ const filtered = $derived.by(() => {
 	const normalizedQuery = query.trim().toLowerCase();
 
 	return moments.filter((moment) => {
+		if (selectedCategory && moment.category !== selectedCategory) return false;
 		if (selectedTag && !moment.tags.includes(selectedTag)) return false;
 		if (!normalizedQuery) return true;
 		return (searchTexts.get(moment.id) ?? "").includes(normalizedQuery);
@@ -108,38 +173,43 @@ const filtered = $derived.by(() => {
 });
 
 const visibleMoments = $derived(filtered.slice(0, shownCount));
-const hasMore = $derived(filtered.length > shownCount);
+const hasMore = $derived(filtered.length > shownCount || cursor !== null);
 
 function countLabel(count: number) {
-	return `${count} ${i18n(I18nKey.momentsCounts)}`;
-}
-
-/** 分类（标签）筛选：指示器展示 → 淡出 → 列表 stagger 揭幕 */
-function onTagChange() {
-	phaseTimers.forEach(clearTimeout);
-	phase = "loading";
-	phaseTimers = [
-		setTimeout(() => (phase = "out"), 300),
-		setTimeout(() => (phase = "idle"), 300 + 150),
-	];
+	const complete = cursor === null;
+	const total = !query.trim() && !selectedCategory && !selectedTag && filters?.total;
+	const value = complete ? count : total || `${count}+`;
+	return `${value} ${i18n(I18nKey.momentsCounts)}`;
 }
 
 // 筛选变化时重置已加载数（读依赖注册在前，避免首次 return 后失联）
 $effect(() => {
 	const q = query;
 	const t = selectedTag;
+	const category = selectedCategory;
 	if (!initialized) return;
 	shownCount = MOMENTS_PAGE_SIZE;
+	untrack(() => { void fillMatches(); });
 });
 
-// 筛选状态同步到 URL（?q= / ?tag=），刷新/分享/回退保留
+function filterLink(kind: "category" | "tag", value: string) {
+	const params = new URLSearchParams({ [kind]: value });
+	const lang = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("lang");
+	if (lang) params.set("lang", lang);
+	return "/moments/?" + params.toString();
+}
+
+// 筛选状态同步到 URL，刷新/分享/回退保留
 $effect(() => {
 	const q = query;
 	const t = selectedTag;
+	const category = selectedCategory;
 	if (!initialized) return;
 	const params = new URLSearchParams(window.location.search);
 	params.delete("q");
 	params.delete("tag");
+	params.delete("category");
+	if (category) params.set("category", category);
 	if (q) params.set("q", q);
 	if (t) params.set("tag", t);
 	const qs = params.toString();
@@ -154,9 +224,10 @@ onMount(() => {
 	const params = new URLSearchParams(window.location.search);
 	query = params.get("q") || "";
 	selectedTag = params.get("tag") || "";
+	selectedCategory = params.get("category") || "";
 	initialized = true;
 	// An individual share or a moderation link can point beyond page one.
-	const revealLinkedMoment = async () => {
+	revealLinkedMoment = async () => {
 		const hash = location.hash;
 		const thread = hash.match(/^#discussion-moment:(\d+)(?:-comment-\d+)?$/)?.[1];
 		let id = "";
@@ -165,8 +236,11 @@ onMount(() => {
 		}
 		if (!id && !thread) return;
 		const matches = (moment: MomentItem) => thread ? moment.dbId === Number(thread) : moment.id === id;
-		if (!moments.some(matches)) return;
-		if (!filtered.some(matches)) { query = ""; selectedTag = ""; }
+		while (!disposed && location.hash === hash && cursor !== null && !moments.some(matches)) {
+			if (!await nextBatch()) return;
+		}
+		if (disposed || location.hash !== hash || !moments.some(matches)) return;
+		if (!filtered.some(matches)) { query = ""; selectedTag = selectedCategory = ""; }
 		await tick();
 		if (location.hash !== hash) return;
 		const index = filtered.findIndex(matches);
@@ -176,12 +250,17 @@ onMount(() => {
 			if (location.hash === hash) document.getElementById("moment-" + id)?.scrollIntoView({ block: "start" });
 		}
 	};
-	revealLinkedMoment();
+	void revealLinkedMoment();
 	window.addEventListener("hashchange", revealLinkedMoment);
+	// Retry an unavailable first render, or read a second batch only for
+	// compatibility with servers that don't return the lightweight filters.
+	if (cursor !== null && !active && !filters) void nextBatch().then(() => fillMatches());
+	else if (!active) void fillMatches();
 	// 图片灯箱：client:only 岛挂载晚于全局 init，此处确保 [data-fancybox] 已绑定
 	void initFancyboxRuntime();
 	return () => {
-		phaseTimers.forEach(clearTimeout);
+		disposed = true;
+		aborter.abort();
 		window.removeEventListener("hashchange", revealLinkedMoment);
 	};
 });
@@ -220,13 +299,21 @@ onMount(() => {
 				{/if}
 			</div>
 
+			{#if categories.length || selectedCategory}
+				<select class="moment-section__categories" aria-label={i18n(I18nKey.categories)} bind:value={selectedCategory}>
+					<option value="">{i18n(I18nKey.categories)}</option>
+					{#if selectedCategory && !categories.includes(selectedCategory)}
+						<option value={selectedCategory}>{selectedCategory}</option>
+					{/if}
+					{#each categories as item}<option value={item}>{item}</option>{/each}
+				</select>
+			{/if}
 			{#if tagItems.length > 0}
 				<div class="moment-section__chips">
 					<Chips
 						items={tagItems}
 						variant="filter"
 						bind:value={selectedTag}
-						onchange={onTagChange}
 					/>
 				</div>
 			{/if}
@@ -236,46 +323,39 @@ onMount(() => {
 		</div>
 	{/if}
 
-	{#if phase !== "idle"}
-		<!-- 分类（标签）筛选过渡：contained 指示器展示后淡出，再由列表 stagger 揭幕 -->
-		<div
-			class="moment-section__loading"
-			class:moment-section__loading--out={phase === "out"}
-		>
-			<LoadingIndicator contained size={64} />
+	{#if visibleMoments.length > 0}
+		<div class="moment-section__list">
+			{#each visibleMoments as moment, i (moment.id)}
+				{#if moment.dbId && moment.interaction?.policy !== "off"}
+					<MomentCard {moment} {author} {filterLink} delay={Math.min(i, 4) * 18}>
+						{#snippet interactions(share)}
+							{@const key = "moment:" + moment.dbId}
+							<Discussion target={key} initial={currentSummary(key, moment.interaction)} {share}
+								refreshFeed={refreshMoments} oninteraction={remember} />
+						{/snippet}
+					</MomentCard>
+				{:else}
+					<MomentCard {moment} {author} {filterLink} delay={Math.min(i, 4) * 18} />
+				{/if}
+			{/each}
 		</div>
-	{:else if visibleMoments.length > 0}
-		{#key `${query}|${selectedTag}`}
-			<div class="moment-section__list">
-				{#each visibleMoments as moment, i (moment.id)}
-					{#if moment.dbId && moment.interaction?.policy !== "off"}
-						<MomentCard {moment} {author} delay={Math.min(i, 7) * 45}>
-							{#snippet interactions(share)}
-								{@const key = "moment:" + moment.dbId}
-								<Discussion target={key} initial={currentSummary(key, moment.interaction)} {share}
-									refreshFeed={refreshMoments} oninteraction={remember} />
-							{/snippet}
-						</MomentCard>
-					{:else}
-						<MomentCard {moment} {author} delay={Math.min(i, 7) * 45} />
-					{/if}
-				{/each}
-			</div>
-		{/key}
-		{#if hasMore}
-			<div class="moment-section__more">
-				<Button
-					variant="outlined"
-					icon="material-symbols:expand-more-rounded"
-					label={i18n(I18nKey.loadMore)}
-					onclick={() => (shownCount += MOMENTS_PAGE_SIZE)}
-				/>
-			</div>
-		{/if}
-	{:else}
+	{:else if cursor === null}
 		<div class="moment-section__empty">
 			<Icon icon="material-symbols:search-off-outline-rounded" aria-hidden="true" />
 			<span>{i18n(I18nKey.momentsNoResults)}</span>
+			{#if query || selectedCategory || selectedTag}
+				<Button variant="outlined" label={i18n(I18nKey.clear)}
+					onclick={() => { query = selectedTag = selectedCategory = ""; }} />
+			{/if}
+		</div>
+	{/if}
+	{#if hasMore || loadingMore || loadFailed}
+		{@const waiting = loadingMore && filtered.length <= shownCount}
+		<div class="moment-section__more" aria-busy={loadingMore}>
+			{#if loadFailed}<span role="alert">{i18n(I18nKey.momentsLoadFailed)}</span>{/if}
+			<Button variant="outlined" icon="material-symbols:expand-more-rounded" disabled={waiting}
+				label={i18n(waiting ? I18nKey.momentsLoading : loadFailed ? I18nKey.retry : I18nKey.loadMore)}
+				onclick={showMore} />
 		</div>
 	{/if}
 </Card>
@@ -323,6 +403,15 @@ onMount(() => {
 		&:hover
 			background: unquote("color-mix(in oklab, var(--on-surface-variant) 8%, transparent)")
 
+	&__categories
+		max-width: 100%
+		min-height: 2.75rem
+		border-radius: var(--shape-corner-l)
+		background-color: var(--surface-container)
+		padding-inline: .9rem
+		color: var(--on-surface)
+		border: 1px solid var(--outline-variant)
+
 	&__chips
 		width: 100%
 
@@ -338,19 +427,11 @@ onMount(() => {
 		gap: 1rem
 		padding-top: 1.5rem
 
-	/* 分类筛选过渡：区块位置的大号 contained LoadingIndicator（out = 淡出退场） */
-	&__loading
-		display: flex
-		align-items: center
-		justify-content: center
-		min-height: 11rem
-		padding-top: 1.5rem
-
-		&--out
-			animation: moment-loading-out var(--m3e-duration-short) var(--m3e-easing-emphasized-accelerate) both
-
 	&__more
 		display: flex
+		align-items: center
+		flex-wrap: wrap
+		gap: .75rem
 		justify-content: center
 		margin-top: 1.25rem
 
@@ -373,12 +454,4 @@ onMount(() => {
 		&__list
 			padding-top: 1.25rem
 
-/* 指示器退场：淡出 + 轻微收拢（reduced-motion 由全局规则压至终态） */
-@keyframes moment-loading-out
-	from
-		opacity: 1
-		transform: none
-	to
-		opacity: 0
-		transform: scale(0.96)
 </style>

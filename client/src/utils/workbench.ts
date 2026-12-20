@@ -1,0 +1,33 @@
+import { request } from "../services/api";
+import type { WorkInput, WorkStats, WorkPolicy, WorkJob, WorkMember, WorkComment, WorkDetail, WorkKind } from "../../../shared/workbench";
+
+export type RecordView="all"|"ready"|"trash"|"failed";
+export type Command="approve"|"draft"|"cancel"|"restore";
+export type Target=WorkComment|WorkMember;
+type Page<T>={items:T[];more:boolean};
+
+async function call<T>(path:string, body?:unknown, method=body ? "POST" : "GET", signal?:AbortSignal) {
+  const result=await request<T>("/admin/workbench/"+path,{
+    method,body:body ? JSON.stringify(body) : undefined,signal,
+  });
+  if (!result.success || !result.data) throw new Error(result.code || "unavailable");
+  return result.data;
+}
+
+export const workbench = {
+  status:()=>call<WorkStats>("status"),
+  save:(rules:WorkPolicy,stats:WorkStats)=>call<WorkStats>("rules",{...rules,origin:stats.origin,model:stats.model},"PUT"),
+  targets:(kind:WorkKind,q:string,before?:number,signal?:AbortSignal)=>
+    call<Page<Target>>("targets?"+new URLSearchParams({kind,q,before:String(before||"")}),undefined,"GET",signal),
+  run:(input:WorkInput,version:number,direct:boolean,requestId:string)=>
+    call<WorkDetail>("jobs",{...input,version,direct,requestId}),
+  jobs:(view:RecordView,before?:number,signal?:AbortSignal)=>
+    call<Page<WorkJob>>("jobs?view="+view+(before ? "&before="+before : ""),undefined,"GET",signal),
+  job:(id:number)=>call<WorkDetail>("jobs/"+id),
+  decide:(id:number,command:Command)=>call<WorkDetail>("jobs/"+id+"/"+command,{}),
+};
+export function localTime(stamp:number, lang:string) {
+  return new Date(stamp*1000).toLocaleString(lang.replace("_","-"),{
+    month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",
+  });
+}

@@ -22,6 +22,8 @@ export type AlbumGroup = {
 	title: string;
 	description: string;
 	cover: string;
+	coverThumbnail?: string;
+	coverFocus?: string;
 	date: string;
 	location: string;
 	tags: string[];

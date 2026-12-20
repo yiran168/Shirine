@@ -8,6 +8,9 @@ import { resolvePostAccess, extractPostGrant } from "./posts";
 import { albumAccess } from "./albums";
 import { verifyTurnstile } from "../core/turnstile";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
+import { reviewNewComment } from "../core/workbench";
+import { inBackground } from "../core/background";
+import { notifyReplies, notifyStaff } from "../core/notifications";
 import { commentInsert, inboxStats, moderateBatch, removeComments, replied, unanswered } from "../core/inbox";
 import { publicExcerpt } from "../../../shared/content-excerpt";
 import { actor, interaction, interactionFields, lookupInteraction } from "../core/interaction";
@@ -88,8 +91,8 @@ const commentFields = `c.id, c.thread_key AS target, c.parent_id AS parentId, c.
   COALESCE(u.role,'guest') AS role,
   p.deleted AS parentDeleted, CASE WHEN p.deleted=0 THEN substr(p.content,1,110) END AS parentExcerpt,
   CASE WHEN p.deleted=1 THEN '已删除的评论' ELSE COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
-  (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) AS likes,
-  EXISTS(SELECT 1 FROM discussion_likes l WHERE l.comment_id=c.id AND l.actor=?) AS liked`;
+  CASE WHEN c.deleted=1 THEN 0 ELSE (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) END AS likes,
+  (c.deleted=0 AND EXISTS(SELECT 1 FROM discussion_likes l WHERE l.comment_id=c.id AND l.actor=?)) AS liked`;
 const commentJoins = `FROM discussion_comments c LEFT JOIN users u ON u.id=c.user_id
   LEFT JOIN discussion_comments p ON p.id=c.parent_id AND p.thread_key=c.thread_key
   LEFT JOIN users pu ON pu.id=p.user_id`;
@@ -126,6 +129,27 @@ discussionsRouter.use("*", async (c, next) => {
   await next();
 });
 
+const replyClause = "p.user_id=? AND p.deleted=0 AND (c.user_id IS NULL OR c.user_id!=?)";
+const unreadClause = "NOT EXISTS(SELECT 1 FROM discussion_reads r WHERE r.user_id=p.user_id AND r.comment_id=c.id)";
+
+// A read receipt is accepted only after resolving access to the current source.
+// It reveals neither the author nor whether the supplied comment belongs to them.
+discussionsRouter.put("/activity/read", requireAuth, async c => {
+  const body = await parseBody(c);
+  const user = c.get("user")!;
+  const id = body?.id;
+  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || typeof body?.target !== "string")
+    return fail(c, "回复编号无效");
+  const source = await target(c, body.target);
+  if (!source || source.policy === "off") return fail(c, "内容不可用", 403);
+  await c.env.DB.prepare(`INSERT OR IGNORE INTO discussion_reads(user_id,comment_id)
+    SELECT p.user_id,c.id FROM discussion_comments c JOIN discussion_comments p ON p.id=c.parent_id AND p.thread_key=c.thread_key
+    JOIN discussion_threads t ON t.key=c.thread_key
+    WHERE c.id=? AND c.thread_key=? AND c.deleted=0 AND t.policy!='off' AND ${replyClause}`)
+    .bind(id, source.key, user.id, user.id).run();
+  return c.json({ success: true });
+});
+
 // Filter by the viewer's actual parent comment, not by a nickname or reply text.
 // Only one page of candidates is read at a time, with access rechecked once per
 // distinct source (a purchase or password grant may have expired since posting).
@@ -133,28 +157,30 @@ discussionsRouter.get("/activity", requireAuth, async c => {
   const user = c.get("user")!;
   const mode = c.req.query("view") || "mine";
   const before = c.req.query("before");
-  if (!["mine", "replies"].includes(mode) || (before && !positiveId(before))) return fail(c, "筛选条件无效");
+  if (!["mine", "replies", "unread"].includes(mode) || (before && !positiveId(before))) return fail(c, "筛选条件无效");
   const limit = 10;
-  const replies = mode === "replies";
-  const clause = replies ? "p.user_id=? AND p.deleted=0 AND (c.user_id IS NULL OR c.user_id!=?)" : "c.user_id=?";
+  const replies = mode !== "mine";
+  const clause = replies ? replyClause + (mode === "unread" ? " AND " + unreadClause : "") : "c.user_id=?";
+  const badge = mode === "unread" && c.req.query("badge") === "1";
   const args = replies ? [user.id, user.id] : [user.id];
   if (before) args.push(Number(before));
-  const rows = await c.env.DB.prepare(`SELECT c.id,c.thread_key AS target,c.created_at AS createdAt,
+  const rows = await c.env.DB.prepare(`SELECT c.id,c.thread_key AS target, ${badge ? "1 AS unread" : `c.created_at AS createdAt, ${replies ? unreadClause : 0} AS unread,
     substr(c.content,1,180) AS content, COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name,
     CASE WHEN p.deleted=0 THEN COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
-    (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) AS likes
+    (SELECT count(*) FROM discussion_likes l WHERE l.comment_id=c.id) AS likes`}
     ${commentJoins}
     JOIN discussion_threads t ON t.key=c.thread_key
     WHERE ${clause} AND c.deleted=0 AND t.policy!='off' ${before ? "AND c.id<?" : ""}
-    ORDER BY c.id DESC LIMIT ?`).bind(...args, limit + 1).all<{ id: number; target: string }>();
+    ORDER BY c.id DESC LIMIT ?`).bind(...args, limit + 1).all<{ id: number; target: string; unread: number }>();
   const candidates = rows.results.slice(0, limit);
   const keys = [...new Set(candidates.map(row => row.target))];
   const sources = new Map(await Promise.all(keys.map(async key => [key, await target(c, key)] as const)));
   const data = candidates.flatMap(row => {
     const source = sources.get(row.target);
-    return !source || source.policy === "off" ? [] : [{ ...row, title: source.title, slug: source.slug }];
+    return !source || source.policy === "off" ? [] : [{ ...row, unread: !!row.unread, title: source.title, slug: source.slug }];
   });
   const cursor = rows.results.length > limit ? candidates.at(-1)?.id : null;
+  if (badge) return c.json({ success: true, unread: data.length > 0, cursor: data.length ? null : cursor });
   return c.json({ success: true, data, cursor });
 });
 
@@ -179,6 +205,8 @@ discussionsRouter.post("/moderation/batch", requireAdmin, async c => {
   const statements = moderateBatch(c.env.DB, body.action, ids);
   if (!statements) return fail(c, "无效操作");
   const [res] = await c.env.DB.batch(statements);
+  if (body.action === "approve" && res.meta.changes)
+    await inBackground(c, notifyReplies(c.env, res.meta.last_row_id, res.meta.changes));
   return c.json({ success: true, affected: res.meta.changes, skipped: ids.length - res.meta.changes });
 });
 
@@ -449,8 +477,21 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
     commentInsert(c.env.DB, t.key, user, parentId, content, JSON.stringify(images), false),
     commentInsert(c.env.DB, t.key, user, parentId, content, JSON.stringify(images), true),
   ]);
-  if (queued.meta.changes) return c.json({ success: true, pending: true }, 202);
+  if (queued.meta.changes) {
+    const id = queued.meta.last_row_id;
+    await inBackground(c, (async () => {
+      if (!isAdmin(c) && content) await reviewNewComment(c.env, "queue", id);
+      await notifyStaff(c.env, "comments", id);
+    })());
+    return c.json({ success: true, pending: true }, 202);
+  }
   if (!inserted.meta.changes) return fail(c, "评论设置或回复目标已改变，请刷新重试", 409, "DISCUSSION_CHANGED");
+  const id = inserted.meta.last_row_id;
+  const review = !isAdmin(c) && !!content;
+  if (review || parentId) await inBackground(c, (async () => {
+    if (review) await reviewNewComment(c.env, "comment", id);
+    if (parentId) await notifyReplies(c.env, id);
+  })());
   return c.json({ success: true, id: inserted.meta.last_row_id }, 201);
 });
 

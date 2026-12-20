@@ -179,4 +179,40 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 修改文章、动态时带上编辑时读取的 `editToken`。内容或暂存稿发生版本冲突会返回 `409`，保留当前输入并重新读取后合并。`GET /api/posts` 的 `search` 最长 120 个字符，可配合 `view=metadata` 搜索公开正文、标题、可见摘要、分类和标签。
 
-单独修改文章标签时，向 `PUT /api/posts/:id` 同时提交列表读取的原标签字符串数组 `previousTags` 和新标签数组 `tags`。原标签与当前记录不一致时返回 `409`。标签管理遇到失败后会停止并刷新列表，已经成功的修改会保留。
+## 批量读取和整理内容
+
+`GET /api/posts?window=1&public=1&offset=0` 读取首批已发布博文。增加 `view=metadata` 可跳过正文。每批最多 100 篇正文或 500 条元数据，大文稿会提前分批。省略 `window=1` 时使用 `page` 和 `pageSize`，含正文时每页最多 10 条。
+
+`GET /api/moments`、`GET /api/albums` 和 `GET /api/pages` 的列表也支持 `offset`。请将响应顶层的 `nextOffset` 原样用于下一次请求，直到它为 `null`。不要用返回条数判断是否读完。博文、动态和相册可用 `public=1` 请求前台视图。动态首屏使用 `initial=1&public=1`，最多返回 10 条。后面还有内容时可从 `filters` 获取总数和常用筛选项。导航使用 `GET /api/pages?view=navigation`。
+
+仅整理分类或标签时，向 `PUT /api/posts/:id` 或 `PUT /api/moments/:id` 发送 `taxonomyOnly: true`、布尔值 `previousDraft` 和一对新旧值。分类使用 `previousCategory` 与 `category` 字符串，标签使用 `previousTags` 与 `tags` 字符串数组。遇到 `409` 时重新核对未完成的记录，已成功的修改会保留。
+
+## 账号、通知和媒体
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/auth/security` | 当前账号的密码、邮箱验证和订阅能力 |
+| `POST /api/auth/security/send`、`POST /api/auth/security/confirm` | 验证邮箱或找回密码，`purpose` 为 `verify` 或 `reset` |
+| `POST /api/auth/logout-all` | 退出当前账号全部设备 |
+| `GET /api/discussions/activity?view=unread` | 读取未读回复，`badge=1` 只取提示状态 |
+| `GET`、`PUT /api/notifications` | 个人订阅。保存时提供 `userId` 和布尔字段 `replies`、`comments`、`friends` |
+| `GET`、`PUT /api/notifications/bot` | 管理账号配置飞书机器人。读取时不返回凭据 |
+| `GET /api/friends/mine`、`PUT /api/friends/:id/resubmit` | 查看自己的申请，修改被退回的申请后重新提交 |
+| `PUT /api/upload/name` | 提交 `key`、`preset`、`previous` 和 `name` 修改显示名称，冲突时返回 409 |
+| `POST /api/upload/usage` | 按同一个 `storage` 分批检查 `keys`，每次 1 至 30 项，仅管理账号可用 |
+
+较大音频可直接将文件作为 `POST /api/upload` 的请求体。设置真实的音频 `Content-Type`、十进制字节数 `X-Shirine-Size`、由 `encodeURIComponent` 编码的 `X-Shirine-Filename`，并用 `X-Shirine-Storage` 指定存储桶。单个音频最大 50 MiB。
+
+## AI 工作台
+
+仅站长和管理账号可访问 `/api/admin/workbench` 下的接口。写请求使用 JSON。执行范围见 [工作台说明](./workbench)。
+
+| 相对路径 | 用途 |
+| --- | --- |
+| `GET /status`、`PUT /rules` | 获取工作台状态、版本和当日用量，保存执行设置 |
+| `GET /targets?kind=comment` | 搜索任务对象，可传 `q` 与 `before` |
+| `POST /jobs` | 新建 `article`、`moment`、`member`、`comment` 或 `queue` 任务 |
+| `GET /jobs`、`GET /jobs/:id` | 读取记录和详情，列表可按 `view` 和 `before` 筛选 |
+| `POST /jobs/:id/:action` | `approve` 确认、`draft` 改存草稿、`cancel` 取消、`restore` 恢复评论 |
+
+新任务需要当前策略的 `version`、布尔值 `direct` 和 16 至 80 位的 `requestId`，由字母、数字、下划线或短横线组成。同一任务重试时复用该编号。写作另传 `prompt` 和 `publish`。审核传 `targetId`。账号操作还需 `prompt`、`action` 和 `amount`。收到响应后检查任务的 `state`，只有 `done` 表示已执行。

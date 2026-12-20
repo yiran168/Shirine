@@ -3,6 +3,7 @@ import IconButton from "@components/atoms/action/IconButton.svelte";
 import ProgressIndicator from "@components/atoms/feedback/ProgressIndicator.svelte";
 import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
 import Icon from "@iconify/svelte";
+import MusicLyrics from "./MusicLyrics.svelte";
 import { collapse } from "@utils/motion";
 import { onMount, untrack } from "svelte";
 import { hasRemotePlaylist, initialMusicSnapshot } from "@utils/music/initial-state";
@@ -327,6 +328,7 @@ function setVolume(event: Event): void {
 			</Tooltip>
 		</div>
 
+		<MusicLyrics {snapshot} {runtime} {displayTime} />
 		<div
 			id={playlistId}
 			class="music-player__playlist-panel"

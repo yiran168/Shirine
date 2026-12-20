@@ -33,6 +33,36 @@ const write = (body: any, cookie: string, method = "PUT"): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+test("streaming audio follows the selected S3 channel, preserving bytes and metadata", async () => {
+  const owner=await env.createSuperadmin();
+  await env.requestJson("/api/storage", write({ channel, defaultId: "r2" }, owner.cookie));
+  const sample=new TextEncoder().encode("OggS0123456789abcdefghijk");
+  let received:Uint8Array|undefined;
+  let key="";
+  globalThis.fetch=(async(input:RequestInfo|URL)=>{
+    const req=input as Request;
+    expect(req.method).toBe("PUT");
+    expect(req.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
+    expect(req.headers.get("Cookie")).toBeNull();
+    expect(req.headers.get("Content-Type")).toBe("audio/ogg");
+    expect(req.headers.get("x-amz-meta-original-name")).toBe(encodeURIComponent("试听.ogg"));
+    expect(new URL(req.url).hostname).toBe("s3.storage.example");
+    key=new URL(req.url).pathname.slice(("/"+channel.bucket+"/").length);
+    received=new Uint8Array(await req.arrayBuffer());
+    return new Response(null,{status:200});
+  }) as typeof fetch;
+  const result=await env.requestJson("/api/upload",{method:"POST",headers:{
+    Cookie:owner.cookie,"Content-Type":"audio/ogg","X-Shirine-Size":String(sample.length),
+    "X-Shirine-Storage":channel.id,"X-Shirine-Filename":encodeURIComponent("试听.ogg"),
+  },body:sample});
+  expect(result.status).toBe(200);
+  expect(received).toEqual(sample);
+  expect(result.data.key).toBe("_storage/photos/"+key);
+  expect(editorMediaPath(result.data.url)).toBe("/api/blob/"+result.data.key);
+  expect((await env.storage.list()).objects).toHaveLength(0);
+  expect(env.d1.sqlite.query("SELECT original_name FROM storage_media WHERE key=?").get(result.data.key)).toEqual({original_name:"试听.ogg"});
+});
+
 test("seeking protected S3 audio is authorized first and streams just the requested bytes", async () => {
   const admin = await env.createSuperadmin();
   const user = await env.createUser();
@@ -262,7 +292,7 @@ test("S3 uploads, catalog, private proxy reads and deletes preserve R2 compatibi
     calls.push(`${req.method} ${url.pathname}`);
     expect(req.headers.get("Authorization")).toContain("AWS4-HMAC-SHA256");
     expect(req.headers.get("Authorization")).toContain("/us-east-1/s3/aws4_request");
-    expect(init?.redirect).toBe("error");
+    expect(init?.redirect).toBe("manual");
     const key = decodeURIComponent(url.pathname.replace("/blog-photos/", ""));
     if (req.method === "PUT") {
       remote.set(key, { body: await req.arrayBuffer(), type: req.headers.get("content-type")! });

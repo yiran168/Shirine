@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { or, sql } from "drizzle-orm";
 import type { MediaReference, MediaReport } from "../../../shared/media-references";
 import type { Env } from "../types";
 import { getDb } from "../db";
@@ -12,32 +12,60 @@ interface Candidate {
   source: string;
 }
 
-// One lookup per inspection, never per library thumbnail. Use the same exact
-// key test as the media reader but include drafts, hidden albums and comments.
-// A reference here does not grant access to the object.
-export async function mediaReferences(env: Env, requestUrl: string, key: string): Promise<MediaReport> {
-  const matches = await mediaMatcher(env, requestUrl);
-  const rows = await getDb(env.DB).all<Candidate>(sql`
-    WITH sources(kind, refId, title, draft, source) AS (
+// D1 allows at most five SELECT terms per compound statement. Split related
+// sources, retaining the same checks for publication, history and recovery.
+const sourceGroups = [
+  sql`WITH sources(kind, refId, title, draft, source) AS (
       SELECT 'post', id, title, draft, image || char(10) || description || char(10) || content FROM posts
       UNION ALL SELECT 'page', id, title, draft, content FROM pages
       UNION ALL SELECT 'revision', id, title, 1, image || char(10) || description || char(10) || content FROM post_revisions
       UNION ALL SELECT 'editorDraft', user_id || '-' || slot, '', 1, document FROM editor_drafts WHERE updated_at > unixepoch()-2592000
       UNION ALL SELECT 'album', id, title, draft, cover || char(10) || description FROM albums
-      UNION ALL SELECT 'album', a.id, a.title, a.draft, p.url FROM album_photos p JOIN albums a ON a.id=p.album_id
-      UNION ALL SELECT 'moment', id, '', draft, images || char(10) || content FROM moments
+    )`,
+  sql`WITH sources(kind, refId, title, draft, source) AS (
+      SELECT 'album', a.id, a.title, a.draft, p.url FROM album_photos p JOIN albums a ON a.id=p.album_id
+      UNION ALL SELECT 'moment', id, '', draft, images || char(10) || video || char(10) || content FROM moments
       UNION ALL SELECT 'friend', id, name, 0, avatar FROM friends
       UNION ALL SELECT 'avatar', id, '', 0, avatar FROM users
       UNION ALL SELECT 'site', key, '', 0, value FROM site_configs
-      UNION ALL SELECT 'comment', id, '', 0, images || char(10) || content FROM discussion_comments WHERE deleted=0
+    )`,
+  sql`WITH sources(kind, refId, title, draft, source) AS (
+      SELECT 'comment', id, '', 0, images || char(10) || content FROM discussion_comments WHERE deleted=0
       UNION ALL SELECT 'comment', 'pending-' || id, '', 1, images || char(10) || content FROM discussion_queue
+      UNION ALL SELECT 'comment', 'recovery-' || job_id, '', 1, images || char(10) || content
+        FROM workbench_trash WHERE expires_at > unixepoch()
       UNION ALL SELECT 'legacyComment', id, '', 0, content FROM comments
-    )
-    SELECT kind, refId, substr(title, 1, 96) AS title, draft, source
-    FROM sources WHERE ${objectCandidates(sql`source`, key)}
-  `);
+    )`,
+];
+
+// Keep result sets below the 50 MB D1 limit, even near the 2 MB row limit.
+// Never report "unused" after an incomplete scan. Leave room in the free
+// query budget for authentication, storage checks and the actual deletion.
+async function* candidates(env: Env, keys: string[]) {
+  const db = getDb(env.DB);
+  const page = 10;
+  let reads = 0;
+  for (const sources of sourceGroups) {
+    for (let offset=0;;offset+=page) {
+      if (++reads > 36) throw new Error("Reference scan exceeded its query budget");
+      const test = or(...keys.map(key => objectCandidates(sql`source`, key)));
+      const rows = await db.all<Candidate>(sql`
+        ${sources} SELECT kind, refId, substr(title, 1, 96) AS title, draft, source
+        FROM sources WHERE ${test} ORDER BY kind, refId LIMIT ${page} OFFSET ${offset}
+      `);
+      yield* rows;
+      if (rows.length < page) break;
+    }
+  }
+}
+
+// Scan once per inspection, never per library thumbnail. Use the same exact
+// key test as the media reader but include drafts, hidden albums and comments.
+// A reference here does not grant access to the object.
+export async function mediaReferences(env: Env, requestUrl: string, key: string): Promise<MediaReport> {
+  const matches = await mediaMatcher(env, requestUrl);
   const found = new Map<string, MediaReference>();
-  for (const row of rows) {
+  for await (const row of candidates(env,[key])) {
     if (!matches(row.source, key)) continue;
     const id = String(row.refId);
     found.set(row.kind + ":" + id, { kind: row.kind, id, title: row.title, draft: !!row.draft });
@@ -48,4 +76,18 @@ export async function mediaReferences(env: Env, requestUrl: string, key: string)
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([key, ids])));
   const revision = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
   return { count: ids.length, examples: ids.slice(0, 25).map(id => found.get(id)!), revision };
+}
+
+/** Batch matching uses the same sources and same URL identity test as deletion.
+ * Deliberately return only the submitted keys. Never expose any draft details. */
+export async function unreferenced(env: Env, requestUrl: string, keys: string[]) {
+  const matches = await mediaMatcher(env, requestUrl);
+  const remaining = new Set(keys);
+  if (!remaining.size) return [];
+  // At most three parameters per key plus two for pagination. Caller caps at 30.
+  for await (const { source } of candidates(env,[...remaining])) {
+    for (const key of remaining) if (matches(source, key)) remaining.delete(key);
+    if (!remaining.size) break;
+  }
+  return [...remaining];
 }

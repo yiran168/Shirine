@@ -1,11 +1,12 @@
+import { readBoundedJson } from "./response-json";
+import { emailContent, type EmailContent } from "./email-content";
 import type { EmailConfig } from "./email-config";
 import { sendSmtp } from "./smtp";
 import { cloudMailRequest } from "./cloud-mail-request";
 
-export async function buildEmailRequest(config:EmailConfig,to:string,code:string):Promise<Request> {
+export async function buildEmailRequest(config:EmailConfig,to:string,code:EmailContent):Promise<Request> {
   if(config.provider==="aliyun" || config.provider==="tencent") return cloudMailRequest(config,to,code);
-  const subject="Shirine 注册验证码";
-  const text=`你的 Shirine 注册验证码是 ${code}，5 分钟内有效。请勿将验证码告知他人。如非本人操作，请忽略此邮件。`;
+  const {subject,text}=emailContent(code);
   const from=`${config.senderName} <${config.sender}>`;
   const headers:Record<string,string>={"content-type":"application/json",accept:"application/json"};
   let url="",body:BodyInit="";
@@ -23,15 +24,18 @@ export async function buildEmailRequest(config:EmailConfig,to:string,code:string
     case "brevo": url="https://api.brevo.com/v3/smtp/email"; headers["api-key"]=config.apiKey; body=JSON.stringify({sender:{email:config.sender,name:config.senderName},to:[{email:to}],subject,textContent:text}); break;
     case "smtp2go": url="https://api.smtp2go.com/v3/email/send"; headers["X-Smtp2go-Api-Key"]=config.apiKey; body=JSON.stringify({sender:from,to:[to],subject,text_body:text}); break;
   }
-  return new Request(url,{method:"POST",headers,body,redirect:"error"});
+  return new Request(url,{method:"POST",headers,body,redirect:"manual"});
 }
-export async function sendEmail(config:EmailConfig,to:string,code:string):Promise<void> {
+export async function sendEmail(config:EmailConfig,to:string,code:EmailContent):Promise<void> {
   if(config.provider==="smtp") return sendSmtp(config,to,code);
-  const response=await fetch(await buildEmailRequest(config,to,code),{signal:AbortSignal.timeout(10000),redirect:"error"});
-  if(!response.ok) throw new Error("邮件服务商未接受请求");
-  if(config.provider==="sendgrid") { if(response.status!==202) throw new Error("邮件未被确认"); return; }
-  const text=await response.text(); if(text.length>256*1024) throw new Error("邮件响应异常");
-  const data=JSON.parse(text);
+  const response=await fetch(await buildEmailRequest(config,to,code),{signal:AbortSignal.timeout(10000),redirect:"manual"});
+  if(!response.ok || config.provider==="sendgrid") {
+    await response.body?.cancel();
+    if(!response.ok) throw new Error("邮件服务商未接受请求");
+    if(response.status!==202) throw new Error("邮件未被确认");
+    return;
+  }
+  const data=await readBoundedJson(response,256*1024);
   const ok=config.provider==="aliyun" ? typeof data.EnvId==="string" && !data.Code
     : config.provider==="tencent" ? typeof data.Response?.MessageId==="string" && !data.Response?.Error
     : config.provider==="sendcloud" ? data.result===true && data.statusCode===200

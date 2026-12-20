@@ -285,7 +285,11 @@
       if (reply?.id === focus.id) input?.focus();
     } else {
       highlighted = focus.id;
-      discussion.querySelector<HTMLElement>("#comment-" + focus.id)?.scrollIntoView({ block: "center", behavior: "instant" });
+      const linked = discussion.querySelector<HTMLElement>("#comment-" + focus.id);
+      linked?.scrollIntoView({ block: "center", behavior: "instant" });
+      if (linked && selected.parentMine && !selected.mine && !selected.parentDeleted) {
+        void authStore.readReply(target, focus.id);
+      }
     }
   }
 
@@ -500,7 +504,7 @@
           {#if images.length}<span>{images.length}</span>{/if}
         </button>
         <small class="counter">{content.length} / 2000</small>
-        <button type="submit" class="submit m3-state-layer"
+        <button type="submit" aria-busy={operation === "submit"} class="submit m3-state-layer"
           disabled={busy || !ready || accountMismatch || sessionChanged || (!content.trim() && !images.length) || images.length > 3}>
           {operation === "submit" ? account.sending : reply ? t.sendReply : t.send}
         </button>

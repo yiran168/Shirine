@@ -13,7 +13,7 @@ export const emailProviders = [
   { id:"smtp",name:"普通 SMTP（TLS / STARTTLS）",docs:"https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/" },
 ] as const;
 export type EmailProvider=typeof emailProviders[number]["id"];
-export interface EmailConfig { enabled:boolean; provider:EmailProvider; sender:string; senderName:string; apiKey:string; domain:string; region:"us"|"eu"; accessKeyId?:string; cloudRegion?:string; templateId?:string; templateParams?:string; smtpHost?:string; smtpPort?:465|587|994; smtpUser?:string; recipientDaily:number; ipHourly:number; totalDaily:number }
+export interface EmailConfig { enabled:boolean; recoveryEnabled?:boolean; notificationsEnabled?:boolean; noticeTemplateId?:string; provider:EmailProvider; sender:string; senderName:string; apiKey:string; domain:string; region:"us"|"eu"; accessKeyId?:string; cloudRegion?:string; templateId?:string; templateParams?:string; smtpHost?:string; smtpPort?:465|587|994; smtpUser?:string; recipientDaily:number; ipHourly:number; totalDaily:number }
 export const defaultEmailConfig=():EmailConfig=>({enabled:false,provider:"resend",sender:"",senderName:"Shirine",apiKey:"",domain:"",region:"us",smtpHost:"",smtpPort:465,smtpUser:"",recipientDaily:5,ipHourly:10,totalDaily:100});
 const key="registration_email_v1";
 export async function readEmailConfig(env:Env):Promise<EmailConfig> {

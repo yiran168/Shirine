@@ -1,3 +1,6 @@
+import { collectWindows } from "./content-window";
+import { momentItem, withMomentThumbnails, type MomentItem, type MomentFilters } from "./moment-data";
+export type { MomentImage, MomentItem } from "./moment-data";
 import { contentTags } from "../../../shared/content-tags";
 import { memberContent, parseMemberContent } from "../../../shared/member-content";
 import { createRequestCache } from "./request-cache";
@@ -14,7 +17,7 @@ import { siteMarkdownProcessor } from "@utils/markdown-processor";
 import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
 import { generatePermalinkSlug, removeFileExtension } from "@utils/permalink-utils";
 import { permalinkConfig } from "@/config/permalinkConfig";
-import { getCategoryUrl, getPostUrl, url } from "@utils/url-utils";
+import { getCategoryUrl, getPostUrl } from "@utils/url-utils";
 import type { FriendItem } from "../data/friends";
 import { normalizeApiUrl, getAuthKey } from "@/services/api";
 
@@ -181,32 +184,39 @@ export function getPostMetadata(request: Request): Promise<readonly PostEntry[]>
 	return getRawSortedPosts(request);
 }
 
-async function fetchPostPages(request: Request | undefined, includeBody: boolean) {
-	const results = new Map<number, any>();
-	let lastPage = 1;
-	for (let page = 1; page <= lastPage; page++) {
-		const view = includeBody ? "" : "&view=metadata";
-		const response = await fetchApi(`/posts?pageSize=500&page=${page}${view}`, request);
-		const data = response?.ok ? await response.json().catch(() => null) : null;
-		if (!data?.success || !Array.isArray(data.data)) {
-			// Never replace a partial index with an unrelated bundled collection.
-			return page === 1 ? null : [...results.values()];
-		}
-		if (page === 1 && Number.isSafeInteger(data.pagination?.totalPages)) {
-			lastPage = data.pagination.totalPages;
-		}
-		const previousSize = results.size;
-		for (const post of data.data) results.set(post.id, post);
-		if (results.size === previousSize) break;
-	}
-	return [...results.values()];
+async function postWindow(request: Request | undefined, includeBody: boolean, offset: number, page=1) {
+	const view = includeBody ? "" : "&view=metadata";
+	const response = await fetchApi(`/posts?pageSize=500&page=${page}${view}&public=1&window=1&offset=${offset}`, request);
+	return response?.ok ? response.json().catch(() => null) : null;
 }
 
 async function getRawSortedPostsUncached(request: Request | undefined, includeBody: boolean): Promise<PostEntry[]> {
-	const [rows, localPosts] = await Promise.all([
-		fetchPostPages(request, includeBody),
+	// Older Workers use page numbers until the API rollout finishes.
+	const [result, localPosts] = await Promise.all([
+		collectWindows((offset,page)=>postWindow(request,includeBody,offset,page),18),
 		localPostEntries(request),
 	]);
+	return postEntries(result?.data.filter(row=>!row.draft) ?? null,localPosts,includeBody);
+}
+
+/** Public exports read just one window at a time and never forward cookies. */
+export async function exportPosts(url:URL) {
+	const cursor=url.searchParams.get("offset") ?? "0";
+	if (!/^\d{1,9}$/.test(cursor)) return null;
+	const offset=Number(cursor);
+	const [result,local]=await Promise.all([postWindow(undefined,true,offset),localPostEntries()]);
+	if (!result?.success || !Array.isArray(result.data)) {
+		if (needsLiveContent() || offset) return null;
+		return {posts:postEntries(null,local,true),next:null};
+	}
+	const rows=result.data.filter((item:any)=>!item.draft);
+	const nextOffset=result.nextOffset;
+	const next=Number.isSafeInteger(nextOffset) && nextOffset>offset
+		? new URL(url.pathname+"?offset="+nextOffset,url).href : null;
+	return {posts:postEntries(rows,local,true),next};
+}
+
+function postEntries(rows:any[]|null,localPosts:PostEntry[],includeBody:boolean): PostEntry[] {
 	let posts: PostEntry[];
 	if (rows) {
 		const byId = new Map(localPosts.map(entry => [entry.id, entry]));
@@ -233,6 +243,7 @@ async function getRawSortedPostsUncached(request: Request | undefined, includeBo
 					updated: p.updatedAt ? new Date(p.updatedAt) : undefined,
 					description: memberContent(p.description || p.excerpt || "", false),
 					image: p.image || local?.data.image || "",
+					coverFocus: p.coverFocus || "",
 					category: p.category || "",
 					tags: contentTags(p.tags),
 					pinned: Boolean(p.pinned),
@@ -286,7 +297,7 @@ export function getSortedPosts(request?: Request): Promise<CollectionEntry<"post
 }
 
 async function linkSortedPosts(request?: Request): Promise<PostEntry[]> {
-	const sorted = await getRawSortedPosts(request, !request);
+	const sorted = await getRawSortedPosts(request);
 	if (sorted.length < 2) return sorted;
 	const urls = sorted.map(getPostUrl);
 
@@ -399,54 +410,10 @@ async function buildCategoryList(request?: Request): Promise<Category[]> {
 }
 
 // // Moments (动态)：构建期渲染为序列化条目，供页面以 props 传给 Svelte 岛
-export type MomentImage = {
-	src: string;
-	alt: string;
-	/** Responsive list thumbnail; the original src remains the viewer/lightbox source. */
-	thumbnailSrc?: string;
-	thumbnailSrcset?: string;
-};
-
-export type MomentItem = {
-	interaction?: import("../../../shared/discussion").Interaction;
-	id: string;
-	dbId?: number;
-	/** ISO 字符串（Date 无法跨岛序列化） */
-	published: string;
-	/** 正文 HTML（站点统一 markdown 插件链渲染） */
-	html: string;
-	pinned: boolean;
-	location: string;
-	/** 心情 Iconify 图标名 */
-	mood: string;
-	tags: string[];
-	images: MomentImage[];
-};
-
 /** 渲染器按需创建并缓存（插件加载较重，全构建期只跑一次） */
 let momentsRendererPromise: ReturnType<
 	typeof siteMarkdownProcessor.createRenderer
 > | null = null;
-
-declare const __SHIRINE_MOMENT_PREVIEWS__: Record<string, { width: number; src: string }[]>;
-const momentPreviews = typeof __SHIRINE_MOMENT_PREVIEWS__ === "undefined" ? {} : __SHIRINE_MOMENT_PREVIEWS__;
-
-function withMomentThumbnails(image: string | MomentImage): MomentImage {
-	const item = typeof image === "string" ? { src: image, alt: "" } : image;
-	const src = item?.src || "";
-	const resolvedSrc = src.startsWith("/") ? url(src) : src;
-	const previews = Object.hasOwn(momentPreviews, src) ? momentPreviews[src] : undefined;
-	const thumb = item?.thumbnailSrc || previews?.[0]?.src || src;
-
-	return {
-		alt: item?.alt ?? "",
-		src: resolvedSrc,
-		thumbnailSrc: thumb.startsWith("/") ? url(thumb) : thumb,
-		thumbnailSrcset: item?.thumbnailSrc ? undefined :
-			previews?.map(({ src, width }) => `${url(src)} ${width}w`).join(", "),
-	};
-}
-
 
 export function getPublishedMomentCount(request: Request): Promise<number> {
 	return contentCache.get(request, "published-moment-count", async () => {
@@ -460,34 +427,24 @@ export function getPublishedMomentCount(request: Request): Promise<number> {
 	});
 }
 
-export function getSortedMoments(request?: Request): Promise<MomentItem[]> {
+export function getSortedMoments(request?: Request) {
 	return contentCache.get(request, "getSortedMoments", () => getSortedMomentsUncached(request));
 }
 
-async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]> {
-
+async function getSortedMomentsUncached(request?: Request) {
 	const promise = (async () => {
 		let apiMoments: MomentItem[] = [];
 		let apiConnected = false;
+		let nextOffset: number | null = null;
+		let filters: MomentFilters | undefined;
 		try {
-			const res = await fetchApi("/moments", request);
-			if (res && res.ok) {
-				const json = await res.json();
-				if (json.success && Array.isArray(json.data)) {
-					apiConnected = true;
-					apiMoments = json.data.map((m: any) => ({
-						dbId: Number(m.id),
-						interaction: m.interaction,
-						id: String(m.id),
-						published: new Date(m.createdAt).toISOString(),
-						html: renderDynamicMarkdown(m.content || ""),
-						pinned: Boolean(m.pinned),
-						location: m.location || "",
-						mood: m.mood || "",
-						tags: contentTags(m.tags),
-						images: Array.isArray(m.images) ? m.images.map(withMomentThumbnails) : [],
-					}));
-				}
+			const res = await fetchApi("/moments?initial=1&public=1", request);
+			const json = res?.ok ? await res.json() : null;
+			if (json?.success && Array.isArray(json.data)) {
+				apiMoments = json.data.filter((m:any)=>!m.draft).map((m:any)=>momentItem(m,renderDynamicMarkdown));
+				nextOffset = json.nextOffset ?? null;
+				if (Array.isArray(json.filters?.categories) && Array.isArray(json.filters.tags)) filters = json.filters;
+				apiConnected = true;
 			}
 		} catch {}
 
@@ -495,7 +452,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 		if (apiConnected) {
 			momentsToUse = apiMoments;
 		} else {
-			if (needsLiveContent()) return [];
+			if (needsLiveContent()) return {moments:[],nextOffset:0,filters:undefined};
 			let entries: CollectionEntry<"moments">[] = [];
 			try {
 				entries = await getCollection("moments", ({ data }) => {
@@ -530,7 +487,7 @@ async function getSortedMomentsUncached(request?: Request): Promise<MomentItem[]
 			return new Date(b.published).getTime() - new Date(a.published).getTime();
 		});
 
-		return sorted;
+		return {moments:sorted,nextOffset,filters};
 	})();
 
 	return await promise;
@@ -547,13 +504,13 @@ async function getDynamicFriendsUncached(request?: Request): Promise<FriendItem[
 	let apiConnected = false;
 
 	try {
-		const res = await fetchApi("/friends", request);
+		const res = await fetchApi("/friends?view=public", request);
 		if (res && res.ok) {
 			const json = await res.json();
 			const list = json.data || json.friends || [];
 			if (Array.isArray(list)) {
 				apiConnected = true;
-				allFriends = list.map((f: any) => ({
+				allFriends = list.filter((f: any) => f.accepted === 1 || f.status === "approved").map((f: any) => ({
 					id: f.id,
 					title: f.name,
 					imgurl: f.avatar,
@@ -588,9 +545,11 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 	let apiConnected = false;
 
 	try {
-		const res = await fetchApi("/albums", request);
-		if (res && res.ok) {
-			const json = await res.json();
+		const json = await collectWindows(async offset=>{
+			const res = await fetchApi("/albums?public=1&offset="+offset, request);
+			return res?.ok ? res.json() : null;
+		}, 18);
+		if (json) {
 			if (json.success && Array.isArray(json.data)) {
 				apiConnected = true;
 				// Admin API responses include drafts and unlisted albums for editing.
@@ -602,6 +561,8 @@ async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
 					title: a.title,
 					description: a.description || "",
 					cover: a.cover || "",
+					coverFocus: a.coverFocus || "",
+					coverThumbnail: a.coverThumbnail || undefined,
 					count: a.photoCount ?? 0,
 					photoCount: a.photoCount ?? 0,
 					draft: Boolean(a.draft),

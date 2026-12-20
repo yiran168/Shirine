@@ -109,7 +109,9 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
     // @ts-ignore Node/Cloudflare duplex streaming support
     init.duplex = "half";
   }
+  // Long-form workbench generation can take 90 seconds before returning JSON.
   const timeout = cleanPath === "admin/ai/generate" || cleanPath === "upload" ? 180000
+    : cleanPath === "admin/workbench/jobs" && request.method === "POST" ? 105000
     : /^auth\/oauth\/[a-z]+\/callback$/.test(cleanPath) ? 60000 : cleanPath === "auth/email/send" ? 25000 : 15000;
   // Bound time to first response without terminating long-running media streams.
   const deadline = new AbortController();

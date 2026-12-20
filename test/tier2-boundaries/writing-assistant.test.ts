@@ -75,7 +75,7 @@ test("AI writing is admin only, bounds inputs and accepts providers that ignore 
   const fetchMock = spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     expect(String(url)).toBe("https://ai.example/team/v1/chat/completions");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer " + config.aiApiKey);
-    expect(init?.redirect).toBe("error");
+    expect(init?.redirect).toBe("manual");
     expect(JSON.parse(init!.body as string)).toMatchObject({ model: "my-model", temperature: 0.3, max_tokens: 300 });
     return Response.json({ choices: [{ message: { content: "文章摘要", reasoning_content: "private" }, finish_reason: "length" }] });
   });

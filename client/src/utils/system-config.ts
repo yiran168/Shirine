@@ -1,6 +1,8 @@
 import { fetchApi } from "./content-utils";
 export interface PublicSystemConfig {
+  liquidGlassMode?: import("../../../shared/appearance").GlassMode;
   registrationEnabled?: boolean;
+  legalLinks?: import("../../../shared/legal-pages").LegalLinks;
   live2dGuestEnabled?: boolean;
   live2dAdminEnabled?: boolean;
   live2dModel?: string;

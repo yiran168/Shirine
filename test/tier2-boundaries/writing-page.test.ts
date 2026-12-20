@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { writingPage, writingPath } from "../../client/src/utils/writing-page";
+import { readerEditPath, readerPath, writingPage, writingPath } from "../../client/src/utils/writing-page";
 import { readingOffset, readingPoint } from "../../client/src/utils/writing-position";
 
 test("writing routes round-trip only post/moment keys and language", () => {
@@ -21,6 +21,15 @@ test("invalid writing targets never become a blank document or an unexpected rec
     ...["00","0","-1","3.6","35b","0007","9007199254740993","new/other","new//","%2F1"].map(key => "/admin/write/moment/" + key)]) {
     expect(writingPage(path)).toBeNull();
   }
+});
+
+test("reader edits only return to the published site route and preserve language and moment position", () => {
+  expect(readerEditPath({kind:"post",id:19}, "zh_CN")).toBe("/admin/write/post/19/?lang=zh_CN#reader");
+  expect(readerPath({kind:"post",id:19}, "a/新", "ja")).toBe("/posts/a/%E6%96%B0/?lang=ja");
+  expect(readerPath({kind:"post",id:19}, "../admin", "en")).toBeNull();
+  expect(readerPath({kind:"post",id:19}, "/\\host", "en")).toBeNull();
+  expect(readerPath({kind:"post",id:0}, "foo", "")).toBeNull();
+  expect(readerPath({kind:"moment",id:36}, "//example.org", "x&next=anything")).toBe("/moments/?lang=x%26next%3Danything#moment-36");
 });
 
 function layout(offsets: number[], height: number) {

@@ -46,15 +46,21 @@ export async function contentInteraction(c: Ctx, key: string, policy: Discussion
 
 // Fetch one summary set for the entire feed, even with hundreds of moments.
 // Callers only serialize entries for moments the viewer may actually see.
-export async function momentInteractions(c: Ctx) {
+export async function momentInteractions(c: Ctx, staffCounts?: Map<string, number>, ids?: number[]) {
   const summaries = new Map<string, Interaction>();
+  if (ids && !ids.length) return summaries;
   try {
     const staff = ["admin", "superadmin"].includes(c.get("user")?.role ?? "");
     const { results } = await c.env.DB.prepare(`SELECT ${interactionFields}
       FROM discussion_threads t JOIN moments m ON m.id=t.moment_id
-      WHERE t.moment_id IS NOT NULL AND (m.draft=0 OR ?=1)`)
-      .bind(await actor(c), staff ? 1 : 0).all<Row>();
-    for (const row of results) summaries.set(row.key, interaction(row, !!c.get("user")));
+      WHERE t.moment_id IS NOT NULL AND (m.draft=0 OR ?=1)
+      ${ids ? "AND t.moment_id IN (SELECT value FROM json_each(?))" : ""}`)
+      .bind(await actor(c), staff && c.req.query("public") !== "1" ? 1 : 0,
+        ...(ids ? [JSON.stringify(ids)] : [])).all<Row>();
+    for (const row of results) {
+      summaries.set(row.key, interaction(row, !!c.get("user")));
+      if (staff) staffCounts?.set(row.key, row.comments);
+    }
   } catch {
     console.warn("Moment discussion counts unavailable");
   }

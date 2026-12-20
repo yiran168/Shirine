@@ -1,8 +1,10 @@
-import { sql } from "drizzle-orm";
 import type { getDb } from "./index";
 import { discussionSchema } from "./discussion-schema";
 import { storageSchema } from "./storage-schema";
 import { inboxSchema } from "./inbox-schema";
+import { securitySchema } from "./security-schema";
+import { notificationSchema } from "./notification-schema";
+import { workbenchSchema } from "./workbench-schema";
 import { editorSchema } from "./editor-schema";
 
 /**
@@ -15,6 +17,9 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     ...storageSchema,
     ...inboxSchema,
     ...editorSchema,
+    ...notificationSchema,
+    ...securitySchema,
+    ...workbenchSchema,
     `CREATE TABLE IF NOT EXISTS pages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       slug TEXT NOT NULL UNIQUE,
@@ -63,17 +68,17 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     );`,
   ];
 
-  for (const s of tableStatements) {
-    try {
-      if (d1) {
-        await d1.prepare(s).run();
-      } else if (db) {
-        await db.run(sql.raw(s));
-      }
-    } catch {}
-  }
+  const conn = d1 ?? db?.$client;
+  if (!conn) throw new Error("D1 binding missing");
+  await conn.batch(tableStatements.map(statement=>conn.prepare(statement)));
 
   const columnMigrations = [
+    `ALTER TABLE posts ADD COLUMN published_at INTEGER;`,
+    `ALTER TABLE moments ADD COLUMN published_at INTEGER;`,
+    `ALTER TABLE moments ADD COLUMN video TEXT NOT NULL DEFAULT '';`,
+    `ALTER TABLE posts ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';`,
+    `ALTER TABLE albums ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';`,
+    `ALTER TABLE post_revisions ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';`,
     // albums
     `ALTER TABLE albums ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;`,
     `ALTER TABLE albums ADD COLUMN password TEXT DEFAULT '';`,
@@ -122,6 +127,7 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     // moments
     `ALTER TABLE moments ADD COLUMN draft INTEGER NOT NULL DEFAULT 0;`,
     `ALTER TABLE moments ADD COLUMN location TEXT DEFAULT '';`,
+    `ALTER TABLE moments ADD COLUMN category TEXT NOT NULL DEFAULT '';`,
     `ALTER TABLE moments ADD COLUMN mood TEXT DEFAULT '';`,
     `ALTER TABLE moments ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;`,
     `ALTER TABLE moments ADD COLUMN tags TEXT DEFAULT '[]';`,
@@ -133,6 +139,9 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     `ALTER TABLE friends ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;`,
     `ALTER TABLE friends ADD COLUMN accepted INTEGER NOT NULL DEFAULT 1;`,
     `ALTER TABLE friends ADD COLUMN uid INTEGER REFERENCES users(id) ON DELETE SET NULL;`,
+    `ALTER TABLE friends ADD COLUMN applicant_id INTEGER REFERENCES users(id) ON DELETE SET NULL;`,
+    `ALTER TABLE friends ADD COLUMN return_reason TEXT NOT NULL DEFAULT '';`,
+    `ALTER TABLE friends ADD COLUMN review_version INTEGER NOT NULL DEFAULT 0;`,
 
     // pages
     `ALTER TABLE pages ADD COLUMN icon TEXT DEFAULT '';`,
@@ -140,16 +149,28 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     `ALTER TABLE pages ADD COLUMN uid INTEGER REFERENCES users(id) ON DELETE SET NULL;`,
   ];
 
-  for (const s of columnMigrations) {
-    try {
-      if (d1) {
-        await d1.prepare(s).run();
-      } else if (db) {
-        await db.run(sql.raw(s));
-      }
-    } catch {
-      // Ignored: column already exists
+  // Inspect all target tables in one batch. Repeating dozens of ALTERs and
+  // swallowing every error previously exhausted the free invocation budget.
+  const fields=columnMigrations.map(command=>{
+    const match=/^ALTER TABLE (\w+) ADD COLUMN (\w+) /i.exec(command);
+    if (!match) throw new Error("Unexpected schema migration");
+    return { command,table:match[1],name:match[2] };
+  });
+  const tables=[...new Set(fields.map(field=>field.table))];
+  const pending = async () => {
+    const known=await conn.batch<{name:string}>(tables.map(table=>
+      conn.prepare(`PRAGMA table_info("${table}")`)));
+    const present=new Set(known.flatMap((result,i)=>result.results.map(row=>tables[i]+"."+row.name)));
+    return fields.filter(field=>!present.has(field.table+"."+field.name)).map(field=>conn.prepare(field.command));
+  }
+  const changes=await pending();
+  if (changes.length) {
+    try { await conn.batch(changes); }
+    catch (error) {
+      if (!(error instanceof Error) || !/duplicate column/i.test(error.message)) throw error;
+      // A concurrent initializer won the race. Reinspect after the rollback.
+      const retry=await pending();
+      if (retry.length) await conn.batch(retry);
     }
   }
-
 }

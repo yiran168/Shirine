@@ -44,6 +44,15 @@ function sourceLines(field: HTMLTextAreaElement) {
   document.body.append(mirror);
   const range = document.createRange();
   return {
+    rect(index: number) {
+      const i = Math.min(text.length - 1, Math.max(0,index));
+      range.setStart(text,i); range.setEnd(text,i+1);
+      const line = range.getBoundingClientRect();
+      const box = field.getBoundingClientRect();
+      const origin = mirror.getBoundingClientRect();
+      return {left:box.left + field.clientLeft + line.left-origin.left-field.scrollLeft,
+        top:box.top + field.clientTop + line.top-origin.top-field.scrollTop, height:line.height};
+    },
     at(index: number) {
       const i = Math.min(text.length - 1, Math.max(0, index));
       range.setStart(text, i);
@@ -53,6 +62,12 @@ function sourceLines(field: HTMLTextAreaElement) {
     },
     remove: () => mirror.remove(),
   };
+}
+
+export function sourceCaret(field: HTMLTextAreaElement, index:number) {
+  const lines = sourceLines(field);
+  try { return lines.rect(index); }
+  finally { lines.remove(); }
 }
 
 export function sourceOffset(field: HTMLTextAreaElement, index: number) {
