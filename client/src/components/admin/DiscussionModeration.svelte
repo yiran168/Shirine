@@ -6,6 +6,7 @@
   import { getDiscussionText } from "@i18n/discussion";
   import { commentLink } from "../../../../shared/discussion";
   import { request } from "@/services/api";
+  import { authStore } from "@/stores/auth";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
   import WritingAssistant from "./WritingAssistant.svelte";
 
@@ -56,6 +57,7 @@
   let ready = $state(false);
   let token = $state("");
   let reset = $state(0);
+  let verificationRevision = $state(0);
   let days = $state(7);
   let panel = $state<HTMLElement>();
   let list = $state<HTMLDivElement>();
@@ -138,7 +140,11 @@
     sending = true;
     try {
       const res = await request(path, { method, body: JSON.stringify(body) });
-      if (!res.success) { error = res.error || tr.failed; return; }
+      if (!res.success) {
+        if (res.code === "VERIFICATION_REQUIRED") verificationRevision++;
+        error = res.error || tr.failed;
+        return;
+      }
       await load(page, true, res.skipped ? `${tr.skipped} · ${res.skipped}` : success);
       return true;
     } finally { sending = false; }
@@ -161,11 +167,12 @@
   }
   async function reply(row: Row) {
     const content = drafts[row.id]?.trim();
-    if (!ready || !content || content.length > 2000 || busy || row.deleted || row.pending) return;
+    if (!ready || !content || content.length > 2000 || busy || row.deleted || row.pending || !authStore.user) return;
+    const previousVerification = verificationRevision;
     const accepted = await act("/discussions/" + encodeURIComponent(row.target), {
-      parentId: row.id, content, images: [], turnstileToken: token,
+      parentId: row.id, content, images: [], turnstileToken: token || undefined, expectedAuthor: authStore.user.id,
     }, "POST", tr.sent);
-    reset++;
+    if (verificationRevision === previousVerification) reset++;
     if (accepted) delete drafts[row.id];
   }
   onMount(() => { void load(); });
@@ -291,8 +298,8 @@
             {/if}
             {#if row.parentDeleted}
               <blockquote>{labels.deleted}</blockquote>
-            {:else if row.replyTo}
-              <blockquote>{tr.replyTo} @{row.replyTo} {row.parentText || ""}</blockquote>
+            {:else if row.replyTo != null}
+              <blockquote>{tr.replyTo} @{row.replyTo || tr.guest} {row.parentText || ""}</blockquote>
             {/if}
             {#if !row.deleted}
               <p class="body">{row.content}</p>
@@ -343,7 +350,7 @@
                     <button type="button" class="primary m3-state-layer" disabled={busy || !ready || !drafts[row.id]?.trim() || drafts[row.id].length > 2000}
                       onclick={() => reply(row)}><Icon icon="material-symbols:send-rounded" width="17"/>{tr.send}</button>
                   </div>
-                  <TurnstileGate {lang} bind:token bind:ready resetKey={reset}/>
+                  <TurnstileGate scope="comment" {lang} bind:token bind:ready resetKey={reset} refreshKey={verificationRevision}/>
                 </div>
                 {#if assistant}
                   <WritingAssistant {lang} surface="comment" source={row.content}

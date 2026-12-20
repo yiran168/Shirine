@@ -28,6 +28,7 @@
     likes: number;
     liked: boolean;
     mine?: boolean;
+    parentMine?: boolean;
   }
 
   const emojiList = [
@@ -79,7 +80,16 @@
   let policy = $state<Interaction["policy"]>(untrack(() => initial?.policy ?? "public"));
   let authenticated = $state(untrack(() => initial?.authenticated ?? !!authStore.user));
   const requiresLogin = $derived(policy === "login_required" && !authenticated);
-  let name = $state("");
+  const viewer = $derived(authenticated ? authStore.user : null);
+  const displayName = $derived(viewer?.nickname || viewer?.username || "");
+  const accountMismatch = $derived(authenticated !== !!authStore.user);
+  let sessionChanged = $state(false);
+  function authorName(comment: Comment) {
+    return (comment.mine && displayName) || comment.name || t.guest;
+  }
+  function editNickname() {
+    if (viewer) authStore.openUserDrawer(true);
+  }
   let content = $state("");
   let imageUrls = $state("");
   const images = $derived(imageUrls.split(/\r?\n/).map(url => url.trim()).filter(Boolean));
@@ -88,6 +98,7 @@
   let token = $state("");
   let ready = $state(false);
   let reset = $state(0);
+  let verificationRevision = $state(0);
   let input = $state<HTMLTextAreaElement>()!;
   let discussion: HTMLDetailsElement;
   let inView = $state(false);
@@ -168,15 +179,21 @@
       else if (!initial || (authStore.user && !authenticated)) void refreshSummary();
     }
     let previousId = authStore.user?.id;
+    let signingIn = false;
     const unsubscribe = authStore.subscribe(() => {
       // Modal, drawer and points events do not require new requests. A change of
       // account invalidates hidden panels too, including responses still in flight.
       const currentId = authStore.user?.id;
       if (previousId === currentId) {
-        if (!authStore.authModalOpen) replyAfterLogin = undefined;
+        if (signingIn && !authStore.authModalOpen) {
+          replyAfterLogin = undefined;
+          if ((sessionChanged || accountMismatch) && open && !busy) void load(page);
+        }
+        signingIn = authStore.authModalOpen;
         return;
       }
-      const resumeId = previousId == null && currentId != null && open ? replyAfterLogin : undefined;
+      const fromGuest = previousId == null && currentId != null && open;
+      const resumeId = fromGuest ? replyAfterLogin ?? reply?.id : undefined;
       replyAfterLogin = undefined;
       const resumePage = resumeId ? page : 1;
       revision++;
@@ -198,8 +215,11 @@
       page = 1;
       operation = null;
       error = "";
-      name = "";
-      clearDraft();
+      sessionChanged = false;
+      if (fromGuest) {
+        reply = null;
+        reset++;
+      } else clearDraft();
       if (open) void load(resumePage, resumeId ? { kind: "reply", id: resumeId }
         : linkedId ? { kind: "posted", id: linkedId } : undefined);
       else if (!personalized) void refreshSummary();
@@ -249,6 +269,7 @@
     page = result.page ?? next;
     highlighted = 0;
     authenticated = !!result.authenticated;
+    sessionChanged = false;
     remember();
     loaded = true;
     if (!focus || !open || policy === "off") return;
@@ -270,7 +291,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || readOnly || !ready || images.length > 3 || (!authenticated && !name.trim())) return;
+    if (busy || readOnly || !ready || images.length > 3 || accountMismatch || sessionChanged) return;
     sent = false;
     pending = false;
     const attempt = ++revision;
@@ -278,12 +299,17 @@
     error = "";
     const result = await request(endpoint, {
       method: "POST",
-      body: JSON.stringify({ name, content, images, parentId: reply?.id, turnstileToken: token }),
+      body: JSON.stringify({ expectedAuthor: viewer?.id ?? null, content, images, parentId: reply?.id, turnstileToken: token || undefined }),
     });
     if (attempt !== revision) return;
     operation = null;
-    reset++;
+    if (result.code === "VERIFICATION_REQUIRED") verificationRevision++;
+    else reset++;
     if (!result.success) {
+      if (result.code === "DISCUSSION_ACCOUNT_CHANGED") {
+        sessionChanged = true;
+        return;
+      }
       error = result.code === "INVALID_IMAGE" ? t.invalidImage
         : result.code === "VERIFICATION_REQUIRED" ? account.captcha
         : result.code === "AUTH_RATE_LIMITED" ? t.wait
@@ -421,16 +447,41 @@
   </svg>
 {/snippet}
 
+{#snippet portrait(avatar: string | undefined, label: string)}
+  {#if avatar}
+    <img class="avatar" src={avatar} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+  {:else}
+    <span class="avatar initial" aria-hidden="true">{Array.from(label.trim())[0]?.toUpperCase() || "·"}</span>
+  {/if}
+{/snippet}
+
 {#snippet composer()}
   <form onsubmit={submit}>
     {#if reply}
       <div class="responding">
-        <strong>{t.replyTo.replace("{name}", () => reply?.name || t.guest)}</strong>
+        <strong>{t.replyTo.replace("{name}", () => reply ? authorName(reply) : t.guest)}</strong>
         <button type="button" class="m3-state-layer" disabled={busy} onclick={() => reply = null}>{t.cancelReply}</button>
       </div>
     {/if}
-    {#if !authenticated}
-      <label class="name">{t.nickname}<input bind:value={name} maxlength="40" required autocomplete="nickname" disabled={busy} /></label>
+    {#if sessionChanged || accountMismatch}
+      <div class="session-notice" role="alert">{t.sessionChanged}
+        <button type="button" onclick={signIn}>{account.signIn}</button>
+      </div>
+    {:else if viewer}
+      <button type="button" class="author-button m3-state-layer" onclick={editNickname}
+        title={account.editNickname} aria-label={account.editNickname + " · " + displayName}>
+        {@render portrait(viewer.avatar, displayName)}
+        <bdi>{displayName}</bdi>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+          <path d="m15 5 4 4M4 16 16.5 3.5a2.8 2.8 0 0 1 4 4L8 20l-5 1Z"/>
+        </svg>
+      </button>
+    {:else}
+      <div class="guest-author">
+        {@render portrait(undefined, t.guest)}
+        {t.guest}
+        <button type="button" class="m3-state-layer" onclick={signIn}>{account.signIn}</button>
+      </div>
     {/if}
     <div class="writing">
       <label class="sr-only" for={`comment-input-${target}`}>{reply ? t.writeReply : t.write}</label>
@@ -450,7 +501,7 @@
         </button>
         <small class="counter">{content.length} / 2000</small>
         <button type="submit" class="submit m3-state-layer"
-          disabled={busy || !ready || (!authenticated && !name.trim()) || (!content.trim() && !images.length) || images.length > 3}>
+          disabled={busy || !ready || accountMismatch || sessionChanged || (!content.trim() && !images.length) || images.length > 3}>
           {operation === "submit" ? account.sending : reply ? t.sendReply : t.send}
         </button>
       </div>
@@ -469,7 +520,7 @@
       {/if}
     </div>
     {#if images.length > 3}<p role="alert">{t.maxImages}</p>{/if}
-    <TurnstileGate bind:token bind:ready resetKey={reset} />
+    <TurnstileGate scope="comment" bind:token bind:ready resetKey={reset} refreshKey={verificationRevision} />
   </form>
 {/snippet}
 
@@ -542,18 +593,20 @@
             {@const full = expanded.includes(comment.id)}
             <article class:highlighted={highlighted === comment.id} class:reply={!!comment.parentId} id={`comment-${comment.id}`}>
               <header>
-                {#if comment.avatar && !comment.deleted}
-                  <img class="avatar" src={comment.avatar} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+                {#if comment.mine && !comment.deleted && viewer}
+                  <button class="own-avatar" type="button" onclick={editNickname} title={account.editNickname} aria-label={account.editNickname}>
+                    {@render portrait(viewer.avatar, displayName)}
+                  </button>
                 {:else}
-                  <span class="avatar initial" aria-hidden="true">{comment.deleted ? "·" : Array.from((comment.name || t.guest).trim())[0]?.toUpperCase()}</span>
+                  {@render portrait(comment.deleted ? undefined : comment.avatar, comment.deleted ? "·" : authorName(comment))}
                 {/if}
                 <div class="person">
                   <div class="identity">
-                    <strong>{comment.deleted ? t.deleted : comment.name || t.guest}</strong>
+                    <strong dir="auto">{comment.deleted ? t.deleted : authorName(comment)}</strong>
                     {#if comment.pinned}<span class="badge">{ui.pinned}</span>{/if}
                     {#if !comment.deleted && ["admin", "superadmin"].includes(comment.role)}
                       <span class="staff">{comment.role === "superadmin" ? t.owner : workspace.author}</span>
-                    {:else if !comment.deleted && comment.role === "guest"}
+                    {:else if !comment.deleted && comment.role === "guest" && comment.name && comment.name !== t.guest}
                       <span class="muted">{t.guest}</span>
                     {/if}
                   </div>
@@ -581,7 +634,7 @@
                     {:else}
                       <button type="button" class="parent m3-state-layer" disabled={busy} title={t.parent}
                         onclick={() => { returnTo = comment.id; void load(page, {kind:"posted", id:comment.parentId!}); }}>
-                        {t.replyTo.replace("{name}", () => comment.replyTo || t.guest)}
+                        {t.replyTo.replace("{name}", () => (comment.parentMine && displayName) || comment.replyTo || t.guest)}
                         {#if comment.parentExcerpt}<span>{comment.parentExcerpt}</span>{/if}
                       </button>
                     {/if}
@@ -668,7 +721,7 @@
     font-variant-numeric: tabular-nums;
   }
   .discussion { scroll-margin-top: 5.5rem; min-width: 0; }
-  summary, .tools, .ordering, header, .identity, .responding, footer, nav, .compose-actions, .name, .images {
+  summary, .tools, .ordering, header, .identity, .responding, footer, nav, .compose-actions, .guest-author, .images {
     display: flex;
     align-items: center;
     gap: .45rem;
@@ -728,8 +781,14 @@
   .responding { justify-content: space-between; color: var(--primary); font-size: .84rem; }
   .responding button { flex-shrink: 0; }
   label { font-size: .85rem; }
-  input, textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: .72rem; color: inherit; resize: vertical; background: transparent; }
-  .name input { flex: 1; max-width: 17rem; min-height: 44px; border-radius: 13px; border: 1px solid var(--outline-variant); }
+  textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: .72rem; color: inherit; resize: vertical; background: transparent; }
+  .own-avatar { width: 44px; min-width: 44px; padding: 0; margin-inline: -3px; border-radius: 50%; }
+  .author-button, .guest-author { min-width: 0; max-width: 100%; justify-self: start; font-size: .87rem; }
+  .author-button { gap: .55rem; padding: .25rem .65rem .25rem .2rem; border-radius: 24px; }
+  .author-button bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .author-button .avatar, .guest-author .avatar { width: 30px; height: 30px; }
+  .author-button svg, .guest-author { color: var(--on-surface-variant); }
+  .guest-author button, .session-notice button { color: var(--primary); }
   .writing { border-radius: 18px; border: 1px solid var(--outline-variant); background: color-mix(in srgb, var(--surface-container-low) 55%, transparent); }
   .writing:focus-within { border-color: var(--primary); }
   .writing > textarea { display: block; border: 0; outline: none; border-radius: inherit; line-height: 1.6; }
@@ -742,7 +801,7 @@
   .emojis button { font-size: 1.16rem; }
   [role="status"] { color: var(--primary); font-size: .85rem; }
   @media (max-width: 900px) {
-    input, textarea { font-size: 16px; }
+    textarea { font-size: 16px; }
     :global(body:has(details.discussion[open].in-view) #floating-controls) { visibility: hidden; opacity: 0; pointer-events: none; }
   }
   @media (max-width: 560px) {

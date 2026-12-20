@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from "jose";
+import { providerDisplayName } from "./display-name";
 import { digest, type OAuthProvider, type ProviderConfig } from "./oauth-config";
 
 export type OAuthFlow = { verifier: string; nonce: string; callback: string };
@@ -131,5 +132,5 @@ export async function exchangeIdentity(id: OAuthProvider, config: ProviderConfig
     }
   }
   if ((typeof subject !== "string" && typeof subject !== "number") || !String(subject) || String(subject).length > 255 || (typeof subject === "number" && !Number.isSafeInteger(subject))) throw new Error("INVALID_IDENTITY");
-  return { subject: String(subject), nickname: typeof nickname === "string" ? nickname.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64) : `${id} 用户` };
+  return { subject: String(subject), nickname: providerDisplayName(nickname, id) };
 }

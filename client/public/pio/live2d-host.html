@@ -95,11 +95,16 @@
       const url = new URL(path, base).href;
       if (url.startsWith(base)) urls.add(url);
     }
+    // Both pinned samples need many tiny JSON files before first paint.
+    // Overlap the batches on fast networks without adding any requests.
+    const link = window.navigator?.connection;
+    const limited = link?.saveData || ["slow-2g", "2g", "3g"].includes(link?.effectiveType);
+    const parallel = limited ? 5 : 12;
     let inFlight = 0;
     const queue = [...urls];
     function pump() {
       if (failed || !manifest.startsWith(base)) return;
-      while (queue.length && inFlight < 5) {
+      while (queue.length && inFlight < parallel) {
         const url = queue.shift();
         if (!pending.has(url)) continue;
         inFlight++;

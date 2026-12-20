@@ -5,18 +5,7 @@
 
 import { normalizePermissionLang } from "./permission";
 
-export interface LanguageOption {
-  code: string;
-  name: string;
-  label: string;
-}
-
-export const SUPPORTED_LANGUAGES: LanguageOption[] = [
-  { code: "zh_CN", name: "简体中文", label: "简" },
-  { code: "zh_TW", name: "繁體中文", label: "繁" },
-  { code: "en", name: "English", label: "EN" },
-  { code: "ja", name: "日本語", label: "日" },
-];
+export { SUPPORTED_LANGUAGES, type LanguageOption } from "./language-options";
 
 export const adminI18n = {
   zh_CN: {
@@ -443,7 +432,18 @@ export const adminI18n = {
     musicPlayer: "全站音乐播放器",
     systemSecurity: "系统与安全设置",
     checkinRules: "签到与积分规则",
+    accountSettings: "账号注册与验证",
+    saveAccountSettings: "保存注册与验证设置",
+    accountSettingsSaved: "注册与验证设置已保存",
+    registrationEnabled: "开放注册",
+    registrationHint: "关闭后，本站暂停邮箱、手机号注册及验证码发送，第三方账号也无法首次注册。已有账号和已关联的第三方账号仍可登录。",
     turnstile: "Turnstile 人机验证",
+    verifyAccounts: "登录与注册",
+    verifyComments: "评论与回复",
+    verifyCommentsHint: "包括博文、动态、相册和后台回复。点赞无需验证。",
+    siteKeyLabel: "站点密钥",
+    secretKeyLabel: "服务端密钥",
+    verifyKeysRequired: "请先填写站点密钥和服务端密钥。",
     live2d: "Live2D 看板娘设置",
     defaultLang: "站点默认语言",
     languageSwitched: "界面语言已切换",
@@ -880,7 +880,18 @@ export const adminI18n = {
     musicPlayer: "全站音樂播放器",
     systemSecurity: "系統與安全設置",
     checkinRules: "簽到與積分規則",
+    accountSettings: "帳號註冊與驗證",
+    saveAccountSettings: "儲存註冊與驗證設定",
+    accountSettingsSaved: "註冊與驗證設定已儲存",
+    registrationEnabled: "開放註冊",
+    registrationHint: "關閉後，本站暫停電子郵件、手機號碼註冊及驗證碼傳送，第三方帳號也無法首次註冊。既有帳號和已連結的第三方帳號仍可登入。",
     turnstile: "Turnstile 人機驗證",
+    verifyAccounts: "登入與註冊",
+    verifyComments: "留言與回覆",
+    verifyCommentsHint: "包括文章、動態、相簿與後台回覆。按讚無需驗證。",
+    siteKeyLabel: "網站金鑰",
+    secretKeyLabel: "伺服器金鑰",
+    verifyKeysRequired: "請先填寫網站金鑰和伺服器金鑰。",
     live2d: "Live2D 看板娘設置",
     defaultLang: "站點默認語言",
     languageSwitched: "介面語言已切換",
@@ -1317,7 +1328,18 @@ export const adminI18n = {
     musicPlayer: "Music Player",
     systemSecurity: "System & Security",
     checkinRules: "Check-in & Points",
+    accountSettings: "Registration and verification",
+    saveAccountSettings: "Save registration and verification",
+    accountSettingsSaved: "Registration and verification settings saved",
+    registrationEnabled: "Allow registration",
+    registrationHint: "Turn this off to stop new email, phone and third-party registrations and registration codes. Existing users can still sign in, including with linked accounts.",
     turnstile: "Turnstile Protection",
+    verifyAccounts: "Sign-in and registration",
+    verifyComments: "Comments and replies",
+    verifyCommentsHint: "Covers posts, moments, albums and replies from the dashboard. Likes need no verification.",
+    siteKeyLabel: "Site key",
+    secretKeyLabel: "Secret key",
+    verifyKeysRequired: "Enter the site key and secret key first.",
     live2d: "Live2D Widget",
     defaultLang: "Default Site Language",
     languageSwitched: "Language switched",
@@ -1754,7 +1776,18 @@ export const adminI18n = {
     musicPlayer: "音楽プレイヤー",
     systemSecurity: "セキュリティ設定",
     checkinRules: "チェックイン規則",
+    accountSettings: "新規登録と認証",
+    saveAccountSettings: "登録と認証の設定を保存",
+    accountSettingsSaved: "登録と認証の設定を保存しました",
+    registrationEnabled: "新規登録を許可",
+    registrationHint: "オフにすると、メール・電話番号での新規登録と認証コードの送信、外部アカウントでの新規登録を停止します。既存のアカウントや連携済みの外部アカウントでは引き続きログインできます。",
     turnstile: "Turnstile 認証",
+    verifyAccounts: "ログインと新規登録",
+    verifyComments: "コメントと返信",
+    verifyCommentsHint: "記事、つぶやき、アルバムと管理画面からの返信が対象です。いいねには認証は不要です。",
+    siteKeyLabel: "サイトキー",
+    secretKeyLabel: "シークレットキー",
+    verifyKeysRequired: "サイトキーとシークレットキーを入力してください。",
     live2d: "Live2D 看板娘",
     defaultLang: "サイト既定言語",
     languageSwitched: "言語を変更しました",

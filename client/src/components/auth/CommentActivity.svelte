@@ -50,7 +50,7 @@
     {@const kind = item.target.split(":")[0] as "post" | "moment" | "album"}
     <a href={commentLink(item)} data-no-swup class="m3-state-layer" onclick={() => authStore.closeUserDrawer()}>
       <strong>{t[kind]} · {item.title || item.target}</strong>
-      <span>{#if view === "replies"}{item.name || t.guest} · {:else if item.replyTo}{t.replyTo.replace("{name}", () => item.replyTo || t.guest)} · {/if}{item.content || t.image}</span>
+      <span>{#if view === "replies"}{item.name || t.guest} · {:else if item.replyTo != null}{t.replyTo.replace("{name}", () => item.replyTo || t.guest)} · {/if}{item.content || t.image}</span>
       <small>
         <time datetime={new Date(item.createdAt * 1000).toISOString()}>{new Date(item.createdAt * 1000).toLocaleDateString(language.replace("_","-"))}</time>
         <span aria-label={t.like}>♡ {item.likes}</span>

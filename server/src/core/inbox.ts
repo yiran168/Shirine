@@ -15,17 +15,19 @@ export const inboxStats = `SELECT ${reviewMode} AS mode,
 
 // A queue entry never participates in public comment reads, joins, counts, replies, likes or media grants.
 export function commentInsert(
-  db: D1Database, key: string, user: {id: number; role: string} | undefined, name: string,
+  db: D1Database, key: string, user: {id: number; role: string} | undefined,
   parent: number | null, content: string, images: string, queue: boolean,
 ) {
   const staff = user?.role === "admin" || user?.role === "superadmin";
   const check = staff ? "0" : user ? reviewMode + "='all'" : reviewMode + " IN ('all','guests')";
-  return db.prepare(`INSERT INTO ${queue ? "discussion_queue" : "discussion_comments"}(thread_key,user_id,guest_name,parent_id,content,images)
-    SELECT ?,?,?,?,?,? WHERE ${queue ? "" : "NOT"} (${check})
+  // New guests use the empty default and a localized label. Keep historical
+  // guest names intact, and resolve all signed-in authors from their account.
+  return db.prepare(`INSERT INTO ${queue ? "discussion_queue" : "discussion_comments"}(thread_key,user_id,parent_id,content,images)
+    SELECT ?,?,?,?,? WHERE ${queue ? "" : "NOT"} (${check})
       AND EXISTS(SELECT 1 FROM discussion_threads WHERE key=? AND policy!='off' AND (policy!='login_required' OR ?=1))
       AND (? IS NULL OR EXISTS(SELECT 1 FROM discussion_comments WHERE id=? AND thread_key=? AND deleted=0))
       AND NOT EXISTS(SELECT 1 FROM discussion_mutes WHERE user_id=? AND until_at>unixepoch())`)
-    .bind(key, user?.id ?? null, user ? "" : name, parent, content, images, key, user ? 1 : 0, parent, parent, key,
+    .bind(key, user?.id ?? null, parent, content, images, key, user ? 1 : 0, parent, parent, key,
       staff ? null : user?.id ?? null);
 }
 

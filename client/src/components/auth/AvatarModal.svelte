@@ -39,12 +39,12 @@
     error = "";
     saving = true;
     try {
-      const res = await userApi.updateProfile({ avatar: url });
+      const res = await userApi.updateProfile({ avatar: url, expectedUserId: userId });
       if (!res.success) throw new Error(res.error || t.avatarError);
       if (authStore.user?.id === userId) {
         selectedUrl = url;
         authStore.user.avatar = url;
-        authStore.notify();
+        authStore.profileUpdated();
       }
     } catch (err) {
       if (open && authStore.user?.id === userId) error = err instanceof Error ? err.message : t.avatarError;

@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
 import { managedAdminName } from "../core/auth";
+import { registrationClosed, registrationOpen } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
 import { digest, randomValue } from "../core/oauth-config";
 import { emailProviders, normalizeEmail, readEmailConfig, writeEmailConfig, type EmailConfig } from "../core/email-config";
@@ -50,6 +51,7 @@ emailRouter.put("/settings",requireAdmin,async c=>{
 });
 emailRouter.post("/send",async c=>{
   try{
+    if (!await registrationOpen(c.env)) return c.json(registrationClosed, 403);
     const config=await readEmailConfig(c.env);
     if(!config.enabled) throw new SmsError("邮箱验证码未开启",403);
     if(c.env.ENVIRONMENT==="production" && !managedAdminName(c.env) && !await c.env.DB.prepare("SELECT id FROM users WHERE role='superadmin' LIMIT 1").first()) throw new SmsError("请先完成站点初始化",403);

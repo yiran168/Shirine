@@ -4,7 +4,7 @@
   import { getPermissionText } from "@i18n/permission";
   import { accessPasswordLimit } from "../../../../shared/content-access";
   import { postsApi, albumsApi } from "../../services/api";
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { initPostDecryption } from "@utils/post-decryption";
   import AlbumGallery from "../organisms/AlbumGallery.svelte";
@@ -45,6 +45,8 @@
   let checkedUser = $state<number | null>(null);
   const t = getPermissionText(getCurrentLang());
   let active = true;
+  let mounted = $state(false);
+  onMount(() => { mounted = true; });
   onDestroy(() => { active = false; });
 
   // Password confirmations belong to the current account. Sign in before
@@ -242,12 +244,14 @@
       >
         {t.signIn}
       </button>
+      {#if mounted && authStore.registrationEnabled}
       <button
         onclick={() => authStore.openAuthModal("register")}
         class="px-6 py-2.5 rounded-full border border-outline/30 text-on-surface hover:bg-surface-container font-medium text-sm transition-all"
       >
         {t.signUp}
       </button>
+      {/if}
     </div>
   {:else if effectiveReason === "points_required"}
     <div class="w-16 h-16 rounded-2xl bg-purple-500/15 text-purple-500 flex items-center justify-center mb-4 ring-1 ring-purple-500/30 shadow-inner">

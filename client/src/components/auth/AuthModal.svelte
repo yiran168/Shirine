@@ -60,8 +60,18 @@
     resetForm();
   }
 
+  function applyRegistrationSetting(enabled: boolean) {
+    authStore.registrationEnabled = enabled;
+    if (!enabled && authStore.authModalTab === "register") {
+      authStore.authModalTab = "login";
+      password = "";
+      registrationMethod = "email";
+      errorMsg = t.registrationClosed;
+    }
+  }
+
   function selectTab(tab: "login" | "register") {
-    if (busy || authStore.authModalTab === tab) return;
+    if (busy || authStore.authModalTab === tab || (tab === "register" && !authStore.registrationEnabled)) return;
     password = "";
     errorMsg = "";
     registrationMethod = "email";
@@ -109,7 +119,8 @@
           authStore.setUser(res.user);
           dismiss();
         } else {
-          errorMsg = res.error || t.signupFailed;
+          if (res.code === "REGISTRATION_CLOSED") applyRegistrationSetting(false);
+          else errorMsg = res.error || t.signupFailed;
           resetTurnstile();
         }
       }
@@ -140,7 +151,7 @@
     aria-label={authStore.authModalTab === "login" ? t.signIn : t.signUp}
     class="account-modal auth-dialog flex items-center justify-center bg-black/60 backdrop-blur-md">
     <div class="auth-card w-full max-w-md bg-white/90 dark:bg-zinc-900/90 border border-black/10 dark:border-white/10 rounded-3xl shadow-2xl backdrop-blur-2xl text-[var(--on-surface)]">
-      <div class="auth-heading">
+      <div class="auth-heading" class:single={!authStore.registrationEnabled}>
         <h2 class="text-2xl font-black bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">Shirine</h2>
         <p class="text-xs text-[var(--on-surface-variant)] mt-1">
           {authStore.authModalTab === "login" ? t.welcome : t.create}
@@ -157,7 +168,7 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
-        <!-- Tab Switcher -->
+        {#if authStore.registrationEnabled}
         <div class="auth-tabs flex rounded-2xl bg-black/5 dark:bg-white/5 p-1 border border-black/10 dark:border-white/10">
           <button
             type="button"
@@ -178,6 +189,9 @@
             {t.signUp}
           </button>
         </div>
+        {:else}
+          <div class="compact-title">{t.signIn}</div>
+        {/if}
       </div>
 
       <div class="auth-scroll" bind:this={scrollPanel}>
@@ -269,13 +283,13 @@
             </div>
           {/if}
 
-          <TurnstileGate bind:token={turnstileToken} bind:ready={verificationReady} resetKey={verificationReset} />
+          <TurnstileGate onregistration={applyRegistrationSetting} bind:token={turnstileToken} bind:ready={verificationReady} refreshKey={verificationReset} />
           {#if authStore.authModalTab === "register"}
             {#key registrationMethod}
               <RegistrationVerification method={registrationMethod} {email} {countries} {receipts}
                 bind:phone bind:code bind:challengeId bind:ready={codeReady} bind:busy={codeBusy}
                 turnstileReady={verificationReady} {turnstileToken} disabled={loading || oauthBusy}
-                onverifiedrequest={resetTurnstile} />
+                onclosed={() => applyRegistrationSetting(false)} onverifiedrequest={resetTurnstile} />
             {/key}
           {/if}
           <OAuthButtons ready={verificationReady && !loading && !codeBusy} token={turnstileToken} bind:busy={oauthBusy} onfailure={resetTurnstile} mode={authStore.authModalTab} />
@@ -330,6 +344,7 @@
     padding: 3px var(--pad) var(--pad);
     scroll-padding-block: 12px;
   }
+  .compact-title { display: none; }
   .auth-tabs { margin-top: var(--gap); }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
   form :global(.turnstile-gate:empty) { display: none; }
@@ -356,6 +371,7 @@
     .auth-card { --gap: 8px; }
     .auth-heading { padding: 8px 58px 1px 12px; }
     .auth-heading h2 { display: none; }
+    .single .compact-title { display: grid; min-height: 48px; place-items: center; padding-left: 46px; font-weight: 700; }
     .auth-tabs { margin-top: 0; padding: 2px; }
     .auth-heading [data-dialog-close] { top: 11px; right: 8px; }
     .auth-scroll { padding-bottom: 10px; }

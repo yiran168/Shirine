@@ -128,6 +128,29 @@ const adminPreloadPlugin = {
 	},
 };
 
+// Astro can emit a component stylesheet both inside the shared CSS and as a
+// blocking link. Keep the files for lazy imports and routes without the shared
+// sheet. Only drop a later link when its entire CSS is already present.
+function dedupeComponentStyles(manifest, dir) {
+	const sources = new Map();
+	const read = file => {
+		if (!sources.has(file)) sources.set(file, readFileSync(join(fileURLToPath(dir), file), "utf8").trim());
+		return sources.get(file);
+	};
+	for (const page of manifest.routes) {
+		if (!page.styles?.length) continue;
+		let shared = "";
+		page.styles = page.styles.filter(style => {
+			if (style.type !== "external") return true;
+			if (/^_astro\/index\.[\w-]+\.css$/.test(style.src)) shared = read(style.src);
+			if (!shared || !/^_astro\/(fancybox-module|IconButton|ProgressIndicator)\.[\w-]+\.css$/.test(style.src)) {
+				return true;
+			}
+			return !shared.includes(read(style.src));
+		});
+	}
+}
+
 function adminPreloads(manifest, dir) {
 	const login = manifest.entryModules["@components/admin/AdminEntry.svelte"];
 	// Astro also hoists workspace styles into the login page. Drop only the
@@ -170,6 +193,7 @@ const cloudflareWorkerManifestIntegration = {
 			if (!ssrManifest) return;
 			const workerFile = join(fileURLToPath(dir), "_worker.js", "index.js");
 			if (!existsSync(workerFile)) return;
+			dedupeComponentStyles(ssrManifest, dir);
 			let content = readFileSync(workerFile, "utf-8");
 			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
 			if (content.includes("@@ASTRO_MANIFEST_REPLACE@@")) {

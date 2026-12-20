@@ -12,7 +12,7 @@ test("native comments support replies, pinned order, idempotent likes and safe r
  expect((await env.requestJson(`${path}/likes/${first.data.id}`,write({liked:"true"},"","PUT"))).status).toBe(400);
  expect((await env.requestJson(`/api/discussions/moderation/${first.data.id}`,write({pinned:true},"","PUT"))).status).toBe(401);
  expect((await env.requestJson(`/api/discussions/moderation/${first.data.id}`,write({pinned:true},admin.cookie,"PUT"))).data.success).toBe(true);
- const list=(await env.requestJson(path)).data.data;expect(list[0].id).toBe(first.data.id);expect(list[0].likes).toBe(1);expect(list[1].replyTo).toBe("访客");
+ const list=(await env.requestJson(path)).data.data;expect(list[0].id).toBe(first.data.id);expect(list[0].likes).toBe(1);expect(list[1]).toMatchObject({ role: "guest", replyTo: "", parentId: first.data.id, parentDeleted: false });
  await env.requestJson(`/api/discussions/moderation/${first.data.id}`,{method:"DELETE",headers:{Cookie:admin.cookie}});
  const deleted=(await env.requestJson(path)).data.data.find((x:any)=>x.id===first.data.id);expect(deleted.content).toBe("");expect(deleted.deleted).toBe(true);expect(deleted.likes).toBe(0);
  const reply=(await env.requestJson(path)).data.data.find((x:any)=>x.id===second.data.id);

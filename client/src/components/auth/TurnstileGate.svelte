@@ -4,8 +4,13 @@
   import { getCurrentLang } from "@i18n/current-language";
   import { configApi } from "../../services/api";
   import { loadTurnstile, type TurnstileClient } from "../../utils/turnstile-client";
-  let { token = $bindable(""), ready = $bindable(false), resetKey = 0, lang = getCurrentLang() }:
-    { token?: string; ready?: boolean; resetKey?: number; lang?: string } = $props();
+  let {
+    token = $bindable(""), ready = $bindable(false), resetKey = 0, refreshKey = 0,
+    lang = getCurrentLang(), scope = "account", onregistration,
+  }: {
+    token?: string; ready?: boolean; resetKey?: number; refreshKey?: number;
+    lang?: string; scope?: "account" | "comment"; onregistration?: (enabled: boolean) => void;
+  } = $props();
   let enabled = $state(false);
   let busy = $state(true);
   let error = $state<"" | "loadFailed" | "captchaMissing" | "captchaError">("");
@@ -28,7 +33,10 @@
       if (!alive || attempt !== generation) return;
       if (!result.success) { error = "loadFailed"; return; }
       const config = result.data || result.config || {};
-      enabled = Boolean(config.turnstileEnabled);
+      onregistration?.(config.registrationEnabled !== false);
+      enabled = Boolean(scope === "comment"
+        ? config.commentTurnstileEnabled ?? config.turnstileEnabled
+        : config.turnstileEnabled);
       if (!enabled) { ready = true; return; }
       if (!config.turnstileSiteKey) { error = "captchaMissing"; return; }
       await tick();
@@ -54,10 +62,12 @@
     void resetKey;
     if (widget !== undefined) { token = ""; ready = false; error = ""; client?.reset(widget); }
   });
-  // Turnstile reads the locale only when rendering. Invalidate the previous
-  // challenge before recreating it when the admin switches the UI language.
+  // A form can stay open while the admin changes the keys or enables a
+  // challenge. Refresh on rejection without replacing the surrounding form.
   $effect(() => {
     void language;
+    void scope;
+    void refreshKey;
     alive = true;
     untrack(() => { void initialize(); });
     return () => { alive = false; generation++; remove(); token = ""; ready = false; };

@@ -183,6 +183,7 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
     const langSwitchContent = readFileSync(langSwitchPath, "utf-8");
     expect(langSwitchContent).toContain("shirine_lang");
     expect(langSwitchContent).toContain("SUPPORTED_LANGUAGES");
+    expect(langSwitchContent).not.toContain("adminI18n");
   });
 
   it("uses the same locale for admin sign-in, setup and account fields", async () => {

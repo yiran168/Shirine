@@ -25,7 +25,7 @@
     try {
       await oauthApi.save(origin, providers);
       await load();
-      if (!error) message = "第三方登录设置已保存，登录与注册入口将按新配置显示。";
+      if (!error) message = "第三方登录设置已保存。新账号注册仍由「开放注册」控制。";
     } catch (err) { error = err instanceof Error ? err.message : "保存失败"; }
     finally { saving = false; }
   }
@@ -39,7 +39,7 @@
 
 <section class="oauth-settings p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="oauth-settings-title">
   <h2 id="oauth-settings-title" class="text-lg font-bold mb-2">第三方登录 · OAuth</h2>
-  <p class="hint">按需启用平台。开启 Turnstile 后，第三方登录、注册也必须先通过人机验证。首次授权会创建普通用户；再次授权回到同一账号，不会按邮箱自动合并已有账号。</p>
+  <p class="hint">开放注册时，首次授权会创建普通账号。关闭注册后，只有已关联的账号可登录。系统不会按邮箱自动合并账号。若开启「登录与注册」人机验证，授权前需先通过验证。</p>
   <p class="hint">本项使用下方「保存第三方登录设置」独立保存。应用密钥加密保存在服务端，保存后不回显；留空保留原密钥。</p>
   <p class="hint"><a href="https://yiran168.github.io/Shirine/guide/oauth.html" target="_blank" rel="noopener noreferrer" data-no-swup>查看 Shirine 第三方登录接入教程 ↗</a></p>
   {#if loading}<p role="status">正在加载平台设置…</p>{/if}

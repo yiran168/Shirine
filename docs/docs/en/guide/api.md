@@ -13,7 +13,9 @@ The browser uses the blog's same-origin `/api` routes. Most endpoints return JSO
 | `GET /api/auth/me`, `POST /api/auth/logout` | Read the current account or sign out |
 | `GET /api/auth/oauth/providers` | List enabled third-party providers |
 | `POST /api/user/checkin`, `GET /api/user/history` | Reader check-in and history |
-| `GET /api/user/profile`, `PUT /api/user/profile` | Read or update the signed-in account |
+| `GET /api/user/profile`, `PUT /api/user/profile` | Read or update the signed-in account. The display name in `nickname` must be a single line of 1 to 64 characters. Optional `expectedUserId` checks the current account. A mismatch returns HTTP 409 with `PROFILE_ACCOUNT_CHANGED`. |
+
+When [Allow registration](./admin#allow-registration) is off, `POST /api/auth/register`, `POST /api/auth/email/send` and `POST /api/auth/sms/send` return HTTP 403 with `REGISTRATION_CLOSED`. OAuth callbacks can sign in only previously linked accounts.
 
 See [Turnstile](./turnstile), [OAuth](./oauth), [email](./email) and [phone signup](./sms) for the optional authorization steps.
 
@@ -31,6 +33,7 @@ Staff responses include `workspaceAccess` with `read`, `edit` or `manage`. Membe
 - Album writes accept boolean `draft` and `hidden` fields and a `tags` array of strings. Drafts are admin-only. Hidden albums stay out of public lists and the sitemap while direct links follow the album's access rules.
 - Post and album lists and details distinguish a saved purchase (`isPurchased`) from current access (`isUnlocked`). Use only `isUnlocked` to decide whether to show the content and discussion. If a returning buyer sees `password_required`, verify the password again without charging points. Omit `password` on edits to keep the current password. Access passwords can be up to 128 characters and point costs must be nonnegative integers.
 - `GET /api/config/site` and `GET /api/config/system` return site and public system settings. Administrative configuration requires an admin session.
+- `GET /api/config/system` exposes `registrationEnabled`, `turnstileEnabled` for sign-in and registration, and `commentTurnstileEnabled` for comments and replies. Send only the changed booleans to `PUT /api/config/system`. The write field for sign-in verification is `turnstileEnable` without the trailing d. The other two field names are unchanged.
 - Administrators can send `{"cursorEffect":{"enabled":true,"style":"stars","intensity":40}}` to `PUT /api/config/site`. Supported styles are `white`, `theme`, `stars`, `ripple` and `fireflies`. Intensity is an integer from 1 through 100. Invalid settings return `400 INVALID_CURSOR_EFFECT`. The public response contains the site default. Personal reader and dashboard choices stay in the browser.
 - When changing the site default, include the last known `cursorEffect` object as `previousCursorEffect`. If another window saved a different effect, the server returns `409 CURSOR_CONFLICT` with the current default in `current` before writing any fields. Ask the administrator which effect to keep, then use the latest value for comparison. Omit both objects when editing unrelated fields.
 - For Live2D, the public response includes the current `live2dModel` address, quotes, language and visibility switches. Only `GET /api/config/system/admin` returns the `live2dModels` library. With `PUT /api/config/system`, send only the fields you need to change, such as `{"live2dAdminEnable":false}`. Each library entry needs a `name` and a unique JSON manifest `url`. An invalid path or library returns `400 INVALID_MASCOT` before any settings in that request are written. Use public model addresses without storage credentials or signed tokens. See [Live2D settings](./live2d).
@@ -47,7 +50,7 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/discussions/:key` | List 20 comments per page. Pass a comment ID as `focus` to locate its page. The response includes the actual `page`. If the comment is absent from this thread, the requested page is used, defaulting to page 1. |
-| `POST /api/discussions/:key` | Post text and optional images. Set `parentId` for a reply. Guests provide a name. |
+| `POST /api/discussions/:key` | Post text and optional images. Set `parentId` for a reply. Include `turnstileToken` when comment verification is enabled. Authors use their profile name or the guest label. The server ignores `name`. Optional `expectedAuthor` is your user ID or `null` for a guest. A session mismatch returns HTTP 409 with `DISCUSSION_ACCOUNT_CHANGED`. |
 | `GET /api/discussions/:key?view=summary` | Read source metadata and `interaction` counts, policy and viewer state |
 | `GET /api/moments?view=interactions` | Refresh accessible threads by moment key in one request |
 | `PUT /api/discussions/:key/reaction` | Set `liked` on the original content. Repeating the same value is idempotent. |

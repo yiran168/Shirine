@@ -1,5 +1,6 @@
 import { getCookie } from "hono/cookie";
 import type { Context } from "hono";
+import { registrationOpenSql } from "./registration";
 import type { Env, Variables } from "../types";
 import { digest } from "./oauth-config";
 import { readSmsConfig, normalizePhone } from "./sms-config";
@@ -41,7 +42,7 @@ export async function verifyRegistrationSms(c: Context<{ Bindings: Env; Variable
 export async function registerWithSms(env: Env, proof: Proof, user: { username: string; email: string; nickname: string; passwordHash: string; salt: string }): Promise<{ id: number } | null> {
   // D1 batch is transactional. The fresh password salt identifies only this insertion.
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO users (username,email,nickname,password_hash,salt,role,points,status) SELECT ?,?,?,?,?,'user',0,'active' WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower(?) OR (?!='' AND lower(email)=lower(?))) AND NOT EXISTS (SELECT 1 FROM user_phones WHERE phone_hash=?) AND EXISTS (SELECT 1 FROM sms_challenges WHERE id=? AND phone_hash=? AND browser_hash=? AND code_hash=? AND issued=1 AND used_at IS NULL AND expires_at>unixepoch() AND attempts<=5)")
+    env.DB.prepare(`INSERT INTO users (username,email,nickname,password_hash,salt,role,points,status) SELECT ?,?,?,?,?,'user',0,'active' WHERE ${registrationOpenSql} AND NOT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower(?) OR (?!='' AND lower(email)=lower(?))) AND NOT EXISTS (SELECT 1 FROM user_phones WHERE phone_hash=?) AND EXISTS (SELECT 1 FROM sms_challenges WHERE id=? AND phone_hash=? AND browser_hash=? AND code_hash=? AND issued=1 AND used_at IS NULL AND expires_at>unixepoch() AND attempts<=5)`)
       .bind(user.username,user.email,user.nickname,user.passwordHash,user.salt,user.username,user.email,user.email,proof.phoneHash,proof.id,proof.phoneHash,proof.browserHash,proof.codeHash),
     env.DB.prepare("INSERT INTO user_phones (user_id,phone_hash,phone_encrypted,verified_at) SELECT id,?,?,unixepoch() FROM users WHERE username=? AND salt=?")
       .bind(proof.phoneHash,proof.encrypted,user.username,user.salt),

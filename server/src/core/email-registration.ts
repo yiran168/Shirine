@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
+import { registrationOpenSql } from "./registration";
 import type { Env, Variables } from "../types";
 import { digest } from "./oauth-config";
 import { normalizeEmail, readEmailConfig } from "./email-config";
@@ -23,7 +24,7 @@ export async function verifyRegistrationEmail(c:Context<{Bindings:Env;Variables:
 }
 export async function registerWithEmail(env:Env,proof:EmailProof,user:{username:string;email:string;nickname:string;passwordHash:string;salt:string}):Promise<{id:number}|null> {
   await env.DB.batch([
-    env.DB.prepare("INSERT INTO users (username,email,nickname,password_hash,salt,role,points,status) SELECT ?,?,?,?,?,'user',0,'active' WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower(?) OR lower(email)=lower(?)) AND EXISTS (SELECT 1 FROM email_challenges WHERE id=? AND recipient_hash=? AND browser_hash=? AND code_hash=? AND issued=1 AND used_at IS NULL AND expires_at>unixepoch() AND attempts<=5)")
+    env.DB.prepare(`INSERT INTO users (username,email,nickname,password_hash,salt,role,points,status) SELECT ?,?,?,?,?,'user',0,'active' WHERE ${registrationOpenSql} AND NOT EXISTS (SELECT 1 FROM users WHERE lower(username)=lower(?) OR lower(email)=lower(?)) AND EXISTS (SELECT 1 FROM email_challenges WHERE id=? AND recipient_hash=? AND browser_hash=? AND code_hash=? AND issued=1 AND used_at IS NULL AND expires_at>unixepoch() AND attempts<=5)`)
       .bind(user.username,user.email,user.nickname,user.passwordHash,user.salt,user.username,user.email,proof.id,proof.recipientHash,proof.browserHash,proof.codeHash),
     env.DB.prepare("UPDATE email_challenges SET used_at=unixepoch() WHERE id=? AND EXISTS (SELECT 1 FROM users WHERE username=? AND salt=?)").bind(proof.id,user.username,user.salt),
   ]);

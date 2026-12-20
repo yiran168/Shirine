@@ -349,14 +349,14 @@ discussionsRouter.get("/:key", async c => {
   if (!total) return c.json({ ...base, interaction: summaryState, data: [], total });
   if (count?.ahead != null) base.page = Math.floor(count.ahead / PAGE_SIZE) + 1;
   base.page = Math.min(base.page, Math.ceil(total / PAGE_SIZE));
-  const result = await c.env.DB.prepare(`${prefix} SELECT ${commentFields}, c.user_id=? AS mine,
+  const result = await c.env.DB.prepare(`${prefix} SELECT ${commentFields}, c.user_id=? AS mine, p.user_id=? AS parentMine,
     EXISTS(SELECT 1 FROM discussion_comments r WHERE r.parent_id=c.id AND r.thread_key=c.thread_key) AS hasReplies
     ${commentJoins} WHERE ${scope}
     ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .bind(...params, who, user?.id ?? null, t.key, PAGE_SIZE, (base.page - 1) * PAGE_SIZE)
-    .all<CommentRow & { mine: number; hasReplies: number }>();
+    .bind(...params, who, user?.id ?? null, user?.id ?? null, t.key, PAGE_SIZE, (base.page - 1) * PAGE_SIZE)
+    .all<CommentRow & { mine: number; parentMine: number; hasReplies: number }>();
   return c.json({ ...base, interaction: summaryState, data: result.results.map(row => ({
-    ...serialize(row), mine: !!row.mine, hasReplies: !!row.hasReplies,
+    ...serialize(row), mine: !!row.mine, parentMine: !!row.parentMine, hasReplies: !!row.hasReplies,
   })), total });
 });
 
@@ -413,12 +413,14 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
   if (t.policy === "off") return fail(c, "评论已关闭", 403, "DISCUSSION_CLOSED");
   const user = c.get("user");
   if (user?.workspaceAccess === "read") return fail(c, "只读账号不能代表站点回复", 403, "WORKSPACE_FORBIDDEN");
-  if (t.policy === "login_required" && !user) return fail(c, "请先登录后评论", 401);
   const body = await parseBody(c);
   if (!body) return fail(c, "评论格式无效");
+  // The caller can opt into a consistency check, never select an author.
+  if ("expectedAuthor" in body && body.expectedAuthor !== (user?.id ?? null)) {
+    return fail(c, "登录状态已改变，请重新登录后再发送", 409, "DISCUSSION_ACCOUNT_CHANGED");
+  }
+  if (t.policy === "login_required" && !user) return fail(c, "请先登录后评论", 401);
   const content = typeof body.content === "string" ? body.content.trim() : "";
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  if (!user && (!name || name.length > 40)) return fail(c, "请填写昵称，最多 40 字");
   if (content.length > 2000) return fail(c, "评论最多 2000 字");
   const { images: submittedImages = [] } = body;
   if (!Array.isArray(submittedImages) || submittedImages.length > 3) return fail(c, "最多添加 3 张图片");
@@ -437,15 +439,15 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
     const muted = await c.env.DB.prepare("SELECT 1 FROM discussion_mutes WHERE user_id=? AND until_at>unixepoch()").bind(user.id).first();
     if (muted) return fail(c, "当前账号暂时无法评论", 403, "DISCUSSION_MUTED");
   }
-  const verification = await verifyTurnstile(c, typeof body.turnstileToken === "string" ? body.turnstileToken : undefined);
+  const verification = await verifyTurnstile(c, typeof body.turnstileToken === "string" ? body.turnstileToken : undefined, "comment");
   if (!verification.success) return fail(c, verification.message || "请完成人机验证", 403, "VERIFICATION_REQUIRED");
 
   // Turnstile can take several seconds. Recheck the policy and parent in the write itself.
   const [, inserted, queued] = await c.env.DB.batch([
     c.env.DB.prepare(`INSERT INTO discussion_threads(key,policy,${t.kind}_id) VALUES (?,?,?)
       ON CONFLICT(key) DO NOTHING`).bind(t.key, t.policy, t.id),
-    commentInsert(c.env.DB, t.key, user, name, parentId, content, JSON.stringify(images), false),
-    commentInsert(c.env.DB, t.key, user, name, parentId, content, JSON.stringify(images), true),
+    commentInsert(c.env.DB, t.key, user, parentId, content, JSON.stringify(images), false),
+    commentInsert(c.env.DB, t.key, user, parentId, content, JSON.stringify(images), true),
   ]);
   if (queued.meta.changes) return c.json({ success: true, pending: true }, 202);
   if (!inserted.meta.changes) return fail(c, "评论设置或回复目标已改变，请刷新重试", 409, "DISCUSSION_CHANGED");

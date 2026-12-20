@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createTestEnv } from "../helpers/test-env";
 import { defaultCursorEffect, type CursorEffect } from "../../shared/cursor-effect";
 import { defaultMascotLibrary, defaultMascotModel } from "../../shared/mascot-models";
-import { changedSettings, settingsSnapshot } from "../../client/src/utils/settings-patch";
+import { accountSettings, changedSettings, settingsSnapshot } from "../../client/src/utils/settings-patch";
 
 const stars: CursorEffect = { enabled: true, style: "stars", intensity: 42 };
 const ripple: CursorEffect = { enabled: true, style: "ripple", intensity: 28 };
@@ -33,7 +33,7 @@ test("a snapshot is detached from mutable form lists, expiring links and unrelat
   };
   const system = {
     checkinMode: "fixed", checkinFixedPoints: 10, checkinRandomMin: 1, checkinRandomMax: 12,
-    turnstileEnable: false, turnstileSiteKey: "", turnstileSecretKey: "••••••••", publicR2Url: "",
+    registrationEnabled: true, turnstileEnable: false, commentTurnstileEnabled: false, turnstileSiteKey: "", turnstileSecretKey: "••••••••", publicR2Url: "",
     live2dModel: defaultMascotModel, live2dModels: defaultMascotLibrary(), live2dQuotes: "Hi", live2dLang: "zh_CN",
     live2dGuestEnable: true, live2dAdminEnable: true, aiEnabled: true, aiApiUrl: "", aiApiKey: "••••••••", aiModel: "",
     ai_config: { apiKey: "not a credential" }, live2d: {}, turnstile: {}, effectivePublicR2Url: "ignored",
@@ -45,6 +45,21 @@ test("a snapshot is detached from mutable form lists, expiring links and unrelat
   expect(before.system).not.toHaveProperty("ai_config");
   expect(before.system).not.toHaveProperty("live2d");
   expect(before.system).not.toHaveProperty("publicR2Url");
+  const closed = settingsSnapshot(site, { ...system, registrationEnabled: false }, false);
+  expect(changedSettings(before.system, closed.system)).toEqual({ registrationEnabled: false });
+  const mixed = settingsSnapshot({ ...site, lang: "ja" }, {
+    ...system, registrationEnabled: false, commentTurnstileEnabled: true, turnstileSiteKey: "site",
+    checkinFixedPoints: 18, aiEnabled: false, live2dLang: "en",
+  }, true);
+  const accounts = accountSettings(before.system, mixed.system);
+  expect(changedSettings(before.system, accounts)).toEqual({
+    registrationEnabled: false, commentTurnstileEnabled: true, turnstileSiteKey: "site",
+  });
+  expect(changedSettings(accounts, mixed.system)).toEqual({
+    defaultLang: "ja", checkinFixedPoints: 18, aiEnabled: false, clearAiApiKey: true, live2dLang: "en",
+  });
+  const commentsOnly = settingsSnapshot(site, { ...system, commentTurnstileEnabled: true }, false);
+  expect(changedSettings(before.system, commentsOnly.system)).toEqual({ commentTurnstileEnabled: true });
   site.avatar = "/api/blob/avatar.webp?expires=456&signature=" + "b".repeat(64);
   site.projects.push("other");
   site.cursorEffect = stars;

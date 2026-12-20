@@ -3,6 +3,7 @@ import { getCookie } from "hono/cookie";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
 import { managedAdminName } from "../core/auth";
+import { registrationClosed, registrationOpen } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
 import { digest, randomValue, seal } from "../core/oauth-config";
 import { isSmsProvider, normalizePhone, providerValues, readSmsConfig, smsProviders, validateSmsValues, writeSmsConfig, type SmsConfig, type SmsValues } from "../core/sms-config";
@@ -51,6 +52,7 @@ smsRouter.put("/settings",requireAdmin,async c => {
 
 smsRouter.post("/send",async c => {
   try {
+    if (!await registrationOpen(c.env)) return c.json(registrationClosed, 403);
     const config=await readSmsConfig(c.env);
     if (!config.enabled) throw new SmsError("短信注册验证未开启",403);
     if (c.env.ENVIRONMENT==="production" && !managedAdminName(c.env) && !await c.env.DB.prepare("SELECT id FROM users WHERE role='superadmin' LIMIT 1").first()) throw new SmsError("请先完成站点初始化",403);

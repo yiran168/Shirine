@@ -82,7 +82,7 @@ const sampleData = {
 };
 
 function modelFrame(sample: boolean, respond: (url: string) => Response | Promise<Response>, initial?: string,
-  script?: object) {
+  script?: object, connection?: { saveData?: boolean; effectiveType?: string }) {
   const calls: string[] = [];
   const errors: string[] = [];
   const hints: string[] = [];
@@ -92,6 +92,7 @@ function modelFrame(sample: boolean, respond: (url: string) => Response | Promis
     errors.push(data.type);
   } };
   const window = {
+    navigator: { connection },
     frameElement: { dataset: { sample: initial ?? (sample ? manifest : undefined) }, hasAttribute: () => false },
     addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
     fetch: async (url: string) => { calls.push(url); return respond(url); },
@@ -151,6 +152,38 @@ test("both pinned samples start before renderer init and reuse the response acro
     expect(frame.calls.filter(input => input === url)).toHaveLength(1);
     expect(frame.hints).toEqual([new URL("one.png", url).href]);
     expect(frame.errors).toEqual([]);
+  }
+});
+
+test("sample prefetch is bounded and respects constrained connections without duplicate requests", async () => {
+  const data = {
+    FileReferences: {
+      Moc: "one.moc3", Textures: ["one.png"],
+      Expressions: Array.from({ length: 18 }, (_, n) => ({ File: "expression" + n + ".json" })),
+    },
+  };
+  for (const [network, expected] of [
+    [undefined, 12], [{ effectiveType: "4g" }, 12], [{ effectiveType: "3g" }, 5],
+    [{ effectiveType: "2g" }, 5], [{ effectiveType: "slow-2g" }, 5], [{ saveData: true }, 5],
+  ] as const) {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const frame = modelFrame(true, async url => {
+      if (url === manifest) return Response.json(data);
+      await gate;
+      return new Response(url);
+    }, manifest, undefined, network);
+    await frame.fetch(manifest);
+    expect(frame.calls.length).toBe(1 + expected);
+    // The renderer can consume both in-flight and queued resources.
+    const first = frame.fetch(sampleBase + "one.moc3");
+    const last = frame.fetch(sampleBase + "expression17.json");
+    release();
+    expect(await (await first).text()).toBe(sampleBase + "one.moc3");
+    expect(await (await last).text()).toBe(sampleBase + "expression17.json");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(frame.calls.length).toBe(20);
+    expect(new Set(frame.calls).size).toBe(20);
   }
 });
 

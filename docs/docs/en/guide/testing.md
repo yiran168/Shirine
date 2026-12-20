@@ -18,6 +18,8 @@ bun test
 
 The source audit inventories the tree and checks supported script syntax. It also compares the atoms directory with its manifest and reports missing, duplicate or incomplete entries. Run `bun run check:manifest` for that check alone. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. Size checks read the fresh `client/dist` output.
 
+The [Pages Free plan](https://developers.cloudflare.com/pages/platform/limits/) allows up to 20,000 static files and 25 MiB per file. The check compares the combined uncompressed size of Pages Worker modules (`workerUncompressedMiB`) with the [64 MiB limit](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/). Use `workerGzipMiB` to track changes in compressed size.
+
 The rendering check runs the bundled Worker locally with the pinned Wrangler runtime and `client/wrangler.toml`. It uses a mock API to render the home page, moments, albums, archive, about page, posts and admin panel. It checks the HTML, navigation containers, icons and both mascot settings. Post checks cover comments on and off, locked content and GitHub repository cards. The runtime listens on loopback and needs no production credentials.
 
 Direct visits and refreshes should return the full navigation and sidebars. During internal navigation, Swup sends `X-Requested-With: swup` and reads the head, `main`, `#toc` and `#config-carrier`. The browser keeps the existing music player and mascot. When changing these containers, update `client/astro.config.mjs`, the main layout and the rendering check together. The check also alternates between a member and a guest on a private album, checks four calendar languages and verifies the bytes returned by a media range request.
@@ -36,6 +38,9 @@ bun test test/tier2-boundaries/github-cards.test.ts
 bun test test/tier2-boundaries/public-indexes.test.ts
 bun test test/tier2-boundaries/cross-feature-auth-regression.test.ts
 bun test test/tier2-boundaries/auth-viewport.test.ts
+bun test test/tier2-boundaries/registration-policy.test.ts
+bun test test/tier2-boundaries/comment-profile.test.ts
+bun test test/tier3-combinations/oauth-lifecycle.test.ts
 bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```
 
@@ -87,6 +92,8 @@ Delay the first Moments list request, open the overview, return to Moments and r
 - Delay the admin script locally and skip the animation or wait two seconds. Verify that you can reload in the same language or return to the site. Resume the script and confirm the sign-in screen replaces the loading message. With JavaScript disabled, the return link should still work.
 - Pin 20 comments on a test site. Reply on the next page and sign in through the dialog. Check the reply target, submit and confirm the new reply is visible. Cancelling sign-in and signing in separately should open a regular comment form.
 
+- Keep a signup form open, then turn off [Allow registration](./admin#allow-registration) in another admin window. Submitting the old form should show the notice. Sign in with an existing account and open a discussion. Re-enable signup and check the links on locked posts and albums.
+- Start a comment, then enable comment verification in another window. Submitting the draft should keep the text and show a challenge. After editing your nickname, check your replies and the names in quotes.
 - Open registration at 320 CSS pixels wide. Focus the email, nickname and verification code fields with the keyboard open. Rotate the screen and scroll to the last field. The focused field and Close should remain reachable. Switching to sign-in should return to the top, and closing the dialog should restore focus to its opener.
 - Use [Turnstile test keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) locally to simulate success and failure. Check that sending codes, signing in, registering and starting OAuth stay disabled until verification succeeds. After requesting a code, complete the new challenge and submit the six digits. Retry a failed challenge, switch languages on the admin sign-in page and expand a comment form. Keep test keys off the live site.
 - Test the admin, reader and guest views locally. Check sign-out, browser history and member-only paragraphs.

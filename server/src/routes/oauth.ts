@@ -3,6 +3,7 @@ import { importPKCS8 } from "jose";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
 import { managedAdminName, signToken } from "../core/auth";
+import { registrationOpenSql } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
 import { authorizeUrl, exchangeIdentity, type OAuthFlow } from "../core/oauth-providers";
 import { callbackUrl, configured, digest, isProvider, oauthProviders, randomValue, readOAuthConfig, safeReturnPath, seal, unseal, validOrigin, writeOAuthConfig, type OAuthConfig, type OAuthProvider, type ProviderConfig } from "../core/oauth-config";
@@ -141,17 +142,19 @@ oauthRouter.on(["GET", "POST"], "/:provider/callback", async c => {
     if (!configured(id, provider) || await fingerprint(id, provider!, config.origin) !== flow.fingerprint) return finish(c, target, false, "平台配置已更改，请重新发起登录。");
     const identity = await exchangeIdentity(id, provider!, flow, code);
     const username = `o_${id.slice(0, 4)}_${randomValue().slice(0, 22)}`;
+    const salt = randomValue();
     // Batch is transactional. Parallel first logins reuse the winning identity;
     // email, nickname and provider avatars never grant access to an existing user.
     await c.env.DB.batch([
-      c.env.DB.prepare("INSERT INTO users (username, nickname, password_hash, salt, role, status, points) SELECT ?, ?, '!oauth-only!', ?, 'user', 'active', 0 WHERE NOT EXISTS (SELECT 1 FROM oauth_accounts WHERE provider = ? AND client_id = ? AND subject = ?)")
-        .bind(username, identity.nickname, randomValue(), id, provider!.clientId, identity.subject),
-      c.env.DB.prepare("INSERT INTO oauth_accounts (provider, client_id, subject, user_id) SELECT ?, ?, ?, id FROM users WHERE username = ?")
-        .bind(id, provider!.clientId, identity.subject, username),
+      c.env.DB.prepare(`INSERT INTO users (username, nickname, password_hash, salt, role, status, points) SELECT ?, ?, '!oauth-only!', ?, 'user', 'active', 0 WHERE ${registrationOpenSql} AND NOT EXISTS (SELECT 1 FROM oauth_accounts WHERE provider = ? AND client_id = ? AND subject = ?)`)
+        .bind(username, identity.nickname, salt, id, provider!.clientId, identity.subject),
+      c.env.DB.prepare("INSERT INTO oauth_accounts (provider, client_id, subject, user_id) SELECT ?, ?, ?, id FROM users WHERE username = ? AND salt = ?")
+        .bind(id, provider!.clientId, identity.subject, username, salt),
     ]);
     const user = await c.env.DB.prepare("SELECT u.id, u.username, u.role, u.status, u.session_version FROM users u JOIN oauth_accounts a ON a.user_id = u.id WHERE a.provider = ? AND a.client_id = ? AND a.subject = ?")
       .bind(id, provider!.clientId, identity.subject).first<{ id: number; username: string; role: "superadmin" | "admin" | "user"; status: string; session_version: number }>();
-    if (!user || user.status !== "active") return finish(c, target, false, "该账号已被禁用，无法登录。");
+    if (!user) return finish(c, target, false, "本站暂时关闭注册，请使用已关联的账号登录。");
+    if (user.status !== "active") return finish(c, target, false, "该账号已被禁用，无法登录。");
     const token = await signToken({ id: user.id, username: user.username, role: user.role, sessionVersion: user.session_version }, c.env.JWT_SECRET, c.env);
     c.header("Set-Cookie", `shirine_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${flow.origin.startsWith("https://") ? "; Secure" : ""}`, { append: true });
     return finish(c, target, true, "登录成功，正在返回原页面……");

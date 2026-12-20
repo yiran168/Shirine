@@ -4,6 +4,8 @@ import { eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { hashPassword, verifyPassword, generateSalt, signToken, managedAdminName, isManagedAdmin } from "../core/auth";
+import { registrationClosed, registrationOpen, registrationOpenSql } from "../core/registration";
+import { validDisplayName } from "../core/display-name";
 import { verifyTurnstile } from "../core/turnstile";
 import { requireAuth } from "../core/middleware";
 import { registerWithSms, SmsError, smsHash, verifyRegistrationSms } from "../core/sms-registration";
@@ -19,6 +21,8 @@ export const authRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
   try {
     const db = getDb(c.env.DB);
+
+    if (!await registrationOpen(c.env)) return c.json(registrationClosed, 403);
 
     // V10-P0-23: Require setup to be completed before allowing public user registration in production
     if (c.env.ENVIRONMENT === "production") {
@@ -78,8 +82,8 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
     if (!password || typeof password !== "string" || password.length < 6 || password.length > 128) {
       return c.json({ success: false, error: "Password must be between 6 and 128 characters" }, 400);
     }
-    if (nickname !== undefined && (typeof nickname !== "string" || nickname.trim().length > 64)) {
-      return c.json({ success: false, error: "Nickname cannot exceed 64 characters" }, 400);
+    if (nickname !== undefined && !validDisplayName(nickname, true)) {
+      return c.json({ success: false, code: "INVALID_NICKNAME", error: "昵称最多 64 个字符，仅支持单行文字" }, 400);
     }
 
     // Verify Turnstile
@@ -122,8 +126,9 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
     // A single guarded insert also prevents concurrent case/email duplicates.
     const registrationUser = { username: username.trim(), email: trimmedEmail.toLowerCase(), nickname: nickname?.trim() || username.trim(), passwordHash, salt };
     const inserted = smsProof ? await registerWithSms(c.env, smsProof, registrationUser) : emailProof ? await registerWithEmail(c.env, emailProof, registrationUser) : await c.env.DB.prepare(
-      "INSERT INTO users (username, email, nickname, password_hash, salt, role, points, status) SELECT ?, ?, ?, ?, ?, 'user', 0, 'active' WHERE NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(?) OR (? != '' AND lower(email) = lower(?))) RETURNING id"
+      `INSERT INTO users (username, email, nickname, password_hash, salt, role, points, status) SELECT ?, ?, ?, ?, ?, 'user', 0, 'active' WHERE ${registrationOpenSql} AND NOT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(?) OR (? != '' AND lower(email) = lower(?))) RETURNING id`
     ).bind(username.trim(), trimmedEmail.toLowerCase(), nickname?.trim() || username.trim(), passwordHash, salt, username.trim(), trimmedEmail, trimmedEmail).first<{ id: number }>();
+    if (!inserted && !await registrationOpen(c.env)) return c.json(registrationClosed, 403);
     if (!inserted) return c.json({ success: false, error: smsProof || emailProof ? "账号或联系方式已注册，或验证码已失效" : "Username or email is already registered" }, 400);
     const newUser = (await db.query.users.findFirst({ where: eq(schema.users.id, inserted.id) }))!;
     const token = await signToken(
@@ -228,8 +233,8 @@ authRouter.post("/setup/admin", authAttemptBudget(10, 600), async (c) => {
     if (!password || typeof password !== "string" || password.length < 6 || password.length > 128) {
       return c.json({ success: false, error: "Password must be between 6 and 128 characters" }, 400);
     }
-    if (nickname !== undefined && (typeof nickname !== "string" || nickname.trim().length > 64)) {
-      return c.json({ success: false, error: "Nickname cannot exceed 64 characters" }, 400);
+    if (nickname !== undefined && !validDisplayName(nickname, true)) {
+      return c.json({ success: false, code: "INVALID_NICKNAME", error: "昵称最多 64 个字符，仅支持单行文字" }, 400);
     }
 
     const isLoopback = isLoopbackRequest(c);

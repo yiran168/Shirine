@@ -17,15 +17,20 @@ export interface UserState {
   checkedInToday?: boolean;
 }
 
+const PROFILE_EVENT_KEY = "shirine-profile-change";
+
 class StoreManager {
   user = $state<UserState | null>(null);
+  registrationEnabled = $state(typeof document === "undefined" || document.documentElement.dataset.registrationEnabled !== "false");
   authModalOpen = $state(false);
   authModalTab = $state<"login" | "register">("login");
   userDrawerOpen = $state(false);
+  editingNickname = $state(false);
   avatarModalOpen = $state(false);
   checkinLoading = $state(false);
   listeners: Set<() => void> = new Set();
   private sessionRevision = 0;
+  private profileRevision = 0;
 
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -58,9 +63,29 @@ class StoreManager {
     this.sessionRevision++;
     if (user?.id !== this.user?.id) {
       this.userDrawerOpen = false;
+      this.editingNickname = false;
       this.avatarModalOpen = false;
     }
     this.user = user;
+    this.notify();
+  }
+
+  profileUpdated() {
+    this.profileRevision++;
+    this.notify();
+    // Only signal the change. Nicknames and avatar URLs stay out of storage.
+    try { localStorage.setItem(PROFILE_EVENT_KEY, crypto.randomUUID()); } catch {}
+  }
+
+  async refreshProfile() {
+    const current = this.user;
+    if (!current) return;
+    const revision = ++this.profileRevision;
+    const result = await authApi.me({ signal: AbortSignal.timeout(10_000) });
+    if (this.user !== current || revision !== this.profileRevision || !result.success) return;
+    if (result.user?.id !== current.id) return;
+    current.nickname = result.user.nickname;
+    current.avatar = result.user.avatar;
     this.notify();
   }
 
@@ -103,7 +128,7 @@ class StoreManager {
   }
 
   openAuthModal(tab: "login" | "register" = "login") {
-    this.authModalTab = tab;
+    this.authModalTab = this.registrationEnabled ? tab : "login";
     this.authModalOpen = true;
     this.notify();
   }
@@ -113,13 +138,15 @@ class StoreManager {
     this.notify();
   }
 
-  openUserDrawer() {
+  openUserDrawer(editNickname = false) {
+    this.editingNickname = editNickname;
     this.userDrawerOpen = true;
     this.notify();
   }
 
   closeUserDrawer() {
     this.userDrawerOpen = false;
+    this.editingNickname = false;
     this.notify();
   }
 
@@ -156,6 +183,10 @@ if (protectedHistory) {
   window.addEventListener("pagehide", protectedHistory.hide);
   window.addEventListener("pageshow", protectedHistory.restore);
   window.addEventListener("storage", event => {
+    if (event.key === PROFILE_EVENT_KEY) {
+      void authStore.refreshProfile();
+      return;
+    }
     if (event.key !== SESSION_EVENT_KEY && event.key !== "shirine_token" && event.key !== null) return;
     // Another tab signed in/out or changed the password. Reauthorize the
     // document itself, which can contain server-rendered private content.

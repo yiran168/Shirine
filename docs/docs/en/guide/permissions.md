@@ -2,7 +2,7 @@
 
 ## Accounts
 
-The first superadmin signs in with deployment credentials or completes the [setup wizard](./deploy). Ordinary signup and first-time third-party login create readers. Readers can earn points and join discussions. They have no dashboard access.
+The first superadmin signs in with deployment credentials or completes the [setup wizard](./deploy). When [registration is open](./admin#allow-registration), ordinary signup and first-time third-party authorization create readers. Readers can earn points and join discussions. They have no dashboard access.
 
 Open **/admin/ → Users → Workspace access**, choose a level and confirm. Staff accounts use the `admin` role with one of three levels.
 
@@ -16,11 +16,11 @@ Open **/admin/ → Users → Workspace access**, choose a level and confirm. Sta
 
 Only the owner can grant or revoke manager access. Managers can switch others between member, read-only and editor access. Staff cannot change their own level or the owner's. Changing a level invalidates the affected account's sessions. Sign in again to use the new access. Existing administrators retain management access on upgrade.
 
-Open the avatar menu and select your name to see your comments and incoming replies.
+Open the avatar menu and select your name to edit your display name, see your comments and read incoming replies. You can also select your own avatar in a discussion to edit your name.
 
 | State | Menu items |
 | --- | --- |
-| Guest | Sign in, Sign up |
+| Guest | Sign in, plus Sign up when registration is open |
 | Reader | Daily check-in, Change avatar, Sign out |
 | Administrator | Admin panel, Change avatar, Sign out |
 

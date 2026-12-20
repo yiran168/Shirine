@@ -78,7 +78,9 @@ async function api(request) {
     } });
   }
   if (path === "/api/config/system") {
-    return Response.json({ success: true, data: { live2dGuestEnabled: enabled, live2dAdminEnabled: enabled, live2dModel } });
+    return Response.json({ success: true, data: {
+      live2dGuestEnabled: enabled, live2dAdminEnabled: enabled, live2dModel, registrationEnabled: snapshot !== "b",
+    } });
   }
   if (path === "/api/auth/me") return Response.json({ success: false }, { status: 401 });
   if (/^\/api\/posts\/slug\/qa-(enabled|disabled|locked)$/.test(path)) {
@@ -147,6 +149,15 @@ try {
       assert.equal(response.status, 200, route);
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
       const html = await response.text();
+      if (route === "/") {
+        const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)]
+          .map(match => [match[1], readFileSync(join(dist, match[1]), "utf8").trim()]);
+        assert.ok(styles.length, "Homepage lost its linked styles");
+        for (const [i, [file, css]] of styles.entries()) {
+          assert.ok(!styles.slice(0, i).some(([, earlier]) => earlier.includes(css)),
+            "Homepage blocks on a duplicated stylesheet " + file);
+        }
+      }
       assert.ok(!html.includes("@@SHIRINE_ADMIN_PRELOAD@@"), "Unresolved admin script names");
       assert.equal(html.includes("/_astro/AdminEntry."), mode === "admin", route + " unexpected admin code");
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
@@ -383,6 +394,8 @@ try {
     const html = await response.text();
     assert.equal(calls.get("/api/posts"), 1, "sidebars and category strip must share a single post index");
     assert.equal(calls.get("/api/config/site"), 1, "read configuration once per request");
+    assert.equal(calls.get("/api/config/system"), 1, "the registration menu must share the existing system read");
+    assert.equal(html.includes('data-registration-enabled="false"'), snapshot === "b", "registration state must stay current across requests");
     assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "crystal" : "none") + '"'));
     const pointer = html.match(/\bdata-cursor-effect="([^"]+)"/)?.[1];
     assert.ok(pointer, "the palette must receive a site preference");

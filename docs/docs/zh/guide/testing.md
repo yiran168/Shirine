@@ -18,6 +18,8 @@ bun test
 
 源码清单检查会统计文件并检查可解析的脚本。它还会核对原子组件目录与清单，报告漏登、重复、文件缺失或元数据不完整的组件。可以单独运行 `bun run check:manifest`。`bun run check` 运行服务端 TypeScript 和前端 Astro 检查，`bun run build` 打包 Worker、Pages 和 Rspress 文档。体积检查读取新生成的 `client/dist`，因此需要先构建。
 
+按 [Pages 免费方案](https://developers.cloudflare.com/pages/platform/limits/)检查静态资源，最多 20,000 个文件，单个文件不超过 25 MiB。`workerUncompressedMiB` 统计 Pages Worker 各模块未压缩的合计大小，[上限为 64 MiB](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/)。`workerGzipMiB` 供跟踪压缩体积变化。
+
 页面渲染检查使用项目锁定的 Wrangler 和本地 Worker 运行时。它读取 `client/wrangler.toml`，用模拟接口打开首页、动态、相册、归档、关于、博文和管理后台，校验 HTML、站内切换所需的容器、图标与看板娘的启用和关闭状态。博文检查覆盖开启评论、关闭评论及正文未解锁三种情况，还会核对 GitHub 仓库卡片的显示。运行时只监听本机，测试无需正式站凭据。
 
 直接打开链接或刷新时，页面应包含完整导航和侧栏。站内切换时，Swup 发送 `X-Requested-With: swup`，读取页面头部、`main`、`#toc` 和 `#config-carrier`，原有播放器和看板娘保留在浏览器中。调整切换区域时，请同步更新 `client/astro.config.mjs`、主布局和渲染检查。脚本还会交替使用会员与访客身份读取相册、核对四种语言的日历，并验证媒体分段请求能返回正确的字节。
@@ -36,6 +38,9 @@ bun test test/tier2-boundaries/github-cards.test.ts
 bun test test/tier2-boundaries/public-indexes.test.ts
 bun test test/tier2-boundaries/cross-feature-auth-regression.test.ts
 bun test test/tier2-boundaries/auth-viewport.test.ts
+bun test test/tier2-boundaries/registration-policy.test.ts
+bun test test/tier2-boundaries/comment-profile.test.ts
+bun test test/tier3-combinations/oauth-lifecycle.test.ts
 bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```
 
@@ -87,6 +92,8 @@ bun test test/tier2-boundaries/discussion-activity.test.ts
 - 在本地延迟加载后台脚本，跳过动画或等待两秒。检查「重载页面」和「返回前台」是否可用，重载后应保留语言。恢复下载后，等待提示应被登录界面替换。禁用 JavaScript 后仍应能返回前台。
 - 在本地测试站置顶 20 条评论，从第二页选择回复并通过本站弹窗登录。检查输入框是否显示正确的回复对象，提交后能否看到刚发的回复。取消登录再单独登录，表单应恢复为普通评论。
 
+- 打开注册表单，再在另一个管理窗口关闭[开放注册](./admin#开放注册)。提交旧表单应提示暂停注册。用已有账号登录并查看评论，再开启注册，确认受限文章和相册的入口恢复。
+- 写一条评论，在另一个管理窗口开启评论人机验证。提交时应保留草稿并显示验证区域。改昵称后确认自己的回复和引用中的名字同步更新。
 - 在 320 像素宽的手机上打开注册，依次聚焦邮箱、昵称和验证码。弹出键盘、横屏和滚到表单底部时，确认输入框与关闭按钮可见。切换到登录应回到顶部，关闭弹窗后焦点应回到原入口。
 - 在本地用 [Turnstile 测试密钥](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) 分别模拟成功与失败。验证通过前，发码、登录、注册和第三方入口应不可用。发码后完成新一轮验证，再提交六位验证码。测试失败重试、后台登录页切换语言及展开评论区。请勿把测试密钥用于正式站。
 - 使用本地测试账号验证管理员、普通用户和访客三种身份。检查退出后的页面、后退导航以及登录专属段落。

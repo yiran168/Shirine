@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { menuFade } from "@utils/motion";
   import { navigationMenu } from "@utils/navigation-menu";
-  import { SUPPORTED_LANGUAGES, type LanguageOption } from "../../i18n/adminI18n";
+  import { SUPPORTED_LANGUAGES, type LanguageOption } from "@i18n/language-options";
   import { getCurrentLang, i18n, setSiteLang } from "../../i18n/translation";
   import I18nKey from "@i18n/i18nKey";
   import { normalizePermissionLang } from "@i18n/permission";

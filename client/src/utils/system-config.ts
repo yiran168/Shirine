@@ -1,5 +1,6 @@
 import { fetchApi } from "./content-utils";
 export interface PublicSystemConfig {
+  registrationEnabled?: boolean;
   live2dGuestEnabled?: boolean;
   live2dAdminEnabled?: boolean;
   live2dModel?: string;

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
+import { checkCloudflareSizes } from "./cloudflare-sizes.mjs";
 import { checkBuiltBundles } from "./check-bundle-links.mjs";
 import { prepareMascotRenderer } from "../client/mascot-renderer.mjs";
 const root=path.resolve(import.meta.dirname,"..");
@@ -11,6 +12,8 @@ if(!fs.existsSync(dir))throw new Error("Build client/dist before checking Cloudf
 const all=files(dir);
 const workerDir=path.join(dir,"_worker.js");
 const statics=all.filter(p=>p!==workerDir&&!p.startsWith(workerDir+path.sep));
+const workerFiles = fs.statSync(workerDir).isDirectory() ? files(workerDir) : [workerDir];
+const { max, maxFile, total, modules, workerBytes } = checkCloudflareSizes(statics, workerFiles);
 const bundleReferences = checkBuiltBundles(path.join(dir, "_astro"), statics);
 const widget = "pio/l2d-widget.min.js";
 const expectedWidget = prepareMascotRenderer(fs.readFileSync(path.join(root, "client/public", widget), "utf8"));
@@ -35,10 +38,14 @@ for (const file of statics) {
     throw new Error(`Unversioned asset in immutable directory: ${path.relative(dir, file)}`);
   }
 }
-let max=0,total=0,maxFile="";
-for(const p of statics){const size=fs.statSync(p).size;total+=size;if(size>max){max=size;maxFile=path.relative(dir,p);}if(size>25*1024*1024)throw new Error(`Pages asset exceeds 25 MiB: ${p}`);}
-if(statics.length>20000)throw new Error(`Pages has ${statics.length} files, exceeding the Free plan 20,000 limit`);
-const workerFiles=fs.statSync(workerDir).isDirectory()?files(workerDir):[workerDir];
-const gzip=workerFiles.filter(p=>!p.endsWith('.map')).reduce((n,p)=>n+gzipSync(fs.readFileSync(p)).length,0);
-if(gzip>3*1024*1024)throw new Error(`Pages Worker compressed modules exceed the Free plan 3 MiB limit: ${gzip} bytes`);
-console.log(JSON.stringify({staticFiles:statics.length,bundleReferences,staticTotalMiB:+(total/1024/1024).toFixed(2),largestAsset:maxFile,largestAssetMiB:+(max/1024/1024).toFixed(2),workerGzipMiB:+(gzip/1024/1024).toFixed(2)},null,2));
+const gzip = modules.reduce((sum, file) => sum + gzipSync(fs.readFileSync(file)).length, 0);
+const toMiB = bytes => +(bytes / 1024 / 1024).toFixed(2);
+console.log(JSON.stringify({
+  staticFiles: statics.length,
+  bundleReferences,
+  staticTotalMiB: toMiB(total),
+  largestAsset: path.relative(dir, maxFile),
+  largestAssetMiB: toMiB(max),
+  workerUncompressedMiB: toMiB(workerBytes),
+  workerGzipMiB: toMiB(gzip),
+}, null, 2));

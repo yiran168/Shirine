@@ -2,6 +2,8 @@
 
 Email is the default registration method. Under **Admin → System settings → Email registration**, enable or disable email OTP verification independently. A valid email address, username and password remain required when OTP verification is off. Phone registration is a separate, disabled-by-default option: enabling it adds a phone signup choice with mandatory SMS verification and no required email. OAuth signup requires neither local email nor SMS OTPs.
 
+Check [Allow registration](./admin#allow-registration) first. Turning it off pauses signup and code delivery and preserves the provider settings.
+
 ## Supported sending options
 
 | Provider | Required configuration | Reference |
@@ -29,7 +31,7 @@ SMTP uses `cloudflare:sockets` in the backend Worker. A plain Node/Bun developme
 
 ## Verification and limits
 
-When Turnstile is enabled, all ordinary and OAuth login/signup flows require it server-side. Sending a code also consumes a token; the widget resets to obtain a fresh token before final registration. Email and phone OTPs are independent and cannot substitute for one another.
+When **Sign-in and registration** verification is enabled, all ordinary and OAuth login/signup flows require it server-side. Sending a code also consumes a token; the widget resets to obtain a fresh token before final registration. Email and phone OTPs are independent and cannot substitute for one another.
 
 Codes expire after five minutes, allow five attempts and are bound to the recipient and browser. Resending invalidates the old code. Account creation and consumption are transactional. Defaults: 60-second cooldown, five requests per recipient per UTC day, ten per IP per UTC hour, 100 per day globally. Failed or timed-out requests count too and are never retried automatically.
 

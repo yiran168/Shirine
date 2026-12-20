@@ -156,7 +156,7 @@ export const authApi = {
 export const userApi = {
   checkin: () => request("/user/checkin", { method: "POST" }),
   getHistory: () => request("/user/history", { method: "GET" }),
-  updateProfile: async (body: { nickname?: string; avatar?: string; newPassword?: string; oldPassword?: string }) => {
+  updateProfile: async (body: { expectedUserId?: number; nickname?: string; avatar?: string; newPassword?: string; oldPassword?: string }) => {
     const res = await request("/user/profile", { method: "PUT", body: JSON.stringify(body) });
     if (res.success && body.newPassword) sessionChanged();
     return res;

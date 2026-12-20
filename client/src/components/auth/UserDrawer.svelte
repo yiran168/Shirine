@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
+  import { userApi } from "../../services/api";
   import { getCurrentLang } from "@i18n/translation";
   import { getUserMenuText, pointUnit } from "@i18n/userMenu";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
@@ -6,6 +8,55 @@
   import { authStore } from "../../stores/auth";
 
   const t = getUserMenuText(getCurrentLang());
+  let nickname = $state(untrack(() => authStore.user?.nickname || authStore.user?.username || ""));
+  let savingName = $state(false);
+  let nameError = $state(false);
+  let nameSaved = $state(false);
+  let nameField = $state<HTMLInputElement>();
+  let editButton = $state<HTMLButtonElement>();
+  const validName = $derived(nickname.trim().length > 0 && nickname.trim().length <= 64);
+  $effect(() => {
+    if (authStore.editingNickname && nameField) {
+      nameField.focus();
+      nameField.select();
+    }
+  });
+  function editName() {
+    if (savingName || !authStore.user) return;
+    nickname = authStore.user.nickname || authStore.user.username;
+    nameError = nameSaved = false;
+    authStore.editingNickname = true;
+  }
+  async function closeEditor() {
+    authStore.editingNickname = false;
+    nameError = false;
+    await tick();
+    if (editButton?.isConnected) editButton.focus({ preventScroll: true });
+  }
+  async function saveName(event: SubmitEvent) {
+    event.preventDefault();
+    const user = authStore.user;
+    if (!user || savingName || !validName) return;
+    savingName = true;
+    nameError = false;
+    try {
+      const result = await userApi.updateProfile({ nickname: nickname.trim(), expectedUserId: user.id });
+      if (authStore.user !== user) return;
+      if (!result.success || result.user?.id !== user.id || !result.user.nickname) {
+        nameError = true;
+        return;
+      }
+      // Keep any point, role and avatar changes made during this request.
+      user.nickname = result.user.nickname;
+      authStore.profileUpdated();
+      nameSaved = true;
+      if (nameField?.isConnected) await closeEditor();
+    } catch {
+      nameError = true;
+    } finally {
+      savingName = false;
+    }
+  }
   let checkinMsg = $state("");
   let failed = $state(false);
   async function handleCheckin() {
@@ -49,12 +100,13 @@
       </div>
 
       <!-- User Profile Card -->
-      <div class="my-6 flex items-center gap-3">
-        <div class="w-16 h-16 shrink-0 rounded-full bg-primary/10 border-2 border-primary/30 flex items-center justify-center text-primary text-xl font-bold overflow-hidden shadow-md">
+      <div class="my-5 flex shrink-0 items-center gap-3">
+        <button type="button" aria-label={t.editNickname} title={t.editNickname} onclick={editName}
+          class="w-16 h-16 shrink-0 rounded-full cursor-pointer bg-primary/10 border-2 border-primary/30 flex items-center justify-center text-primary text-xl font-bold overflow-hidden shadow-md">
           {#if authStore.user.avatar}
             <img
               src={authStore.user.avatar}
-              alt={authStore.user.username}
+              alt={authStore.user.nickname || authStore.user.username}
               class="w-full h-full object-cover"
               onerror={(e) => {
                 const target = e.currentTarget as HTMLImageElement;
@@ -64,19 +116,49 @@
               }}
             />
           {:else}
-            {authStore.user.username.slice(0, 1).toUpperCase()}
+            {Array.from(authStore.user.nickname || authStore.user.username)[0]?.toUpperCase()}
           {/if}
-        </div>
-        <div class="min-w-0 break-words">
+        </button>
+        <div class="min-w-0 [overflow-wrap:anywhere]">
           <div class="flex flex-wrap items-center gap-2">
-            <h4 class="text-lg font-bold text-on-surface">{authStore.user.nickname || authStore.user.username}</h4>
+            <h4 class="min-w-0 max-w-full text-lg font-bold text-on-surface">{authStore.user.nickname || authStore.user.username}</h4>
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider {authStore.user.role === 'superadmin' ? 'bg-purple-500/20 text-purple-600 dark:text-purple-400 border border-purple-500/30' : authStore.user.role === 'admin' ? 'bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30' : 'bg-surface-container-high text-on-surface-variant'}">
               {authStore.user.role === 'superadmin' ? t.superadmin : authStore.user.role === 'admin' ? t.admin : t.member}
             </span>
           </div>
           <p class="text-xs text-on-surface-variant/80 mt-0.5">@{authStore.user.username}</p>
+          {#if !authStore.editingNickname}
+            <button type="button" bind:this={editButton} onclick={editName}
+              class="m3-state-layer inline-flex items-center min-h-11 gap-1.5 text-sm font-semibold text-primary rounded-lg">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                <path d="m15 5 4 4M4 16 16.5 3.5a2.8 2.8 0 0 1 4 4L8 20l-5 1Z"/>
+              </svg>
+              {t.editNickname}
+            </button>
+          {/if}
         </div>
       </div>
+      {#if authStore.editingNickname}
+        <form class="profile-nickname grid shrink-0 gap-2 pb-5 -mt-2" onsubmit={saveName}>
+          <label for="profile-nickname" class="font-semibold text-sm">{t.editNickname}</label>
+          <input id="profile-nickname" type="text" autocomplete="nickname" required maxlength="64" dir="auto"
+            bind:this={nameField} bind:value={nickname} disabled={savingName} aria-describedby="nickname-public"
+            class="min-w-0 w-full text-base min-h-11 px-3 rounded-xl border border-outline/50 bg-surface-container-low focus:outline-primary"
+            oninput={() => nameError = false} />
+          <p id="nickname-public" class="text-xs text-on-surface-variant">{t.nicknamePublic}</p>
+          {#if nameError}<p role="alert" class="text-sm text-error">{t.nicknameFailed}</p>{/if}
+          <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" onclick={closeEditor} disabled={savingName}
+              class="m3-state-layer text-sm min-h-11 px-4 rounded-full">{t.cancel}</button>
+            <button type="submit" disabled={savingName || !validName}
+              class="m3-state-layer text-sm min-h-11 px-4 bg-primary text-on-primary font-semibold rounded-full disabled:opacity-50">
+              {savingName ? t.busy : t.saveNickname}
+            </button>
+          </div>
+        </form>
+      {:else if nameSaved}
+        <p role="status" class="text-sm mb-5 -mt-3 text-primary">{t.nicknameSaved}</p>
+      {/if}
 
       {#if authStore.user.role === "user"}
       <div class="p-5 rounded-2xl bg-gradient-to-br from-purple-500/10 via-indigo-500/10 to-primary/10 border border-primary/20 shadow-inner mb-6">

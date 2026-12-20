@@ -1,11 +1,17 @@
 import type { Context } from "hono";
-import type { Env } from "../types";
 import { getDb, schema } from "../db";
 import { eq } from "drizzle-orm";
 
+// Old installations gated comments and sign-in with the same switch. Keep
+// that behavior until an administrator changes one of the two settings.
+export function commentTurnstileEnabled(config: { enabled?: unknown; commentsEnabled?: unknown }): boolean {
+  return typeof config.commentsEnabled === "boolean" ? config.commentsEnabled : Boolean(config.enabled);
+}
+
 export async function verifyTurnstile(
   c: Context<any>,
-  token?: string
+  token?: string,
+  scope: "account" | "comment" = "account",
 ): Promise<{ success: boolean; message?: string }> {
   try {
     const db = getDb(c.env.DB);
@@ -20,12 +26,13 @@ export async function verifyTurnstile(
     }
 
     const config = JSON.parse(configRow.value);
-    if (!config.enabled) {
+    const enabled = scope === "comment" ? commentTurnstileEnabled(config) : config.enabled;
+    if (!enabled) {
       // Turnstile disabled by admin, bypass
       return { success: true };
     }
 
-    if (!token) {
+    if (typeof token !== "string" || !token.trim() || token.length > 2048) {
       return { success: false, message: "Turnstile verification token is required" };
     }
 
@@ -58,7 +65,7 @@ export async function verifyTurnstile(
     });
 
     const outcome = (await verifyRes.json()) as { success: boolean; "error-codes"?: string[] };
-    if (outcome.success) {
+    if (verifyRes.ok && outcome.success === true) {
       return { success: true };
     }
 

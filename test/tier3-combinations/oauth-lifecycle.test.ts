@@ -120,6 +120,41 @@ describe("OAuth configuration and authorization boundaries", () => {
     env.d1.sqlite.query("UPDATE oauth_states SET expires_at = 0").run();
     expect((await callback(expired)).status).toBe(400);
   });
+  it("keeps third-party display names on one line and preserves emoji boundaries", async () => {
+    await setup();
+    const config = (await readOAuthConfig(env.env)).providers.github!;
+    const flow = { callback: callbackUrl(origin, "github"), verifier: "v".repeat(43), nonce: "" };
+    for (const [name, expected] of [["  one\ntwo  ", "one two"], [" ", "github 用户"],
+      ["a".repeat(63) + "🌙", "a".repeat(63)], ["a".repeat(62) + "🌙", "a".repeat(62) + "🌙"]]) {
+      await mockProvider("github", "", { name });
+      expect((await exchangeIdentity("github", config, flow, "code")).nickname).toBe(expected);
+    }
+  });
+  it("checks registration at callback time and keeps linked OAuth accounts usable", async () => {
+    await setup();
+    await mockProvider("github");
+    const toggle = (enabled: boolean) => env.d1.sqlite.query(
+      "INSERT OR REPLACE INTO system_configs(key, value) VALUES('registration', ?)"
+    ).run(JSON.stringify({ enabled }));
+    const started = await start();
+    toggle(false);
+    for (const flow of [started, await start()]) {
+      const denied = await callback(flow);
+      expect(denied.status).toBe(400);
+      expect(await denied.text()).toContain("关闭注册");
+      expect(denied.headers.get("set-cookie")).not.toContain("shirine_token=");
+    }
+    expect(env.d1.sqlite.query("SELECT count(*) AS n FROM users").get()).toEqual({ n: 0 });
+    expect(env.d1.sqlite.query("SELECT count(*) AS n FROM oauth_accounts").get()).toEqual({ n: 0 });
+    toggle(true);
+    expect((await callback(await start())).status).toBe(200);
+    toggle(false);
+    const existing = await callback(await start());
+    expect(existing.status).toBe(200);
+    expect(existing.headers.get("set-cookie")).toContain("shirine_token=");
+    expect(env.d1.sqlite.query("SELECT count(*) AS n FROM users").get()).toEqual({ n: 1 });
+    expect(env.d1.sqlite.query("SELECT count(*) AS n FROM oauth_accounts").get()).toEqual({ n: 1 });
+  });
   it("creates only ordinary accounts and reuses the exact identity without email/name merging", async () => {
     await setup(); await mockProvider("github");
     const admin = await env.createSuperadmin();

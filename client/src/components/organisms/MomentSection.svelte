@@ -333,7 +333,8 @@ onMount(() => {
 
 	&__list
 		display: grid
-		grid-template-columns: 1fr
+		// A long, single-line discussion title must not widen the whole feed.
+		grid-template-columns: minmax(0, 1fr)
 		gap: 1rem
 		padding-top: 1.5rem
 

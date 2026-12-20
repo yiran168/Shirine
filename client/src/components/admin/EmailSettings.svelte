@@ -12,7 +12,7 @@
 </script>
 <section class="email-settings p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="email-settings-title">
   <h2 id="email-settings-title" class="text-lg font-bold mb-2">邮箱注册 · 邮箱验证码</h2>
-  <p>邮箱是默认注册方式。本开关决定注册时是否必须验证邮箱；手机号注册在下面单独开启。第三方账号注册不需要本站邮箱或短信验证码。</p>
+  <p>开放注册后，默认使用邮箱注册。这里可以要求用户先验证邮箱。第三方账号注册无需本站邮箱或短信验证码。</p>
   <p>邮件服务商、SMTP 凭据均加密保存。换服务商时需填写新密钥；同一服务商留空保留。本项独立保存。</p>
   <p><a href="https://yiran168.github.io/Shirine/guide/email.html" target="_blank" rel="noopener noreferrer" data-no-swup>查看邮箱验证码和 SMTP 接入教程 ↗</a></p>
   {#if error}<p role="alert" class="error">{error}</p>{/if}{#if message}<p role="status">{message}</p>{/if}

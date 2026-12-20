@@ -4,6 +4,7 @@
   import { menuFade } from "@utils/motion";
   import { navigationMenu } from "@utils/navigation-menu";
   import { authStore } from "../../stores/auth";
+  import { configApi } from "../../services/api";
   import { getUserMenuText, pointUnit } from "../../i18n/userMenu";
 
   let menuOpen = $state(false);
@@ -39,6 +40,20 @@
   function toggleMenu() {
     menuOpen = !menuOpen;
   }
+
+  // A tab can stay open while the owner changes registration settings.
+  // Keep the initial render free of extra requests and discard stale replies.
+  $effect(() => {
+    if (!menuOpen || !isGuest) return;
+    let current = true;
+    void configApi.getSystem().then(result => {
+      if (current && result.success) {
+        const config = result.data || result.config;
+        if (typeof config?.registrationEnabled === "boolean") authStore.registrationEnabled = config.registrationEnabled;
+      }
+    });
+    return () => { current = false; };
+  });
 
   function dismissForDialog() {
     document.querySelector<HTMLButtonElement>("#shirine-user-nav-container > button")?.focus({ preventScroll: true });
@@ -116,12 +131,12 @@
       {#if authStore.user?.avatar}
         <img
           src={authStore.user.avatar}
-          alt={authStore.user.username}
+          alt={authStore.user.nickname || authStore.user.username}
           class="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
         />
       {:else}
         <div class="w-full h-full flex items-center justify-center bg-primary/20 text-primary text-sm font-bold">
-          {authStore.user?.username.slice(0, 1).toUpperCase()}
+          {Array.from(authStore.user?.nickname || authStore.user?.username || "")[0]?.toUpperCase()}
         </div>
       {/if}
     {/if}
@@ -149,6 +164,7 @@
           <span class="font-bold text-xs">{t.signIn}</span>
         </button>
 
+        {#if authStore.registrationEnabled}
         <button
           type="button"
           onclick={handleRegister}
@@ -160,6 +176,7 @@
           </svg>
           <span class="font-bold text-xs">{t.signUp}</span>
         </button>
+        {/if}
       {/if}
 
       <!-- STATE 2: NORMAL LOGGED-IN USER -->

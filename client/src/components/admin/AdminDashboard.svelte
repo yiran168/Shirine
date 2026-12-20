@@ -13,7 +13,7 @@
   import { panelChange } from "@utils/motion";
   import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../../shared/cursor-effect";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
-  import { changedSettings, settingsSnapshot } from "@utils/settings-patch";
+  import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
   import { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
   import CursorEffects from "@components/organisms/CursorEffects.svelte";
@@ -391,7 +391,9 @@
     checkinFixedPoints: 10,
     checkinRandomMin: 5,
     checkinRandomMax: 20,
+    registrationEnabled: true,
     turnstileEnable: false,
+    commentTurnstileEnabled: false,
     turnstileSiteKey: "",
     turnstileSecretKey: "",
     live2dGuestEnable: true,
@@ -710,6 +712,8 @@
           systemConfigState = {
             ...systemConfigState,
             ...sysRes.data,
+            registrationEnabled: sysRes.data.registrationEnabled ?? true,
+            commentTurnstileEnabled: sysRes.data.commentTurnstileEnabled ?? sysRes.data.turnstileEnable ?? false,
             live2dModel: savedMascot,
             live2dModels: readMascotLibrary(sysRes.data.live2dModels),
             live2dQuotes: formattedQuotes,
@@ -2318,15 +2322,19 @@
 
   // The two APIs save independently. Advance each baseline only after its
   // own request succeeds, and never replace edits made while awaiting it.
-  async function saveSettings(domainOnly = false) {
+  async function saveSettings(scope: "all" | "domain" | "accounts" = "all") {
     if (!settingsReady || !savedSettings) return showMessage("请先成功加载设置，再保存修改", true);
     if (isSavingAllSettings) return;
     const baseline = savedSettings;
     const snapshot = currentSettings();
+    const domainOnly = scope === "domain";
+    if (scope === "accounts") {
+      snapshot.system = accountSettings(baseline.system, snapshot.system);
+    }
     const sitePatch = changedSettings(baseline.site, snapshot.site);
     const systemPatch = changedSettings(baseline.system, snapshot.system);
     const request = settingsRequest;
-    if (!domainOnly) {
+    if (scope === "all") {
       if (cursorConflict) return showCursorConflict();
       const mascotError = mascotSettings?.check();
       if (mascotError) return showMessage(mascotError, true);
@@ -2334,11 +2342,18 @@
         const error = musicTrackError(sitePatch.musicTracks);
         if (error) return showMessage(error, true);
       }
+    }
+    if (!domainOnly) {
+      if (Object.keys(systemPatch).some(key => key.startsWith("turnstile") || key === "commentTurnstileEnabled")
+          && (snapshot.system.turnstileEnable || snapshot.system.commentTurnstileEnabled)
+          && (!snapshot.system.turnstileSiteKey.trim() || !snapshot.system.turnstileSecretKey.trim())) {
+        return showMessage(at.verifyKeysRequired, true);
+      }
       // Never send a replacement credential to a provider selected in another tab.
       if (systemPatch.aiApiKey) systemPatch.aiApiUrl = snapshot.system.aiApiUrl;
       if (systemPatch.turnstileSecretKey) systemPatch.turnstileSiteKey = snapshot.system.turnstileSiteKey;
     }
-    const saveSite = domainOnly ? sitePatch.publicR2Url !== undefined : Object.keys(sitePatch).length > 0;
+    const saveSite = domainOnly ? sitePatch.publicR2Url !== undefined : scope === "all" && Object.keys(sitePatch).length > 0;
     const saveSystem = !domainOnly && Object.keys(systemPatch).length > 0;
     if (!saveSite && !saveSystem) return showMessage(copy.settingsSame);
     isSavingAllSettings = true;
@@ -2367,7 +2382,7 @@
       if (saveSystem) {
         const result = await configApi.updateSystem(systemPatch);
         if (!result.success) {
-          if (request === settingsRequest) showMessage(result.error || "保存失败", true);
+          if (request === settingsRequest) showMessage(result.code === "TURNSTILE_KEYS_REQUIRED" ? at.verifyKeysRequired : result.error || "保存失败", true);
           return;
         }
         const mascotChanged = Object.keys(systemPatch).some(key => key.startsWith("live2d"));
@@ -2402,7 +2417,8 @@
         baseline.system = sent;
       }
       if (request === settingsRequest) {
-        showMessage(domainOnly ? "R2 存储桶自定义域名已保存并即刻生效！" : "全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
+        showMessage(scope === "accounts" ? at.accountSettingsSaved :
+          domainOnly ? "R2 存储桶自定义域名已保存并即刻生效！" : "全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
       }
     } catch (err: any) {
       if (request === settingsRequest) showMessage(err.message, true);
@@ -4500,6 +4516,55 @@
                 </div>
               </div>
             </section>
+            {#snippet accountSwitch(key: "registrationEnabled" | "turnstileEnable" | "commentTurnstileEnabled", label: string, hint?: string)}
+              <label class="flex min-h-12 items-center justify-between gap-4 cursor-pointer">
+                <span class="text-sm font-medium">{label}</span>
+                <span class="relative inline-flex shrink-0">
+                  <input type="checkbox" role="switch" id={"config-" + key} class="sr-only peer"
+                    aria-describedby={hint} bind:checked={systemConfigState[key]} />
+                  <span class="w-11 h-6 rounded-full bg-[var(--outline-variant)] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-checked:after:translate-x-5 after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:size-5 after:transition-transform peer-checked:bg-primary"></span>
+                </span>
+              </label>
+            {/snippet}
+
+            <section class="p-4 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="account-settings-title">
+              <h2 class="text-lg font-bold mb-1" id="account-settings-title">{at.accountSettings}</h2>
+              {@render accountSwitch("registrationEnabled", at.registrationEnabled, "registration-hint")}
+              <p id="registration-hint" class="text-xs leading-relaxed text-[var(--on-surface-variant)]">{at.registrationHint}</p>
+
+              <h3 class="text-base font-bold mt-5 pt-4 border-t border-[var(--outline-variant)]/40">Cloudflare {at.turnstile}</h3>
+              {@render accountSwitch("turnstileEnable", at.verifyAccounts)}
+              {@render accountSwitch("commentTurnstileEnabled", at.verifyComments, "verify-comments-hint")}
+              <p id="verify-comments-hint" class="text-xs leading-relaxed text-[var(--on-surface-variant)] mb-4">{at.verifyCommentsHint}</p>
+              {#if systemConfigState.turnstileEnable || systemConfigState.commentTurnstileEnabled}
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label for="config-system-turnstile-site-key" class="text-xs font-semibold block mb-1.5">{at.siteKeyLabel} (Site Key)</label>
+                    <input id="config-system-turnstile-site-key"
+                      type="text"
+                      bind:value={systemConfigState.turnstileSiteKey}
+                      placeholder="0x4AAAAAA..."
+                      class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label for="config-system-turnstile-secret-key" class="text-xs font-semibold block mb-1.5">{at.secretKeyLabel} (Secret Key)</label>
+                    <input id="config-system-turnstile-secret-key"
+                      type="password"
+                      bind:value={systemConfigState.turnstileSecretKey}
+                      placeholder="0x4AAAAAA..."
+                      class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
+                    />
+                  </div>
+                </div>
+              {/if}
+              <button type="button" id="save-account-settings" onclick={() => saveSettings("accounts")}
+                disabled={isSavingAllSettings || !settingsReady}
+                class="mt-2 min-h-11 px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-bold hover:brightness-105 active:scale-98 transition-all disabled:opacity-50">
+                {at.saveAccountSettings}
+              </button>
+            </section>
+
             {#await import("./account-settings")}
               {@render moduleStatus(false)}
             {:then { OAuthSettings, EmailSettings, SmsSettings }}
@@ -4565,45 +4630,6 @@
               </div>
             </div>
 
-            <!-- Cloudflare Turnstile -->
-            <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-              <div class="flex items-center justify-between mb-2">
-                <h2 class="text-lg font-bold flex items-center gap-2">
-                  <span>🛡️ Cloudflare Turnstile 人机验证</span>
-                </h2>
-                <label class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" bind:checked={systemConfigState.turnstileEnable} class="sr-only peer" />
-                  <div class="w-11 h-6 bg-surface-container peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                </label>
-              </div>
-              <p class="text-xs text-[var(--on-surface-variant)] mb-4">
-                为注册与登录开启 Cloudflare Turnstile 无感防护，有效阻断恶意脚本爆破。
-              </p>
-
-              {#if systemConfigState.turnstileEnable}
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label for="config-system-turnstile-site-key" class="text-xs font-semibold block mb-1.5">Site Key (前端密钥)</label>
-                    <input id="config-system-turnstile-site-key"
-                      type="text"
-                      bind:value={systemConfigState.turnstileSiteKey}
-                      placeholder="0x4AAAAAA..."
-                      class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label for="config-system-turnstile-secret-key" class="text-xs font-semibold block mb-1.5">Secret Key (后端服务端私钥)</label>
-                    <input id="config-system-turnstile-secret-key"
-                      type="password"
-                      bind:value={systemConfigState.turnstileSecretKey}
-                      placeholder="0x4AAAAAA..."
-                      class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
-                    />
-                  </div>
-                </div>
-              {/if}
-            </div>
-
             {#await import("./StorageSettings.svelte")}
               {@render moduleStatus(false)}
             {:then { default: StorageSettings }}
@@ -4619,7 +4645,7 @@
                 </h2>
                 <button
                   type="button"
-                  onclick={() => saveSettings(true)}
+                  onclick={() => saveSettings("domain")}
                   disabled={isSavingAllSettings || !settingsReady}
                   class="px-3.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors"
                 >

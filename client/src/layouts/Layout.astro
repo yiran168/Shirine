@@ -120,7 +120,7 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 ---
 
 <!DOCTYPE html>
-<html lang={siteLang} data-ui-lang={uiLang} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
+<html lang={siteLang} data-ui-lang={uiLang} data-registration-enabled={publicSystemConfig?.registrationEnabled === false ? "false" : undefined} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
 		<meta charset="UTF-8" />
 		<AssetRecovery lang={uiLang} />

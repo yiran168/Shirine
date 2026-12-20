@@ -11,15 +11,23 @@ const siteKeys = [
   "announcementTitle", "announcementContent", "announcementLinks", "musicEnable", "musicAutoplay",
   "musicProvider", "musicVolume", "musicMetingServer", "musicMetingId", "musicTracks",
 ] as const;
+const accountKeys = [
+  "registrationEnabled", "turnstileEnable", "commentTurnstileEnabled", "turnstileSiteKey", "turnstileSecretKey",
+] as const;
 const systemKeys = [
   "checkinMode", "checkinFixedPoints", "checkinRandomMin", "checkinRandomMax",
-  "turnstileEnable", "turnstileSiteKey", "turnstileSecretKey",
+  ...accountKeys,
   "live2dGuestEnable", "live2dAdminEnable", "live2dLang", "live2dQuotes",
   "aiEnabled", "aiApiUrl", "aiApiKey", "aiModel",
 ] as const;
 
 function pick<K extends string, T extends Record<K, unknown>>(input: T, keys: readonly K[]) {
   return Object.fromEntries(keys.map(key => [key, input[key]])) as Pick<T, K>;
+}
+
+/** Limit a save to the account controls. Other unsaved changes stay in the form. */
+export function accountSettings<T extends Record<typeof accountKeys[number], unknown>>(saved: T, current: T): T {
+  return { ...saved, ...pick(current, accountKeys) };
 }
 
 function lines(text: string, fallback?: string) {

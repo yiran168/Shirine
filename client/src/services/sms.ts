@@ -7,7 +7,7 @@ async function call(path: string, options: RequestInit = {}) {
   if(options.body) headers.set("Content-Type","application/json");
   const response=await fetch(`${getApiBase()}/auth/sms${path}`,{...options,headers,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(15000)});
   const result=await response.json();
-  if(!response.ok || !result.success) throw new Error(result.error || "短信服务暂时不可用");
+  if(!response.ok || !result.success) throw Object.assign(new Error(result.error || "短信服务暂时不可用"), { code: result.code });
   return result;
 }
 export const smsApi={

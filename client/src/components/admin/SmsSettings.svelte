@@ -26,7 +26,7 @@
 
 <section class="sms-settings p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="sms-settings-title">
   <h2 id="sms-settings-title" class="text-lg font-bold mb-2">手机号注册 · 短信验证码</h2>
-  <p>开启后前台增加手机号注册选项，使用短信验证代替邮箱验证。邮箱注册始终保留，第三方账号注册无需短信。开启 Turnstile 后，发送验证码与提交注册均需先完成人机验证。</p>
+  <p>开放注册后，可在邮箱注册之外提供手机号注册。手机号注册必须验证短信。若开启「登录与注册」人机验证，发码和提交注册时都需要通过验证。</p>
   <p>选择一个服务商发送。签名、模板及发送权限需在服务商控制台开通。密钥加密保存，留空保留原值。</p>
   <p><a href="https://yiran168.github.io/Shirine/guide/sms.html" target="_blank" rel="noopener noreferrer" data-no-swup>查看短信接入教程 ↗</a></p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}

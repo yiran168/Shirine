@@ -3,7 +3,7 @@ export interface EmailSettings { enabled:boolean;provider:string;sender:string;s
 async function call(path:string,options:RequestInit={}) {
   const headers=new Headers(options.headers);if(options.body) headers.set("Content-Type","application/json");
   const response=await fetch(`${getApiBase()}/auth/email${path}`,{...options,headers,credentials:"include",cache:"no-store",signal:AbortSignal.timeout(25000)});
-  const result=await response.json();if(!response.ok || !result.success)throw new Error(result.error||"邮件服务暂不可用");return result;
+  const result=await response.json();if(!response.ok || !result.success)throw Object.assign(new Error(result.error || "邮件服务暂不可用"), { code: result.code });return result;
 }
 export const emailApi = {
   config: (): Promise<{ enabled: boolean }> => call("/config"),

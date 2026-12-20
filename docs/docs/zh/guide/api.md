@@ -21,16 +21,18 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
-| `/api/auth/register` | `POST` | 公开 | 注册普通用户，默认使用邮箱，管理员可开启手机号注册 |
+| `/api/auth/register` | `POST` | 公开 | 开放注册时使用邮箱创建账号，可选手机号注册 |
 | `/api/auth/login` | `POST` | 公开 | 使用用户名、邮箱或已登记的手机号登录 |
 | `/api/auth/setup/admin` | `POST` | 初始化 | 在满足初始化授权条件时创建首位超级管理员 |
 | `/api/auth/me` | `GET` | 登录用户 | 获取当前登录用户的详细信息与积分 |
 | `/api/auth/logout` | `POST` | 登录用户 | 退出登录 |
 | `/api/user/checkin` | `POST` | 登录用户 | 每日打卡签到，计算积分奖励与连签天数 |
 | `/api/user/history` | `GET` | 登录用户 | 获取个人签到记录历史 |
-| `/api/user/profile` | `PUT` | 登录用户 | 更新个人昵称、头像或密码 |
+| `/api/user/profile` | `PUT` | 登录用户 | 更新个人昵称、头像或密码。`nickname` 为 1 到 64 个字符的单行文字。可带 `expectedUserId` 确认当前账号，不符时返回 HTTP 409 和 `PROFILE_ACCOUNT_CHANGED` |
 
-网页使用同源 `/api`，请求头带有 `X-Shirine-Session: cookie`。注册、登录和改密后由服务端设置 HttpOnly Cookie，响应正文不返回会话令牌。独立 API 客户端仍可使用 Bearer 令牌。开启 Turnstile 时，普通登录、注册与第三方授权均须先完成验证。
+网页使用同源 `/api`，请求头带有 `X-Shirine-Session: cookie`。注册、登录和改密后由服务端设置 HttpOnly Cookie，响应正文不返回会话令牌。独立 API 客户端仍可使用 Bearer 令牌。启用「登录与注册」人机验证时，普通登录、注册、发码和第三方授权均须先完成验证。
+
+关闭[开放注册](./admin#开放注册)后，`POST /api/auth/register`、`POST /api/auth/email/send` 和 `POST /api/auth/sms/send` 返回 HTTP 403 及 `REGISTRATION_CLOSED`。第三方授权回调仅允许已关联账号登录。
 
 ---
 
@@ -104,9 +106,9 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/admin/users/:id/status` | `PUT` | 管理员 | 封禁或解封用户 |
 | `/api/config/site` | `GET` | 公开 | 获取全站视觉与基础配置 |
 | `/api/config/site` | `PUT` | 管理员 | 更新全站视觉配置 |
-| `/api/config/system` | `GET` | 公开 | 获取公开系统配置 (Turnstile 开关等) |
+| `/api/config/system` | `GET` | 公开 | 返回 `registrationEnabled`、`turnstileEnabled`（登录与注册）和 `commentTurnstileEnabled`（评论与回复）等公开设置 |
 | `/api/config/system/admin` | `GET` | 管理员 | 读取系统设置与签到规则，已设置的密钥会被遮蔽 |
-| `/api/config/system` | `PUT` | 管理员 | 保存签到规则、Turnstile 密钥及看板娘配置 |
+| `/api/config/system` | `PUT` | 管理员 | 按需提交布尔值 `registrationEnabled`、`turnstileEnable`（登录与注册）或 `commentTurnstileEnabled`，也可保存签到规则、验证密钥和看板娘配置 |
 
 账号接口返回的 `workspaceAccess` 对普通用户为 `null`。更新时可带上 `previous`（原权限或 `user`），原值变化时返回 `409`。更改成功后目标账号须重新登录。
 
@@ -138,7 +140,7 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
 | `/api/discussions/:key` | `GET` | 具备内容访问权限 | 每页 20 条。传入 `focus` 评论编号可定位到该评论所在页，返回的 `page` 是实际页码。若本站当前评论区中找不到该编号，则使用请求的 `page`，默认第 1 页 |
-| `/api/discussions/:key` | `POST` | 按评论设置 | 提交 `content`、`images`，回复时带上 `parentId`，访客填写 `name` |
+| `/api/discussions/:key` | `POST` | 按评论设置 | 提交 `content`、`images`，回复时带上 `parentId`。开启评论验证时提交 `turnstileToken`。署名取自当前账号或显示为访客，忽略 `name`。可传 `expectedAuthor`（本人账号 ID，访客为 `null`），会话不符时返回 HTTP 409 和 `DISCUSSION_ACCOUNT_CHANGED` |
 | `/api/discussions/:key?view=summary` | `GET` | 具备内容访问权限 | 只取原文信息和 `interaction`，包含评论数、原文获赞数及当前点赞状态 |
 | `/api/moments?view=interactions` | `GET` | 按动态权限 | 按 `moment:数字ID` 返回已有讨论的汇总，供登录后批量更新 |
 | `/api/discussions/:key/reaction` | `PUT` | 按评论设置 | 传入布尔值 `liked` 设置原文点赞状态，重复提交同一状态不会重复计数 |

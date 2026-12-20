@@ -2,6 +2,8 @@
 
 Open **Admin → System settings → Phone registration · SMS verification** and use its independent save button. Phone registration is disabled by default. Enabling it adds a separate phone signup choice with mandatory SMS verification and no required email. Default [email signup](./email.md) and OAuth signup do not require SMS. Registered phone numbers can be used with the account password to log in; this feature does not add SMS-only login or password recovery.
 
+Check [Allow registration](./admin#allow-registration) first. Turning it off pauses signup and code delivery and preserves the provider settings.
+
 ## Setup
 
 1. Open an account with one supported vendor. Obtain sending credentials, approved sender/signature and templates, sufficient balance, and permission for the destination countries.
@@ -9,7 +11,7 @@ Open **Admin → System settings → Phone registration · SMS verification** an
 3. Set allowed country calling codes (default `86`, comma separated without `+`) and per-phone, per-IP and global limits.
 4. Enable SMS and save. Test using a number you control after configuring a real vendor account.
 
-If Turnstile is enabled, both sending the SMS and submitting registration require verification. Sending consumes the first token; the widget resets automatically to obtain a fresh token for registration. Cloudflare decides whether further interaction is required. All password and OAuth login/signup flows retain their server-side Turnstile checks.
+When **Sign-in and registration** verification is enabled, both sending the SMS and submitting registration require verification. Sending consumes the first token; the widget resets automatically to obtain a fresh token for registration. Cloudflare decides whether further interaction is required. All password and OAuth login/signup flows retain their server-side Turnstile checks.
 
 ## Supported vendors
 

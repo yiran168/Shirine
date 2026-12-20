@@ -38,6 +38,14 @@ Review friend-link applications in the friend manager. See [roles and points](./
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
 - The optional [writing assistant](./writing) requires a provider key. Set the endpoint, key and model, then save the settings. Review the material before sending a request and decide which suggestions to use.
 
+### Allow registration
+
+Open **Admin → System settings → Registration and verification**, change **Allow registration** and select **Save registration and verification**. This saves only these switches and the Turnstile keys. Saving all system settings also includes this section. Registration starts enabled on new sites and existing sites without this setting.
+
+Turning it off hides sign-up links and stops email and phone registration, delivery of signup codes and first-time third-party registration. Signed-in readers keep their sessions. Existing users can still sign in with a password or linked provider. Provider buttons stay visible because the site identifies a linked account only after the provider returns.
+
+Turning it back on preserves the existing email, phone, provider and Turnstile settings. To check the result, open the blog in a signed-out window and select the avatar in the navigation bar.
+
 ### Cursor effects
 
 Open **System settings → Cursor effects**. Set the **Site default** and save the site settings. New visitors and readers who use the site default get this choice. **My dashboard** changes immediately and only applies to the dashboard in this browser.

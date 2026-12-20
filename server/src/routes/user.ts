@@ -5,6 +5,7 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { requireAuth } from "../core/middleware";
 import { hashPassword, generateSalt, verifyPassword, signToken, isManagedAdmin } from "../core/auth";
+import { validDisplayName } from "../core/display-name";
 import { isPresetAvatar } from "../core/avatar-presets";
 import { getCheckinCalendar } from "../core/checkin-calendar";
 
@@ -188,6 +189,12 @@ userRouter.put("/profile", requireAuth, async (c) => {
     const current = c.get("user")!;
     const db = getDb(c.env.DB);
     const body = await c.req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return c.json({ success: false, error: "资料格式无效" }, 400);
+    }
+    if ("expectedUserId" in body && body.expectedUserId !== current.id) {
+      return c.json({ success: false, error: "当前账号已更改，请重新登录", code: "PROFILE_ACCOUNT_CHANGED" }, 409);
+    }
     const { nickname, avatar, oldPassword, newPassword } = body;
 
     const user = await db.query.users.findFirst({
@@ -202,7 +209,10 @@ userRouter.put("/profile", requireAuth, async (c) => {
     };
 
     if (nickname !== undefined) {
-      updates.nickname = String(nickname).trim().slice(0, 50);
+      if (!validDisplayName(nickname)) {
+        return c.json({ success: false, code: "INVALID_NICKNAME", error: "昵称应为 1 至 64 个字符的单行文字" }, 400);
+      }
+      updates.nickname = nickname.trim();
     }
     if (avatar !== undefined) {
       if (!canManage(current) && !isPresetAvatar(String(avatar).trim())) {

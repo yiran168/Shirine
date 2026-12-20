@@ -9,12 +9,12 @@
   let {
     method, email, countries, receipts, phone = $bindable(""), code = $bindable(""),
     challengeId = $bindable(""), ready = $bindable(false), busy = $bindable(false),
-    turnstileReady, turnstileToken, disabled, onverifiedrequest,
+    turnstileReady, turnstileToken, disabled, onverifiedrequest, onclosed,
   }: {
     method: "email" | "phone"; email: string; countries: string[]; receipts: RegistrationReceipts;
     phone?: string; code?: string; challengeId?: string;
     ready?: boolean; busy?: boolean; turnstileReady: boolean;
-    turnstileToken: string; disabled: boolean; onverifiedrequest: () => void;
+    turnstileToken: string; disabled: boolean; onverifiedrequest: () => void; onclosed: () => void;
   } = $props();
 
   const t = getUserMenuText(getCurrentLang());
@@ -97,7 +97,8 @@
       receipts.save(method, requested, result, text.replace("{minutes}", String(Math.ceil(result.expiresIn / 60))));
       if (address === requested) restore(requested);
     } catch (err) {
-      if (alive) error = err instanceof Error ? err.message : t.sendFailed;
+      if (alive && err instanceof Error && "code" in err && err.code === "REGISTRATION_CLOSED") onclosed();
+      else if (alive) error = err instanceof Error ? err.message : t.sendFailed;
     } finally {
       if (alive) { busy = false; onverifiedrequest(); }
     }

@@ -2,6 +2,8 @@
 
 Configure providers under **Admin → System settings → Third-party login · OAuth**. All providers are disabled by default. Only enabled, complete configurations appear above the password sign-in and registration buttons.
 
+When [Allow registration](./admin#allow-registration) is off, linked accounts can still sign in. First-time users see a registration notice when the provider returns.
+
 ## Setup
 
 1. Deploy both frontend and backend and run the database migration. The deployment script creates the OAuth tables from `server/src/db/schema.sql`.
@@ -34,7 +36,7 @@ See the [detailed Chinese setup guide](https://yiran168.github.io/Shirine/guide/
 
 ## Turnstile and account security
 
-When Turnstile is enabled, users must complete it before starting either third-party sign-in or registration. The backend verifies the token before issuing authorization state. The callback continues using that browser-bound, single-use state and does not ask for another CAPTCHA. Retrying authorization requires a new verification.
+When **Sign-in and registration** verification is enabled, users must complete it before starting either third-party sign-in or registration. The backend verifies the token before issuing authorization state. The callback continues using that browser-bound, single-use state and does not ask for another CAPTCHA. Retrying authorization requires a new verification.
 
 First authorization creates an ordinary local user; later authorization uses the same provider/application/user identity. Microsoft identities also include the tenant. Email and display-name matches never automatically merge accounts or grant administrator access. Existing password accounts keep their original points and unlocks. Administrators must explicitly assign any elevated role.
 

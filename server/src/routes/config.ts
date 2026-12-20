@@ -4,6 +4,7 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { AIInputError, hasAIUpdate, prepareAIUpdate } from "../core/ai-config";
 import { requireAdmin } from "../core/middleware";
+import { commentTurnstileEnabled } from "../core/turnstile";
 import { sanitizeR2Url } from "../utils/url";
 import { defaultR2Origin } from "../core/r2-config";
 import { musicTrackError, trackId } from "../../../shared/music";
@@ -601,6 +602,7 @@ export const defaultSiteConfig = {
 
 // Default System Configs
 export const defaultSystemConfig = {
+  registration: { enabled: true },
   checkin_rule: {
     mode: "fixed", // "fixed" | "random"
     fixedPoints: 10,
@@ -1283,21 +1285,25 @@ configRouter.get("/system", async (c) => {
   try {
     const db = getDb(c.env.DB);
     const rows = await db.query.systemConfigs.findMany({
-      where: inArray(schema.systemConfigs.key, ["turnstile", "i18n", "live2d"]),
+      where: inArray(schema.systemConfigs.key, ["registration", "turnstile", "i18n", "live2d"]),
     });
 
     const sys = { ...defaultSystemConfig };
     for (const row of rows) {
       try {
         (sys as any)[row.key] = JSON.parse(row.value);
-      } catch {}
+      } catch {
+        if (row.key === "registration") sys.registration = { enabled: false };
+      }
     }
 
     // The public page needs just the displayed model. Never expose the inactive
     // library or stored addresses from an administrator's unfinished setup.
     const mascot = readMascotSettings(sys.live2d);
     const publicConfig = {
+      registrationEnabled: sys.registration?.enabled === true,
       turnstileEnabled: sys.turnstile.enabled,
+      commentTurnstileEnabled: commentTurnstileEnabled(sys.turnstile),
       turnstileSiteKey: sys.turnstile.siteKey,
       defaultLang: sys.i18n.defaultLang,
       live2dGuestEnabled: mascot.guestEnabled,
@@ -1330,14 +1336,16 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const rows = await db.query.systemConfigs.findMany({
-      where: inArray(schema.systemConfigs.key, ["turnstile", "i18n", "live2d", "checkin_rule", "ai_config", "publicR2Url"]),
+      where: inArray(schema.systemConfigs.key, ["registration", "turnstile", "i18n", "live2d", "checkin_rule", "ai_config", "publicR2Url"]),
     });
 
     const sys = { ...defaultSystemConfig };
     for (const row of rows) {
       try {
         (sys as any)[row.key] = JSON.parse(row.value);
-      } catch {}
+      } catch {
+        if (row.key === "registration") sys.registration = { enabled: false };
+      }
     }
 
     const hasTurnstileSecret = Boolean(c.env.CF_TURNSTILE_SECRET || sys.turnstile.secretKey);
@@ -1369,6 +1377,7 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
       checkin_rule: sys.checkin_rule,
       turnstile: {
         enabled: sys.turnstile.enabled,
+        commentsEnabled: commentTurnstileEnabled(sys.turnstile),
         siteKey: sys.turnstile.siteKey,
         configured: hasTurnstileSecret,
         // Mask secretKey if configured (#80, V10-P0-01)
@@ -1387,7 +1396,9 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
       checkinFixedPoints: sys.checkin_rule?.fixedPoints ?? 10,
       checkinRandomMin: sys.checkin_rule?.randomMin ?? 5,
       checkinRandomMax: sys.checkin_rule?.randomMax ?? 20,
+      registrationEnabled: sys.registration?.enabled === true,
       turnstileEnable: sys.turnstile?.enabled ?? false,
+      commentTurnstileEnabled: commentTurnstileEnabled(sys.turnstile),
       turnstileSiteKey: sys.turnstile?.siteKey || "",
       turnstileSecretKey: hasTurnstileSecret ? "••••••••" : "",
       live2dGuestEnable: sys.live2d?.guestEnabled ?? true,
@@ -1416,6 +1427,8 @@ configRouter.get("/system/admin", requireAdmin, async (c) => {
   }
 });
 
+class TurnstileSettingsError extends Error {}
+
 // Admin: Save System Configs (supports modular partial domain updates: V10-P0-04)
 configRouter.put("/system", requireAdmin, async (c) => {
   try {
@@ -1424,10 +1437,40 @@ configRouter.put("/system", requireAdmin, async (c) => {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return c.json({ success: false, error: "系统设置格式无效" }, 400);
     }
+    const hasRegistration = "registrationEnabled" in body;
+    if ((hasRegistration && typeof body.registrationEnabled !== "boolean")
+        || "registration" in body || body.key === "registration" || body.key === "registrationEnabled") {
+      return c.json({ success: false, error: "请使用布尔值 registrationEnabled 设置是否开放注册" }, 400);
+    }
+    const hasTurnstile = ["turnstileEnable", "commentTurnstileEnabled", "turnstileSiteKey", "turnstileSecretKey"].some(key => key in body);
+    if (hasTurnstile && (["turnstileEnable", "commentTurnstileEnabled"].some(key => key in body && typeof body[key] !== "boolean")
+        || ["turnstileSiteKey", "turnstileSecretKey"].some(key => key in body && typeof body[key] !== "string"))) {
+      return c.json({ success: false, error: "人机验证设置格式无效" }, 400);
+    }
     const mascot = mascotUpdate(body);
     if (mascot && ((mascot.model !== undefined && !mascotPath(mascot.model))
       || (mascot.models !== undefined && mascotLibraryIssue(mascot.models)))) {
       return c.json({ success: false, code: "INVALID_MASCOT", error: "请检查看板娘名称、重复项和模型 JSON 地址" }, 400);
+    }
+    const mergeTurnstile = (stored: Record<string, unknown>) => {
+      const base = { ...defaultSystemConfig.turnstile, ...stored };
+      const secret = body.turnstileSecretKey?.trim();
+      const next = {
+        enabled: body.turnstileEnable ?? base.enabled,
+        commentsEnabled: body.commentTurnstileEnabled ?? commentTurnstileEnabled(base),
+        siteKey: body.turnstileSiteKey?.trim() ?? base.siteKey,
+        secretKey: secret && secret !== "••••••••" ? secret : base.secretKey,
+      };
+      if ((next.enabled || next.commentsEnabled) && (!next.siteKey || !(c.env.CF_TURNSTILE_SECRET || next.secretKey))) {
+        throw new TurnstileSettingsError("开启人机验证前，请先配置站点密钥和服务端密钥");
+      }
+      return next;
+    };
+    // A combined form must reject missing keys before writing unrelated settings.
+    // The write below also revalidates after concurrent configuration changes.
+    if (hasTurnstile && Object.keys(body).some(key => !key.startsWith("turnstile") && key !== "commentTurnstileEnabled")) {
+      const previous = await db.query.systemConfigs.findFirst({ where: eq(schema.systemConfigs.key, "turnstile") });
+      mergeTurnstile(previous ? JSON.parse(previous.value) : {});
     }
     // Validate the AI endpoint and its key before any other system updates.
     // Retrying the merge also rechecks that a masked key still belongs to it.
@@ -1451,17 +1494,8 @@ configRouter.put("/system", requireAdmin, async (c) => {
       });
     }
 
-    const hasTurnstile = ["turnstileEnable", "turnstileSiteKey", "turnstileSecretKey"].some(key => key in body);
     if (hasTurnstile) {
-      await updateConfigRow(db, schema.systemConfigs, "turnstile", stored => {
-        const base = { ...defaultSystemConfig.turnstile, ...stored };
-        const secret = body.turnstileSecretKey?.trim();
-        return {
-          enabled: body.turnstileEnable !== undefined ? Boolean(body.turnstileEnable) : base.enabled,
-          siteKey: body.turnstileSiteKey !== undefined ? body.turnstileSiteKey.trim() : base.siteKey,
-          secretKey: secret && secret !== "••••••••" ? secret : base.secretKey,
-        };
-      });
+      await updateConfigRow(db, schema.systemConfigs, "turnstile", mergeTurnstile);
     }
 
     if (mascot) {
@@ -1531,7 +1565,15 @@ configRouter.put("/system", requireAdmin, async (c) => {
         .where(eq(schema.siteConfigs.key, "site"));
     }
 
-    if (hasCheckin || hasTurnstile || mascot || ("defaultLang" in body) || hasAI || ("publicR2Url" in body)) {
+    if (hasRegistration) {
+      // A dedicated one-field row can also be repaired if its old JSON was damaged.
+      const value = JSON.stringify({ enabled: body.registrationEnabled });
+      const updatedAt = new Date();
+      await db.insert(schema.systemConfigs).values({ key: "registration", value, updatedAt })
+        .onConflictDoUpdate({ target: schema.systemConfigs.key, set: { value, updatedAt } });
+    }
+
+    if (hasRegistration || hasCheckin || hasTurnstile || mascot || ("defaultLang" in body) || hasAI || ("publicR2Url" in body)) {
       return c.json({ success: true, message: "System configuration saved successfully" });
     }
 
@@ -1566,6 +1608,7 @@ configRouter.put("/system", requireAdmin, async (c) => {
 
     return c.json({ success: true, message: "System configuration saved successfully" });
   } catch (err: any) {
+    if (err instanceof TurnstileSettingsError) return c.json({ success: false, code: "TURNSTILE_KEYS_REQUIRED", error: err.message }, 400);
     if (err instanceof AIInputError) return c.json({ success: false, error: err.message }, 400);
     return c.json({ success: false, error: "Failed to save system config" }, 500);
   }

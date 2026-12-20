@@ -154,7 +154,9 @@ async function shareMoment() {
 	display: flex
 	flex-direction: column
 	box-sizing: border-box
+	min-width: 0
 	width: 100%
+	overflow-wrap: anywhere
 	padding: 1rem 1.25rem
 	border-radius: var(--shape-corner-l)
 	background: var(--card-bg)
@@ -220,7 +222,6 @@ async function shareMoment() {
 		color: var(--on-surface)
 		font: var(--m3e-type-body-medium)
 		line-height: 1.75
-		overflow-wrap: break-word
 		:global(p:first-child)
 			margin-top: 0
 		:global(p:last-child)
