@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-4841135e8305.62fb8c2168.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-4841135e8305.0c48d00fc2.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.f97713f468.js"></script>
+<script defer src="/Shirine/static/js/index.c4ddf4771b.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/comments-storage.html">
@@ -27,10 +27,11 @@
 <h2 class="rp-toc-include" id="原生评论"><a href="#原生评论" class="rp-header-anchor rp-link" aria-hidden="true">#</a>原生评论</h2>
 <p>博文、动态和相册默认在正文末尾显示点赞和评论数。点爱心给原文点赞，再点一次取消。点评论数展开讨论，每页 20 条，折叠时不下载评论正文。评论下方的爱心只给这条评论点赞。</p>
 <p>点击「回复」就能在该条评论下方输入。可以选用 30 个内置 Emoji，也可在「添加图片」中逐行填入最多 3 张图片的 HTTPS 地址。评论文字按纯文本显示。点「查看对话」可按时间阅读一整串回复，点「全部评论」返回刚才的楼层。点击引用能跳到上文并返回，点击「复制评论链接」能分享具体楼层，跨页时自动定位。</p>
-<p>点击右上角头像，再点昵称进入个人中心。「我的评论」和「收到的回复」按时间列出可访问的内容。点击标题可回到原文。已登录的作者可以在原文删除自己的评论，后续回复保留。访客昵称不作为删除凭证。</p>
+<p>评论区自动使用账号的公开昵称和头像，未设昵称时显示用户名。点击评论框上方的头像或自己已发评论的头像，就能修改昵称。也可以点击右上角头像，再点昵称进入个人中心，选择「修改昵称」。保存后，旧评论和回复引用也会显示新昵称。同一浏览器的其他标签页会同步更新昵称和头像，保留评论草稿。允许访客评论时，新访客统一显示「访客」，历史访客署名保留。</p>
+<p>「我的评论」和「收到的回复」按时间列出可访问的内容。点击标题可回到原文。已登录的作者可以在原文删除自己的评论，后续回复保留。</p>
 <p>新建博文、动态或相册时，可直接选择<strong>所有访客可评论</strong>、<strong>登录后可评论</strong>或<strong>关闭评论</strong>。权限随内容一起保存，首次发布即生效。修改已有内容时，在编辑窗口或评论管理中调整权限，点击<strong>保存评论设置</strong>。关闭后前台隐藏已有评论并拒绝新评论、回复和点赞，重新开启可恢复显示。</p>
 <p>从博文、动态或相册的后台列表点击「评论」，可查看这篇内容的讨论。在<strong>评论管理</strong>中也能选择「只看这篇的评论」，或清除原文筛选回到全部。管理账号可以置顶、取消置顶和删除。删除会清除文字、图片及作者信息，保留“评论已删除”的占位，使其他人的回复仍能理解上下文。回复通过被回复昵称标记，不无限嵌套。</p>
-<p>受密码、积分、登录或草稿权限保护的内容，其评论读取与写入也必须先通过内容权限检查。开启 Turnstile 后，发表和回复评论同样要通过验证。评论有独立的请求频率限制。匿名点赞按服务端哈希后的访客 IP 去重，同一共享网络可能共用一次点赞额度。登录用户按账号去重，不暴露原始 IP。</p>
+<p>受密码、积分、登录或草稿权限保护的内容，其评论读取与写入也必须先通过内容权限检查。在<strong>系统与设置 → 账号注册与验证</strong>中单独切换「评论与回复」，见<a href="/Shirine/guide/turnstile.html" class="rp-link">人机验证</a>。评论有独立的请求频率限制。匿名点赞按服务端哈希后的访客 IP 去重，同一共享网络可能共用一次点赞额度。登录用户按账号去重，不暴露原始 IP。</p>
 <p>可以粘贴本站图片的完整地址。保存时系统会把本站媒体链接转换为相对路径，读者打开页面时再生成临时签名。旧文章中带有过期签名的本站图片也会在读取时重新签名。相册和博文的原有阅读权限仍然生效。</p>
 <p>浏览器直接加载外站图片并使用 <code>no-referrer</code> 策略，本站不会替外站续签。外站限时链接过期后可能无法显示。如果图片是你自己的，建议先上传到媒体库，再复制本站图片地址。</p>
 <h2 class="rp-toc-include" id="审核与回复"><a href="#审核与回复" class="rp-header-anchor rp-link" aria-hidden="true">#</a>审核与回复</h2>
