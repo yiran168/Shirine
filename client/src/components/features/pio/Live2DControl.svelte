@@ -342,7 +342,7 @@
     <div id="shirine-mascot" data-fallback={usingBackup || undefined} class="mascot" class:mascot-hidden={!visible}
       inert={!visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
       {#key frameVersion}
-        <iframe bind:this={frame} data-mascot-src={host} data-sample={isMascotSample(model) || undefined}
+        <iframe bind:this={frame} data-mascot-src={host} data-sample={isMascotSample(model) ? model : undefined}
           data-packed={model === builtIn ? packed : undefined} loading="eager" onload={init} title="Shirine Live2D" tabindex="-1"
           style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"}
           style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>

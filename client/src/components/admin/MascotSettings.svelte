@@ -208,7 +208,7 @@
     </div>
     <div class="stage">
       {#key attempt}
-        <iframe bind:this={frame} data-sample={isMascotSample(preview) || undefined} data-packed={packedPreview} title={t.preview} tabindex="-1"
+        <iframe bind:this={frame} data-sample={isMascotSample(preview) ? preview : undefined} data-packed={packedPreview} title={t.preview} tabindex="-1"
           class:visible={previewStatus === "loaded"} src={host + (packedPreview ? "#" + packedPreview : "")} onload={init}></iframe>
       {/key}
       {#if previewStatus === "loading"}<div class="spinner" aria-hidden="true"></div>{/if}

@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { defaultMascotLibrary, isMascotSample } from "../shared/mascot-models.ts";
 
 // Reuse the exact workerd and Miniflare shipped with the pinned Wrangler.
 // A 200 can still contain "[object Object]" when SSR selects a Node stream.
@@ -18,6 +19,7 @@ assert.equal(archives.length, 1, "Expected one version of the built-in mascot pa
 const packed = "/pio/packed/" + archives[0];
 const blocked = { type: "fetcher", handler: () => new Response(null, { status: 404 }) };
 let enabled = true;
+let live2dModel;
 const calls = new Map();
 const contentOrigins = new Set();
 const profileLinks = [
@@ -67,7 +69,7 @@ function api(request) {
     } });
   }
   if (path === "/api/config/system") {
-    return Response.json({ success: true, data: { live2dGuestEnabled: enabled, live2dAdminEnabled: enabled } });
+    return Response.json({ success: true, data: { live2dGuestEnabled: enabled, live2dAdminEnabled: enabled, live2dModel } });
   }
   if (path === "/api/auth/me") return Response.json({ success: false }, { status: 401 });
   if (/^\/api\/posts\/slug\/qa-(enabled|disabled|locked)$/.test(path)) {
@@ -203,6 +205,21 @@ try {
     }
   }
   enabled = true;
+  const samples = defaultMascotLibrary().filter(item => isMascotSample(item.url));
+  assert.deepEqual(samples.map(item => item.name).sort(), ["Hiyori", "Mao"]);
+  for (const { name, url } of [...samples, { name: "custom", url: "https://models.example/Mao/Mao.model3.json" }]) {
+    live2dModel = url;
+    for (const route of ["/", "/admin/"]) {
+      const html = await (await runtime.dispatchFetch("https://shirine.example" + route)).text();
+      const frame = html.match(/<iframe\b[^>]*data-mascot-src="\/pio\/live2d-host"[^>]*>/)?.[0];
+      assert.ok(frame && !frame.includes("data-packed=") && !html.includes("noir-preview.webp"),
+        route + " unexpected built-in assets for " + name);
+      assert.equal(frame.match(/data-sample="([^"]*)"/)?.[1], name === "custom" ? undefined : url,
+        route + " only trusted sample manifests can start before renderer init");
+    }
+  }
+  live2dModel = undefined;
+  console.log("Mao, Hiyori and custom model preload attributes verified for public and admin pages");
   for (const route of ["/", "/moments/", "/archive/", "/about/", "/posts/qa-enabled/",
     "/posts/qa-locked/", "/posts/qa-disabled/", "/albums/qa/"]) {
     const url = "https://shirine.example" + route;

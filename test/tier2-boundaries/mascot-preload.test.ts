@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
+import { defaultMascotLibrary } from "../../shared/mascot-models";
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
@@ -67,8 +68,9 @@ test("custom models, unsupported browsers and explicit fetch options use the ren
   }
 });
 
-const sampleBase = "https://models.example/one/";
-const manifest = sampleBase + "one.model3.json";
+const [, hiyori, mao] = defaultMascotLibrary();
+const manifest = mao.url;
+const sampleBase = new URL(".", manifest).href;
 const sampleData = {
   FileReferences: {
     Moc: "one.moc3", Textures: ["one.png"], Physics: "one.physics.json", Pose: "one.pose.json",
@@ -77,7 +79,7 @@ const sampleData = {
   },
 };
 
-function modelFrame(sample: boolean, respond: (url: string) => Response) {
+function modelFrame(sample: boolean, respond: (url: string) => Response | Promise<Response>, initial?: string) {
   const calls: string[] = [];
   const errors: string[] = [];
   const hints: string[] = [];
@@ -87,7 +89,7 @@ function modelFrame(sample: boolean, respond: (url: string) => Response) {
     errors.push(data.type);
   } };
   const window = {
-    frameElement: { hasAttribute: (key: string) => key === "data-sample" && sample },
+    frameElement: { dataset: { sample: initial ?? (sample ? manifest : undefined) }, hasAttribute: () => false },
     addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
     fetch: async (url: string) => { calls.push(url); return respond(url); },
   };
@@ -95,9 +97,55 @@ function modelFrame(sample: boolean, respond: (url: string) => Response) {
     window, parent, Response, URL, location: { origin, href: origin + "/pio/live2d-host" },
     document: { createElement: () => ({}), head: { append: (hint: { href: string }) => hints.push(hint.href) } },
   });
-  listeners.get("message")!({ origin, source: parent, data: { type: "l2d-init", config: { model: { path: manifest } } } });
-  return { calls, errors, hints, fetch: window.fetch, listeners };
+  const init = (path = manifest) =>
+    listeners.get("message")!({ origin, source: parent, data: { type: "l2d-init", config: { model: { path } } } });
+  if (initial === undefined) init();
+  return { calls, errors, hints, fetch: window.fetch, listeners, init };
 }
+
+test("both pinned samples start before renderer init and reuse the response across repeated init", async () => {
+  for (const { url } of [hiyori, mao]) {
+    const frame = modelFrame(true, () => Response.json(sampleData), url);
+    expect(frame.calls).toEqual([url]);
+    frame.init(url);
+    frame.init(url);
+    expect(await (await frame.fetch(url)).json()).toEqual(sampleData);
+    expect(frame.calls.filter(input => input === url)).toHaveLength(1);
+    expect(frame.hints).toEqual([new URL("one.png", url).href]);
+    expect(frame.errors).toEqual([]);
+  }
+});
+
+test("custom URLs and older sample markers never trigger a speculative request", async () => {
+  for (const value of ["", "true", "https://models.example/custom.model3.json", manifest + "?token=invalid",
+    manifest.replace("cdn.jsdelivr.net", "unrelated.example"), manifest.replace("Mao/Mao", "Mao/Hiyori")]) {
+    const frame = modelFrame(false, () => Response.json(sampleData), value);
+    expect(frame.calls).toEqual([]);
+    frame.init();
+    expect((await frame.fetch(manifest)).status).toBe(200);
+    expect(frame.calls).toEqual([manifest]);
+  }
+});
+
+test("a failed or superseded early descriptor never leaves stale textures or an unhandled rejection", async () => {
+  const failed = modelFrame(true, async () => { throw Error("offline"); }, manifest);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(failed.errors).toEqual([]);
+  failed.init();
+  expect((await failed.fetch(manifest)).status).toBe(502);
+  expect(failed.errors).toEqual(["l2d-error"]);
+
+  let finish!: (value: Response) => void;
+  const delayed = new Promise<Response>(resolve => { finish = resolve; });
+  const frame = modelFrame(true, url => url === manifest ? delayed : Response.json(sampleData), manifest);
+  const replacement = "https://models.example/replacement.model3.json";
+  frame.init(replacement);
+  finish(Response.json(sampleData));
+  expect((await frame.fetch(replacement)).status).toBe(200);
+  expect(frame.calls).toEqual([manifest, replacement]);
+  expect(frame.hints).toEqual(["https://models.example/one.png"]);
+  expect(frame.errors).toEqual([]);
+});
 
 test("concurrent Cubism reads share one descriptor and only pinned examples warm optional files", async () => {
   for (const sample of [true, false]) {

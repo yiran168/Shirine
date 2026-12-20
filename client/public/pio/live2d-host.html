@@ -70,6 +70,10 @@
   const absolute = path => new URL(path, location.href).href;
   const required = new Set();
   const pending = new Map();
+  // The parent supplies a URL only for the two pinned samples. A cached
+  // parent can still supply the old boolean marker, never fetch that as a URL.
+  const sample = window.frameElement?.dataset?.sample;
+  const knownSample = /^https:\/\/cdn\.jsdelivr\.net\/gh\/Live2D\/CubismWebSamples@[a-f0-9]{40}\/Samples\/Resources\/(Hiyori|Mao)\/\1\.model3\.json$/.test(sample);
   function fail() {
     if (!manifest || failed) return;
     failed = true;
@@ -80,7 +84,7 @@
   // in sequence. Only the two pinned sample manifests opt into prefetch.
   // Consume each response once, even if the renderer catches the queue.
   function prepareSample(files) {
-    if (!files || !window.frameElement?.hasAttribute("data-sample")) return;
+    if (!files || !knownSample || sample !== manifest) return;
     const base = new URL(".", manifest).href;
     const paths = [files.Moc, files.Physics, files.Pose, files.UserData,
       ...(files.Expressions || []).map(value => value.File),
@@ -133,6 +137,24 @@
       prepareSample(files);
     }
   }
+  // Start the sample while the renderer downloads. Report failures only
+  // when it consumes the descriptor, after the parent can receive errors.
+  async function readDescriptor(url) {
+    try {
+      const response = await request(url);
+      if (!response.ok) return null;
+      const text = await response.text();
+      if (manifest !== url) return null;
+      checkReferences(JSON.parse(text));
+      return text;
+    } catch {
+      return null;
+    }
+  }
+  if (knownSample) {
+    manifest = sample;
+    descriptor = readDescriptor(sample);
+  }
   window.addEventListener("message", event => {
     if (event.source !== parent || event.origin !== location.origin || event.data?.type !== "l2d-init") return;
     const path = event.data.config?.model?.path;
@@ -149,18 +171,11 @@
     if (!manifest || init || typeof input !== "string") return request(input, init);
     const url = absolute(input);
     if (url === manifest) {
-      descriptor ??= request(input).then(async response => {
-        if (!response.ok) throw Error("Unavailable model");
-        const text = await response.text();
-        checkReferences(JSON.parse(text));
-        return text;
-      });
-      try {
-        return new Response(await descriptor, { headers: { "Content-Type": "application/json" } });
-      } catch {
-        fail();
-        return new Response(null, { status: 502 });
-      }
+      descriptor ??= readDescriptor(url);
+      const text = await descriptor;
+      if (text !== null) return new Response(text, { headers: { "Content-Type": "application/json" } });
+      if (url === manifest) fail();
+      return new Response(null, { status: 502 });
     }
     const prepared = pending.get(url);
     pending.delete(url);
