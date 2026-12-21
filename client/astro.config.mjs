@@ -223,7 +223,14 @@ const cloudflareWorkerManifestIntegration = {
 				include: ["/*"],
 				exclude: [
 					"/_astro/*",
-					"/assets/*",
+					// Keep preset MP3/WAV requests on the Pages worker so it can
+					// serve real byte ranges. Images continue to use static delivery.
+					"/assets/anime/*",
+					"/assets/avatars/*",
+					"/assets/images/*",
+					"/assets/moments/*",
+					"/assets/music/cover/*",
+					"/assets/projects/*",
 					"/avatars/*",
 					"/images/*",
 					"/favicon/*",

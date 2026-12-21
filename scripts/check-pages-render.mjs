@@ -18,6 +18,18 @@ const archives = readdirSync(join(dist, "pio", "packed")).filter(name => /^noir\
 assert.equal(archives.length, 1, "Expected one version of the built-in mascot package");
 const packed = "/pio/packed/" + archives[0];
 const blocked = { type: "fetcher", handler: () => new Response(null, { status: 404 }) };
+// Production Pages may ignore Range on static assets. Deliberately supply
+// the complete file, unlike the local development server.
+const audioFixtures = new Map(["/assets/music/url/dazbee.mp3", "/assets/audio/Baka.wav"]
+  .map(path => [path, readFileSync(join(dist, path))]));
+const assetReads = [];
+const assets = { type: "fetcher", handler: request => {
+  const url = new URL(request.url);
+  const data = audioFixtures.get(url.pathname);
+  if (!data) return new Response(null, { status:404 });
+  assetReads.push({ search:url.search, cookie:request.headers.has("cookie"), range:request.headers.get("range") });
+  return new Response(data, {headers: { "Content-Type":url.pathname.endsWith(".wav") ? "audio/wav" : "audio/mpeg" }});
+}};
 let enabled = true;
 let live2dModel;
 const calls = new Map();
@@ -120,7 +132,7 @@ const runtime = new Miniflare({
       compatibilityDate: config.compatibility_date,
       compatibilityFlags: config.compatibility_flags,
       manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents: worker } } },
-      env: { ASSETS: blocked, SHIRINE_SERVER: { type: "fetcher", handler: api } },
+      env: { ASSETS: assets, SHIRINE_SERVER: { type: "fetcher", handler: api } },
     },
     dev: { outboundService: blocked },
   }],
@@ -495,6 +507,34 @@ try {
   assert.equal(media.headers.get("content-range"), "bytes 0-3/8");
   assert.deepEqual([...new Uint8Array(await media.arrayBuffer())], [0, 255, 7, 12]);
   console.log("API range response verified");
+  const routes = JSON.parse(readFileSync(join(dist, "_routes.json"), "utf8"));
+  const bypass = path => routes.exclude.some(rule => rule.endsWith("*") ? path.startsWith(rule.slice(0,-1)) : path===rule);
+  assert.equal(bypass("/assets/music/cover/cl.webp"), true);
+  assert.equal(bypass("/assets/images/demo-avatar.webp"), true);
+  for (const [path, bytes] of audioFixtures) {
+    assert(!bypass(path), "Preset must reach the worker: " + path);
+    const url="https://shirine.example"+path+"?v=test";
+    const before=assetReads.length;
+    const head=await runtime.dispatchFetch(url,{method:"HEAD"});
+    assert.equal(head.status,200);
+    assert.equal(head.headers.get("content-length"),String(bytes.length));
+    assert.equal(head.headers.get("accept-ranges"),"bytes");
+    const missing=await runtime.dispatchFetch(url,{headers:{Range:"bytes="+bytes.length+"-"}});
+    assert.equal(missing.status,416);
+    assert.equal(missing.headers.get("content-range"),"bytes */"+bytes.length);
+    assert.equal(assetReads.length,before);
+    for (const [part,a,b] of [["0-",0,bytes.length-1],["0-1",0,1],["-1024",bytes.length-1024,bytes.length-1],
+      ["23017-68000",23017,Math.min(68000,bytes.length-1)],["1024-",1024,bytes.length-1]]) {
+      const res=await runtime.dispatchFetch(url,{headers:{Range:"bytes="+part,Cookie:"visit=local"}});
+      assert.equal(res.status,206);
+      assert.equal(res.headers.get("content-range"),"bytes "+a+"-"+b+"/"+bytes.length);
+      assert.equal(res.headers.get("content-length"),String(b-a+1));
+      assert.equal(res.headers.get("etag"),head.headers.get("etag"));
+      assert.deepEqual(assetReads.at(-1),{search:"",cookie:false,range:"bytes="+a+"-"+b});
+      assert(Buffer.from(await res.arrayBuffer()).equals(bytes.subarray(a,b+1)));
+    }
+  }
+  console.log("Pages MP3 and WAV seek ranges verified against full-file asset responses");
   exportMode=true;
   for (const route of ["rss.xml","atom.xml","llms-full.txt"]) {
     const url="https://shirine.example/"+route;

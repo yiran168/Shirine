@@ -46,6 +46,8 @@ In **System settings → Music Player**, choose automatic or manual playback and
 
 With autoplay off, pressing play starts from the chosen position. With autoplay on, the browser can still block sound until you interact. Press play to retry. Navigating between pages keeps a manual pause.
 
+The built-in MP3 and WAV tracks support seeking. If your custom domain uses extra cache or proxy rules, preserve byte requests for audio. External tracks depend on the provider’s support for seeking.
+
 ## System settings
 
 - Edit the blog title, color, profile links and the GitHub destination in the More menu. The color panel starts at hue 240. Choose one of three liquid glass styles or turn the effect off.
