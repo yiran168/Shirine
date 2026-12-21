@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.d0a65e7ae6.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.ad46a4ec1b.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.32eaf6cd69.js"></script>
+<script defer src="/Shirine/static/js/index.a1597a3bbe.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -124,6 +124,7 @@
 <li><strong>从歌单第一首播放</strong>忽略并清除历史进度。</li>
 </ul>
 <p>关闭自动播放后，点击播放才会从所选位置开始。开启后，浏览器仍可能限制有声播放。遇到提示可点击播放，或与页面互动后重试。站内换页不会重新启动手动暂停的音乐。</p>
+<p>在续播模式下，暂停后拖动进度条也会保存新位置。音频加载中断时，侧栏和右下角会显示重试按钮。网络恢复后，点任意一处可重试当前歌曲并恢复进度。使用混合歌单时，如果在线歌单暂时无法获取，仍可以播放本地歌曲。</p>
 <p>内置 MP3 和 WAV 文件可直接拖动进度条。自定义域名若另有缓存或转发规则，请保留音频的分段请求。外链歌曲能否跳转到指定秒数取决于音源服务。</p>
 <h3 class="rp-toc-include" id="9-评论管理"><a href="#9-评论管理" class="rp-header-anchor rp-link" aria-hidden="true">#</a>9. 评论管理</h3>
 <p>文章、动态和相册可单独设定评论权限。全站审核默认为直接发布，也可改为仅审核访客或审核全部非管理员。「评论管理」按原文分组。侧栏数字是个人未读数，可标记本组或全部已读。待审核数量单独显示。管理账号可自动审核新评论，或一次审查当前的待审评论，再决定是否通过。</p>

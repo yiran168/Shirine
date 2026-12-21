@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-af75fe179234.e5345cfac6.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-af75fe179234.67c2d104de.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.32eaf6cd69.js"></script>
+<script defer src="/Shirine/static/js/index.a1597a3bbe.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -58,6 +58,7 @@
 <li><strong>Start at the first song</strong> clears the saved position.</li>
 </ul>
 <p>With autoplay off, pressing play starts from the chosen position. With autoplay on, the browser can still block sound until you interact. Press play to retry. Navigating between pages keeps a manual pause.</p>
+<p>In resume mode, moving the slider while paused also saves the new position. If a transfer fails, use the retry button in the sidebar or floating player to reload the current song at the saved position. Local tracks in a mixed playlist remain playable while the online feed is down.</p>
 <p>The built-in MP3 and WAV tracks support seeking. If your custom domain uses extra cache or proxy rules, preserve byte requests for audio. External tracks depend on the provider’s support for seeking.</p>
 <h2 class="rp-toc-include" id="system-settings"><a href="#system-settings" class="rp-header-anchor rp-link" aria-hidden="true">#</a>System settings</h2>
 <ul>
@@ -69,7 +70,7 @@
 </ul>
 <h3 class="rp-toc-include" id="navigation-glass-and-reading"><a href="#navigation-glass-and-reading" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Navigation, glass and reading</h3>
 <p>Reorder navigation items with the drag handle or arrows. Changing an item&#x27;s group moves it to the end of the new group. Publish terms and a privacy policy as pages, then associate a default and optional translations with registration, third-party authentication and the footer.</p>
-<p>Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Music resumes the saved track and playback position. Add plain or timestamped lyrics to a track for readers to open on demand.</p>
+<p>Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Choose how music starts on return visits. Add plain or timestamped lyrics to a track for readers to open on demand.</p>
 <h3 class="rp-toc-include" id="allow-registration"><a href="#allow-registration" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Allow registration</h3>
 <p>Open <strong>Admin → System settings → Registration and verification</strong>, change <strong>Allow registration</strong> and select <strong>Save registration and verification</strong>. This saves only these switches and the Turnstile keys. Saving all system settings also includes this section. Registration starts enabled on new sites and existing sites without this setting.</p>
 <p>Turning it off hides sign-up links and stops email and phone registration, delivery of signup codes and first-time third-party registration. Signed-in readers keep their sessions. Existing users can still sign in with a password or linked provider. Provider buttons stay visible because the site identifies a linked account only after the provider returns.</p>
