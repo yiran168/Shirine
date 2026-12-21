@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
-import { defaultMascotLibrary } from "../../shared/mascot-models";
+import { defaultMascotLibrary, sampleTextureFiles } from "../../shared/mascot-models";
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
@@ -104,7 +104,8 @@ function modelFrame(sample: boolean, respond: (url: string) => Response | Promis
   const init = (path = manifest) =>
     listeners.get("message")!({ origin, source: parent, data: { type: "l2d-init", config: { model: { path } } } });
   if (initial === undefined) init();
-  return { calls, errors, hints, fetch: window.fetch, listeners, init };
+  const takeTexture = (window as typeof window & { shirineTakeTexture(path: string): unknown }).shirineTakeTexture;
+  return { calls, errors, hints, fetch: window.fetch, listeners, init, takeTexture };
 }
 
 test("a visible sample starts in the page head, frames reuse it once and retries always refetch", async () => {
@@ -139,6 +140,65 @@ test("a visible sample starts in the page head, frames reuse it once and retries
       const retry = modelFrame(true, () => Response.json(sampleData), manifest, script);
       expect(retry.calls).toEqual([manifest]);
     }
+  }
+});
+
+test("only visible preset textures warm on unconstrained connections and pass to the matching frame once", async () => {
+  for (const { name, url } of [mao, hiyori]) {
+    const files = sampleTextureFiles(url);
+    expect(files).toHaveLength(name === "Mao" ? 1 : 2);
+    for (const state of ["fast", "3g", "2g", "save", "hide", "prerender"]) {
+      const images: EarlyImage[] = [];
+      const data = { FileReferences: { Moc: name + ".moc3", Textures: files } };
+      const script = { dataset: { modelConnection: "guest", sampleUrl: url, sampleImages: files.join(" ") } };
+      class EarlyImage {
+        src = "";
+        constructor() { images.push(this); }
+      }
+      runInNewContext(connection, {
+        window: {}, URL, Image: EarlyImage,
+        document: { currentScript: script, prerendering: state === "prerender" },
+        navigator: { connection: { saveData: state === "save", effectiveType: state } },
+        sessionStorage: { getItem: () => state === "hide" ? "false" : null },
+        fetch: async () => Response.json(data),
+      });
+      if (state !== "fast") {
+        expect(images).toHaveLength(0);
+        continue;
+      }
+      const urls = files.map(file => new URL(file, url).href);
+      expect(images.map(image => image.src)).toEqual(urls);
+      for (const image of images) {
+        expect(image).toMatchObject({ crossOrigin: "anonymous", referrerPolicy: "no-referrer", fetchPriority: "low" });
+      }
+      const frame = modelFrame(true, () => new Response(), url, script);
+      expect((await frame.fetch(url)).status).toBe(200);
+      expect(frame.hints).toEqual([]);
+      expect(frame.takeTexture(urls[0] + "?another")).toBeUndefined();
+      urls.forEach((path, index) => {
+        expect(frame.takeTexture(path)).toBe(images[index]);
+        expect(frame.takeTexture(path)).toBeUndefined();
+      });
+      const retry = modelFrame(true, () => Response.json(data), url, script);
+      await retry.fetch(url);
+      expect(retry.hints).toEqual(urls);
+    }
+  }
+  expect(sampleTextureFiles("https://other.example/Mao/Mao.model3.json")).toEqual([]);
+  expect(sampleTextureFiles(mao.url + "?different")).toEqual([]);
+});
+
+test("replaced, mismatched and failed models never reuse stale images", async () => {
+  const path = sampleBase + "one.png";
+  for (const reason of ["changed", "mismatch", "failed"]) {
+    const images = new Map([[path, { src: reason === "mismatch" ? path + "?different" : path }]]);
+    const script = { shirineSample: { url: manifest, text: Promise.resolve(JSON.stringify(sampleData)), images } };
+    const frame = modelFrame(true, () => new Response(), manifest, script);
+    await frame.fetch(manifest);
+    if (reason === "changed") frame.init(hiyori.url);
+    if (reason === "failed") frame.listeners.get("shirine-texture-error")!({});
+    if (reason === "mismatch") expect(frame.hints).toEqual([path]);
+    expect(frame.takeTexture(path)).toBeUndefined();
   }
 });
 

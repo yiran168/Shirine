@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { defaultMascotLibrary, isMascotSample } from "../shared/mascot-models.ts";
+import { defaultMascotLibrary, isMascotSample, sampleTextureFiles } from "../shared/mascot-models.ts";
 
 // Reuse the exact workerd and Miniflare shipped with the pinned Wrangler.
 // A 200 can still contain "[object Object]" when SSR selects a Node stream.
@@ -308,6 +308,8 @@ try {
         route + " unexpected built-in assets for " + name);
       assert.equal(html.includes("data-model-connection="), name !== "custom", route + " unexpected CDN fetch");
       assert.equal(html.match(/data-sample-url="([^"]*)"/)?.[1], name === "custom" ? undefined : url);
+      assert.equal(html.match(/data-sample-images="([^"]*)"/)?.[1],
+        name === "custom" ? undefined : sampleTextureFiles(url).join(" "), "Only pinned models get early images");
       if (name !== "custom") assert.ok(html.indexOf("data-model-connection=") < html.indexOf('rel="stylesheet"'));
       assert.equal(frame.match(/data-sample="([^"]*)"/)?.[1], name === "custom" ? undefined : url,
         route + " only trusted sample manifests can start before renderer init");

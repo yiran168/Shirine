@@ -34,6 +34,20 @@ export function prepareMascotRenderer(source) {
   // Forward the failure in both runtime versions, without sharing asset URLs.
   const signal = '()=>window.dispatchEvent(new Event("shirine-texture-error"))';
   replaceOnce("i.onerror=()=>{}", "i.onerror=" + signal);
-  replaceOnce("r.src=e}releaseTextures()", "r.onerror=" + signal + ",r.src=e}releaseTextures()");
+  // The model3 renderer normally allocates an Image after parsing motions.
+  // Keep its actual WebGL upload unchanged. A prepared image may already
+  // have emitted its load/error event before the widget is ready.
+  replaceOnce('let r=new Image;r.crossOrigin=`anonymous`,r.addEventListener(`load`,()=>{',
+    'let r=window.shirineTakeTexture?.(e) ?? new Image;const upload=()=>{');
+  replaceOnce("n(a)},{passive:!0}),r.src=e}releaseTextures()", `n(a)};
+    const fail=${signal};
+    if(r.src && r.complete) {
+      queueMicrotask(r.naturalWidth ? upload : fail);
+      return;
+    }
+    r.onload=()=>{r.onload=r.onerror=null;upload()};
+    r.onerror=()=>{r.onload=r.onerror=null;fail()};
+    if(!r.src) { r.crossOrigin="anonymous"; r.src=e; }
+  }releaseTextures()`);
   return source;
 }

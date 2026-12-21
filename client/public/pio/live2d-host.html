@@ -70,6 +70,14 @@
   const absolute = path => new URL(path, location.href).href;
   const required = new Set();
   const pending = new Map();
+  const warmImages = new Map();
+  window.shirineTakeTexture = path => {
+    if (!warmImages.size || manifest !== sample) return;
+    const url = absolute(path);
+    const image = warmImages.get(url);
+    warmImages.delete(url);
+    return image;
+  };
   // The parent supplies a URL only for the two pinned samples. A cached
   // parent can still supply the old boolean marker, never fetch that as a URL.
   const sample = window.frameElement?.dataset?.sample;
@@ -77,6 +85,7 @@
   function fail() {
     if (!manifest || failed) return;
     failed = true;
+    warmImages.clear();
     parent.postMessage({ type: "l2d-error" }, location.origin);
   }
 
@@ -114,7 +123,7 @@
     for (const url of queue) pending.set(url, null);
     pump();
   }
-  function checkReferences(data) {
+  function checkReferences(data, images) {
     const files = data?.FileReferences;
     const model = files?.Moc || data?.model;
     const textures = files?.Textures || data?.textures;
@@ -131,6 +140,11 @@
       for (const file of textures) {
         const url = new URL(file, manifest);
         if (url.origin !== new URL(manifest).origin) continue;
+        const image = images?.get(url.href);
+        if (image?.src === url.href) {
+          warmImages.set(url.href, image);
+          continue;
+        }
         const hint = document.createElement("link");
         hint.rel = "preload";
         hint.as = "image";
@@ -151,7 +165,7 @@
       const early = script?.shirineSample;
       if (early?.url !== url) return;
       delete script.shirineSample;
-      return early.text;
+      return early;
     } catch { /* Standalone frame or unavailable parent. */ }
   }
   // Report failures only when the renderer consumes the descriptor, after
@@ -159,10 +173,10 @@
   async function readDescriptor(url) {
     try {
       const early = takeSample(url);
-      const text = early ? await early : await request(url).then(response => response.ok ? response.text() : null);
+      const text = early ? await early.text : await request(url).then(response => response.ok ? response.text() : null);
       if (typeof text !== "string") return null;
       if (manifest !== url) return null;
-      checkReferences(JSON.parse(text));
+      checkReferences(JSON.parse(text), early?.images);
       return text;
     } catch {
       return null;
@@ -181,6 +195,7 @@
     manifest = url;
     required.clear();
     pending.clear();
+    warmImages.clear();
     descriptor = undefined;
     failed = false;
   });
@@ -212,7 +227,7 @@
 })();
 </script>
 <!-- The widget bundle already includes both Cubism runtimes. -->
-<script defer src="/pio/l2d-widget.min.js?v=texture-errors"></script>
+<script defer src="/pio/l2d-widget.min.js?v=sample-images"></script>
 <script>
 window.addEventListener("DOMContentLoaded", function() {
   var widgetInstance = null;

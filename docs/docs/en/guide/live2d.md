@@ -20,7 +20,9 @@ An unavailable external model temporarily falls back to NOIR. Use the circular a
 
 ## Assets and troubleshooting
 
-For the Mao and Hiyori presets the public site and dashboard request the small model manifest while parsing the page head. The renderer reuses that response. This early request is skipped for a hidden or disabled character or when the browser signals data saving. The admin preview loads its manifest alongside the renderer. Custom URLs still load after initialization. Filter the browser’s Network panel by `model3.json` to check for one manifest request per character frame on startup.
+For Mao and Hiyori, the public site and dashboard start the manifest and low-priority image requests as the page loads. Mao uses one texture and Hiyori uses two. The renderer reuses each image even if it is still downloading. If the browser reports a 3G or slower connection, images wait for the manifest. Data Saver also skips the early manifest request.
+
+Reloading with the character hidden or disabled skips model downloads. Admin previews and custom models keep their own loading behavior. Filter the browser’s Network panel by `model3.json` and `texture_` to check for one request per file on a normal first visit. External models still depend on the image host and network speed.
 
 The character renders inside a same-origin iframe. On Cloudflare Pages, it opens `/pio/live2d-host` directly to avoid a redirect. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
 

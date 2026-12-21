@@ -16,6 +16,14 @@ export function defaultMascotLibrary(): MascotModel[] {
   ];
 }
 
+// Only these two versioned manifests have a fixed texture layout. Do not
+// infer paths for custom models or URLs supplied through the settings form.
+export function sampleTextureFiles(url: string) {
+  if (url === mao) return ["Mao.2048/texture_00.png"];
+  if (url === hiyori) return ["Hiyori.2048/texture_00.png", "Hiyori.2048/texture_01.png"];
+  return [];
+}
+
 export function isMascotSample(url: string) {
   return url === hiyori || url === mao;
 }

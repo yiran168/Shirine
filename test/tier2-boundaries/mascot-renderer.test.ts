@@ -13,6 +13,65 @@ test("a widget update cannot silently leave a partially optimized renderer", () 
   expect(() => prepareMascotRenderer(served)).toThrow("blend consumers");
 });
 
+test("the served renderer uploads cached or pending textures once and falls back on image errors", async () => {
+  const start = served.indexOf("createTextureFromPngFile(e,t,n){");
+  const end = served.indexOf("releaseTextures(){", start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const texture = "https://model.example/textures/one.png";
+  for (const state of ["complete", "pending", "failed", "loading-error", "standard"]) {
+    const sent: string[] = [];
+    const uploaded: unknown[] = [];
+    const created: TestImage[] = [];
+    class TestImage {
+      src = "";
+      crossOrigin = "";
+      naturalWidth = 0;
+      complete = false;
+      onload?: () => void;
+      onerror?: () => void;
+      constructor() { created.push(this); }
+    }
+    const prepared = state === "standard" ? undefined : new TestImage();
+    if (prepared) {
+      prepared.src = texture;
+      prepared.complete = ["complete", "failed"].includes(state);
+      prepared.naturalWidth = state === "complete" ? 512 : 0;
+    }
+    const gl = {
+      createTexture: () => ({}),
+      bindTexture() {}, texParameteri() {}, pixelStorei() {}, generateMipmap() {},
+      texImage2D(...args: unknown[]) { uploaded.push(args.at(-1)); },
+    };
+    const Renderer = runInNewContext("(class {" + served.slice(start, end) + "})", {
+      Image: TestImage, go: class {}, queueMicrotask, Event,
+      window: { shirineTakeTexture: (url: string) => url === texture ? prepared : undefined,
+        dispatchEvent: (event: Event) => sent.push(event.type) },
+    });
+    const renderer = Object.assign(new Renderer(), { _textures: [], _glManager: { getGl: () => gl } });
+    const done: unknown[] = [];
+    renderer.createTextureFromPngFile(texture, true, (result: { img: TestImage }) => done.push(result.img));
+    expect(created).toHaveLength(1);
+    const image = created[0];
+    expect(image.src).toBe(texture);
+    if (state === "standard") expect(image.crossOrigin).toBe("anonymous");
+    expect(done).toHaveLength(0);
+    if (state === "loading-error") image.onerror!();
+    else if (!image.complete) image.onload!();
+    await Promise.resolve();
+    const failed = state === "failed" || state === "loading-error";
+    expect(sent).toEqual(failed ? ["shirine-texture-error"] : []);
+    expect(uploaded).toHaveLength(failed ? 0 : 1);
+    expect(done).toHaveLength(failed ? 0 : 1);
+    if (!failed) {
+      expect(uploaded[0]).toBe(image);
+      expect(done[0]).toBe(image);
+    }
+    expect(image.onload ?? null).toBeNull();
+    expect(image.onerror ?? null).toBeNull();
+  }
+});
+
 test("advanced Live2D blends compile on demand, reuse mask variants and release only created programs", () => {
   // Run the shipped methods in isolation, including the real loop that maps
   // color/alpha combinations to their numeric shader slots.
