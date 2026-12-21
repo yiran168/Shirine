@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-04da6300ed38.bed8dcce07.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-04da6300ed38.90bb349439.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.a790503989.js"></script>
+<script defer src="/Shirine/static/js/index.3ab5d1f188.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/workbench.html">
@@ -33,6 +33,8 @@
 <li>正在生成、保存或执行操作时，请等待结果。需要立即停止自动处理时，使用 <strong>全部暂停</strong>。取消页面切换不会中止后台任务。</li>
 <li>在其他标签页退出登录后，当前页会重新检查账号。未保存的输入可能丢失，请先保存重要内容。</li>
 </ul>
+<p>工作台暂停时，本页会保留尚未提交的博文和动态要求。切换类型可取回各自的输入与发布选择。它们只保留在当前页面内，刷新或关闭页面前请自行保存。其他管理员更改规则后，先核对执行方式。权限扩大时，未提交的任务会回到预览。</p>
+<p>如果保存时其他管理员也改了规则，页面会并列显示最新设置和合并结果。可载入最新设置，或保留你修改的字段，核对后重新授权。保存会使旧的待确认任务失效。</p>
 <h2 class="rp-toc-include" id="首次试用"><a href="#首次试用" class="rp-header-anchor rp-link" aria-hidden="true">#</a>首次试用</h2>
 <ol>
 <li>在 <strong>系统与设置 → AI 写作助手</strong> 保存服务地址、密钥和模型，启用助手。回到工作台的「执行设置」，核对显示的域名和模型。</li>
@@ -73,6 +75,7 @@
 <li><strong>审核评论</strong> 可选择已发布或待审的文字评论。广告、诈骗或辱骂的移除建议达到阈值才会自动执行。初始阈值为 95，可选 80 至 100。较低分的移除建议需要人工确认。正常或无法判断的评论保持原状，待审评论仍需人工通过。已置顶、管理员和已处理的评论不会自动移除。</li>
 <li><strong>管理账号</strong> 先选一个普通账号，再指定一个动作。可停用或恢复账号、限制评论 1、7 或 30 天、解除评论限制、调整积分。单次积分变化为 −1000 至 1000，扣减后不能为负。直接执行时，模型返回的操作和数值必须与指定内容一致。选择「让 AI 建议」时需要人工确认。</li>
 </ul>
+<p>在<a href="/Shirine/guide/comments-storage.html" class="rp-link">评论管理</a>也能切换新评论自动审核。对已有队列选择一键审查时，模型逐条提出建议，每条使用一次当日额度。批量审查不自动公开或移除评论。启用或更改自动审核前，请核对服务、模型和移除门槛。</p>
 <h2 class="rp-toc-include" id="暂停核对和恢复"><a href="#暂停核对和恢复" class="rp-header-anchor rp-link" aria-hidden="true">#</a>暂停、核对和恢复</h2>
 <p>在 <strong>执行记录</strong> 查看任务状态、发起人和实际操作人。预览有效期 24 小时，记录保留 90 天。任务卡住时先刷新记录，避免重复创建。若目标已被别人修改，重新读取并生成预览。</p>
 <p>工作台移除的评论可以在「回收区」保留 7 天。选中评论恢复，原来待审的评论回到待审队列。已经过期或所属内容发生变化时，以恢复结果为准。手动删除、已发布的文稿和账号操作不在此回收区内。</p>
