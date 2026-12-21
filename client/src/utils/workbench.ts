@@ -15,7 +15,7 @@ async function call<T>(path:string, body?:unknown, method=body ? "POST" : "GET",
 }
 
 export const workbench = {
-  status:()=>call<WorkStats>("status"),
+  status:(signal?:AbortSignal)=>call<WorkStats>("status",undefined,"GET",signal),
   save:(rules:WorkPolicy,stats:WorkStats)=>call<WorkStats>("rules",{...rules,origin:stats.origin,model:stats.model},"PUT"),
   targets:(kind:WorkKind,q:string,before?:number,signal?:AbortSignal)=>
     call<Page<Target>>("targets?"+new URLSearchParams({kind,q,before:String(before||"")}),undefined,"GET",signal),
@@ -23,7 +23,7 @@ export const workbench = {
     call<WorkDetail>("jobs",{...input,version,direct,requestId}),
   jobs:(view:RecordView,before?:number,signal?:AbortSignal)=>
     call<Page<WorkJob>>("jobs?view="+view+(before ? "&before="+before : ""),undefined,"GET",signal),
-  job:(id:number)=>call<WorkDetail>("jobs/"+id),
+  job:(id:number,signal?:AbortSignal)=>call<WorkDetail>("jobs/"+id,undefined,"GET",signal),
   decide:(id:number,command:Command)=>call<WorkDetail>("jobs/"+id+"/"+command,{}),
 };
 export function localTime(stamp:number, lang:string) {

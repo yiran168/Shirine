@@ -3,9 +3,12 @@
   import { canManage, workspaceAccess } from "../../../../shared/workspace-access";
   import { workspaceText } from "@i18n/workspace";
   import { browserStorage } from "@utils/browser-storage";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
+  import { createWorkspaceSwitch, isWorkbench, workspaceLink, workspaceModule } from "@utils/workspace-navigation";
+  import type Workbench from "./workbench/Workbench.svelte";
   import { bindPressFeedback } from "@utils/interaction-feedback";
   import { menuFade } from "@utils/motion";
+  import { showModalDialog } from "@utils/modal-dialog";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import OAuthButtons from "@components/auth/OAuthButtons.svelte";
   import { authStore, initialSession } from "../../stores/auth";
@@ -21,9 +24,9 @@
   let { labels }: {
     labels: Record<string, { switchLanguage: string; message: string; reload: string; close: string; cursor: CursorLabels }>;
   } = $props();
-  const workbench = typeof location !== "undefined" && /^\/admin\/ai\/?$/.test(location.pathname);
-  const directWriter = typeof location === "undefined" ? null : writingPage(location.pathname);
-  let access = $state<"checking" | "slow" | "unavailable" | "ready">("checking");
+  let workbench = $state(typeof location !== "undefined" && isWorkbench(location.pathname));
+  let directWriter = $state(typeof location === "undefined" ? null : writingPage(location.pathname));
+  let access = $state<"checking" | "slow" | "unavailable" | "ready" | "redirecting">("checking");
   let errorMsg = $state("");
   let successMsg = $state("");
 
@@ -163,9 +166,65 @@
   }
 
   let dashboard = $state<AdminDashboard>();
+  let studio = $state<Workbench>();
+  // A verified session may arrive long before a slow workspace chunk.
+  // Keep the current URL and never fall back to a second credential form.
+  let moduleSlow = $state(false);
+  $effect(() => {
+    if (!isAdmin || dashboard || studio) {
+      moduleSlow = false;
+      return;
+    }
+    const timer = window.setTimeout(() => { moduleSlow = true; }, 4000);
+    return () => clearTimeout(timer);
+  });
   let signingOut = $state(false);
+  let switching = $state<"loading" | "slow" | "offline" | "asset" | null>(null);
+  let targetAI = $state(false);
+  let navigation = 0;
+  // Keep the displayed entry separate from history.state. Popstate changes
+  // the URL before permission checks and any unsaved-work prompt finish.
+  let position = typeof history !== "undefined" ? history.state?.shirineStep ?? 0 : 0;
+  function pushWriter(url: string) {
+    const next = position + 1;
+    history.pushState({ shirineWriter: true, shirineStep: next }, "", url);
+    position = next;
+  }
+  let restoring = false;
+  function restoreEntry(step: number) {
+    const distance = position - step;
+    if (!distance) return;
+    restoring = true;
+    history.go(distance);
+  }
+  let focusAfterSwitch = $state(false);
+  let previousFocus: HTMLElement | null = null;
+  const openDashboard = workspaceModule(() => import("./AdminDashboard.svelte"));
+  const openStudio = workspaceModule(() => import("./workbench/Workbench.svelte"));
+  const change = createWorkspaceSwitch(
+    signal => authApi.me({ signal: typeof AbortSignal.any === "function"
+      ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : signal }),
+    async ai => {
+      try {
+        return await (ai ? openStudio() : openDashboard());
+      } catch (error) {
+        document.dispatchEvent(new CustomEvent("shirine:asset-handled", { detail: error }));
+        throw error;
+      }
+    },
+  );
+  function canLeave() {
+    if (signingOut) return false;
+    if (dashboard) return dashboard.canSignOut();
+    const state = studio?.leaveState();
+    if (state === "busy") {
+      showMessage(at.opening.taskBusy, true);
+      return false;
+    }
+    return state !== "dirty" || window.confirm(at.discardEdits);
+  }
   async function signOut() {
-    if (signingOut || (dashboard && !dashboard.canSignOut())) return;
+    if (!canLeave()) return;
     signingOut = true;
     try {
       await authStore.logout();
@@ -174,6 +233,107 @@
       showMessage(err instanceof Error ? err.message : at.signOut, true);
     }
   }
+
+  let pending: { url: URL; step: number; traversal: boolean } | null = null;
+  let slowNavigation: number | undefined;
+  function cancelSwitch(restore = true) {
+    navigation++;
+    clearTimeout(slowNavigation);
+    change.cancel();
+    const cancelled = pending;
+    pending = null;
+    switching = null;
+    if (restore && cancelled?.traversal) {
+      // Restore the entry we actually displayed, keeping its scroll and inputs.
+      restoreEntry(cancelled.step);
+    }
+    const opener = previousFocus;
+    previousFocus = null;
+    if (restore) void tick().then(() => {
+      if (opener?.isConnected && !switching) opener.focus({ preventScroll: true });
+    });
+  }
+  function beginSwitch(url: URL, step: number, traversal: boolean) {
+    if (!canLeave()) {
+      if (traversal) restoreEntry(step);
+      return;
+    }
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    pending = { url, step, traversal };
+    void verifySwitch();
+  }
+  async function verifySwitch() {
+    const user = authStore.user;
+    if (!pending || !user) return;
+    const { url, step, traversal } = pending;
+    const id = ++navigation;
+    const ai = targetAI = isWorkbench(url.pathname);
+    switching = "loading";
+    clearTimeout(slowNavigation);
+    slowNavigation = window.setTimeout(() => {
+      if (id === navigation && switching === "loading") switching = "slow";
+    }, 1800);
+    const result = await change.open(user, ai);
+    if (id !== navigation || result === "cancelled") return;
+    clearTimeout(slowNavigation);
+    if (result === "offline" || result === "asset") {
+      switching = result;
+      return;
+    }
+    if (result === "changed" || authStore.user !== user) {
+      // Never carry an old manager's view across an account or role change.
+      access = "redirecting";
+      authStore.setUser(null);
+      // Unmount unsaved forms before the forced reauthorization.
+      await tick();
+      location.replace(url.href);
+      return;
+    }
+    if (!traversal) {
+      try { history.pushState({ shirineStep: step }, "", url); }
+      catch { location.assign(url.href); return; }
+    }
+    position = step;
+    directWriter = writingPage(url.pathname);
+    workbench = ai;
+    adminLang = initialAdminLang();
+    pending = null;
+    previousFocus = null;
+    switching = null;
+    focusAfterSwitch = true;
+  }
+  function navigate(event: MouseEvent) {
+    const next = workspaceLink(event, new URL(location.href));
+    if (!next || !canManage(authStore.user) || switching) return;
+    event.preventDefault();
+    beginSwitch(next, position + 1, false);
+  }
+
+  function handleWorkspaceHistory(event: PopStateEvent) {
+    if (switching) cancelSwitch(false);
+    const next = isWorkbench(location.pathname);
+    const step = event.state?.shirineStep ?? 0;
+    const restored = restoring && step === position;
+    restoring = false;
+    if (restored) return;
+    if (next === workbench || !canManage(authStore.user)) {
+      // The visible editor can reject back/forward. Go back to the same
+      // history entry instead of pushing a copy and deleting forward history.
+      if (dashboard?.readLocation() === false) restoreEntry(step);
+      else position = step;
+      return;
+    }
+    // Moving between the dashboard and AI requires a fresh manager check.
+    event.stopImmediatePropagation();
+    beginSwitch(new URL(location.href), step, true);
+  }
+
+  $effect(() => {
+    if (!focusAfterSwitch || !(workbench ? studio : dashboard)) return;
+    focusAfterSwitch = false;
+    const panel = document.querySelector<HTMLElement>("[data-admin-root] main[data-admin-scroll]");
+    panel?.focus({ preventScroll: true });
+  });
 
   onMount(bindPressFeedback);
   onMount(() => {
@@ -185,6 +345,15 @@
         if (window.swup) window.swup.options.skipPopStateHandling = () => true;
       };
       ownHistory();
+      window.addEventListener("popstate", handleWorkspaceHistory, { capture: true, signal: events.signal });
+      window.addEventListener("pagehide", () => cancelSwitch(false), { signal: events.signal });
+      window.addEventListener("keydown", event => {
+        if (event.key === "Escape" && switching && !event.isComposing) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          cancelSwitch();
+        }
+      }, { capture: true, signal: events.signal });
       document.addEventListener("swup:enable", ownHistory, { once: true, signal: events.signal });
       const dismissLanguage = (e: Event) => {
         if (adminLangOpen && e.target instanceof Element && !e.target.closest("#shirine-admin-lang-container")) adminLangOpen = false;
@@ -207,7 +376,7 @@
     events.signal.addEventListener("abort", () => clearTimeout(slow), { once: true });
     void Promise.all([initialSession, authApi.getSetupStatus()]).then(([confirmed, setup]) => {
       window.clearTimeout(slow);
-      if (events.signal.aborted || access === "ready") return;
+      if (events.signal.aborted || access === "ready" || access === "redirecting") return;
       if (!confirmed || !setup.success) {
         access = "unavailable";
         return;
@@ -215,11 +384,11 @@
       needsSetup = Boolean(setup.needsSetup && !isAdmin);
       access = "ready";
     });
-    return () => events.abort();
+    return () => { events.abort(); cancelSwitch(false); };
   });
 </script>
 
-<div data-admin-root data-protected-content={isAdmin ? "admin" : undefined}
+<div data-admin-root inert={!!switching} data-protected-content={isAdmin ? "admin" : undefined}
   class="h-screen supports-[height:100dvh]:h-dvh overflow-hidden bg-[var(--surface-container-lowest)] text-[var(--on-surface)] flex flex-col font-sans transition-colors duration-200">
   <!-- Toast Messages -->
   {#if errorMsg}
@@ -464,11 +633,11 @@
     {/if}
     </main>
   {:else if workbench && canManage(authStore.user)}
-    {#await import("./workbench/Workbench.svelte")}
+    {#await openStudio()}
       {@render preparing()}
     {:then { default: Workbench }}
       {#key authStore.user?.id}
-        <Workbench lang={adminLang} />
+        <Workbench bind:this={studio} lang={adminLang} {navigate} {signingOut} />
       {/key}
     {:catch}
       <main data-admin-scroll class="flex-1 overflow-y-auto p-4 text-center">
@@ -479,11 +648,11 @@
     {/await}
   {:else}
     <!-- Keep the workspace, writing tools and private data requests off the login path. -->
-    {#await import("./AdminDashboard.svelte")}
+    {#await openDashboard()}
       {@render preparing()}
     {:then { default: Dashboard }}
       {#key authStore.user?.id}
-        <Dashboard bind:this={dashboard} {adminLang} {signingOut} {errorMsg} {successMsg} {showMessage} assetLabels={shared} />
+        <Dashboard bind:this={dashboard} {navigate} {pushWriter} {adminLang} {signingOut} {errorMsg} {successMsg} {showMessage} assetLabels={shared} />
       {/key}
     {:catch}
       <main data-admin-scroll class="flex-1 overflow-y-auto p-4 text-center">
@@ -495,19 +664,46 @@
   {/if}
 </div>
 
+{#if switching}
+  {@const destination = targetAI ? at.opening.workbench : at.opening.dashboard}
+  <dialog use:showModalDialog data-admin-switch class="switch-notice" aria-label={destination}
+    oncancel={event => { event.preventDefault(); cancelSwitch(); }}>
+    <div>
+      {#if switching === "offline" || switching === "asset"}
+        <p role="alert">{switching === "offline" ? at.opening.sessionError : shared.message}</p>
+        <button type="button" class="m3-state-layer" data-asset-retry={switching === "asset" ? "" : undefined} onclick={() => {
+          if (switching === "asset" && pending) location.assign(pending.url.href);
+          else void verifySwitch();
+        }}>{switching === "offline" ? accountText.retry : shared.reload}</button>
+      {:else}
+        <AdminProgress kind={targetAI ? "workbench" : "panel"} label={destination} />
+        {#if switching === "slow"}<p role="status">{at.opening.slow}</p>{/if}
+      {/if}
+      <button type="button" class="m3-state-layer" data-dialog-close onclick={() => cancelSwitch()}>{at.cancel}</button>
+    </div>
+  </dialog>
+{/if}
+
 {#snippet preparing()}
   <main data-admin-opening class="flex-1 grid place-items-center overflow-y-auto p-4">
     <div class="flex flex-col items-center gap-4 max-w-sm text-center">
       {#if !isAdmin && access === "unavailable"}
         <p role="alert">{at.opening.sessionError}</p>
       {:else}
-        <AdminProgress kind={directWriter?.kind || "panel"}
+        <AdminProgress kind={workbench ? "workbench" : directWriter?.kind || "panel"}
           label={workbench ? at.opening.workbench : directWriter ? at.opening.editor : at.opening.dashboard}/>
         {#if !isAdmin && access === "slow"}
           <p role="status" class="text-sm text-[var(--on-surface-variant)]">{at.opening.sessionSlow}</p>
         {/if}
       {/if}
-      {#if !isAdmin && (access === "slow" || access === "unavailable")}
+      {#if isAdmin && moduleSlow}
+        <p role="status" class="text-sm text-[var(--on-surface-variant)]">{at.opening.slow}</p>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button type="button" class="m3-state-layer min-h-11 rounded-full bg-primary px-5 text-on-primary"
+            onclick={() => location.reload()}>{shared.reload}</button>
+          <a href="/" data-no-swup class="m3-state-layer inline-flex items-center min-h-11 rounded-full px-4 text-primary">{at.backToSite}</a>
+        </div>
+      {:else if !isAdmin && (access === "slow" || access === "unavailable")}
         <div class="flex flex-wrap gap-2 justify-center">
           <button type="button" class="m3-state-layer min-h-11 rounded-full bg-primary px-5 text-on-primary"
             onclick={() => location.reload()}>{accountText.retry}</button>
@@ -522,6 +718,51 @@
 <style>
   [data-protected-content="admin"]:has(:global([data-writing-page])) > header,
   [data-protected-content="admin"]:has(:global([data-writing-page])) > .admin-toast { display: none; }
+  .switch-notice {
+    position: fixed;
+    inset: auto 0 max(1rem, env(safe-area-inset-bottom));
+    margin-inline: auto;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--outline-variant) 60%, transparent);
+    border-radius: 1.55rem;
+    background: var(--surface);
+    color: var(--on-surface);
+    width: fit-content;
+    max-width: min(calc(100vw - 1.6rem),32rem);
+    max-height: calc(100dvh - 2rem);
+    box-shadow: 0 .7rem 2.75rem color-mix(in srgb,var(--on-surface) 14%,transparent);
+    font-size: .9rem;
+    overflow-wrap: anywhere;
+  }
+  .switch-notice::backdrop { background: color-mix(in srgb, var(--surface) 32%, transparent); }
+  .switch-notice > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .65rem;
+    padding: .65rem .8rem;
+  }
+  .switch-notice button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-inline: .85rem;
+    border-radius: 2rem;
+    color: var(--primary);
+    font-weight: 600;
+  }
+  .switch-notice button:first-of-type { margin-inline-start:auto; }
+  .switch-notice p { width: 100%; padding: .4rem .7rem; color:var(--on-surface-variant); }
+  .switch-notice p[role="alert"] { color:var(--error); }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(html:not(.motion-reduced)) .switch-notice[open] {
+      animation: switch-in 160ms var(--m3e-easing-standard, ease-out) 110ms both;
+    }
+    :global(html:not(.motion-reduced)) .switch-notice[open]::backdrop {
+      animation: switch-tint 160ms ease-out 110ms both;
+    }
+  }
+  @keyframes switch-tint { from { opacity:0; } }
+  @keyframes switch-in { from { opacity: 0; transform:translateY(.4rem); } }
   .admin-access {
     padding-bottom: max(clamp(.75rem, 3vw, 1.5rem), env(safe-area-inset-bottom));
     scroll-padding-block: 1rem;

@@ -1,7 +1,7 @@
 <script lang="ts">
   let { label, kind = "panel", compact = false }: {
     label: string;
-    kind?: "post" | "moment" | "album" | "panel";
+    kind?: "post" | "moment" | "album" | "panel" | "workbench";
     compact?: boolean;
   } = $props();
 </script>
@@ -13,7 +13,11 @@
     {:else}
       <svg width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor"
         stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-        {#if kind === "moment"}
+        {#if kind === "workbench"}
+          <path d="M7 17.5 24 8l17 9.5v17L24 44 7 34.5zM7 17.5 24 27l17-9.5M24 27v17" opacity=".45"/>
+          <path class="spark" d="M23 12q1.4 10.4 11 12-9.6 1.6-11 12-1.4-10.4-11-12 9.6-1.6 11-12Z" fill="var(--primary)" stroke="var(--surface)" stroke-width="1.5"/>
+          <path class="spark small" d="M37 3v10m-5-5h10"/>
+        {:else if kind === "moment"}
           <path d="M12 10h24a7 7 0 0 1 7 7v12a7 7 0 0 1-7 7H23l-10 6v-6h-1a7 7 0 0 1-7-7V17a7 7 0 0 1 7-7Z"/>
           <g class="pulse" fill="currentColor" stroke="none">
             <circle cx="15" cy="23" r="2.5"/><circle cx="24" cy="23" r="2.5"/><circle cx="33" cy="23" r="2.5"/>
@@ -50,13 +54,14 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 3.75rem;
+    width: var(--admin-progress-size, 3.75rem);
     aspect-ratio: 1;
     border-radius: 36%;
     color: var(--primary);
     background: color-mix(in srgb, var(--primary) 9%, var(--surface));
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 9%, transparent);
   }
+  .mark svg { max-width: 72%; }
   .compact { gap: .55rem; font-size: .83rem; font-weight: 500; color: var(--on-surface-variant); }
   .compact .mark { width: auto; aspect-ratio: auto; background: none; box-shadow: none; }
   .pulse { display: flex; gap: .26em; }
@@ -67,6 +72,12 @@
     }
     .pulse > :nth-child(2) { --delay: .12s; }
     .pulse > :nth-child(3) { --delay: .24s; }
+    :global(html:not(.motion-reduced)) .spark {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: glow 1.8s ease-in-out infinite alternate;
+    }
+    :global(html:not(.motion-reduced)) .spark.small { animation-delay: -1.45s; }
     :global(html:not(.motion-reduced)) .ink {
       stroke-dasharray: 1;
       animation: sign 2.25s ease-in-out infinite;
@@ -76,6 +87,7 @@
       animation: write 2.25s ease-in-out infinite;
     }
   }
+  @keyframes glow { from { opacity: .55; scale: .75; } to { opacity: 1; scale: 1.08; } }
   @keyframes tap {
     0%, 45%, 100% { transform: translateY(0); opacity: .5; }
     22% { transform: translateY(-2px); opacity: 1; }

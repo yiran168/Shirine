@@ -2,6 +2,15 @@
 
 Owners and accounts with **Manage** access can open the workbench from the dashboard or at `/admin/ai/`. It starts paused. Read-only and editor accounts cannot run workbench tasks. The editor's [writing assistant](./writing) can be used independently.
 
+## Switching views without losing edits
+
+Use the dashboard's AI workspace link or the workbench's return link to switch views. The header stays in place while Shirine checks your management access. On a slow connection, choose **Cancel** or press `Esc` to stay on the current page. If the connection fails, retrying the session check does not resubmit a task.
+
+- If a page fails to load, choose **Cancel** to keep any unsaved edits. Open the view again when your connection returns. Shirine will retry missing styles. If a direct link stalls, you can reload that page or go back to the public site.
+- If asked to discard a brief, execution settings or article edits, choose **Cancel** to keep editing. Confirming discards the unsaved input once the switch succeeds.
+- Wait for a task or save to finish before switching views. Use **Pause all** to stop automatic processing. Cancelling navigation leaves running tasks alone.
+- Signing out in another tab forces the current page to recheck your session. Save important changes before signing out.
+
 ## Try it with a draft
 
 1. Enable the writing assistant in system settings. Save the provider URL, key and model. In **Execution settings**, check the displayed domain and model.

@@ -155,8 +155,14 @@ try {
       "/posts/qa-enabled/", "/posts/qa-disabled/", "/posts/qa-locked/"] : ["/", "/admin/"];
     for (const route of routes) {
       const mode = route.startsWith("/admin/") ? "admin" : "guest";
+      const configReads = calls.get("/api/config/site") || 0;
+      const systemReads = calls.get("/api/config/system") || 0;
       const response = await runtime.dispatchFetch("https://shirine.example" + route);
       assert.equal(response.status, 200, route);
+      if (mode === "admin") {
+        assert.equal(calls.get("/api/config/site") || 0, configReads, route + " should not fetch public layout data for a login");
+        assert.equal(calls.get("/api/config/system") - systemReads, 1, route + " needs a single appearance read");
+      }
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
       const html = await response.text();
       if (route === "/") {
@@ -168,7 +174,22 @@ try {
             "Homepage blocks on a duplicated stylesheet " + file);
         }
       }
-      assert.ok(!html.includes("@@SHIRINE_ADMIN_PRELOAD@@"), "Unresolved admin script names");
+      assert.doesNotMatch(html, /@@SHIRINE_(?:MENU|ADMIN)_PRELOAD@@/, "Unresolved login or navigation modules");
+      const sessionScripts = [...html.matchAll(/<script\s+data-(admin|initial)-session\b/g)];
+      assert.equal(sessionScripts.length, 1, route + " starts only one initial session");
+      assert.equal(sessionScripts[0][1], mode === "admin" ? "admin" : "initial");
+      assert.ok(sessionScripts[0].index < html.indexOf("</head>"));
+      if (mode === "guest") {
+        const menu = html.match(/component-url="(\/_astro\/UserNavMenu\.[\w-]+\.js)"/)?.[1];
+        const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
+        assert.ok(menu && hints.includes(menu) && hints.some(path => path.startsWith("/_astro/auth.")), route + " should discover the user menu early");
+        assert.equal(new Set(hints).size, hints.length, "Duplicate user menu module hints");
+        for (const path of hints) {
+          assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
+          assert.doesNotMatch(path, /AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate/);
+          readFileSync(join(dist, path));
+        }
+      }
       assert.equal(html.includes("/_astro/AdminEntry."), mode === "admin", route + " unexpected admin code");
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
       assert.ok(html.includes("data-asset-recovery"), route + " lacks the asset recovery script");
@@ -176,7 +197,7 @@ try {
       const welcome = html.match(/<div data-admin-welcome\b/);
       assert.equal(Boolean(welcome), route === "/admin/", route + " unexpected welcome screen");
       if (welcome) {
-        const image = html.match(/data-src="(\/_astro\/shirine-admin-welcome\.[\w-]+\.webp)"/)?.[1];
+        const image = html.split("</head>")[0].match(/data-admin-art="(\/_astro\/shirine-admin-welcome\.[\w-]+\.webp)"/)?.[1];
         assert.ok(image && readFileSync(join(dist, image)).length, "Missing admin portrait");
       } else {
         assert.ok(!html.includes("shirine-admin-welcome."), route + " should not request admin artwork");
@@ -352,6 +373,8 @@ try {
       const heading = html.match(/<h2\b[^>]*\bid="([^"]+)"[^>]*>Preview heading/)?.[1];
       assert.ok(heading && html.includes('href="#' + heading + '"'), "Article navigation lost its TOC target");
     }
+    assert.doesNotMatch(html, /<script\s+data-(?:initial|admin)-session\b|<link\b[^>]*rel="modulepreload"[^>]*UserNavMenu\./,
+      route + " must reuse the session and navigation shell");
     assert.ok(html.length < full.length, route + " should skip the persistent shell");
     assert.equal(html.match(/<title>.*?<\/title>/)?.[0], full.match(/<title>.*?<\/title>/)?.[0]);
     for (const marker of ['id="comments"', 'id="discussion-post:1"', 'data-has-comments="true"',
@@ -454,7 +477,7 @@ try {
       const pending = (await response.text()).match(/<section data-admin-pending\b[^>]*>[\s\S]*?<\/section>/)?.[0];
       assert.ok(pending?.includes(back) && pending.includes('href="/"'), retry + " missing return link");
       assert.ok(pending.includes('href="' + retry + '"'), retry + " retry must preserve workspace and language");
-      const status = pending.match(/<p role="status"[^>]*>([\s\S]*?)<\/p>/)?.[1];
+      const status = pending.match(/<span\b[^>]*role="status"[^>]*>([\s\S]*?)(?=<noscript>)/)?.[1];
       const expected = path === "/admin/" ? dashboard : path === "/admin/ai/" ? workbench : editor;
       assert.ok(status?.includes(expected), retry + " wrong opening message");
       assert.ok(pending.includes("<noscript>") && pending.includes("JavaScript"), retry + " missing no-script help");

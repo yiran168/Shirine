@@ -7,6 +7,10 @@
   const t=$derived(workText(lang));
   let fields=$state(untrack(()=>({...stats.policy,enabled:true})));
   let consent=$state(false);
+  const original=untrack(()=>JSON.stringify(fields));
+  export function hasChanges() {
+    return consent || JSON.stringify(fields)!==original;
+  }
   const notes=$derived({confirm:t.confirmHint,review:t.reviewModeHint,full:t.fullHint});
   function choose(mode:WorkMode) {
     Object.assign(fields,modePolicy(mode));

@@ -21,6 +21,9 @@ const PROFILE_EVENT_KEY = "shirine-profile-change";
 
 class StoreManager {
   user = $state<UserState | null>(null);
+  // A forced reload follows a concealed, invalidated document. A draft
+  // prompt cannot keep that old session open or leave a blank page.
+  reauthorizing = false;
   registrationEnabled = $state(typeof document === "undefined" || document.documentElement.dataset.registrationEnabled !== "false");
   authModalOpen = $state(false);
   authModalTab = $state<"login" | "register">("login");
@@ -80,7 +83,7 @@ class StoreManager {
     // Discard the legacy JavaScript-accessible copy, retaining the server cookie.
     try { localStorage.removeItem("shirine_token"); } catch {}
     try {
-      const res = await authApi.me();
+      const res = await authApi.initialUser();
       if (revision !== this.sessionRevision) return true;
       if (res.success && res.user) {
         this.user = res.user as UserState;
@@ -208,6 +211,7 @@ const protectedHistory = typeof window === "undefined" ? null : createProtectedH
     return res.success ? res.user : null;
   },
   () => {
+    authStore.reauthorizing = true;
     try { (window as any).swup?.cache?.clear?.(); } catch {}
     window.location.reload();
   },

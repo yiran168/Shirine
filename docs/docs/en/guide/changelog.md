@@ -4,6 +4,7 @@ Dates use Beijing time (UTC+8). Before updating a site, [review the migration gu
 
 ## 2026-12-21 Writing, management and deployment checks
 
+- The dashboard now has its own welcome animation. Direct links to the workbench and editors skip it. The sign-in form waits for the session check. Switching workspaces supports cancellation, retry and prompts for unsaved changes.
 - The [AI workbench](./workbench) supports confirmation, automatic moderation and full access modes. Create categorized and tagged posts and moments, review comments, manage reader accounts and check activity.
 - [Writing](./writing) adds reader-side edit links, Markdown folder import, cover focus, selection tools, table editing, paragraph-by-paragraph review, publication comparisons and video cards in moments.
 - Manage categories and tags separately for posts and moments. Fill missing labels, merge duplicates and review conflicts. Use the writing calendar and sort by comment count.

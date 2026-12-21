@@ -4,46 +4,47 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
 import { writingPage, writingPath } from "@utils/writing-page";
+import { isWorkbench } from "@utils/workspace-navigation";
+import AdminProgress from "./AdminProgress.svelte";
 
 const { lang } = Astro.props as { lang: AdminLang };
 const admin = getAdminText(lang);
 // The shared shell is rewritten to /admin/. Retry the original workspace
 // without copying unrelated query parameters into the public response.
-const workbench = /^\/admin\/ai\/?$/.test(Astro.originPathname);
+const workbench = isWorkbench(Astro.originPathname);
 const writer = writingPage(Astro.originPathname);
 const retry = workbench ? "/admin/ai/?lang=" + encodeURIComponent(lang) : writingPath(writer, "?lang=" + lang);
 const opening = workbench ? admin.opening.workbench : writer ? admin.opening.editor : admin.opening.dashboard;
 ---
 
-<!-- This slot stays usable while the client-only dashboard downloads. The
-     Svelte renderer replaces it at mount, without a second timer or form. -->
-<section data-admin-pending class="fixed inset-0 z-[9998] grid overflow-y-auto bg-[var(--surface-container-lowest)] p-4 text-[var(--on-surface)]">
-  <div class="m-auto w-full max-w-sm rounded-3xl border border-[var(--outline-variant)]/40 bg-[var(--surface)] p-5 text-center shadow-sm">
-    <h1 class="text-lg font-semibold">Shirine · {admin.adminConsole}</h1>
-    <p role="status" class="mt-2 text-sm text-[var(--on-surface-variant)]">
-      {opening}
-      <span class="admin-steps" aria-hidden="true"><i></i><i></i><i></i></span>
-    </p>
-    <noscript><p class="mt-2 text-sm">{admin.scriptRequired}</p></noscript>
-    <div class="mt-5 flex flex-wrap justify-center gap-2 text-sm font-medium">
-      <a href={url(retry)} class="inline-flex min-h-11 items-center rounded-full bg-[var(--primary)] px-4 text-[var(--on-primary)]">
+<!-- Render the same title bar and progress mark as the hydrating shell.
+     The two recovery links work without JavaScript or a running timer. -->
+<section data-admin-pending class="fixed inset-0 z-[9998] flex flex-col overflow-y-auto bg-[var(--surface-container-lowest)] text-[var(--on-surface)]">
+  <div class="min-h-16 shrink-0 px-3 sm:px-6 flex items-center gap-2 flex-wrap border-b border-[var(--outline-variant)]/20 bg-[var(--surface)]/80">
+    <h1 class="flex items-center gap-2 text-primary text-lg font-bold me-auto">
+      <span class="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center font-black" aria-hidden="true">S</span>
+      <span class="hidden sm:inline">{admin.adminTitle}</span><span class="sm:hidden">Shirine</span>
+    </h1>
+    <div class="ms-auto flex items-center flex-wrap justify-end gap-1 text-xs font-medium">
+      <a href={url(retry)} class="m3-state-layer inline-flex min-h-11 items-center rounded-full px-3 text-primary">
         {i18n(I18nKey.reloadPage, lang)}
       </a>
-      <a href={url("/")} class="inline-flex min-h-11 items-center rounded-full border border-[var(--outline-variant)] px-4 text-primary">
+      <a href={url("/")} class="m3-state-layer inline-flex min-h-11 items-center rounded-full px-3">
         {admin.backToSite}
       </a>
     </div>
   </div>
+  <div class="flex-1 grid place-items-center p-4">
+    <div class="max-w-sm text-center">
+      <AdminProgress kind={workbench ? "workbench" : writer?.kind || "panel"} label={opening} />
+      <noscript><p class="mt-2 text-sm">{admin.scriptRequired}</p></noscript>
+    </div>
+  </div>
 </section>
-
 <style is:inline>
-  [data-admin-pending] .admin-steps { display: inline-flex; gap: .24em; margin-inline-start: .2em; vertical-align: middle; }
-  [data-admin-pending] i { width: .37em; height: .37em; border-radius: 50%; background: var(--primary); }
-  @media (prefers-reduced-motion: no-preference) {
-    html:not(.motion-reduced) [data-admin-pending] i { animation: admin-step 1.45s var(--m3e-easing-standard) infinite; }
-    html:not(.motion-reduced) [data-admin-pending] i:nth-child(2) { animation-delay: .12s; }
-    html:not(.motion-reduced) [data-admin-pending] i:nth-child(3) { animation-delay: .24s; }
+  @media (scripting: none) { [data-admin-pending] [role="status"] { display:none; } }
+  @media (max-width: 359px) {
+    [data-admin-pending] h1 span:last-child { font-size:.91rem; }
+    [data-admin-pending] a { padding-inline:.5rem; }
   }
-  @keyframes admin-step { 0%,45%,100% { opacity: .5; } 22% { transform: translateY(-2px); opacity: 1; } }
-  @media (scripting: none) { [data-admin-pending] [role="status"] { display: none } }
 </style>

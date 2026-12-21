@@ -2,8 +2,10 @@
 export const prerender = false;
 
 import AdminEntry from "@components/admin/AdminEntry.svelte";
+import initialSession from "@utils/initial-session.js?raw";
 import AdminPending from "@components/admin/AdminPending.astro";
 import AdminWelcome from "@components/admin/AdminWelcome.astro";
+import portrait from "../../assets/images/shirine-admin-welcome.webp";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
 import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
@@ -19,6 +21,7 @@ import { url } from "@utils/url-utils";
 import { ownerImage } from "@utils/profile-image";
 import "@/styles/main.css";
 
+const welcome = /^\/admin\/?$/.test(Astro.originPathname);
 const queryLang = Astro.url.searchParams.get("lang");
 const cookieLang = Astro.cookies.get("shirine_admin_lang")?.value || Astro.cookies.get("shirine_lang")?.value || "zh_CN";
 const currentAdminLang = normalizePermissionLang(queryLang || cookieLang);
@@ -40,6 +43,24 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 	<head>
 		<meta charset="UTF-8" />
     <AssetRecovery lang={currentAdminLang} />
+    <script is:inline data-admin-session set:html={initialSession}></script>
+    {welcome && <script is:inline data-admin-art={portrait.src}>
+      (() => {
+        // Start the portrait alongside the session check, but never request
+        // it on internal returns, settings links, reload or history restores.
+        const from = document.referrer && new URL(document.referrer);
+        const nav = performance.getEntriesByType("navigation")[0];
+        if ((from && from.origin === location.origin && /^\/admin(?:\/|$)/.test(from.pathname)) ||
+            location.hash || (nav && nav.type !== "navigate")) return;
+        const link = document.createElement("link");
+        link.rel = "preload";
+        link.as = "image";
+        link.href = document.currentScript.dataset.adminArt;
+        link.fetchPriority = "high";
+        link.dataset.adminPortrait = "";
+        document.head.append(link);
+      })();
+    </script>}
 		<Live2DConnection config={publicSystemConfig} mode="admin" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
 		<title>Shirine {getAdminText(currentAdminLang).adminConsole}</title>
@@ -62,7 +83,7 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 		</script>
 	</head>
 	<body data-no-swup data-admin-shell data-liquid-glass={publicSystemConfig?.liquidGlassMode || "none"} class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
-		{/^\/admin\/?$/.test(Astro.originPathname) && <AdminWelcome lang={currentAdminLang} />}
+		{welcome && <AdminWelcome lang={currentAdminLang} />}
 		<AdminEntry client:only="svelte" {labels}>
 			<AdminPending slot="fallback" lang={currentAdminLang} />
 		</AdminEntry>

@@ -151,6 +151,18 @@ function dedupeComponentStyles(manifest, dir) {
 	}
 }
 
+function modulePreloads(manifest, entry) {
+	const assets = new Set();
+	function collect(file) {
+		if (assets.has(file) || !clientImports.has(file)) return;
+		assets.add(file);
+		for (const dependency of clientImports.get(file)) collect(dependency);
+	}
+	collect(entry);
+	collect(manifest.entryModules["@astrojs/svelte/client.js"]);
+	return [...assets].filter((file) => /^_astro\/[\w.-]+\.js$/.test(file)).join(",");
+}
+
 function adminPreloads(manifest, dir) {
 	const login = manifest.entryModules["@components/admin/AdminEntry.svelte"];
 	// Astro also hoists workspace styles into the login page. Drop only the
@@ -171,15 +183,7 @@ function adminPreloads(manifest, dir) {
 			return true;
 		});
 	}
-	const assets = new Set();
-	function collect(file) {
-		if (assets.has(file) || !clientImports.has(file)) return;
-		assets.add(file);
-		for (const dependency of clientImports.get(file)) collect(dependency);
-	}
-	collect(login);
-	collect(manifest.entryModules["@astrojs/svelte/client.js"]);
-	return [...assets].filter((file) => /^_astro\/[\w.-]+\.js$/.test(file)).join(",");
+	return modulePreloads(manifest, login);
 }
 
 const cloudflareWorkerManifestIntegration = {
@@ -196,6 +200,9 @@ const cloudflareWorkerManifestIntegration = {
 			dedupeComponentStyles(ssrManifest, dir);
 			let content = readFileSync(workerFile, "utf-8");
 			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
+			const menu = Object.entries(ssrManifest.entryModules)
+				.find(([id]) => id.replaceAll("\\", "/").endsWith("/organisms/UserNavMenu.svelte"))?.[1];
+			content = content.replaceAll("@@SHIRINE_MENU_PRELOAD@@", modulePreloads(ssrManifest, menu));
 			if (content.includes("@@ASTRO_MANIFEST_REPLACE@@")) {
 				const replaceExp = /['"`]@@ASTRO_MANIFEST_REPLACE@@['"`]/g;
 				content = content.replace(replaceExp, () => JSON.stringify(ssrManifest));

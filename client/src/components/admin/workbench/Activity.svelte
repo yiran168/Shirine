@@ -3,12 +3,14 @@
   import { localTime, workbench, type RecordView } from "@utils/workbench";
   import type { WorkJob } from "../../../../../shared/workbench";
   import Mark from "./Mark.svelte";
+  import AdminProgress from "../AdminProgress.svelte";
 
-  let { lang,selection,revision,open }:{
+  let { lang,selection,revision,reading,disabled,open }:{
+    reading:number|undefined;disabled:boolean;
     lang:string;selection:number|undefined;revision:number;open:(id:number)=>void;
   }=$props();
   const t=$derived(workText(lang));
-  let loading=$state(false), failed=$state(false), more=$state(false);
+  let loading=$state(true), failed=$state(false), more=$state(false);
   let rows=$state<WorkJob[]>([]);
   const filters=["all","ready","trash","failed"] as const;
   let view=$state<RecordView>("all");
@@ -55,21 +57,31 @@
       {#each rows as row (row.id)}
         <li>
           <button type="button" class="wb-job m3-state-layer" data-job={row.id}
-            aria-current={selection===row.id?"true":undefined} onclick={()=>open(row.id)}>
+            {disabled} aria-current={selection===row.id?"true":undefined} aria-busy={reading===row.id} onclick={()=>open(row.id)}>
             <span class="wb-badge"><Mark name={row.kind==="queue"?"comment":row.kind}/></span>
             <span class="wb-info">
               <b>{row.title || t[row.kind]}{#if row.targetId} · #{row.targetId}{/if}</b>
               <small>{t[row.action]} {row.amount?row.amount:""} · {localTime(row.createdAt,lang)}</small>
             </span>
-            <span class="wb-state" data-state={row.stale?"expired":row.state}>{row.stale?t.expired:t[row.state]}</span>
+            {#if reading===row.id}
+              <AdminProgress compact label={t.loading}/>
+            {:else}
+              <span class="wb-state" data-state={row.stale?"expired":row.state}>{row.stale?t.expired:t[row.state]}</span>
+            {/if}
           </button>
         </li>
       {/each}
     </ol>
+  {:else if loading}
+    <div class="wb-rows" aria-hidden="true">
+      {#each [1,2,3] as _}
+        <div><span class="wb-placeholder"></span><span class="wb-placeholder"></span><span class="wb-placeholder"></span></div>
+      {/each}
+    </div>
   {:else if !failed}
     <div class="wb-empty" role="status">
       <Mark name="empty" size={32}/>
-      <span>{loading?t.loading:view==="all"?t.empty:t.emptyFilter}</span>
+      <span>{view==="all"?t.empty:t.emptyFilter}</span>
     </div>
   {/if}
   {#if more && rows.length}

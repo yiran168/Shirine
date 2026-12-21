@@ -1,5 +1,4 @@
 ---
-import portrait from "../../assets/images/shirine-admin-welcome.webp";
 import { getAdminText, type AdminLang } from "@i18n/adminI18n";
 
 const { lang } = Astro.props as { lang: AdminLang };
@@ -11,7 +10,7 @@ const ui = getAdminText(lang);
 <div data-admin-welcome hidden role="status" aria-label={ui.opening.dashboard}>
   <div class="welcome" aria-hidden="true">
     <div class="portrait">
-      <div class="frame"><img data-src={portrait.src} width="384" height="384" alt="" fetchpriority="high" /></div>
+      <div class="frame"><img width="384" height="384" alt="" fetchpriority="high" /></div>
       <div class="orbit"></div>
       <div class="bubbles"><i></i><i></i><i></i><i></i><i></i></div>
       <svg aria-hidden="true" class="lights" viewBox="0 0 300 220" fill="currentColor">
@@ -29,11 +28,8 @@ const ui = getAdminText(lang);
   (() => {
     const root = document.querySelector("[data-admin-welcome]");
     if (!root) return;
-    // Skip internal returns, service setup links, refresh and history traversal.
-    const from = document.referrer && new URL(document.referrer);
-    const nav = performance.getEntriesByType("navigation")[0];
-    if ((from && from.origin === location.origin && /^\/admin(?:\/|$)/.test(from.pathname)) ||
-        location.hash || (nav && nav.type !== "navigate")) {
+    const portrait = document.querySelector("link[data-admin-portrait]");
+    if (!portrait) {
       root.remove();
       return;
     }
@@ -76,7 +72,7 @@ const ui = getAdminText(lang);
     }, { signal });
     image.addEventListener("load", () => image.classList.add("ready"), { once: true, signal });
     image.addEventListener("error", stop, { once: true, signal });
-    image.src = image.dataset.src;
+    image.src = portrait.href;
     root.hidden = false;
   })();
 </script>

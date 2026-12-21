@@ -54,9 +54,23 @@ function sessionChanged() {
   } catch { /* Preferences may be disabled independently of cookies. */ }
 }
 
-export async function request<T = any>(
+// Only initial hydration can take a response started by the document head.
+// All later reads (including history restores) always contact the server.
+type InitialRead = (path: string) => Promise<Response | null> | undefined;
+function initialRead(path: "/auth/me" | "/auth/setup/status") {
+  if (typeof window === "undefined") return;
+  const take = (window as unknown as Record<symbol, InitialRead>)[Symbol.for("shirine.initial-session")];
+  return take?.(path);
+}
+
+export function request<T = any>(endpoint: string, options: RequestInit = {}) {
+  return send<T>(endpoint, options);
+}
+
+async function send<T = any>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  started?: Promise<Response | null>,
 ): Promise<{ success: boolean; data?: T; error?: string; [key: string]: any }> {
   const base = getApiBase().replace(/\/$/, "");
   const url = `${base}${endpoint.startsWith("/") ? endpoint : "/" + endpoint}`;
@@ -67,9 +81,8 @@ export async function request<T = any>(
     ...(options.headers as Record<string, string>),
   };
 
-
   try {
-    const res = await fetch(url, {
+    const res = (started && await started) || await fetch(url, {
       ...options,
       headers,
       credentials: "include",
@@ -103,11 +116,14 @@ export async function request<T = any>(
       };
     }
 
-    if (!res.ok && data && typeof data === "object") {
+    if (data === null || typeof data !== "object") {
+      return { success: false, error: "服务器返回了非预期响应", httpStatus: res.status };
+    }
+    if (!res.ok) {
       return {
-        success: false,
-        error: data.error || data.message || `请求失败 (${res.status})`,
         ...data,
+        success: false,
+        error: data?.error || data?.message || `请求失败 (${res.status})`,
         httpStatus: res.status,
       };
     }
@@ -124,7 +140,9 @@ export async function request<T = any>(
 // Auth API
 // -------------------------------------------------------------
 export const authApi = {
-  getSetupStatus: () => request<{ needsSetup: boolean }>("/auth/setup/status", { method: "GET" }),
+  initialUser: () => send("/auth/me", { method: "GET", cache: "no-store" }, initialRead("/auth/me")),
+  getSetupStatus: () => send<{ needsSetup: boolean }>("/auth/setup/status",
+    { method: "GET", cache: "no-store" }, initialRead("/auth/setup/status")),
   setupAdmin: async (body: { username: string; password: string; nickname?: string; setupToken?: string }) => {
     const res = await request("/auth/setup/admin", { method: "POST", body: JSON.stringify(body) });
     if (res.success) sessionChanged();

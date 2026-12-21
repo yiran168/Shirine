@@ -28,6 +28,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const request = context.request;
   const path = context.url.pathname;
   const fullPage = request.method === "GET" && request.headers.get("X-Requested-With") !== "swup";
+  const admin = /^\/admin(?:\/|$)/.test(path);
   if (fullPage && /^\/admin\/?$/.test(path)) void getPublicSystemConfig(request);
   if (fullPage && (path === "/" || /^\/(?:page|posts|albums|archive|moments)(?:\/|$)/.test(path))) {
     void getDynamicSiteConfig(request);
@@ -41,7 +42,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   const cookieLang = normalizeUiLanguage(context.cookies.get("shirine_lang")?.value);
   const queryLang = normalizeUiLanguage(context.url.searchParams.get("lang"));
-  let lang = queryLang || cookieLang;
+  // AdminEntry chooses its own locale. A public site lookup here would block
+  // the shell twice when Astro rewrites a direct AI or writing request.
+  const adminLang = admin && normalizeUiLanguage(context.cookies.get("shirine_admin_lang")?.value);
+  let lang = queryLang || adminLang || cookieLang || (admin ? "zh_CN" : undefined);
   if (!lang) {
     try {
       const { site } = await getDynamicSiteConfig(context.request);

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { workText } from "@i18n/workbench";
+  import { getAdminText } from "@i18n/adminI18n";
   import { workbench, type Target } from "@utils/workbench";
   import { isWriting, canRunDirect, memberActions, validAmount, memberApplicable, type WorkInput, type WorkKind,
     type MemberAction, type WorkStats } from "../../../../../shared/workbench";
@@ -56,8 +57,13 @@
     return ()=>controller?.abort();
   });
 
+  function discardInstruction() {
+    if (instruction.trim() && !window.confirm(getAdminText(lang).discardEdits)) return false;
+    instruction="";
+    return true;
+  }
   function select(type:WorkKind) {
-    if (type===kind) return;
+    if (type===kind || !discardInstruction()) return;
     selected=undefined;
     term=search="";
     previewOnly=false;
@@ -65,13 +71,16 @@
     kind=type;
   }
   function choose(target?:Target) {
+    if (!discardInstruction()) return;
     selected=target;
-    instruction="";
     previewOnly=false;
     action="suggest";
     points=10;
     days=1;
     if (!target || kind==="member") void tick().then(()=> (target?field:searchField)?.focus({preventScroll:true}));
+  }
+  export function hasChanges() {
+    return !!(briefs.article.trim() || briefs.moment.trim() || instruction.trim());
   }
   async function send() {
     if (!ready) return;
@@ -84,7 +93,7 @@
     if (sent) {
       previewOnly=false;
       if (isWriting(kind)) { briefs[kind]=""; publish=false; }
-      else { choose(); revision++; }
+      else { instruction=""; choose(); revision++; }
     }
   }
 </script>

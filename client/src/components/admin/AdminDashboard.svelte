@@ -71,7 +71,9 @@
   import { skillsData } from "../../data/skills";
   import { timelineData } from "../../data/timeline";
 
-  let { adminLang, signingOut, errorMsg, successMsg, showMessage, assetLabels }: {
+  let { adminLang, signingOut, errorMsg, successMsg, showMessage, assetLabels, navigate, pushWriter }: {
+    pushWriter: (url: string) => void;
+    navigate: (event: MouseEvent) => void;
     adminLang: string;
     assetLabels: { message: string; reload: string; cursor: CursorLabels };
     signingOut: boolean;
@@ -954,6 +956,8 @@
     if (!accessible(tab)) return;
     if (currentTab !== tab) {
       if (removingMedia || commentSending) return;
+      if (isSavingAllSettings) return showMessage(at.waitForTransfer, true);
+      if (settingsChanged() && !window.confirm(at.discardEdits)) return;
       if (currentTab === "comments") { commentStart = "published"; sourceFilter = undefined; }
       if (currentTab !== "overview") resumeSlot = "";
       mediaInspection = null;
@@ -972,6 +976,7 @@
       listBusy = false;
       if (currentTab === "media") { mediaLoadController?.abort(); clearScan(); }
     }
+    if (tab === "settings" && currentTab === "settings" && (isSavingAllSettings || settingsChanged())) return;
     if (tab === "overview" && currentTab === "overview") void overview?.refresh();
     currentTab = tab;
     if (writerLoadsList) return;
@@ -1039,7 +1044,7 @@
     if (remember) {
       listOffset = listElement?.scrollTop ?? 0;
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      history.pushState({ shirineWriter: true }, "", writingPath(page, location.search));
+      pushWriter(writingPath(page, location.search));
     }
     writing = page;
     writingError = "";
@@ -1126,30 +1131,27 @@
     }
   }
 
-  function readLocation() {
+  export function readLocation() {
     cancelAlbumRead();
     const page = writingPage(location.pathname);
     if (page && !editor) {
       writing = null;
-      history.replaceState(null, "", writingPath(null, location.search));
+      history.replaceState({ shirineStep: history.state?.shirineStep ?? 0 }, "", writingPath(null, location.search));
       switchTab(page.kind === "post" ? "posts" : "moments");
       showMessage(levels.restricted, true);
       return;
     }
     if (writing && page && page.id === writing.id && page.kind === writing.kind && activeEditor) return;
-    if (writing || activeEditor) {
-      const previous = writing;
-      if (!requestExit(true)) {
-        if (previous) history.pushState({ shirineWriter: true }, "", writingPath(previous, location.search));
-        return;
-      }
-    }
+    if ((writing || activeEditor) && !requestExit(true)) return false;
     if (!page) return;
-    resumeSlot = (page.kind === "moment" ? "moment-" : "") + (page.id || "new");
     const tab = page.kind === "post" ? "posts" : "moments";
-    if (currentTab !== tab) switchTab(tab, page.kind === "moment" && !!page.id);
-    else if (page.kind === "post" && !posts.length) void loadTabData("posts");
+    if (currentTab !== tab) {
+      switchTab(tab, page.kind === "moment" && !!page.id);
+      // A cancelled settings prompt or an in-flight save owns this screen.
+      if (currentTab !== tab) return false;
+    } else if (page.kind === "post" && !posts.length) void loadTabData("posts");
     else if (page.kind === "moment" && !page.id && !moments.length) void loadTabData("moments");
+    resumeSlot = (page.kind === "moment" ? "moment-" : "") + (page.id || "new");
     void loadWriting(page, false);
   }
 
@@ -1182,14 +1184,12 @@
     });
     window.addEventListener("storage", receiveCursorChange);
     window.addEventListener("keydown", cancelLoading);
-    window.addEventListener("popstate", readLocation);
     return () => {
       editorRequest++;
       writerLoad.cancel();
       stopGlass();
       window.removeEventListener("storage", receiveCursorChange);
       window.removeEventListener("keydown", cancelLoading);
-      window.removeEventListener("popstate", readLocation);
     };
   });
 
@@ -2593,11 +2593,16 @@
 
   function closeEditor() { return requestExit(false); }
 
+  function settingsChanged() {
+    return currentTab === "settings" && settingsReady && savedSettings &&
+      JSON.stringify(savedSettings) !== JSON.stringify(currentSettings());
+  }
+
   const pendingTransfer = $derived(importingArticle || editorBusy || deletingContent || tagBusy || batchBusy || removingMedia || commentSending);
   $effect(() => {
-    if (!isAdmin || signingOut || !(activeEditor || pendingTransfer || pendingReply)) return;
+    if (!isAdmin || signingOut || !(activeEditor || pendingTransfer || pendingReply || currentTab === "settings")) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (leavingForReader || (!pendingTransfer && !pendingReply && !editorChanged())) return;
+      if (authStore.reauthorizing || leavingForReader || (!pendingTransfer && !pendingReply && !editorChanged() && !isSavingAllSettings && !settingsChanged())) return;
       event.preventDefault();
       event.returnValue = true;
     };
@@ -2606,11 +2611,11 @@
   });
 
   export function canSignOut() {
-    if (pendingTransfer) {
+    if (pendingTransfer || isSavingAllSettings) {
       showMessage(at.waitForTransfer, true);
       return false;
     }
-    return !(pendingReply || editorChanged()) || window.confirm(at.discardEdits);
+    return !(pendingReply || editorChanged() || settingsChanged()) || window.confirm(at.discardEdits);
   }
 
   // --- Seed Presets Operations ---
@@ -3026,7 +3031,7 @@
         </button>
 
         {#if manager}
-          <a data-no-swup href={`/admin/ai/?lang=${adminLang}`} class="m3-state-layer flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap text-[var(--on-surface-variant)]">
+          <a data-no-swup onclick={navigate} href={`/admin/ai/?lang=${adminLang}`} class="m3-state-layer flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap text-[var(--on-surface-variant)]">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="18" height="18" rx="5"/><path d="m6.5 9 3 3-3 3M12 15h5M14 8h4m-2-2v4"/>
             </svg>

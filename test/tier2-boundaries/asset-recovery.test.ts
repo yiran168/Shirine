@@ -139,6 +139,23 @@ test("local retry controls avoid duplicate alerts without disabling recovery for
   expect(p.status()).toMatchObject({ reloads: 0, notices: 1 });
 });
 
+test("a dismissed panel can consume its own failed import without disabling later retries", () => {
+  const p = page();
+  p.send("pointerdown");
+  const css = new Error("Unable to preload CSS for /_astro/Workbench.x.css");
+  const js = new Error("Failed to fetch dynamically imported module: " + origin + "/_astro/Workbench.x.js");
+  p.css("/_astro/Workbench.x.css");
+  p.send("shirine:asset-handled", { detail: css });
+  p.send("vite:preloadError", { payload: js });
+  p.send("shirine:asset-handled", { detail: js });
+  expect(p.status()).toMatchObject({ timers: 0, reloads: 0, notices: 0 });
+  p.css("/_astro/unrelated.x.css");
+  p.send("vite:preloadError", { payload: js });
+  p.send("shirine:asset-handled", { detail: js });
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 1 });
+});
+
 test("manual retry preserves input, navigation, offline pages and storage-restricted browsers", () => {
   for (const options of [{ offline: true }, { hidden: true }, { editing: true }, { noStorage: true }, { refreshed: true }, { elapsed: 21000 }]) {
     const p = page(options);

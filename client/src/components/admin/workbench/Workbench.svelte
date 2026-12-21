@@ -1,21 +1,44 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { workText } from "@i18n/workbench";
+  import { getAdminText } from "@i18n/adminI18n";
   import { workspaceText } from "@i18n/workspace";
+  import { authStore } from "../../../stores/auth";
   import { watchGlass } from "@utils/glass";
   import { panelChange } from "@utils/motion";
   import { workbench, type Command } from "@utils/workbench";
   import type { WorkInput,WorkDetail,WorkPolicy,WorkStats } from "../../../../../shared/workbench";
   import Activity from "./Activity.svelte";
+  import AdminProgress from "../AdminProgress.svelte";
   import Compose from "./Compose.svelte";
   import Details from "./Details.svelte";
   import Rules from "./Rules.svelte";
   import Mark from "./Mark.svelte";
   import "./workbench.css";
-  let {lang}:{lang:string}=$props();
+  let {lang,navigate,signingOut}:{lang:string;navigate:(event:MouseEvent)=>void;signingOut:boolean}=$props();
+  let composer=$state<Compose>(), rules=$state<Rules>();
+  const lifetime=new AbortController();
+  export function leaveState() {
+    if (saving || running || actionRunning) return "busy";
+    return composer?.hasChanges() || rules?.hasChanges() ? "dirty" : "clean";
+  }
+  $effect(()=>{
+    if (signingOut || leaveState()==="clean") return;
+    const warn=(event:BeforeUnloadEvent)=>{
+      if (authStore.reauthorizing) return;
+      event.preventDefault();
+      event.returnValue=true;
+    };
+    window.addEventListener("beforeunload",warn);
+    return ()=>window.removeEventListener("beforeunload",warn);
+  });
   const t=$derived(workText(lang));
   const title=$derived(workspaceText(lang).ai);
   let stats=$state<WorkStats>(), info=$state<WorkDetail>();
+  let slow=$state(false);
+  let reading=$state<number>();
+  let detailRequest:AbortController|undefined;
+  let statusRequest:AbortController|undefined;
   let revision=$state(0),actionRunning=$state(false), saving=$state(false), running=$state(false), loading=$state(true);
   let error=$state(""), status=$state<"saved"|"stopped"|"">("");
   let settings=$state(false);
@@ -33,17 +56,25 @@
   }
 
   async function reload(clear=true) {
+    if (lifetime.signal.aborted) return;
     const id=++loadId;
+    statusRequest?.abort();
+    const controller=statusRequest=new AbortController();
+    slow=false;
+    const timer=setTimeout(()=>{if (id===loadId) slow=true;},4000);
     if (clear) {error="";status="";}
     loading=true;
     try {
-      const current=await workbench.status();
+      const current=await workbench.status(controller.signal);
       if (id!==loadId) return;
+      if (stats) revision++;
       stats=current;
-      revision++;
-      if (info && !actionRunning) void open(info.job.id,false);
+      if (info && !actionRunning && !reading) void open(info.job.id,false);
     } catch(err) {if (id===loadId) notice(err);}
-    finally {if (id===loadId) loading=false;}
+    finally {
+      clearTimeout(timer);
+      if (id===loadId) loading=slow=false;
+    }
   }
 
   function moveFocus() {
@@ -54,8 +85,17 @@
       if (distance<0 || distance>scroller.clientHeight*.55) scroller.scrollBy({top:distance-14,behavior:"instant"});
     });
   }
-  function showRules(show:boolean) {
+  function stopReading() {
     detailId++;
+    detailRequest?.abort();
+    reading=undefined;
+  }
+  function leaveRules() {
+    return !rules?.hasChanges() || window.confirm(getAdminText(lang).discardEdits);
+  }
+  function showRules(show:boolean) {
+    if (!show && !leaveRules()) return;
+    stopReading();
     error="";status="";
     info=undefined;
     settings=show;
@@ -67,8 +107,10 @@
     status=""; error="";
     try {
       const updated=await workbench.save(fields,stats);
-      loadId++;detailId++;
-      loading=false;
+      loadId++;
+      statusRequest?.abort();
+      stopReading();
+      loading=slow=false;
       stats=updated;
       settings=false;
       info=undefined;
@@ -82,23 +124,28 @@
   }
 
   async function open(id:number,focus=true) {
-    if (actionRunning || saving) return;
+    if (actionRunning || saving || (focus && !leaveRules())) return;
     if (focus) {status="";error="";}
-    const version=++detailId;
+    stopReading();
+    const version=detailId;
+    const request=detailRequest=new AbortController();
+    if (focus) reading=id;
     try {
-      const selected=await workbench.job(id);
+      const selected=await workbench.job(id,request.signal);
       if (version!==detailId) return;
       info=selected;
       settings=false;
       if(focus) moveFocus();
     } catch(err){if(version===detailId)notice(err);}
+    finally {if (version===detailId) reading=undefined;}
   }
 
   async function submit(input:WorkInput,direct:boolean) {
     if (!stats || running || actionRunning || saving || !active) return false;
     status="";error="";
     running=true;
-    const version=++detailId;
+    stopReading();
+    const version=detailId;
     const key=JSON.stringify([input,direct,stats.policy.version]);
     if (!retryKey || signature!==key) retryKey=crypto.randomUUID();
     signature=key;
@@ -116,11 +163,12 @@
     }
   }
   async function decide(command:Command) {
-    if (actionRunning || !info || saving) return;
+    if (actionRunning || !info || saving || reading) return;
     status="";error="";
     actionRunning=true;
     const id=info.job.id;
-    const version=++detailId;
+    stopReading();
+    const version=detailId;
     try {
       const updated=await workbench.decide(id,command);
       if(version===detailId) {info=updated;moveFocus();}
@@ -129,14 +177,15 @@
   }
   onMount(()=>{
     void reload();
-    return watchGlass();
+    const stopGlass=watchGlass();
+    return ()=>{loadId++;stopReading();statusRequest?.abort();lifetime.abort();stopGlass();};
   });
 </script>
 
-<main data-ai-workspace data-admin-scroll bind:this={scroller}>
+<main data-ai-workspace data-admin-scroll tabindex="-1" bind:this={scroller}>
   <div class="wb-wrap">
     <div class="wb-line wb-top">
-      <a data-no-swup class="wb-link m3-state-layer" href={`/admin/?lang=${lang}`}><Mark name="home" size={16}/>{t.home}</a>
+      <a data-no-swup onclick={navigate} class="wb-link m3-state-layer" href={`/admin/?lang=${lang}`}><Mark name="home" size={16}/>{t.home}</a>
       <span class="wb-hint"><Mark name="shield" size={16}/>{t.adminOnly}</span>
     </div>
     <div class="wb-row wb-heading">
@@ -149,6 +198,8 @@
           {/if}
           <button type="button" aria-expanded={settings} class="m3-state-layer wb-soft" disabled={saving || actionRunning}
             onclick={()=>showRules(!settings)}><Mark name="controls"/>{t.runbook}</button>
+        {:else if loading}
+          <span class="wb-placeholder wb-policy-placeholder" aria-hidden="true"></span>
         {/if}
         <button type="button" class="m3-state-layer wb-icon" aria-label={t.refresh} disabled={loading || saving}
           aria-busy={loading} onclick={()=>reload()}><Mark name="refresh"/></button>
@@ -161,7 +212,22 @@
     {:else if status}
       <p class="wb-notice" role="status"><Mark name="confirm"/>{t[status]}</p>
     {/if}
-    {#if stats}
+    {#if !stats && loading}
+      <div class="wb-summary wb-pending" data-glass-panel>
+        <AdminProgress kind="workbench" label={t.loading} />
+        <dl aria-hidden="true">
+          {#each [t.today,t.pending,t.completed,t.issues] as name}
+            <div><dt>{name}</dt><dd><span class="wb-placeholder"></span></dd></div>
+          {/each}
+        </dl>
+      </div>
+      {#if slow}
+        <p class="wb-notice wb-row" role="status">
+          {t.slow}
+          <button type="button" class="wb-link m3-state-layer" onclick={()=>reload()}>{t.retry}</button>
+        </p>
+      {/if}
+    {:else if stats}
       <section class="wb-summary" aria-label={t.model} data-glass-panel>
         <div class="wb-current">
           <span class="wb-badge"><Mark name="model" size={24}/></span>
@@ -177,19 +243,22 @@
           <div><dt>{t.issues}</dt><dd>{stats.failed}</dd></div>
         </dl>
       </section>
+    {/if}
+    {#if stats || loading}
       <div class="wb-columns">
+        {#if stats}
         <div class="wb-pane" bind:this={pane} tabindex="-1" data-glass-panel use:panelChange={display}>
           {#if active}
             <div hidden={display!=="create"} inert={display!=="create"}>
-              <Compose {stats} {lang} {running} {submit}/>
+              <Compose bind:this={composer} {stats} {lang} {running} {submit}/>
             </div>
           {/if}
           {#if settings}
             {#key stats.policy.version}
-              <Rules {stats} {lang} {save} {saving} close={()=>showRules(false)}/>
+              <Rules bind:this={rules} {stats} {lang} {save} saving={saving || !!reading} close={()=>showRules(false)}/>
             {/key}
           {:else if info}
-            <Details {info} {lang} {active} {decide} running={actionRunning} close={()=>showRules(false)}/>
+            <Details {info} {lang} {active} {decide} running={actionRunning || !!reading} close={()=>showRules(false)}/>
           {:else if !active}
             <div class="wb-start wb-stack">
               <span class="wb-badge"><Mark name="controls" size={28}/></span>
@@ -204,13 +273,22 @@
             </div>
           {/if}
         </div>
+        {:else}
+          <div class="wb-pane wb-sheets wb-stack" data-glass-panel aria-hidden="true">
+            <span class="wb-placeholder"></span>
+            <div class="wb-tabs">{#each [1,2,3,4] as _}<span class="wb-placeholder"></span>{/each}</div>
+            <span class="wb-placeholder"></span>
+            <div class="wb-paper">
+              <span class="wb-placeholder"></span>
+              <span class="wb-placeholder"></span>
+              <span class="wb-placeholder"></span>
+            </div>
+          </div>
+        {/if}
         <aside data-glass-panel aria-label={t.feed}>
-          <Activity {revision} {lang} selection={info?.job.id} {open}/>
+          <Activity {revision} {lang} {reading} selection={info?.job.id} disabled={!stats || actionRunning || saving} {open}/>
         </aside>
       </div>
-    {:else if loading}
-      <div class="workspace-progress" role="progressbar" aria-label={t.loading}></div>
-      <p class="wb-skeleton" role="status">{t.loading}</p>
     {/if}
   </div>
 </main>

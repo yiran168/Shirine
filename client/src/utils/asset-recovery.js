@@ -6,6 +6,8 @@
   const start = location.href;
   let interacted = false;
   let failed = false;
+  let recovery;
+  const pending = new Set();
   const protect = () => { interacted = true; };
   for (const event of ["pointerdown", "keydown", "input", "change", "submit", "swup:visit:start"]) {
     document.addEventListener(event, protect, { once: true, capture: true, passive: true });
@@ -75,15 +77,32 @@
   }
 
   function recover(source) {
-    if (failed || !source || !isBundle(source)) return;
+    if (!source || !isBundle(source)) return;
+    if (failed && recovery === undefined) return;
+    pending.add(new URL(source, document.baseURI).pathname);
+    if (failed) return;
     failed = true;
     // Group simultaneous CSS and JS failures.
-    setTimeout(() => {
+    recovery = setTimeout(() => {
+      recovery = undefined;
+      pending.clear();
       if (canReload()) location.reload();
       else if (document.body) notice();
       else document.addEventListener("DOMContentLoaded", notice, { once: true });
     }, 1600);
   }
+
+  // A lazy view owns its own retry UI, even if the user already closed it.
+  // Only consume the matching failed import, never a concurrent page asset.
+  document.addEventListener("shirine:asset-handled", event => {
+    const message = event.detail?.message;
+    if (recovery === undefined || typeof message !== "string") return;
+    for (const path of pending) if (message.includes(path)) pending.delete(path);
+    if (pending.size) return;
+    clearTimeout(recovery);
+    recovery = undefined;
+    failed = false;
+  });
 
   window.addEventListener("error", event => {
     const node = event.target;
