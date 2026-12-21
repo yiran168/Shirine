@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.434290fc6c.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.d417838cbe.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.00cb39cb15.js"></script>
+<script defer src="/Shirine/static/js/index.f4d2ef6a4e.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/changelog.html">
@@ -27,6 +27,7 @@
 <p>日期按北京时间记录。准备更新已有站点时，先看<a href="/Shirine/guide/migration.html" class="rp-link">升级与迁移</a>，核对部署目标并备份 D1。</p>
 <h2 class="rp-toc-include" id="2026-12-21-写作管理与部署检查"><a href="#2026-12-21-写作管理与部署检查" class="rp-header-anchor rp-link" aria-hidden="true">#</a>2026-12-21 写作、管理与部署检查</h2>
 <ul>
+<li>后台有了独立的入场动画。直达工作台和编辑器时会跳过欢迎画面。登录状态确认前不显示账号密码框。切换工作台支持取消、重试和未保存内容提醒。</li>
 <li>新增独立的 <a href="/Shirine/guide/workbench.html" class="rp-link">AI 工作台</a>。支持每次确认、自动审核和完全权限。可生成带分类与标签的博文和动态、审核评论、操作普通账号，并核对执行记录。</li>
 <li><a href="/Shirine/guide/writing.html" class="rp-link">编辑器</a>支持从阅读页直达、导入 Markdown 文件夹、调整封面焦点、选区工具、表格编辑、逐段采纳 AI 修改和发布前对照。动态可添加视频卡片。</li>
 <li>博文和动态都有分类与标签管理，可批量补充、合并和复核冲突。概览增加写作日历，内容可按评论数排序。</li>
