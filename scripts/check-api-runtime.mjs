@@ -199,6 +199,13 @@ try {
     assert.equal(flagged.flagged,1);
     assert.equal(flagged.unread,13);
   }
+  const reviewStats = await read(inbox + "/summary?target=post:901");
+  assert.deepEqual(reviewStats.review,{eligible:29,flagged:1});
+  const flaggedGroups = await read(inbox + "/groups?view=pending&focus=flagged");
+  assert.equal(flaggedGroups.data.find(item=>item.target===group.target).pending,1);
+  const focused = focus=>read(inbox + "?view=pending&target=post:901&focus=" + focus);
+  assert.deepEqual((await focused("flagged")).data.map(item=>item.id),[1030]);
+  assert.equal((await focused("unread")).data.length,13);
   const queued = await read(inbox + "?view=pending&target=post:901");
   assert.equal(queued.data[0].aiReason,"spam");
   assert.equal(queued.data[0].aiConfidence,96);
@@ -208,6 +215,8 @@ try {
   assert.equal((await approve()).data.affected,0);
   const counts = await read(inbox + "/summary?target=post:901");
   assert.equal(counts.thread.pending,0);
+  assert.deepEqual(counts.review,{eligible:0,flagged:0});
+  assert.equal((await read(inbox + "?view=published&target=post:901&focus=unread")).data.length,13);
   assert.equal((await read(inbox + "/groups")).data.find(item=>item.target===group.target).flagged,0);
   assert.equal(counts.thread.published,60);
   assert.equal(counts.thread.unreadPublished,13);

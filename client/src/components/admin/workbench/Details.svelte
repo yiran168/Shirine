@@ -21,7 +21,7 @@
   </div>
   <div class="wb-row">
     <h3>{t[job.kind]} · {t[job.action]}{#if job.amount} {job.amount>0 && job.action==="points"?"+":""}{job.amount}{job.action==="mute"?t.days:""}{/if}</h3>
-    <span class="wb-state" data-state={job.state}>{job.auto?t.auto+" · ":""}{t[job.state]}</span>
+    <span class="wb-state" data-state={job.stale?"expired":job.state}>{job.auto?t.auto+" · ":""}{job.stale?t.expired:t[job.state]}</span>
   </div>
   <small>{localTime(job.createdAt,lang)} · {t.by} {job.author || "—"}{#if job.operator} · {t.executor} {job.operator}{/if}</small>
   {#if info.article}

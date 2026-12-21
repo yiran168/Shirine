@@ -115,31 +115,37 @@ export function createMusicRuntime(
 			saveProgress(getStorage,null);
 			return;
 		}
+		const duration = selected.duration || item.duration || 0;
+		if (duration > 0) knownDurations.set(selected.id,duration);
 		if (options.returnMode === "restart") {
 			resumePending = false;
-			state = { ...state,currentIndex:index,currentTime:0,duration:selected.duration || 0,
+			state = { ...state,currentIndex:index,currentTime:0,duration,
 				status:playbackRequested ? "loading" : "ready",error:null };
 			return;
 		}
 		queuedSeek = item.seconds;
 		queuedFromResume = true;
-		state = { ...state,currentIndex:index,currentTime:item.seconds,duration:selected.duration || 0,
+		state = { ...state,currentIndex:index,currentTime:item.seconds,duration,
 			status:playbackRequested ? "loading" : "paused",error:null };
 	}
 
-	function remember(force = false) {
-		if (firstTrack || !heard || !audio || queuedSeek !== null || loadedIndex !== state.currentIndex || state.status==="error") return;
-		const now = finiteMediaValue(audio.currentTime);
-		const duration = finiteMediaValue(audio.duration) || state.duration;
-		if (!force && Math.abs(now-lastWrite)<5) return;
+	function savePosition(now: number, duration: number) {
 		const track = currentPlaylist[state.currentIndex];
-		if (!track) return;
+		if (firstTrack || !track) return;
 		lastWrite = now;
-		if (now<1 || now>86400 || (duration && duration-now<.4)) {
+		if (now < 1 || now > 86400 || (duration && duration - now < .4)) {
 			saveProgress(getStorage,null);
 			return;
 		}
-		saveProgress(getStorage,{list,track:listeningKey(track),seconds:Math.floor(now*10)/10,online:!!track.remoteId});
+		saveProgress(getStorage,{list,track:listeningKey(track),seconds:Math.floor(now*10)/10,
+			duration:duration > now && duration <= 86400 ? Math.ceil(duration*10)/10 : undefined,online:!!track.remoteId});
+	}
+
+	function remember(force = false) {
+		if (firstTrack || !heard || !audio || audio.error || queuedSeek !== null || loadedIndex !== state.currentIndex || state.status==="error") return;
+		const now = finiteMediaValue(audio.currentTime);
+		if (!force && Math.abs(now-lastWrite)<5) return;
+		savePosition(now, finiteMediaValue(audio.duration) || state.duration);
 	}
 	function forget() {
 		queuedFromResume = false;
@@ -273,7 +279,7 @@ export function createMusicRuntime(
 				});
 			},
 			timeupdate: () => {
-				if (!isCurrent() || !audio || queuedSeek !== null) return;
+				if (!isCurrent() || !audio || audio.error || queuedSeek !== null) return;
 				patch({ currentTime: finiteMediaValue(audio.currentTime) });
 				remember();
 			},
@@ -399,7 +405,14 @@ export function createMusicRuntime(
 						(options.provider === "mixed" && currentPlaylist.length === 0)
 					) {
 						patch({ status: "error", error: "source-unavailable" });
+					} else if (saved) {
+						// Mixed lists may still play locally. Do not erase the remote
+						// checkpoint before another track actually starts playing.
+						saved = null;
+						resumePending = false;
+						emit();
 					}
+					return;
 				}
 			}
 			if (generation === lifecycleGeneration && saved) {
@@ -425,7 +438,7 @@ export function createMusicRuntime(
 		// manual selection made while waiting still cancels this attempt.
 		if (lifecycle !== lifecycleGeneration || attempt !== playbackAttemptGeneration) return null;
 		if (state.currentIndex < 0 || !currentPlaylist[state.currentIndex]) {
-			patch({ status: "error", error: "empty-playlist" });
+			if (state.error !== "source-unavailable") patch({ status: "error", error: "empty-playlist" });
 			return null;
 		}
 		if (!audio) return null;
@@ -607,17 +620,27 @@ export function createMusicRuntime(
 	}
 
 	async function recoverFromSourceError(): Promise<void> {
-    clearTimeout(loadTimeout);
-    playbackRequested = false;
-    playbackAttemptGeneration += 1;
-    sourceGeneration += 1;
-    removeMediaListeners();
-    if (audio) { audio.pause(); audio.removeAttribute("src"); }
-    loadedIndex = -1;
-    forget();
-    queuedSeek = null;
-    patch({ status: "error", currentTime: 0, error: "source-unavailable" });
-  }
+		clearTimeout(loadTimeout);
+		cancelAutoplayResume();
+		playbackRequested = false;
+		playbackAttemptGeneration += 1;
+		sourceGeneration += 1;
+		removeMediaListeners();
+
+		// A failed transfer or URL refresh does not mean the track finished.
+		// Preserve the pending seek even when the browser has reset currentTime.
+		const loaded = audio && loadedIndex === state.currentIndex && audio.getAttribute("src");
+		const offset = queuedSeek ?? ((loaded && audio && finiteMediaValue(audio.currentTime)) || state.currentTime);
+		const duration = (loaded && audio && finiteMediaValue(audio.duration)) || state.duration;
+		const usable = offset >= 1 && offset <= 86400 && (!duration || offset < duration - .4);
+		if (usable) savePosition(offset,duration);
+		queuedSeek = usable ? offset : null;
+		queuedFromResume = resumePending = usable;
+		heard = false;
+		if (audio) { audio.pause(); audio.removeAttribute("src"); }
+		loadedIndex = -1;
+		patch({ status: "error", currentTime: queuedSeek ?? 0, error: "source-unavailable" });
+	}
 
 	async function advanceAfterEnded(): Promise<void> {
 		const index = nextTrackIndex(
@@ -684,6 +707,7 @@ export function createMusicRuntime(
 			if (audio && loadedIndex === state.currentIndex && audio.getAttribute("src") && audio.currentTime > 3) {
 				queuedSeek = null;
 				audio.currentTime = 0;
+				savePosition(0,state.duration);
 				patch({ currentTime: 0 });
 				return;
 			}
@@ -709,8 +733,13 @@ export function createMusicRuntime(
 			} else {
 				queuedSeek = target;
 			}
+			// An explicit seek is intentional even on a paused return visit
+			// before metadata loads. Never wait for a play event to store it.
+			if (!saved) {
+				savePosition(target,duration);
+				if (!heard) resumePending = target >= 1;
+			}
 			patch({ currentTime: target });
-			remember(true);
 		},
 		setVolume(value) {
 			const volume = clampMusicVolume(value, state.volume);

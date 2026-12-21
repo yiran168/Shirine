@@ -193,6 +193,56 @@ test("inbox review visits a fixed selection, shows advice and never publishes or
   env.d1.sqlite.query("UPDATE users SET role='admin', workspace_access='edit' WHERE id=?").run(user.id);
   expect((await send(base+"?view=pending",undefined,"GET",user.cookie)).data.data[0]).not.toHaveProperty("aiReason");
   expect((await advice(user.cookie))[0]).not.toHaveProperty("flagged");
+  for(const level of ["read","edit"]){
+    env.d1.sqlite.query("UPDATE users SET workspace_access=? WHERE id=?").run(level,user.id);
+    expect((await send(base+"/summary?target="+target,undefined,"GET",user.cookie)).data).not.toHaveProperty("review");
+    for(const route of ["","/groups"])
+      expect((await send(base+route+"?view=pending&focus=flagged",undefined,"GET",user.cookie)).status).toBe(403);
+  }
+});
+
+test("flagged advice is filterable before pagination and review counts use the same eligibility as the next batch",async()=>{
+  await setup();
+  const base="/api/discussions/moderation";
+  const p=await env.createPost(), target="post:"+p.id;
+  const other=await env.createPost({title:"Unrelated",slug:"unrelated"});
+  const summary=async(thread="")=>(await send(base+"/summary"+(thread ? "?target="+thread : ""))).data.review;
+  const list=async(path="",extra="")=>(await send(base+path+"?view=pending&focus=flagged"+extra)).data;
+  await send(base+"/settings",{mode:"all"},"PUT");
+  await comment(p.id,"Remove this");
+  await comment(other.id,"Different thread");
+  const review=()=>api("/review-pending",{version:1,target,through:100});
+  reply=blocked;
+  expect((await review()).data.data.targetId).toBe(1);
+  const push=env.d1.sqlite.query("INSERT INTO discussion_queue(thread_key,content) VALUES(?,?)");
+  for(let i=0;i<35;i++) push.run(target,"Newer "+i);
+  push.run(target,"");
+  expect(await summary()).toEqual({eligible:36,flagged:1});
+  expect(await summary(target)).toEqual({eligible:35,flagged:1});
+  expect(await summary("post:"+other.id)).toEqual({eligible:1,flagged:0});
+  expect((await list("/groups")).data).toHaveLength(1);
+  expect((await list("/groups")).data[0]).toMatchObject({target,excerpt:"Remove this",pending:1,flagged:1});
+  expect((await list("/groups","&q=newer")).data).toHaveLength(0);
+  expect((await list("","&target="+target)).data.map((r:any)=>r.id)).toEqual([1]);
+  expect((await list("","&target="+target)).hasMore).toBeFalse();
+  expect((await list("","&q=newer")).data).toHaveLength(0);
+  expect((await send(base+"/groups?view=sources&focus=flagged")).status).toBe(400);
+  env.d1.sqlite.exec("UPDATE workbench_jobs SET created_at=unixepoch()-90000");
+  expect(await summary(target)).toEqual({eligible:36,flagged:0});
+  expect((await list()).data).toHaveLength(0);
+  expect((await list("/groups")).data).toHaveLength(0);
+  for(const [state,eligible] of [["running",35],["restored",35],["canceled",35],["failed",36],["expired",36]]){
+    env.d1.sqlite.query("UPDATE workbench_jobs SET state=?,created_at=unixepoch()").run(state);
+    expect(await summary(target)).toEqual({eligible,flagged:0});
+  }
+  env.d1.sqlite.exec("UPDATE workbench_jobs SET state='running',created_at=unixepoch()-200");
+  expect(await summary(target)).toEqual({eligible:36,flagged:0});
+  expect((await review()).data.data.targetId).toBe(37);
+  expect(await summary(target)).toEqual({eligible:35,flagged:1});
+  await rules({version:1});
+  expect(await summary(target)).toEqual({eligible:36,flagged:0});
+  expect((await list()).data).toHaveLength(0);
+  expect(requests).toHaveLength(2);
 });
 
 test("repeated pending review shares one reservation, handles retries, skips image-only content and respects the quota",async()=>{
@@ -250,7 +300,11 @@ test("low confidence stays in review and cancellation, human pinning or a policy
   expect(one("SELECT deleted FROM discussion_comments").deleted).toBe(0);
   await comment(p.id,"ambiguous two");
   job=(await api("/jobs?view=ready")).data.data.items[0];
+  expect((await api("/status")).data.data.pending).toBe(1);
   await rules({version:1,enabled:false});
+  expect((await api("/status")).data.data.pending).toBe(0);
+  expect((await api("/jobs?view=ready")).data.data.items).toHaveLength(0);
+  expect((await api("/jobs?view=all")).data.data.items[0]).toMatchObject({id:job.id,stale:true});
   expect((await confirm(job.id)).status).toBe(409);
   expect((await api("/jobs/"+job.id)).data.data.job.stale).toBe(true);
   expect(requests).toHaveLength(2);
@@ -388,6 +442,7 @@ test("autonomous writing rejects incomplete metadata and does not reveal expired
   reply=sampleUpdate;
   const {id}=(await submit(update)).data.data.job;
   env.d1.sqlite.exec("UPDATE workbench_jobs SET created_at=unixepoch()-86401");
+  expect((await api("/jobs?view=ready")).data.data.items).toHaveLength(0);
   const old=(await api("/jobs/"+id)).data.data;
   expect(old.job).toMatchObject({state:"expired",title:""});
   expect(old.moment).toBeUndefined();

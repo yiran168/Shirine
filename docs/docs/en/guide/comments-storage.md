@@ -27,6 +27,8 @@ The inbox defaults to immediate publication. You can review only guests or all n
 
 ### Unread messages
 
+In **Unread**, each group previews its latest unread message. Opening the group turns on **Unread only**. Switch between **Published** and **Pending** to see the unread count and messages in each list. Select **Unread only** again to see the full history. Marking a group as read covers both lists up to the last refresh. Newer arrivals keep their unread badges.
+
 The sidebar badge counts unread reader comments, both pending and published. Choose **Mark group as read** for one conversation or **Mark all as read** for the whole site. Each staff member has a separate read history. Marking a comment as read leaves moderation unchanged. Approving a comment preserves its read state. Old comments start as read on upgrade. Staff replies do not trigger unread alerts.
 
 The dashboard checks for updates periodically while visible. Finish typing a reply before refreshing the conversation. Editors and managers can reply to an existing comment in the dashboard without a challenge. The public comment form still uses the configured verification setting.
@@ -35,7 +37,11 @@ The dashboard checks for updates periodically while visible. Finish typing a rep
 
 Configure a model in system settings. A manager can enable manual review or automatic review of new comments from the inbox. Automatic review uses the [workbench threshold](./workbench) to remove high-confidence spam, scams or abuse. You can restore those removals for seven days. Pending comments still need a human decision to publish.
 
-Select **Review all pending with AI** to assess text submitted by the time you start, across all pages and filters. Open a group to review only that conversation. Only the comment text goes to the model. The review skips image-only comments and existing assessments for the active policy. The grouped, unread and pending lists show the number of suggested removals for each group. Open a comment to see its classification and confidence before approving or rejecting it. A batch only produces suggestions. Stopping after the current comment preserves completed assessments. You can resume after a service interruption or a daily limit reset.
+Select **Review all pending with AI** to assess text submitted by the time you start, across all pages and filters. Open a group to review only that conversation. The button counts eligible comments. Only the comment text goes to the model. The review skips image-only comments and existing assessments for the active policy.
+
+You can follow progress and stop after the current comment. Completed results are retained. Refresh to continue after an interruption or a daily limit reset. Changing the workbench policy invalidates earlier recommendations.
+
+Managers can select **AI · Removal suggested** to filter groups or individual comments. Open a comment to see its classification and confidence. Select the filter again to return to the pending list. Batch review leaves approval and rejection to you.
 
 Readers can sort by newest, oldest or popular, with pinned items first. A reply can jump to the original comment and back.
 

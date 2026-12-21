@@ -22,6 +22,7 @@ const controlsId = $props.id();
 
 const playing = $derived(snapshot.status === "playing");
 const canPause = $derived(playing || snapshot.pendingPlay);
+const retry = $derived(snapshot.error === "source-unavailable");
 const currentTitle = $derived(snapshot.currentTrack?.title || "Shirine 音乐");
 const currentArtist = $derived(snapshot.currentTrack?.artist || "");
 
@@ -85,12 +86,14 @@ onMount(() => {
 		onkeydown={buttonKeys}
 		onclick={togglePlay}
 		class="floating-music-btn w-11 h-11 sm:w-12 sm:h-12 rounded-full shadow-lg border border-[var(--outline-variant)]/30 flex items-center justify-center transition-all duration-300 relative overflow-hidden group active:scale-95 {playing ? 'bg-primary text-on-primary shadow-primary/30' : 'bg-[var(--surface-container-high)] text-[var(--on-surface)] hover:bg-[var(--surface-container-highest)]'}"
-		title={snapshot.pendingPlay ? "正在加载，点击暂停" : snapshot.error === "autoplay-blocked" ? copy.playAfterBlock + " · " + currentTitle : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong + " · " + currentTitle : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
-		aria-label={canPause ? "暂停音乐" : snapshot.error === "autoplay-blocked" ? copy.playAfterBlock : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong : "播放音乐"}
+		title={retry ? copy.retrySong + " · " + currentTitle : snapshot.pendingPlay ? "正在加载，点击暂停" : snapshot.error === "autoplay-blocked" ? copy.playAfterBlock + " · " + currentTitle : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong + " · " + currentTitle : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
+		aria-label={retry ? copy.retrySong : canPause ? "暂停音乐" : snapshot.error === "autoplay-blocked" ? copy.playAfterBlock : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong : "播放音乐"}
 		aria-expanded={showControls}
 		aria-controls={controlsId}
 	>
-		{#if snapshot.pendingPlay}
+		{#if retry}
+			<Icon icon="material-symbols:refresh-rounded" class="text-2xl" />
+		{:else if snapshot.pendingPlay}
 			<Icon icon="material-symbols:pause-rounded" class="text-2xl" />
 		{:else if playing}
 			<!-- 音乐播放中的跳动动效：4 条声波跳跃波柱 -->

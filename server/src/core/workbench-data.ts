@@ -84,19 +84,25 @@ export async function setRules(env: Env, actor: Actor, data: Record<string, unkn
   if (!result.meta.changes) changed();
 }
 
+export const stalledAfter = 180;
 export async function expireJobs(db: D1Database) {
   await db.batch([
     db.prepare("DELETE FROM workbench_trash WHERE expires_at<=unixepoch()"),
     db.prepare(`UPDATE workbench_jobs SET state='expired',reason='timeout',payload='',stamp=NULL,finished_at=unixepoch()
-      WHERE state='running' AND created_at<=unixepoch()-180 OR state='ready' AND created_at<=unixepoch()-${workLifetime}`),
+      WHERE state='running' AND created_at<=unixepoch()-${stalledAfter} OR state='ready' AND created_at<=unixepoch()-${workLifetime}`),
     db.prepare("DELETE FROM workbench_jobs WHERE id IN (SELECT id FROM workbench_jobs WHERE created_at<unixepoch()-7776000 LIMIT 200)"),
   ]);
 }
+// Expired or superseded previews remain in history. Count only jobs that
+// still belong to the enabled policy, even before the cleanup pass runs.
+export const currentPolicy = "EXISTS(SELECT 1 FROM workbench_rules r WHERE r.id=1 AND r.enabled=1 AND r.version=j.version)";
+export const awaitingConfirmation = `j.state='ready' AND j.created_at>unixepoch()-${workLifetime} AND ${currentPolicy}`;
+
 export async function overview(env: Env): Promise<WorkStats> {
   const [cfg, counts] = await Promise.all([context(env), env.DB.prepare(`SELECT count(*) AS used,
       COALESCE(sum(state='done'),0) AS completed, COALESCE(sum(state='restored'),0) AS restored,
       COALESCE(sum(state='failed'),0) AS failed,
-      (SELECT count(*) FROM workbench_jobs WHERE state='ready') AS pending
+      (SELECT count(*) FROM workbench_jobs j WHERE ${awaitingConfirmation}) AS pending
     FROM workbench_jobs WHERE created_at>=?`).bind(dayStart(siteDay())).first<Pick<WorkStats,"used"|"completed"|"restored"|"failed"|"pending">>()]);
   return { policy: cfg.policy, model: cfg.service.model, origin: new URL(cfg.service.apiUrl).origin,
     configured: cfg.service.configured, matched: cfg.matched, ...counts! };

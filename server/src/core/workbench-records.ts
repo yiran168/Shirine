@@ -1,7 +1,7 @@
 import { isReview, isWriting, workLifetime, workPage, type WorkComment, type WorkDetail, type WorkJob, type WorkKind, type WorkMember } from "../../../shared/workbench";
 import { publicExcerpt } from "../../../shared/content-excerpt";
 import { parseArticle, parseMoment } from "./workbench-model";
-import { WorkError } from "./workbench-data";
+import { awaitingConfirmation, currentPolicy, WorkError } from "./workbench-data";
 
 // No email address, password, avatar URL or account settings are read by
 // the model. The version stamp stays on the server for the next write.
@@ -68,7 +68,7 @@ const jobSelect = `SELECT j.id,j.kind,j.action,j.target_id targetId,j.automatic 
     WHEN j.kind='article' THEN COALESCE(p.title,CASE WHEN json_valid(j.payload) THEN json_extract(j.payload,'$.title') END,'')
     WHEN j.kind='member' THEN coalesce(NULLIF(u.nickname,''),u.username,'') ELSE '' END title, p.slug,
   EXISTS(SELECT 1 FROM workbench_trash t WHERE t.job_id=j.id AND expires_at>unixepoch()) AS recoverable,
-  j.state='ready' AND NOT EXISTS(SELECT 1 FROM workbench_rules r WHERE r.enabled=1 AND r.version=j.version) stale`;
+  j.state='ready' AND NOT ${currentPolicy} stale`;
 const jobJoins = ` FROM workbench_jobs j
   LEFT JOIN users a ON j.author_id=a.id LEFT JOIN users b ON j.operator_id=b.id
   LEFT JOIN moments m ON j.kind='moment' AND j.target_id=m.id
@@ -79,7 +79,7 @@ function jobView(row: WorkJob): WorkJob {
   return { ...row, state:expired ? "expired" : row.state, title:expired ? "" : row.kind==="moment" ? publicExcerpt(row.title) : row.title, auto: !!row.auto, recoverable: !!row.recoverable, stale: !!row.stale };
 }
 export async function jobs(db: D1Database, view: string, before: number) {
-  const filter = view==="ready" ? " AND j.state='ready'" :
+  const filter = view==="ready" ? " AND " + awaitingConfirmation :
     view==="trash" ? " AND j.id IN (SELECT job_id FROM workbench_trash WHERE expires_at>unixepoch())" :
     view==="failed" ? " AND j.state IN ('failed','expired')" : "";
   const rows=await db.prepare(jobSelect + jobJoins + " WHERE j.id<?"+filter+" ORDER BY j.id DESC LIMIT ?")

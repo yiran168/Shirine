@@ -13,7 +13,8 @@ import { inBackground } from "../core/background";
 import { notifyReplies, notifyStaff } from "../core/notifications";
 import { commentInsert, inboxStats, moderateBatch, removeComments, replied } from "../core/inbox";
 import { canManage } from "../../../shared/workspace-access";
-import { adviceJoin, inboxBadge, inboxFilter, inboxGroups, inboxKinds, inboxViews, isUnread, markInboxRead, readJoins, threadCounts, threadKey } from "../core/inbox-groups";
+import { adviceJoin, reviewCounts } from "../core/queue-review";
+import { inboxBadge, inboxFilter, inboxGroups, inboxKinds, inboxViews, isUnread, markInboxRead, readJoins, threadCounts, threadKey } from "../core/inbox-groups";
 import { publicExcerpt } from "../../../shared/content-excerpt";
 import { actor, interaction, interactionFields, lookupInteraction } from "../core/interaction";
 
@@ -192,8 +193,12 @@ discussionsRouter.get("/moderation/summary", requireReader, async c => {
   if (target && !threadKey.test(target)) return fail(c,"内容编号无效");
   const queries=[db.prepare(inboxStats),inboxBadge(db,userId)];
   if (target) queries.push(threadCounts(db,userId,target));
-  const [summary,badge,thread] = await db.batch(queries);
-  return c.json({ success: true, summary:summary.results[0], badge:badge.results[0], thread:thread?.results[0] });
+  const manager=canManage(c.get("user"));
+  if (manager) queries.push(reviewCounts(db,target));
+  const results=await db.batch(queries);
+  return c.json({success:true,summary:results[0].results[0],badge:results[1].results[0],
+    thread:target ? results[2].results[0] : undefined,
+    review:manager ? results[results.length-1].results[0] : undefined});
 });
 
 discussionsRouter.get("/moderation/badge",requireReader,async c=>{
@@ -221,7 +226,10 @@ discussionsRouter.get("/moderation/groups",requireReader,async c=>{
   if (![...inboxViews,"sources","unread"].includes(view) || !inboxKinds.includes(kind) || search.length>100)
     return fail(c,"筛选条件无效");
   const user=c.get("user")!;
-  const page=await inboxGroups(c.env.DB,user.id,view,kind,search,getPage(c),canManage(user));
+  const focus=c.req.query("focus") || "";
+  if (focus && (focus!=="flagged" || view!=="pending")) return fail(c,"筛选条件无效");
+  if (focus==="flagged" && !canManage(user)) return fail(c,"需要管理权限",403);
+  const page=await inboxGroups(c.env.DB,user.id,view,kind,search,getPage(c),canManage(user),focus);
   return c.json({success:true,...page});
 });
 
@@ -279,8 +287,12 @@ discussionsRouter.get("/moderation", requireReader, async c => {
   if (thread && !threadKey.test(thread)) return fail(c, "内容编号无效");
   if (!inboxViews.includes(view) || !inboxKinds.includes(kind) || search.length > 100) return fail(c, "筛选条件无效");
   const queue = view === "pending";
-  const {where,params}=inboxFilter(view,kind,search,thread);
+  const focus=c.req.query("focus") || "";
   const showAdvice = queue && canManage(c.get("user"));
+  if (focus==="flagged" && !canManage(c.get("user"))) return fail(c,"需要管理权限",403);
+  if (focus && !(focus==="flagged" && queue) && !(focus==="unread" && thread && (queue || view==="published")))
+    return fail(c,"筛选条件无效");
+  const {where,params}=inboxFilter(view,kind,search,thread,focus);
   const queueFields = `c.id,c.thread_key AS target,c.parent_id AS parentId,c.content,c.images,c.created_at AS createdAt,
     COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name, COALESCE(u.role,'guest') AS role,
     COALESCE(u.avatar,'') AS avatar, p.deleted AS parentDeleted,

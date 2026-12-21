@@ -7,7 +7,8 @@ import { approve } from "./workbench-actions";
 import { activeCheck, actorArgs, actorCheck, changed, context, ensureActive, expireJobs,
   priorJob, readRules, reserve, WorkError, type Actor, type WorkContext } from "./workbench-data";
 import { InvalidAnswer, propose } from "./workbench-model";
-import { reviewWhere, subject } from "./workbench-records";
+import { subject } from "./workbench-records";
+import { reviewCandidates } from "./queue-review";
 import { threadKey } from "./inbox-groups";
 import type { QueueReviewStep, WorkState } from "../../../shared/workbench";
 
@@ -97,17 +98,7 @@ export async function reviewPending(env: Env, user: UserPayload, body: Record<st
   if (version!==info.policy.version) return changed();
   ensureActive(info);
   if (!before) await expireJobs(env.DB);
-  // Reuse successful advice for the active policy. A failed call can be
-  // retried on the next pass, and a restored message stays with a human.
-  const {results}=await env.DB.prepare(`SELECT c.id,coalesce(j.id,0) prior
-    FROM discussion_queue c
-    LEFT JOIN workbench_jobs j ON j.id=(SELECT id FROM workbench_jobs
-      WHERE kind='queue' AND target_id=c.id ORDER BY id DESC LIMIT 1)
-    WHERE c.id<=? ${target ? "AND c.thread_key=?" : ""} AND ${reviewWhere("queue")}
-      AND (j.id IS NULL OR (j.state NOT IN ('running','restored','canceled') AND
-        (j.version<>? OR j.state IN ('failed','expired'))))
-    ORDER BY c.id DESC LIMIT 2`)
-    .bind(before ? before-1 : through,...(target ? [target] : []),version).all<{id:number;prior:number}>();
+  const {results}=await reviewCandidates(env.DB,target,before ? before-1 : through,version);
   const item=results[0];
   if (!item) return {targetId:null,more:false};
   // Share the first key with the incoming hook and all managers. An

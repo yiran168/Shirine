@@ -1,15 +1,17 @@
 import { publicExcerpt } from "../../../shared/content-excerpt";
-import { workLifetime } from "../../../shared/workbench";
+import { adviceJoin } from "./queue-review";
 import { replied, unanswered } from "./inbox";
 
 export const threadKey = /^(?:post|moment|album):[1-9]\d{0,9}$/;
 export const inboxViews = ["all","unanswered","handled","answered","pending","published","pinned","deleted"];
 export const inboxKinds = ["all","post","moment","album"];
 
-export function inboxFilter(view:string, kind:string, search:string, thread = "") {
+export function inboxFilter(view:string, kind:string, search:string, thread = "", focus = "") {
   const where: string[] = [];
   const params: Array<number|string> = [];
   if (thread) { where.push("c.thread_key=?"); params.push(thread); }
+  if (focus === "unread") where.push(isUnread(view === "pending"));
+  if (focus === "flagged") where.push("suggestion.action='remove'");
   if (view === "unanswered") where.push(unanswered);
   if (view === "handled") where.push("c.deleted=0 AND h.comment_id IS NOT NULL");
   if (view === "answered") where.push("c.deleted=0 AND " + replied);
@@ -101,26 +103,19 @@ export function markInboxRead(db:D1Database, userId:number, scope:string, publis
       pending=max(pending,excluded.pending)`).bind(userId,scope,published,pending,scope,scope);
 }
 
-// The list and its detail view must agree on the latest unexpired review.
-// Never project these recommendations for editors or read-only accounts.
-export const adviceJoin = `LEFT JOIN workbench_jobs suggestion ON suggestion.id=(
-    SELECT id FROM workbench_jobs WHERE kind='queue' AND target_id=c.id ORDER BY id DESC LIMIT 1)
-    AND suggestion.version=(SELECT version FROM workbench_rules WHERE id=1)
-    AND (suggestion.state='skipped' OR (suggestion.state='ready' AND suggestion.created_at>unixepoch()-${workLifetime}))`;
-
 type Group = {
   target:string; title:string; latest:number; published:number; pending:number;
   unread:number; unreadQueue:number; lastPublished:number; lastPending:number;
   excerpt:string; name:string; flagged?:number;
 };
 
-export async function inboxGroups(db:D1Database,userId:number,view:string,kind:string,search:string,page:number,manager:boolean) {
+export async function inboxGroups(db:D1Database,userId:number,view:string,kind:string,search:string,page:number,manager:boolean,focus="") {
   const size=18;
   const combined=view==="sources" || view==="unread";
   const showAdvice=manager && (combined || view==="pending");
   const params:Array<number|string>=[];
   const part=(queued:boolean) => {
-    const filter=inboxFilter(combined ? queued ? "pending" : "published" : view,kind,search);
+    const filter=inboxFilter(combined ? queued ? "pending" : "published" : view,kind,search,"",focus);
     params.push(userId,...filter.params);
     return `SELECT c.id,c.thread_key AS target,${Number(queued)} queued,
         ${isUnread(queued)} unread,c.created_at AS created,
@@ -136,11 +131,12 @@ export async function inboxGroups(db:D1Database,userId:number,view:string,kind:s
   };
   const records=combined ? part(false)+" UNION ALL "+part(true) : part(view==="pending");
   // Aggregate before joining large text columns. The preview for each source
-  // comes from a deterministic latest row, including same-second arrivals.
+  // follows the newest unread message in the unread view, while totals and
+  // read checkpoints still cover the whole thread.
   const query=`WITH filtered AS (${records}), ranked AS (
-      SELECT *,row_number() OVER (PARTITION BY target ORDER BY created DESC,queued DESC,id DESC) rn FROM filtered
+      SELECT *,row_number() OVER (PARTITION BY target ORDER BY ${view==="unread" ? "unread DESC," : ""}created DESC,queued DESC,id DESC) rn FROM filtered
     ), grouped AS (
-      SELECT target,max(created) AS latest,sum(1-queued) published,sum(queued) pending,
+      SELECT target,max(CASE WHEN rn=1 THEN created END) AS latest,sum(1-queued) published,sum(queued) pending,
         sum(unread) unread,sum(unread*queued) unreadQueue,
         ${showAdvice ? "sum(flagged) AS flagged," : ""}
         max(CASE WHEN queued=0 THEN id ELSE 0 END) lastPublished,

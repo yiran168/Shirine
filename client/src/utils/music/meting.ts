@@ -199,6 +199,7 @@ export async function fetchMetingTracks(
 		? ["/api/music/playlist?server=:server&id=:id"]
 		: [...new Set(config.api ? [config.api, ...METING_APIS] : METING_APIS)];
 
+	let receivedList = false;
 	for (const apiTemplate of candidates) {
 		const random = Date.now().toString();
 		const url = resolveMetingApiUrl(apiTemplate, server, type, id, random);
@@ -208,7 +209,9 @@ export async function fetchMetingTracks(
 			if (!response.ok) continue;
 
 			const data = (await response.json()) as RawMetingSong[];
-			if (!Array.isArray(data) || data.length === 0) continue;
+			if (!Array.isArray(data)) continue;
+			receivedList = true;
+			if (!data.length) continue;
 
 			const tracks: TrackDescriptor[] = [];
 			const seenIds = new Set<string>();
@@ -228,6 +231,7 @@ export async function fetchMetingTracks(
 			// Try next candidate endpoint
 		}
 	}
-
+	// A temporarily unavailable feed says nothing about a saved song.
+	if (!receivedList) throw new Error("Playlist unavailable");
 	return [];
 }

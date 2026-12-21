@@ -156,6 +156,122 @@ test("a browser refusal preserves the saved offset and can be retried with one p
   } finally { shared.destroy();spy.mockRestore(); }
 });
 
+test("a paused seek on a return visit persists even before audio loads, and seeking to zero clears it",async()=>{
+  const {values,deps,audio}=setup();
+  const config={...options,autoplay:false,returnMode:"resume" as const};
+  saveProgress(deps.getStorage,{list:listKey(config),track:listeningKey(tracks[1]),seconds:36,online:false});
+  const visit=createMusicRuntime(config,deps);
+  await visit.initialize();
+  visit.seek(42.39);
+  expect(visit.getSnapshot()).toMatchObject({currentIndex:1,currentTime:42.39,status:"paused"});
+  expect(audio.src).toBe("");
+  visit.destroy();
+  const second=createMusicRuntime(config,deps);
+  expect(second.getSnapshot()).toMatchObject({currentIndex:1,currentTime:42.3,resumePending:true});
+  second.seek(0);
+  expect(second.getSnapshot().resumePending).toBeFalse();
+  expect(values.has(PROGRESS_KEY)).toBeFalse();
+  second.destroy();
+});
+
+test("previously measured duration enables a paused seek without fetching the file and fresh metadata wins",async()=>{
+  const {values,deps,audio}=setup();
+  const config={...options,autoplay:false,returnMode:"resume" as const};
+  const visit=createMusicRuntime(config,deps);
+  await visit.select(1);
+  audio.duration=132.456;
+  audio.currentTime=37;
+  visit.pause();
+  visit.destroy();
+  const stored=values.get(PROGRESS_KEY)!;
+  expect(JSON.parse(stored)).toMatchObject({duration:132.5,seconds:37});
+  expect(stored).not.toMatch(/protected|mp3|Two|key=old/);
+  audio.currentTime=0;
+  audio.duration=NaN;
+  const next=createMusicRuntime(config,deps);
+  expect(next.getSnapshot()).toMatchObject({duration:132.5,currentIndex:1,currentTime:37});
+  next.seek(73);
+  expect(audio.src).toBe("");
+  await next.play();
+  audio.duration=119;
+  audio.dispatchEvent(new Event("loadedmetadata"));
+  expect(next.getSnapshot()).toMatchObject({currentTime:73,duration:119});
+  next.destroy();
+  for(const duration of [-3,"400",35,1000000,null]){
+    values.set(PROGRESS_KEY,JSON.stringify({...JSON.parse(stored),duration}));
+    const badHint=createMusicRuntime(config,deps);
+    expect(badHint.getSnapshot()).toMatchObject({currentTime:37,duration:0});
+    badHint.destroy();
+  }
+});
+
+test("audio transfer errors preserve the requested offset, retry once on demand and respect a subsequent track switch",async()=>{
+  const {values,deps,audio}=setup();
+  const config={...options,returnMode:"resume" as const};
+  saveProgress(deps.getStorage,{list:listKey(config),track:listeningKey(tracks[1]),seconds:16,online:false});
+  const player=createMusicRuntime(config,deps);
+  const play=spyOn(audio,"play").mockRejectedValueOnce(new DOMException("Network","NetworkError"));
+  try {
+    await player.play();
+    expect(player.getSnapshot()).toMatchObject({status:"error",error:"source-unavailable",currentIndex:1,currentTime:16,resumePending:true});
+    expect(JSON.parse(values.get(PROGRESS_KEY)!).seconds).toBe(16);
+    expect(play).toHaveBeenCalledTimes(1);
+    await player.toggle();
+    audio.duration=180;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    expect(audio.currentTime).toBe(16);
+    audio.currentTime=39.75;
+    audio.dispatchEvent(new Event("timeupdate"));
+    audio.currentTime=0;
+    audio.dispatchEvent(new Event("error"));
+    expect(JSON.parse(values.get(PROGRESS_KEY)!).seconds).toBe(39.7);
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(audio.src).toBe("");
+    await player.select(1);
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    expect(audio.currentTime).toBe(39.75);
+    expect(play).toHaveBeenCalledTimes(3);
+    audio.dispatchEvent(new Event("error"));
+    await player.next();
+    expect(values.has(PROGRESS_KEY)).toBeFalse();
+    expect(player.getSnapshot()).toMatchObject({currentIndex:0,currentTime:0,error:null});
+  } finally { player.destroy();play.mockRestore(); }
+});
+
+test("an offline playlist keeps the last remote track for retry and a mixed list stays usable",async()=>{
+  for(const mixed of [true,false]){
+    const {values,deps,audio}=setup();
+    const config={...options,provider:mixed ? "mixed" as const : "meting" as const,
+      playlist:mixed?tracks:[],meting:{server:"netease" as const,id:"123"}};
+    const song={id:"125",url:"https://music.example/audio.mp3",name:"Test"};
+    const track=parseMetingSong(song,1,"netease")!;
+    saveProgress(deps.getStorage,{list:listKey(config),track:listeningKey(track),seconds:35,online:true});
+    let offline=true;
+    const fetcher=(async()=>offline ? new Response(null,{status:502}) : Response.json([song])) as typeof fetch;
+    const player=createMusicRuntime(config,{...deps,fetch:fetcher});
+    try {
+      await player.initialize();
+      expect(values.has(PROGRESS_KEY)).toBeTrue();
+      if(mixed){
+        expect(player.getSnapshot().resumePending).toBeFalse();
+        await player.play();
+        expect(audio.src).toBe(tracks[0].source);
+        audio.currentTime=12;
+        player.pause();
+        expect(JSON.parse(values.get(PROGRESS_KEY)!).online).toBeFalse();
+      }else{
+        expect(player.getSnapshot()).toMatchObject({status:"error",error:"source-unavailable"});
+        offline=false;
+        await player.toggle();
+        audio.duration=180;
+        audio.dispatchEvent(new Event("loadedmetadata"));
+        expect(audio.src).toBe(song.url);
+        expect(audio.currentTime).toBe(35);
+      }
+    } finally { player.destroy(); }
+  }
+});
+
 test("only remember a local progress key, wait for a click, and seek after metadata on fresh signed paths",async()=>{
   const { values, audio, deps } = setup();
   const first = createMusicRuntime(options, deps);

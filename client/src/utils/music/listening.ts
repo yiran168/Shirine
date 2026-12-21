@@ -2,7 +2,7 @@ import type { ResolvedMusicOptions } from "../../config/musicConfig";
 import type { TrackDescriptor } from "../../types/musicConfig";
 
 export const PROGRESS_KEY = "shirine-music-position-v1";
-export type Progress = { list: string; track: string; seconds: number; online: boolean };
+export type Progress = { list: string; track: string; seconds: number; duration?: number; online: boolean };
 
 // A local equality key, never an authority to play a track. Avoid storing an ID
 // supplied by a feed, a private URL, its query string or the playlist title.
@@ -45,6 +45,9 @@ export function readProgress(storage:()=>Storage|null, list:string): Progress | 
     }
     if (typeof item.track !== "string" || !/^[a-f\d]{16}$/.test(item.track) ||
         typeof item.online !== "boolean" || !Number.isFinite(item.seconds) || item.seconds<1 || item.seconds>86400) return null;
+    // Older checkpoints only contain seconds. The duration is a UI hint
+    // until metadata arrives and must never invalidate a usable checkpoint.
+    if (!Number.isFinite(item.duration) || item.duration <= item.seconds || item.duration > 86400) delete item.duration;
     return item;
   } catch { return null; }
 }

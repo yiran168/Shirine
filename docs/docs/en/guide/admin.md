@@ -46,6 +46,8 @@ In **System settings → Music Player**, choose automatic or manual playback and
 
 With autoplay off, pressing play starts from the chosen position. With autoplay on, the browser can still block sound until you interact. Press play to retry. Navigating between pages keeps a manual pause.
 
+In resume mode, moving the slider while paused also saves the new position. If a transfer fails, use the retry button in the sidebar or floating player to reload the current song at the saved position. Local tracks in a mixed playlist remain playable while the online feed is down.
+
 The built-in MP3 and WAV tracks support seeking. If your custom domain uses extra cache or proxy rules, preserve byte requests for audio. External tracks depend on the provider’s support for seeking.
 
 ## System settings
@@ -60,7 +62,7 @@ The built-in MP3 and WAV tracks support seeking. If your custom domain uses extr
 
 Reorder navigation items with the drag handle or arrows. Changing an item's group moves it to the end of the new group. Publish terms and a privacy policy as pages, then associate a default and optional translations with registration, third-party authentication and the footer.
 
-Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Music resumes the saved track and playback position. Add plain or timestamped lyrics to a track for readers to open on demand.
+Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Choose how music starts on return visits. Add plain or timestamped lyrics to a track for readers to open on demand.
 
 ### Allow registration
 

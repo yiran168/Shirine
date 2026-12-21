@@ -7,8 +7,8 @@
   import { workbench } from "@utils/workbench";
   import type { WorkStats } from "../../../../shared/workbench";
 
-  let { lang, target = "", waiting, through, busy, running = $bindable(false), onfinish, navigate }: {
-    lang: string; target?: string; waiting: number; through: number; busy: boolean; running?: boolean;
+  let { lang, target = "", waiting, eligible, through, busy, running = $bindable(false), onfinish, navigate }: {
+    lang: string; target?: string; waiting: number; eligible: number; through: number; busy: boolean; running?: boolean;
     onfinish: (hasAdvice:boolean) => Promise<void>; navigate: (event: MouseEvent) => void;
   } = $props();
 
@@ -21,7 +21,9 @@
   let reviewing = $state(false);
   let stopping = $state(false);
   let completed = $state(0);
+  let total = $state(0);
   let present = true;
+  let statusRequest = 0;
   let lastTarget: string | undefined;
   $effect(() => {
     if (target !== lastTarget) {
@@ -40,15 +42,19 @@
     const code = err instanceof Error ? err.message : "";
     return Object.hasOwn(t,code) ? t[code as keyof typeof t] : t.unavailable;
   }
-  async function refresh(clear = true) {
+  export async function refresh(clear = true) {
+    const id = ++statusRequest;
     checking = true;
     if (clear) {
       result = error = "";
       completed = 0;
     }
-    try { stats = await workbench.status(); }
-    catch (err) { error = explain(err); stats = undefined; }
-    finally { checking = false; }
+    try {
+      const current = await workbench.status();
+      if (id === statusRequest) stats = current;
+    } catch (err) {
+      if (id === statusRequest) { error = explain(err); stats = undefined; }
+    } finally { if (id === statusRequest) checking = false; }
   }
   onMount(() => {
     void refresh();
@@ -79,7 +85,8 @@
   }
 
   async function run() {
-    if (disabled || !active || !stats || !waiting || !through || !remaining) return;
+    if (disabled || !active || !stats || !eligible || !through || !remaining) return;
+    total = eligible;
     const snapshot = { version:stats.policy.version, through, target, remaining };
     reviewing = running = true;
     stopping = false;
@@ -135,17 +142,22 @@
           {stopping ? tr.loading : tr.stopReview}
         </button>
       {:else}
-        <button type="button" class="primary audit m3-state-layer" disabled={disabled || !waiting || !remaining || !through}
-          onclick={run}>{target ? tr.auditGroup : tr.audit} · {waiting}</button>
+        <button type="button" class="primary audit m3-state-layer" disabled={disabled || !eligible || !remaining || !through}
+          onclick={run}>{target ? tr.auditGroup : tr.audit} · {eligible}</button>
       {/if}
     </div>
     {#if !active}<small>{stats.model} · {stats.origin} · {stats.policy.enabled ? t.rebind : t.off}</small>{/if}
     {#if auto}<small>{t.autoCommentNote} {tr.auditNotice}</small>{/if}
-    <small>{tr.auditHelp}</small>
+    {#if active && waiting && !eligible && !reviewing && !error && !result}
+      <small>{tr.auditEmpty}</small>
+    {:else}
+      <small>{tr.auditHelp}</small>
+    {/if}
     {#if active && !remaining && !error}<small>{t.quota}</small>{/if}
   {/if}
   {#if reviewing || result || (error && completed)}
-    <p role="status">{reviewing || completed ? tr.reviewed + " " + completed + " · " : ""}{reviewing ? tr.loading : result}</p>
+    <p role="status">{reviewing || completed ? tr.reviewed + " " + completed + (reviewing ? "/" + Math.max(completed,total) : "") + " · " : ""}{reviewing ? tr.loading : result}</p>
+    {#if reviewing}<progress aria-label={tr.reviewed} max={Math.max(completed,total)} value={completed}></progress>{/if}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}
 </section>
@@ -162,6 +174,7 @@
   button { justify-content: center; min-height: 42px; padding-inline: .85rem; border-radius: 22px; background: var(--surface-container); }
   button:disabled { opacity: .56; }
   button.primary { background: var(--primary); color: var(--on-primary); }
+  progress { width: 100%; height: .4rem; accent-color: var(--primary); }
   .track { display: grid; padding: 3px; border-radius: 20px; width: 34px; background: var(--outline); }
   .track::before { content: ""; border-radius: 50%; width: 14px; height: 14px; background: var(--surface); }
   [aria-checked="true"] .track { background: var(--primary); }

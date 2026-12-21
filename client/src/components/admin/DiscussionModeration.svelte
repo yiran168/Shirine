@@ -15,6 +15,7 @@
   type Policy = "public" | "login_required" | "off";
   type Mode = "direct" | "guests" | "all";
   type View = "all" | "published" | "pending" | "unanswered" | "answered" | "handled" | "pinned" | "deleted" | "muted";
+  type Focus = "" | "unread" | "flagged";
   type Listing = View | "sources" | "unread";
   type Badge = { unread: number; published: number; pending: number };
   type Group = { target: string; title: string; latest: number; published: number; pending: number;
@@ -52,12 +53,15 @@
   };
   let stats = $state<Stats>();
   let badge = $state<Badge>();
+  let reviewPanel = $state<CommentReview>();
+  let reviewStats = $state<{eligible:number; flagged:number}>();
+  let focus = $state<Focus>("");
   let thread = $state<Pick<Stats, "published"|"pending"|"pinned"|"unanswered"> & { unreadQueue: number; unreadPublished: number }>();
   const threadUnread = $derived((thread?.unreadPublished ?? 0) + (thread?.unreadQueue ?? 0));
   let view = $state<Listing>(untrack(() => initial));
   let groups = $state<Group[]>([]);
   const grouped = $derived(view !== "muted" && !sourceFilter);
-  let previous: { target: string; view: Listing; kind: string; search: string; page: number; top: number } | undefined;
+  let previous: { target: string; view: Listing; focus: Focus; kind: string; search: string; page: number; top: number } | undefined;
   let kind = $state("all");
   let query = $state("");
   let search = $state("");
@@ -92,9 +96,10 @@
   });
   async function openSource(group: Group) {
     if (busy) return;
-    previous = { target: group.target, view, kind, search, page, top: scrollArea()?.scrollTop ?? 0 };
+    previous = { target: group.target, view, focus, kind, search, page, top: scrollArea()?.scrollTop ?? 0 };
     sourceFilter = { target: group.target, title: group.title || group.target };
     if (view === "sources" || view === "unread") {
+      focus = view === "unread" ? "unread" : "";
       const queueFirst = group.unread === group.unreadQueue && (group.unread > 0 || !!group.flagged);
       view = !group.published || queueFirst ? "pending" : "published";
     }
@@ -115,6 +120,7 @@
     kind = previous?.kind ?? "all";
     query = search = previous?.search ?? "";
     view = previous?.view ?? "sources";
+    focus = previous?.focus ?? "";
     await load(previous?.page ?? 1);
     await tick();
     if (previous) {
@@ -141,6 +147,7 @@
     chosen = [];
     const queryString = new URLSearchParams({ view, kind, q: search, page: String(next) });
     if (sourceFilter) queryString.set("target", sourceFilter.target);
+    if (focus) queryString.set("focus", focus);
     const [counts, response] = await Promise.all([
       request(base + "/summary" + (sourceFilter ? "?target=" + encodeURIComponent(sourceFilter.target) : "")),
       view === "muted" ? request<Muted[]>(base + "/mutes?page=" + next)
@@ -150,13 +157,15 @@
       stats = counts.summary;
       badge = counts.badge;
       thread = counts.thread;
+      reviewStats = counts.review;
       onunread(counts.badge?.unread ?? 0);
     } else {
-      stats = badge = thread = undefined;
+      stats = badge = thread = reviewStats = undefined;
     }
     if (!response.success || !counts.success) error = response.error || counts.error || tr.failed;
     const data = response.success ? response.data ?? [] : [];
-    if (!data.length && next > 1 && response.success) return load(next - 1, false, result);
+    if (!data.length && next > 1 && response.success && counts.success)
+      return load(keep ? next - 1 : 1, false, result);
     page = next;
     hasMore = !!response.hasMore;
     groups = grouped ? data as Group[] : [];
@@ -171,13 +180,50 @@
     loading = false;
   }
 
-  async function filter(to: Listing, group = kind) {
+  async function filter(to: Listing, group = kind, scope: Focus = to === view ? focus : "") {
     if (busy) return;
     search = query.trim();
     if (kind !== group || to === "muted") sourceFilter = undefined;
     kind = group;
+    focus = scope;
     view = to;
     await load(1);
+  }
+
+  function toggleUnread() {
+    if (focus === "unread") return filter(view, kind, "");
+    const queue = thread?.unreadQueue && (view === "pending" || !thread.unreadPublished);
+    return filter(queue ? "pending" : "published", kind, "unread");
+  }
+
+  function tabCount(item: typeof mainViews[number]) {
+    if (thread && item !== "muted") {
+      if (focus === "unread" && item === "published") return thread.unreadPublished;
+      if (focus === "unread" && item === "pending") return thread.unreadQueue;
+      return thread[item];
+    }
+    return stats?.[item] ?? "–";
+  }
+
+  async function refreshInbox() {
+    if (!busy) await Promise.all([load(page, true), reviewPanel?.refresh()]);
+  }
+
+  async function turnPage(next:number) {
+    if (busy) return;
+    await load(next);
+    await tick();
+    const first = inbox?.querySelector<HTMLButtonElement>(".group-open, .row-action, .mute-row button");
+    first?.focus({preventScroll:true});
+    (list ?? first ?? inbox)?.scrollIntoView({block:"start",behavior:"instant"});
+  }
+
+  async function returnToList() {
+    opened = false;
+    await tick();
+    const row = feed?.querySelector<HTMLButtonElement>(".row-action[aria-pressed=true]");
+    row?.focus({preventScroll:true});
+    (row ?? list)?.scrollIntoView({block:"center",behavior:"instant"});
   }
 
   function select(row: Row) {
@@ -201,7 +247,9 @@
         error = res.error || tr.failed;
         return;
       }
-      await load(page, true, res.skipped ? `${tr.skipped} · ${res.skipped}` : success);
+      const leaveUnread = path === base + "/read" && focus === "unread";
+      if (leaveUnread) focus = "";
+      await load(leaveUnread ? 1 : page, !leaveUnread, res.skipped ? `${tr.skipped} · ${res.skipped}` : success);
       return true;
     } finally { sending = false; }
   }
@@ -218,6 +266,7 @@
   }
   async function reviewFinished(hasAdvice: boolean) {
     if (hasAdvice) {
+      focus = "";
       view = "pending";
       query = search = "";
       kind = "all";
@@ -274,8 +323,8 @@
     </div>
   {/if}
   {#if manager && view !== "muted"}
-    <CommentReview {lang} {busy} {navigate} target={sourceFilter?.target} through={badge?.pending ?? 0}
-      waiting={thread?.pending ?? stats?.pending ?? 0} bind:running={sending} onfinish={reviewFinished}/>
+    <CommentReview bind:this={reviewPanel} {lang} {busy} {navigate} target={sourceFilter?.target} through={badge?.pending ?? 0}
+      eligible={reviewStats?.eligible ?? 0} waiting={thread?.pending ?? stats?.pending ?? 0} bind:running={sending} onfinish={reviewFinished}/>
   {/if}
   <div class="filters">
     {#if !sourceFilter}
@@ -285,8 +334,9 @@
         onclick={() => filter("unread")}>{tr.unread}<b>{unread}</b></button>
     {/if}
     {#each mainViews as item}
-      <button type="button" class="m3-state-layer" aria-pressed={view === item} disabled={busy} onclick={() => filter(item)}>
-        {tr[item]}<b>{thread && item !== "muted" ? thread[item] : stats?.[item] ?? "–"}</b>
+      <button type="button" class="m3-state-layer" aria-pressed={view === item} disabled={busy}
+        onclick={() => filter(item, kind, focus === "unread" && (item === "pending" || item === "published") ? "unread" : "")}>
+        {tr[item]}<b>{tabCount(item)}</b>
       </button>
     {/each}
     <select aria-label={tr.moreFilters} value={extraViews.some(item => item === view) ? view : ""} disabled={busy}
@@ -295,10 +345,22 @@
       {#each extraViews as item}<option value={item}>{tr[item]}</option>{/each}
     </select>
     <button type="button" class="m3-state-layer refresh" disabled={busy} aria-label={tr.refresh} title={tr.refresh}
-      onclick={() => load(page, true)}><Icon icon="material-symbols:refresh-rounded" width="20"/></button>
+      onclick={refreshInbox}><Icon icon="material-symbols:refresh-rounded" width="20"/></button>
   </div>
+  {#if view !== "muted" && ((sourceFilter && threadUnread) || (manager && reviewStats?.flagged) || focus)}
+    <div class="focus-tools">
+      {#if sourceFilter && (threadUnread || focus === "unread")}
+        <button type="button" class="m3-state-layer only-unread" disabled={busy} aria-pressed={focus === "unread"}
+          onclick={toggleUnread}>{tr.onlyUnread} · {threadUnread}</button>
+      {/if}
+      {#if manager && (reviewStats?.flagged || focus === "flagged")}
+        <button type="button" class="m3-state-layer only-flagged" disabled={busy} aria-pressed={focus === "flagged"}
+          onclick={() => filter("pending", kind, focus === "flagged" ? "" : "flagged")}>AI · {tr.suggestRemove} · {reviewStats?.flagged ?? 0}</button>
+      {/if}
+    </div>
+  {/if}
   {#if sourceFilter && !busy && badge && badge.unread !== unread}
-    <button type="button" class="mark m3-state-layer" onclick={() => load(page,true)}>{tr.changed}</button>
+    <button type="button" class="mark m3-state-layer" onclick={refreshInbox}>{tr.changed}</button>
   {/if}
   {#if error}<p role="alert">{error}</p>{:else if busy}<p role="status">{tr.loading}</p>
   {:else if notice}<p role="status">{notice}</p>{/if}
@@ -420,9 +482,7 @@
         {@const row = selected}
         {#key (row.pending ? "q" : "c") + row.id}
           <article bind:this={panel}>
-            <button type="button" class="back m3-state-layer" onclick={() => {
-              opened = false; tick().then(() => list?.scrollIntoView({ block: "nearest" }));
-            }}><Icon icon="material-symbols:arrow-back-rounded" width="18"/>{tr.back}</button>
+            <button type="button" class="back m3-state-layer" onclick={returnToList}><Icon icon="material-symbols:arrow-back-rounded" width="18"/>{tr.back}</button>
             <div class="line author">
               <strong>{row.deleted ? tr.deleted : row.name || tr.guest}</strong>
               {#if staff(row)}<em>{tr.staff}</em>{/if}
@@ -530,9 +590,9 @@
   {/if}
   {#if page > 1 || hasMore}
     <nav class:opened aria-label={tr.title}>
-      <button type="button" class="m3-state-layer" disabled={busy || page === 1} onclick={() => load(page - 1)}>{tr.previous}</button>
+      <button type="button" class="m3-state-layer" disabled={busy || page === 1} onclick={() => turnPage(page - 1)}>{tr.previous}</button>
       <span>{page}</span>
-      <button type="button" class="m3-state-layer" disabled={busy || !hasMore} onclick={() => load(page + 1)}>{tr.next}</button>
+      <button type="button" class="m3-state-layer" disabled={busy || !hasMore} onclick={() => turnPage(page + 1)}>{tr.next}</button>
     </nav>
   {/if}
 </section>
@@ -552,8 +612,11 @@
   button.primary { color: var(--on-primary); background: var(--primary); }
   .filters { padding-block: 1.4rem 1rem; overflow-x: auto; scrollbar-width: thin; }
   .filters > * { white-space: nowrap; flex-shrink: 0; }
-  .filters button { border-radius: 22px; }
-  .filters button[aria-pressed="true"], .active { background: var(--primary-container); color: var(--on-primary-container); }
+  .focus-tools { display: flex; flex-wrap: wrap; gap: .45rem; margin: -.15rem 0 .7rem; font-size: .83rem; }
+  .focus-tools button { border: 1px solid var(--outline-variant); background: transparent; }
+  .focus-tools button[aria-pressed="true"] { border-color: var(--primary); }
+  .filters button, .focus-tools button { border-radius: 22px; }
+  .filters button[aria-pressed="true"], .focus-tools button[aria-pressed="true"], .active { background: var(--primary-container); color: var(--on-primary-container); }
   .filters b { font-size: .78rem; min-width: 1.36rem; padding: .1rem .25rem; background: color-mix(in srgb,currentColor 9%,transparent); border-radius: 12px; }
   .refresh { margin-inline-start: auto; }
   .danger, [role="alert"] { color: var(--error); }
@@ -612,7 +675,7 @@
   .group-meta, .preview { color: var(--on-surface-variant); }
   .group-meta { font-size: .78rem; }
   .group-meta time { margin-left: 0; font-size: inherit; }
-  .inbox { scroll-margin-top: 5rem; }
+  .inbox, .group-open, .list, .mute-row button { scroll-margin-top: 5rem; }
   @container (max-width: 620px) {
     header { gap: .65rem; }
     .filters { padding-block: .8rem; }
@@ -636,6 +699,12 @@
   .reply textarea { width: 100%; resize: vertical; line-height: 1.65; margin-bottom: .5rem; background: var(--surface); }
   .mute-row { padding: .8rem 1rem; margin-bottom: .7rem; }
   nav { justify-content: center; margin-top: .8rem; }
+  /* Let the last row and pager scroll above the floating controls. */
+  @media (max-width: 767px) {
+    :global(body:has(#shirine-mascot[aria-hidden="false"])) .inbox {
+      padding-block-end: calc(9rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
   @container (max-width: 775px) {
     .columns { display: block; }
     .columns:not(.opened) article, .opened .list, nav.opened { display: none; }

@@ -58,10 +58,10 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 | `GET /api/discussions/activity` | Pass `view=mine` or `view=replies`. Use the returned `cursor` as `before` for earlier entries. Access is checked again for each source. |
 | `PUT /api/discussions/:key/likes/:id` | Set the boolean `liked` state |
 | `GET` or `PUT /api/discussions/:key/policy` | Read the policy with workspace access. Changes require editor or manager access. |
-| `GET /api/discussions/moderation` | Browse comments as staff. Pass `target=post:15` to select one conversation. |
+| `GET /api/discussions/moderation` | Browse comments as staff. Pass `target=post:15` to select one conversation. With a target and `view=published` or `view=pending`, add `focus=unread` to filter before pagination. Managers can use `focus=flagged` for pending comments. |
 | `PUT` or `DELETE /api/discussions/moderation/:id` | Change `pinned` or delete a message |
-| `GET /api/discussions/moderation/summary` | Read the mode, inbox counts and badge. Pass `target` for group counts. |
-| `GET /api/discussions/moderation/groups` | Group by source. Use `view=sources`, `unread` or a moderation state. Supports `kind`, `q` and `page` with 18 groups per page. |
+| `GET /api/discussions/moderation/summary` | Read the mode, inbox counts and badge. Pass `target` for group counts. Only managers receive `review.eligible` and `review.flagged` for eligible reviews and suggested removals. |
+| `GET /api/discussions/moderation/groups` | Group by source. Use `view=sources`, `unread` or a moderation state. Supports `kind`, `q` and `page` with 18 groups per page. Managers can use `view=pending&focus=flagged` for suggested removals. |
 | `GET /api/discussions/moderation/badge` | Get the caller's unread total, queue count and latest published and pending IDs. |
 | `PUT /api/discussions/moderation/read` | Send `scope` (source key or `*`) plus the previously read `published` and `pending` IDs. Only affects the caller. |
 | `POST /api/discussions/moderation/reply/:key` | Editors and managers reply to an existing comment using `expectedAuthor`, `parentId` and `content`. |

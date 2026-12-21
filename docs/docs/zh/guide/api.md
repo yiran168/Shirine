@@ -148,10 +148,10 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/discussions/activity` | `GET` | 已登录 | `view=mine` 或 `view=replies`，将返回的 `cursor` 作为 `before` 查看更早的记录 |
 | `/api/discussions/:key/likes/:id` | `PUT` | 按评论设置 | 将 `liked` 设为布尔值以点赞或取消点赞 |
 | `/api/discussions/:key/policy` | `GET`、`PUT` | 只读可查，编辑及以上可写 | 读取或保存当前内容的 `policy` |
-| `/api/discussions/moderation` | `GET` | 只读及以上 | 分页查询全站评论，传 `target=post:15` 可按原文精确筛选 |
+| `/api/discussions/moderation` | `GET` | 只读及以上 | 传 `target=post:15` 可限定原文。配合 `view=published` 或 `view=pending` 可加 `focus=unread`，分页前筛选未读。管理员在待审列表还可用 `focus=flagged` |
 | `/api/discussions/moderation/:id` | `PUT`、`DELETE` | 管理员 | 更新 `pinned` 或删除评论 |
-| `/api/discussions/moderation/summary` | `GET` | 只读及以上 | 获取审核模式、待办统计和未读数。可按 `target` 读取单组统计 |
-| `/api/discussions/moderation/groups` | `GET` | 只读及以上 | 按原文分组，每页 18 组。支持 `view=sources`、`unread` 等状态及 `kind`、`q`、`page` |
+| `/api/discussions/moderation/summary` | `GET` | 只读及以上 | 获取审核模式、待办统计和未读数。可按 `target` 读取单组统计。仅管理员还会收到 `review.eligible`（可审查数）和 `review.flagged`（建议移除数） |
+| `/api/discussions/moderation/groups` | `GET` | 只读及以上 | 按原文分组，每页 18 组。支持 `view=sources`、`unread` 等状态及 `kind`、`q`、`page`。管理员可用 `view=pending&focus=flagged` 查看有移除建议的分组 |
 | `/api/discussions/moderation/badge` | `GET` | 只读及以上 | 返回当前账号未读数、待审数和已发布、待审两个列表的最新编号 |
 | `/api/discussions/moderation/read` | `PUT` | 只读及以上 | 传 `scope`（原文编号或 `*`）和此前读取的 `published`、`pending` 编号，只更新本账号 |
 | `/api/discussions/moderation/reply/:key` | `POST` | 编辑及以上 | 传 `expectedAuthor`、`parentId` 和 `content`，后台回复已有评论 |

@@ -4,6 +4,8 @@ import ProgressIndicator from "@components/atoms/feedback/ProgressIndicator.svel
 import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
 import Icon from "@iconify/svelte";
 import MusicLyrics from "./MusicLyrics.svelte";
+import { getUserMenuText } from "@i18n/userMenu";
+import { getCurrentLang } from "@i18n/current-language";
 import { collapse } from "@utils/motion";
 import { onMount, untrack } from "svelte";
 import { hasRemotePlaylist, initialMusicSnapshot } from "@utils/music/initial-state";
@@ -64,6 +66,8 @@ const modeIcons: Record<PlaybackMode, string> = {
 
 const playing = $derived(snapshot.status === "playing");
 const canPause = $derived(playing || snapshot.pendingPlay);
+const retry = $derived(snapshot.error === "source-unavailable");
+const playLabel = $derived(retry ? getUserMenuText(getCurrentLang()).retrySong : canPause ? labels.pause : labels.play);
 const loading = $derived(snapshot.status === "loading");
 const hasTracks = $derived(snapshot.playlist.length > 0);
 const currentTitle = $derived(
@@ -292,11 +296,11 @@ function setVolume(event: Event): void {
 					onclick={() => void runtime?.previous()}
 				/>
 			</Tooltip>
-			<Tooltip label={canPause ? labels.pause : labels.play} placement="top">
+			<Tooltip label={playLabel} placement="top">
 				<IconButton
-					icon="material-symbols:play-arrow-rounded"
+					icon={retry ? "material-symbols:refresh-rounded" : "material-symbols:play-arrow-rounded"}
 					checkedIcon="material-symbols:pause-rounded"
-					label={canPause ? labels.pause : labels.play}
+					label={playLabel}
 					variant="filled"
 					size="medium"
 					toggle

@@ -13,7 +13,7 @@ Use the dashboard's AI workspace link or the workbench's return link to switch v
 
 Pausing keeps unsubmitted post and moment briefs in this page. Switch tasks to retrieve each brief and publishing choice. Save important text before refreshing or closing the page. If another manager grants wider permissions, pending input returns to preview.
 
-When another manager changes the settings while you edit them, compare the latest settings with the proposed merge. Load the latest settings or keep your edits, then review the result and authorize it again. Saving invalidates existing previews.
+When another manager changes the settings while you edit them, compare the latest settings with the proposed merge. Load the latest settings or keep your edits, then review the result and authorize it again. Saving invalidates existing previews. They remain in the full activity history and no longer count toward pending confirmations.
 
 ## Try it with a draft
 

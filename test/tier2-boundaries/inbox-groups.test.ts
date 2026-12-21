@@ -56,6 +56,34 @@ test("only authenticated editors and managers can use the dashboard reply route 
   expect((await call(api,owner,body)).status).toBe(403);
 });
 
+test("unread previews, searches and pages follow the reader's message even below a full page of staff replies",async()=>{
+  await add(post,"Earlier");
+  await mark("*",await badge());
+  await add(post,"Need an answer");
+  const push=env.d1.sqlite.query("INSERT INTO discussion_comments(thread_key,user_id,content,created_at) VALUES(?,?,?,unixepoch()+5)");
+  for(let i=0;i<35;i++) push.run(post,owner.id,"Review "+i);
+  const normal=(await groups()).data[0], latest=(await groups("?view=unread")).data[0];
+  expect(normal).toMatchObject({excerpt:"Review 34",published:37,unread:1});
+  expect(latest).toMatchObject({excerpt:"Need an answer",published:37,unread:1});
+  expect(normal.latest).toBeGreaterThan(latest.latest);
+  const detail="?view=published&target="+post+"&focus=unread";
+  const list=async(filter="",person=owner)=>(await call(desk+detail+filter,person)).data;
+  expect((await list()).data.map((r:any)=>r.content)).toEqual(["Need an answer"]);
+  expect((await list("&q=review")).data).toHaveLength(0);
+  expect((await list("&q=answer")).hasMore).toBeFalse();
+  expect((await list("",editor)).data).toHaveLength(2);
+  await review("all");
+  await add(post,"Queued");
+  const queue=await call(desk+detail.replace("published","pending"),owner);
+  expect(queue.data.data.map((r:any)=>r.content)).toEqual(["Queued"]);
+  await mark(post,await badge());
+  expect((await list()).data).toHaveLength(0);
+  expect((await groups("?view=unread")).data).toHaveLength(0);
+  expect((await groups()).data[0]).toMatchObject({published:37,pending:1});
+  for(const query of ["?focus=unread","?focus=unknown","?view=pinned&target="+post+"&focus=unread","?view=published&focus=flagged"])
+    expect((await call(desk+query,owner)).status).toBe(400);
+});
+
 test("groups include posts, albums and moments with filters, titles and per-user checkpoints",async()=>{
   const album="album:"+(await env.createAlbum()).id;
   const moment="moment:"+env.d1.sqlite.query("INSERT INTO moments(content) VALUES('Rain at night')").run().lastInsertRowid;
