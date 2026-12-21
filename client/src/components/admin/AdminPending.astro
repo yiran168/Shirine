@@ -2,7 +2,6 @@
 import { getAdminText, type AdminLang } from "@i18n/adminI18n";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import { getUserMenuText } from "@i18n/userMenu";
 import { url } from "@utils/url-utils";
 import { writingPage, writingPath } from "@utils/writing-page";
 
@@ -10,9 +9,10 @@ const { lang } = Astro.props as { lang: AdminLang };
 const admin = getAdminText(lang);
 // The shared shell is rewritten to /admin/. Retry the original workspace
 // without copying unrelated query parameters into the public response.
-const retry = /^\/admin\/ai\/?$/.test(Astro.originPathname)
-  ? "/admin/ai/?lang=" + encodeURIComponent(lang)
-  : writingPath(writingPage(Astro.originPathname), "?lang=" + lang);
+const workbench = /^\/admin\/ai\/?$/.test(Astro.originPathname);
+const writer = writingPage(Astro.originPathname);
+const retry = workbench ? "/admin/ai/?lang=" + encodeURIComponent(lang) : writingPath(writer, "?lang=" + lang);
+const opening = workbench ? admin.opening.workbench : writer ? admin.opening.editor : admin.opening.dashboard;
 ---
 
 <!-- This slot stays usable while the client-only dashboard downloads. The
@@ -20,7 +20,10 @@ const retry = /^\/admin\/ai\/?$/.test(Astro.originPathname)
 <section data-admin-pending class="fixed inset-0 z-[9998] grid overflow-y-auto bg-[var(--surface-container-lowest)] p-4 text-[var(--on-surface)]">
   <div class="m-auto w-full max-w-sm rounded-3xl border border-[var(--outline-variant)]/40 bg-[var(--surface)] p-5 text-center shadow-sm">
     <h1 class="text-lg font-semibold">Shirine · {admin.adminConsole}</h1>
-    <p role="status" class="mt-2 text-sm text-[var(--on-surface-variant)]">{getUserMenuText(lang).loadingPanel}</p>
+    <p role="status" class="mt-2 text-sm text-[var(--on-surface-variant)]">
+      {opening}
+      <span class="admin-steps" aria-hidden="true"><i></i><i></i><i></i></span>
+    </p>
     <noscript><p class="mt-2 text-sm">{admin.scriptRequired}</p></noscript>
     <div class="mt-5 flex flex-wrap justify-center gap-2 text-sm font-medium">
       <a href={url(retry)} class="inline-flex min-h-11 items-center rounded-full bg-[var(--primary)] px-4 text-[var(--on-primary)]">
@@ -34,7 +37,13 @@ const retry = /^\/admin\/ai\/?$/.test(Astro.originPathname)
 </section>
 
 <style is:inline>
-  /* Keep the fallback out of the tab order until the splash is gone. */
-  body:has(.shirine-entry:not([hidden])) [data-admin-pending] { visibility: hidden }
+  [data-admin-pending] .admin-steps { display: inline-flex; gap: .24em; margin-inline-start: .2em; vertical-align: middle; }
+  [data-admin-pending] i { width: .37em; height: .37em; border-radius: 50%; background: var(--primary); }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-reduced) [data-admin-pending] i { animation: admin-step 1.45s var(--m3e-easing-standard) infinite; }
+    html:not(.motion-reduced) [data-admin-pending] i:nth-child(2) { animation-delay: .12s; }
+    html:not(.motion-reduced) [data-admin-pending] i:nth-child(3) { animation-delay: .24s; }
+  }
+  @keyframes admin-step { 0%,45%,100% { opacity: .5; } 22% { transform: translateY(-2px); opacity: 1; } }
   @media (scripting: none) { [data-admin-pending] [role="status"] { display: none } }
 </style>

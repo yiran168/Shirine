@@ -21,13 +21,10 @@ test("the entry illustration has one decodable portrait and needs no external as
   expect(art.includes("prefers-reduced-motion")).toBe(true);
 });
 
-function openEntry(mode = "admin", reduced = false) {
+function openEntry(reduced = false) {
   const attributes = new Set<string>();
   const timers = new Set<() => void>();
-  let mounted = false;
-  let observe: (() => void) | undefined;
   const entry = Object.assign(new EventTarget(), {
-    dataset: { shirineEntry: mode },
     hidden: true,
     removed: false,
     hasAttribute: (key: string) => attributes.has(key),
@@ -37,62 +34,51 @@ function openEntry(mode = "admin", reduced = false) {
   const document = Object.assign(new EventTarget(), {
     readyState: "loading",
     documentElement: { classList: { contains: () => false } },
-    querySelector: (key: string) => key === "[data-shirine-entry]" ? entry : mounted,
+    querySelector: (key: string) => key === "[data-shirine-entry]" ? entry : null,
   });
-  const window = Object.assign(new EventTarget(), { closest: (key: string) => key === "[data-admin-pending] a" });
+  const window = new EventTarget();
   runInNewContext(script, {
     window, document, AbortController, matchMedia: () => ({ matches: reduced }),
-    MutationObserver: class {
-      constructor(callback: () => void) { observe = callback; }
-      observe() {}
-      disconnect() { observe = undefined; }
-    },
     setTimeout: (fn: () => void) => { timers.add(fn); return fn; },
     clearTimeout: (fn: () => void) => timers.delete(fn),
   });
-  const press = () => window.dispatchEvent(new Event("pointerdown"));
-  const click = (detail = 1) => window.dispatchEvent(Object.assign(new Event("click", { cancelable: true }), { detail }));
-  return { entry, document, timers, press, click, mount() { mounted = true; observe?.(); } };
+  return { entry, document, timers, window };
 }
 
-test("the touch dismissing the splash cannot also activate a newly visible admin link", () => {
-  const view = openEntry();
-  view.press();
-  expect(view.entry.removed).toBe(true);
-  expect(view.timers.size).toBe(0);
-  expect(view.click()).toBe(false);
-  view.press();
-  expect(view.click()).toBe(true);
+test("admin routes do not mount the public splash or wait on its dismissal", () => {
+  const root = new URL("../../client/src/", import.meta.url);
+  const page = readFileSync(new URL("pages/admin/index.astro", root), "utf8");
+  const pending = readFileSync(new URL("components/admin/AdminPending.astro", root), "utf8");
+  expect(page).not.toContain("EntryLoader");
+  expect(pending).not.toContain(".shirine-entry");
+  expect(pending).toContain("<noscript>");
 });
 
-test("a cancelled touch does not swallow the next gesture or keyboard activation", () => {
-  const next = openEntry();
-  next.press();
-  next.press();
-  expect(next.click()).toBe(true);
-  const keyboard = openEntry();
-  keyboard.press();
-  expect(keyboard.click(0)).toBe(true);
-  const article = openEntry("site");
-  article.press();
-  expect(article.click()).toBe(true);
+test("dismissing the site splash never swallows a click or a keyboard action", () => {
+  for (const type of ["pointerdown", "keydown", "wheel", "pagehide"]) {
+    const view = openEntry();
+    expect(view.window.dispatchEvent(new Event(type, { cancelable: true }))).toBe(true);
+    expect(view.entry.removed).toBe(true);
+    expect(view.timers.size).toBe(0);
+    expect(view.window.dispatchEvent(new Event("click", { cancelable: true }))).toBe(true);
+  }
 });
 
-test("the splash yields to the mounted dashboard, a timeout or reduced motion", () => {
+test("the public splash yields to document readiness, a timeout or reduced motion", () => {
   const view = openEntry();
   expect(view.entry.hidden).toBe(false);
   expect(view.entry.hasAttribute("data-ready")).toBe(false);
-  view.mount();
+  view.document.dispatchEvent(new Event("readystatechange"));
   expect(view.entry.hasAttribute("data-ready")).toBe(true);
   view.entry.dispatchEvent(new Event("animationend"));
   expect(view.entry.removed).toBe(true);
   expect(view.timers.size).toBe(0);
   const slow = openEntry();
   for (const expire of slow.timers) expire();
-  slow.mount();
+  slow.document.dispatchEvent(new Event("readystatechange"));
   expect(slow.entry.removed).toBe(true);
   expect(slow.entry.hasAttribute("data-ready")).toBe(false);
-  const quiet = openEntry("admin", true);
+  const quiet = openEntry(true);
   expect(quiet.entry.removed).toBe(true);
   expect(quiet.timers.size).toBe(0);
 });

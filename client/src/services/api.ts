@@ -108,6 +108,7 @@ export async function request<T = any>(
         success: false,
         error: data.error || data.message || `请求失败 (${res.status})`,
         ...data,
+        httpStatus: res.status,
       };
     }
 
@@ -184,7 +185,7 @@ export const postsApi = {
     if (params?.search) query.set("search", params.search);
     return request(`/posts?${query.toString()}`, { signal });
   },
-  get: (slugOrId: string | number) => request(postEndpoint(slugOrId)),
+  get: (slugOrId: string | number, signal?: AbortSignal) => request(postEndpoint(slugOrId), { signal }),
   verifyPassword: (id: number | string, password: string) =>
     request(postEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
   unlock: (id: number | string) => request(postEndpoint(id, "/unlock"), { method: "POST" }),
@@ -207,7 +208,7 @@ async function completeList(path: "/pages"|"/albums"|"/moments",signal?:AbortSig
 }
 export const albumsApi = {
   list: () => completeList("/albums"),
-  get: (id: number | string) => request(albumEndpoint(id)),
+  get: (id: number | string, signal?: AbortSignal) => request(albumEndpoint(id), { signal }),
   verifyPassword: (id: number | string, password: string) =>
     request(albumEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
   unlock: (id: number | string) => request(albumEndpoint(id, "/unlock"), { method: "POST" }),

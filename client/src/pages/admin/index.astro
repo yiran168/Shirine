@@ -3,8 +3,8 @@ export const prerender = false;
 
 import AdminEntry from "@components/admin/AdminEntry.svelte";
 import AdminPending from "@components/admin/AdminPending.astro";
+import AdminWelcome from "@components/admin/AdminWelcome.astro";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
-import EntryLoader from "@components/system/EntryLoader.astro";
 import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
 import { getAdminText, SUPPORTED_LANGUAGES } from "@i18n/adminI18n";
@@ -62,7 +62,7 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 		</script>
 	</head>
 	<body data-no-swup data-admin-shell data-liquid-glass={publicSystemConfig?.liquidGlassMode || "none"} class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
-		<EntryLoader lang={currentAdminLang} admin />
+		{/^\/admin\/?$/.test(Astro.originPathname) && <AdminWelcome lang={currentAdminLang} />}
 		<AdminEntry client:only="svelte" {labels}>
 			<AdminPending slot="fallback" lang={currentAdminLang} />
 		</AdminEntry>

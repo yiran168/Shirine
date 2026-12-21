@@ -4,9 +4,8 @@ import drawing from "../../../public/assets/images/furina-loading.svg?raw";
 
 interface Props {
   lang: string;
-  admin?: boolean;
 }
-const { lang, admin = false } = Astro.props;
+const { lang } = Astro.props;
 const label = getUserMenuText(lang).loadingPanel;
 ---
 
@@ -111,8 +110,8 @@ const label = getUserMenuText(lang).loadingPanel;
     .shirine-entry__label { margin-top: 5px }
   }
 </style>
-<div id={admin ? "furina-admin-loader" : "furina-global-loader"} class="shirine-entry"
-  data-shirine-entry={admin ? "admin" : "site"} role="status" aria-label={label} hidden>
+<div id="furina-global-loader" class="shirine-entry"
+  data-shirine-entry="site" role="status" aria-label={label} hidden>
   <div class="shirine-entry__sky" aria-hidden="true"></div>
   <svg class="shirine-entry__shore" aria-hidden="true" viewBox="0 0 1440 240" preserveAspectRatio="none" fill="currentColor">
     <path opacity=".26" d="M0 9C242 13 506 272 900 104C1102 13 1253 16 1440 97V240H0Z"/>
@@ -143,28 +142,14 @@ const label = getUserMenuText(lang).loadingPanel;
     // Keep the page usable if script execution is disabled or boot is interrupted.
     const events = new AbortController();
     const signal = events.signal;
-    const admin = entry.dataset.shirineEntry === "admin";
-    let observer;
-    const remove = event => {
-      if (admin && event?.type === "pointerdown" && !entry.hasAttribute("data-ready")) {
-        // Touch browsers can retarget the final click to a link that only
-        // appeared after pointerdown. A new press or keyboard activation is intentional.
-        const skip = click => {
-          if (click.detail && click.target.closest?.("[data-admin-pending] a")) click.preventDefault();
-        };
-        window.addEventListener("click", skip, { capture: true, once: true });
-        window.addEventListener("pointerdown", () => window.removeEventListener("click", skip, true),
-          { capture: true, once: true });
-      }
+    const remove = () => {
       clearTimeout(timeout);
-      observer?.disconnect();
       events.abort();
       entry.remove();
     };
     const timeout = setTimeout(remove, 2000);
     function ready() {
       if (signal.aborted || entry.hasAttribute("data-ready")) return;
-      observer?.disconnect();
       entry.setAttribute("data-ready", "");
       entry.addEventListener("animationend", event => {
         if (event.target === entry) remove();
@@ -174,14 +159,7 @@ const label = getUserMenuText(lang).loadingPanel;
       window.addEventListener(type, remove, { capture: true, passive: true, signal });
     }
     entry.hidden = false;
-    if (admin) {
-      // The dashboard is a client-only island. Its first main is the login,
-      // initial setup, or the workspace. Don't wait for every asset to load.
-      const check = () => { if (document.querySelector("main[data-admin-scroll]")) ready(); };
-      observer = new MutationObserver(check);
-      observer.observe(document.body, { childList: true, subtree: true });
-      check();
-    } else if (document.readyState === "loading") {
+    if (document.readyState === "loading") {
       document.addEventListener("readystatechange", ready, { once: true, signal });
     } else ready();
   })();

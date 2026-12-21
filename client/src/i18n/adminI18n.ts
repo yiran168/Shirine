@@ -9,6 +9,20 @@ export { SUPPORTED_LANGUAGES, type LanguageOption } from "./language-options";
 
 export const adminI18n = {
   zh_CN: {
+    opening: {
+      post: "正在读取博文",
+      moment: "正在读取动态",
+      album: "正在读取相册",
+      editor: "正在加载编辑器",
+      markdown: "正在打开 Markdown 导入工具",
+      dashboard: "正在打开管理后台",
+      sessionSlow: "登录状态确认时间较长，可以继续等待或重试。",
+      sessionError: "暂时无法确认登录状态，请检查网络后重试。",
+      workbench: "正在打开 AI 工作台",
+      slow: "比平时稍慢，可以继续等待或返回。",
+      section: "正在加载{section}",
+      readError: "暂时无法打开这份内容。",
+    },
     syntax: {
       active: "后台写作",
       legacy: "旧版模板",
@@ -655,6 +669,20 @@ export const adminI18n = {
     anime: "番剧追番",
   },
   zh_TW: {
+    opening: {
+      post: "正在讀取文章",
+      moment: "正在讀取動態",
+      album: "正在讀取相簿",
+      editor: "正在載入編輯器",
+      markdown: "正在開啟 Markdown 匯入工具",
+      dashboard: "正在開啟管理後台",
+      sessionSlow: "確認登入狀態的時間較長，可以繼續等候或重試。",
+      sessionError: "暫時無法確認登入狀態，請檢查網路後重試。",
+      workbench: "正在開啟 AI 工作台",
+      slow: "比平常稍慢，可以繼續等候或返回。",
+      section: "正在載入{section}",
+      readError: "暫時無法開啟這份內容。",
+    },
     syntax: {
       active: "後台寫作",
       legacy: "舊版範本",
@@ -1301,6 +1329,20 @@ export const adminI18n = {
     anime: "番劇追番",
   },
   en: {
+    opening: {
+      post: "Opening post",
+      moment: "Opening moment",
+      album: "Opening album",
+      editor: "Loading the editor",
+      markdown: "Opening the Markdown importer",
+      dashboard: "Opening the dashboard",
+      sessionSlow: "Checking your session is taking longer than usual. You can wait or try again.",
+      sessionError: "We couldn’t check your session. Check your connection and try again.",
+      workbench: "Opening the AI workspace",
+      slow: "This is taking longer than usual. You can wait or go back.",
+      section: "Loading {section}",
+      readError: "This content could not be opened.",
+    },
     syntax: {
       active: "Post editor",
       legacy: "Legacy templates",
@@ -1947,6 +1989,20 @@ export const adminI18n = {
     anime: "Anime",
   },
   ja: {
+    opening: {
+      post: "記事を読み込んでいます",
+      moment: "つぶやきを読み込んでいます",
+      album: "アルバムを読み込んでいます",
+      editor: "エディターを準備しています",
+      markdown: "Markdown インポートを準備しています",
+      dashboard: "管理画面を開いています",
+      sessionSlow: "ログイン状態の確認に時間がかかっています。このまま待つか、再試行してください。",
+      sessionError: "ログイン状態を確認できません。通信状況を確認して再試行してください。",
+      workbench: "AI ワークスペースを開いています",
+      slow: "通常より時間がかかっています。このまま待つか、前の画面に戻れます。",
+      section: "{section}を読み込んでいます",
+      readError: "コンテンツを開けませんでした。",
+    },
     syntax: {
       active: "記事の編集",
       legacy: "旧テンプレート",

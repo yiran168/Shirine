@@ -9,7 +9,7 @@
   let { lang, copyToClipboard, moduleStatus }: {
     lang: string;
     copyToClipboard: (value: string) => Promise<void>;
-    moduleStatus: Snippet<[boolean, boolean]>;
+    moduleStatus: Snippet<[string, boolean]>;
   } = $props();
 
   const ui = $derived(getAdminText(lang));
@@ -123,11 +123,11 @@
     <div class="sections">
       {#if legacy}
         {#await import("./LegacyWritingGuide.svelte")}
-          {@render moduleStatus(false, false)}
+          {@render moduleStatus(ui.guide, false)}
         {:then { default: LegacyGuide }}
           <div lang="zh-CN"><LegacyGuide {copyToClipboard} /></div>
         {:catch}
-          {@render moduleStatus(false, true)}
+          {@render moduleStatus(ui.guide, true)}
         {/await}
       {:else}
         {#each examples as item (item.id)}

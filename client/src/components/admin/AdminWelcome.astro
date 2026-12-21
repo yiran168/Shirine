@@ -1,0 +1,239 @@
+---
+import portrait from "../../assets/images/shirine-admin-welcome.webp";
+import { getAdminText, type AdminLang } from "@i18n/adminI18n";
+
+const { lang } = Astro.props as { lang: AdminLang };
+const ui = getAdminText(lang);
+---
+
+<!-- The public splash, writing routes and the AI workspace have separate
+     lifecycles. Keep this short welcome across both module and session loads. -->
+<div data-admin-welcome hidden role="status" aria-label={ui.opening.dashboard}>
+  <div class="welcome" aria-hidden="true">
+    <div class="portrait">
+      <div class="frame"><img data-src={portrait.src} width="384" height="384" alt="" fetchpriority="high" /></div>
+      <div class="orbit"></div>
+      <div class="bubbles"><i></i><i></i><i></i><i></i><i></i></div>
+      <svg aria-hidden="true" class="lights" viewBox="0 0 300 220" fill="currentColor">
+        <path d="M39 31q1 15 13 16-12 1-13 16-1-15-13-16 12-1 13-16Z"/>
+        <path d="M258 147q1 19 16 20-15 1-16 20-1-19-16-20 15-1 16-20Z"/>
+        <path d="M233 11q1 11 9 12-8 1-9 12-1-11-9-12 8-1 9-12Z"/>
+        <path d="M50 169q1 10 9 11-8 1-9 11-1-10-9-11 8-1 9-11Z"/>
+      </svg>
+    </div>
+    <strong>Shirine</strong>
+    <div class="caption">{ui.opening.dashboard}</div>
+  </div>
+</div>
+<script is:inline>
+  (() => {
+    const root = document.querySelector("[data-admin-welcome]");
+    if (!root) return;
+    // Skip internal returns, service setup links, refresh and history traversal.
+    const from = document.referrer && new URL(document.referrer);
+    const nav = performance.getEntriesByType("navigation")[0];
+    if ((from && from.origin === location.origin && /^\/admin(?:\/|$)/.test(from.pathname)) ||
+        location.hash || (nav && nav.type !== "navigate")) {
+      root.remove();
+      return;
+    }
+    const image = root.querySelector("img");
+    const events = new AbortController();
+    const { signal } = events;
+    const stop = () => {
+      if (signal.aborted) return;
+      observer.disconnect();
+      clearTimeout(timeout);
+      events.abort();
+      const remove = () => root.remove();
+      if (!image.classList.contains("ready") || !root.animate ||
+          matchMedia("(prefers-reduced-motion: reduce)").matches ||
+          document.documentElement.classList.contains("motion-reduced")) {
+        remove();
+        return;
+      }
+      // Restore interaction at the start of the fade, never after it.
+      root.setAttribute("data-leaving", "");
+      root.setAttribute("aria-hidden", "true");
+      root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 165, easing: "ease-out" })
+        .finished.then(remove, remove);
+    };
+    const observer = new MutationObserver(() => {
+      if (document.querySelector("[data-admin-root] main:not([data-admin-opening]), [data-admin-opening] :is(button, [role=alert])")) stop();
+    });
+    // A blocked application bundle must still reveal the retry and return links.
+    const timeout = setTimeout(stop, 2400);
+    observer.observe(document.body, { childList: true, subtree: true });
+    // Consume a tap on the welcome itself so it cannot activate a button
+    // revealed on the same gesture. The running session check is unaffected.
+    root.addEventListener("click", stop, { signal });
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape" || event.key === "Tab") stop();
+    }, { signal });
+    window.addEventListener("pagehide", () => {
+      image.classList.remove("ready");
+      stop();
+    }, { signal });
+    image.addEventListener("load", () => image.classList.add("ready"), { once: true, signal });
+    image.addEventListener("error", stop, { once: true, signal });
+    image.src = image.dataset.src;
+    root.hidden = false;
+  })();
+</script>
+
+<style>
+  [data-admin-welcome] {
+    --sea: #5082ed;
+    --light: #83d8ff;
+    --gold: #ffc371;
+    --sky: #f7faff;
+    --text: #294579;
+    --detail: #436292;
+    --white: #fff;
+    background:
+      radial-gradient(ellipse at 50% 43%, #fff 0%, transparent 46%),
+      radial-gradient(ellipse at 10% 18%, #dcf3ff, transparent 49%),
+      radial-gradient(ellipse at 85% 74%, #ebe7ff, transparent 47%),
+      var(--sky);
+    color: var(--text);
+    display: grid;
+    place-items: center;
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    overflow: hidden;
+    user-select: none;
+    text-align: center;
+  }
+  :global(html.dark) [data-admin-welcome] {
+    --sea: #85adff;
+    --light: #a5e5ff;
+    --sky: #151d31;
+    --text: #eff5ff;
+    --detail: #adc6f4;
+    --white: #bfdfff;
+    background:
+      radial-gradient(ellipse at 50% 43%, #274670, transparent 44%),
+      radial-gradient(ellipse at 10% 18%, #1a3051, transparent 52%),
+      radial-gradient(ellipse at 85% 74%, #282847, transparent 54%),
+      var(--sky);
+  }
+  [data-admin-welcome][hidden] { display: none; }
+  [data-admin-welcome][data-leaving] { pointer-events: none; }
+  :global(body:has([data-admin-welcome]:not([hidden], [data-leaving])) :is([data-admin-pending], [data-admin-root])) { visibility: hidden; }
+  .welcome { width: min(88vw, 24rem); }
+  .portrait {
+    width: min(100%, 39dvh, 19rem);
+    aspect-ratio: 300/220;
+    margin: 0 auto;
+    position: relative;
+    isolation: isolate;
+  }
+  .frame, .orbit {
+    position: absolute;
+    inset: 7% auto auto 50%;
+    height: 86%;
+    aspect-ratio: 1;
+    translate: -50% 0;
+    border-radius: 50%;
+  }
+  .frame {
+    display: grid;
+    place-items: center;
+    padding: .28rem;
+    background: linear-gradient(150deg, white, #ccedff 57%, white);
+    box-shadow: 0 .7rem 2rem #366bba26, 0 0 0 1px #94cafe72;
+  }
+  .frame::before {
+    content: "";
+    position: absolute;
+    width: 27%;
+    aspect-ratio: 1;
+    background: linear-gradient(150deg, #a4e7ff, #5282e6);
+    clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+  }
+  .frame img {
+    position: relative;
+    opacity: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    display: block;
+  }
+  .frame img.ready { opacity: 1; }
+  .orbit {
+    height: 96%;
+    top: 2%;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sea) 22%, transparent);
+  }
+  .orbit::before, .orbit::after {
+    position: absolute;
+    content: "";
+    inset: 0;
+    border-radius: inherit;
+  }
+  .orbit::before {
+    background: conic-gradient(from 40deg, transparent 0 32%, var(--light) 43%, var(--sea) 48%, transparent 49% 77%, var(--sea) 94%, var(--light) 99%, transparent 100%);
+    mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  }
+  .orbit::after {
+    margin: auto;
+    width: .52rem;
+    height: .52rem;
+    bottom: 99%;
+    background-color: var(--light);
+    box-shadow: 0 0 .35rem .1rem #79bfff96, inset 0 0 0 1.5px var(--white);
+  }
+  .lights, .bubbles { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .lights path { color: var(--gold); transform-origin: center; transform-box: fill-box; }
+  .lights path:nth-child(3), .lights path:nth-child(4) { color: var(--sea); }
+  .bubbles i {
+    position: absolute;
+    width: 6%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 26%, white 0 10%, transparent 14%),
+      linear-gradient(150deg, #d4faffac, #aaceff29 48%, #858bff88 76%, #cbf8ff);
+    box-shadow: 0 .15rem .4rem #598ed424, inset 0 0 0 1px #8bc5fcab, inset 0 -.12rem .24rem #bce8ff;
+  }
+  .bubbles i:first-child { top: 57%; left: 4%; width: 9%; }
+  .bubbles i:nth-child(2) { top: 29%; right: 6%; width: 6.5%; }
+  .bubbles i:nth-child(3) { top: 12%; left: 23%; width: 3.5%; }
+  .bubbles i:nth-child(4) { top: 59%; right: 13%; width: 4%; }
+  .bubbles i:nth-child(5) { top: 49%; left: 13%; width: 3.6%; }
+  strong {
+    display: block;
+    margin: clamp(.6rem, 2.4dvh, 1.65rem) 0 .45rem;
+    font: 700 clamp(1.75rem, 4.3dvh, 2.55rem)/1.18 Georgia, "Times New Roman", serif;
+    letter-spacing: .035em;
+  }
+  .caption {
+    font-size: .87rem;
+    letter-spacing: .055em;
+    font-weight: 500;
+    line-height: 1.5;
+    color: var(--detail);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: .85rem;
+  }
+  .caption::before, .caption::after {
+    content: "";
+    width: 2.25rem;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--sea));
+  }
+  .caption::after { scale: -1 1; }
+  @media (prefers-reduced-motion: no-preference) {
+    :global(html:not(.motion-reduced)) .frame img { transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard); }
+    :global(html:not(.motion-reduced)) .orbit { animation: turn 4.6s linear infinite; }
+    :global(html:not(.motion-reduced)) .lights path { animation: shine 2s ease-in-out var(--phase, 0s) infinite alternate; }
+    :global(html:not(.motion-reduced)) .bubbles i { animation: drift 2.6s ease-in-out var(--phase, 0s) infinite alternate; }
+    .bubbles i:nth-child(even), .lights path:nth-child(even) { --phase: -1.6s; }
+    .bubbles i:nth-child(3), .lights path:nth-child(3) { --phase: -.85s; }
+  }
+  @keyframes turn { to { rotate: 1turn; } }
+  @keyframes shine { 0% { scale: .55; opacity: .55; } 54% { scale: 1; opacity: 1; } }
+  @keyframes drift { from { translate: 0 25%; } to { translate: .18rem -72%; } }
+</style>

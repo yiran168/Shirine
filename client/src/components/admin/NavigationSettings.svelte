@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "@iconify/svelte";
+  import AdminProgress from "./AdminProgress.svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { getUserMenuText } from "@i18n/userMenu";
   import { getDynamicNavBarConfig } from "@/config/navBarConfig";
@@ -176,7 +177,9 @@
         <button type="button" class="m3-state-layer primary" onclick={save}>{busy ? ui.busy : t.navSave}</button>
       </div>
     </fieldset>
-  {:else if busy}<p>{ui.loadingPanel}</p>{/if}
+  {:else if busy}
+    <AdminProgress compact label={getAdminText(lang).opening.section.replace("{section}", t.navTitle)}/>
+  {/if}
   {#if error}<p role="alert">{error} <button type="button" onclick={load}>{ui.retry}</button></p>{/if}
   {#if saved}<p role="status">{t.navSaved}</p>{/if}
 </details>

@@ -72,18 +72,23 @@ class StoreManager {
     }
   }
 
-  async init() {
-    if (typeof window === "undefined") return;
+  // An absent user alone cannot tell the admin shell whether the visitor
+  // is signed out or the initial session request is still unavailable.
+  async init(): Promise<boolean> {
+    if (typeof window === "undefined") return false;
     const revision = ++this.sessionRevision;
     // Discard the legacy JavaScript-accessible copy, retaining the server cookie.
     try { localStorage.removeItem("shirine_token"); } catch {}
     try {
       const res = await authApi.me();
-      if (revision === this.sessionRevision && res.success && res.user) {
+      if (revision !== this.sessionRevision) return true;
+      if (res.success && res.user) {
         this.user = res.user as UserState;
         this.notify();
+        return true;
       }
-    } catch {}
+      return res.httpStatus === 401;
+    } catch { return false; }
   }
 
   setUser(user: UserState | null) {

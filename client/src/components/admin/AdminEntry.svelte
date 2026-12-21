@@ -14,12 +14,16 @@
   import { normalizePermissionLang } from "@i18n/permission";
   import { getUserMenuText } from "@i18n/userMenu";
   import type AdminDashboard from "./AdminDashboard.svelte";
+  import AdminProgress from "./AdminProgress.svelte";
+  import { writingPage } from "@utils/writing-page";
   import type { CursorLabels } from "@i18n/cursor";
 
   let { labels }: {
     labels: Record<string, { switchLanguage: string; message: string; reload: string; close: string; cursor: CursorLabels }>;
   } = $props();
   const workbench = typeof location !== "undefined" && /^\/admin\/ai\/?$/.test(location.pathname);
+  const directWriter = typeof location === "undefined" ? null : writingPage(location.pathname);
+  let access = $state<"checking" | "slow" | "unavailable" | "ready">("checking");
   let errorMsg = $state("");
   let successMsg = $state("");
 
@@ -194,10 +198,22 @@
       }, { signal: events.signal });
     }
 
-    // Login and setup can be checked together without a second /auth/me call.
-    void Promise.all([authApi.getSetupStatus(), initialSession]).then(([setup]) => {
-      if (events.signal.aborted) return;
-      needsSetup = Boolean(setup.success && setup.needsSetup && !isAdmin);
+    // The initial user is null even with a valid cookie. Only mount the
+    // credential fields after the check, never on a timer. Authenticated
+    // admins enter their workspace immediately, without waiting for setup.
+    const slow = window.setTimeout(() => {
+      if (access === "checking" && !isAdmin) access = "slow";
+    }, 3000);
+    events.signal.addEventListener("abort", () => clearTimeout(slow), { once: true });
+    void Promise.all([initialSession, authApi.getSetupStatus()]).then(([confirmed, setup]) => {
+      window.clearTimeout(slow);
+      if (events.signal.aborted || access === "ready") return;
+      if (!confirmed || !setup.success) {
+        access = "unavailable";
+        return;
+      }
+      needsSetup = Boolean(setup.needsSetup && !isAdmin);
+      access = "ready";
     });
     return () => events.abort();
   });
@@ -303,7 +319,9 @@
   </header>
 
   <!-- Content Container -->
-  {#if !isAdmin}
+  {#if !isAdmin && access !== "ready"}
+    {@render preparing()}
+  {:else if !isAdmin}
     <main data-admin-scroll class="admin-access flex-1 min-h-0 overflow-y-auto flex flex-col items-center p-3 sm:p-6">
     {#if needsSetup}
       <!-- Setup Wizard: Bootstrap Initial SuperAdmin -->
@@ -447,9 +465,7 @@
     </main>
   {:else if workbench && canManage(authStore.user)}
     {#await import("./workbench/Workbench.svelte")}
-      <main data-admin-scroll class="flex-1 grid place-content-center p-4">
-        <p role="status">{accountText.loadingPanel}</p>
-      </main>
+      {@render preparing()}
     {:then { default: Workbench }}
       {#key authStore.user?.id}
         <Workbench lang={adminLang} />
@@ -464,9 +480,7 @@
   {:else}
     <!-- Keep the workspace, writing tools and private data requests off the login path. -->
     {#await import("./AdminDashboard.svelte")}
-      <main data-admin-scroll class="flex-1 grid place-content-center p-4 text-center">
-        <p role="status">{accountText.loadingPanel}</p>
-      </main>
+      {@render preparing()}
     {:then { default: Dashboard }}
       {#key authStore.user?.id}
         <Dashboard bind:this={dashboard} {adminLang} {signingOut} {errorMsg} {successMsg} {showMessage} assetLabels={shared} />
@@ -480,6 +494,30 @@
     {/await}
   {/if}
 </div>
+
+{#snippet preparing()}
+  <main data-admin-opening class="flex-1 grid place-items-center overflow-y-auto p-4">
+    <div class="flex flex-col items-center gap-4 max-w-sm text-center">
+      {#if !isAdmin && access === "unavailable"}
+        <p role="alert">{at.opening.sessionError}</p>
+      {:else}
+        <AdminProgress kind={directWriter?.kind || "panel"}
+          label={workbench ? at.opening.workbench : directWriter ? at.opening.editor : at.opening.dashboard}/>
+        {#if !isAdmin && access === "slow"}
+          <p role="status" class="text-sm text-[var(--on-surface-variant)]">{at.opening.sessionSlow}</p>
+        {/if}
+      {/if}
+      {#if !isAdmin && (access === "slow" || access === "unavailable")}
+        <div class="flex flex-wrap gap-2 justify-center">
+          <button type="button" class="m3-state-layer min-h-11 rounded-full bg-primary px-5 text-on-primary"
+            onclick={() => location.reload()}>{accountText.retry}</button>
+          <button type="button" class="m3-state-layer min-h-11 rounded-full border border-[var(--outline-variant)] px-5 text-primary"
+            onclick={() => access = "ready"}>{accountText.signIn}</button>
+        </div>
+      {/if}
+    </div>
+  </main>
+{/snippet}
 
 <style>
   [data-protected-content="admin"]:has(:global([data-writing-page])) > header,

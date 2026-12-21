@@ -28,9 +28,12 @@
     type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
   } from "@utils/media-library";
   import CoverFocus from "./CoverFocus.svelte";
+  import AdminProgress from "./AdminProgress.svelte";
+  import WritingPending from "./WritingPending.svelte";
   import type PostStudioComponent from "./PostStudio.svelte";
   import type MomentComposerComponent from "./MomentComposer.svelte";
   import { createContentListReader } from "@utils/admin-content-list";
+  import { createEditorLoad } from "@utils/editor-load";
   import { momentVideo } from "../../../../shared/moment-video";
   import { emptyMoment, type MomentForm } from "@utils/moment-form";
   import { getUserMenuText } from "@i18n/userMenu";
@@ -962,6 +965,7 @@
       listFailed = false;
       userRequest++;
       navigationRequest++;
+      cancelAlbumRead();
       loadingTab = failedTab = undefined;
       settingsRequest++;
       editorRequest++;
@@ -1001,6 +1005,28 @@
   // mounted, including search, pagination and keyboard focus on return.
   let writing = $state<WritingPage | null>(writingPage(location.pathname));
   let writingError = $state("");
+  let writingTools = $state.raw<typeof import("./writing-tools")>();
+  let writerBundleFailed = $state(false);
+  const writerLoad = createEditorLoad(
+    () => import("./writing-tools"),
+    tools => writingTools = tools,
+    () => writerBundleFailed = true,
+  );
+
+  // Use only metadata already visible to the authenticated editor. Never
+  // show the previous form, a raw excerpt, or a draft from another item.
+  const pendingPost = $derived.by(() => {
+    if (!editor || writing?.kind !== "post" || !writing.id || writingError || writerBundleFailed) return;
+    const id = writing.id;
+    const item = activeEditor === "post" && postForm.id === id
+      ? postForm : posts.find(post => post.id === id);
+    if (!item) return;
+    return {
+      title: item.title, category: item.category, tags: postTags(item.tags).slice(0, 3),
+      hasCover: !!item.image,
+    };
+  });
+
   let listElement: HTMLElement;
   let opener: HTMLElement | null = null;
   let listOffset = 0;
@@ -1028,6 +1054,7 @@
 
   function returnToList(navigated: boolean, destination?: string | null) {
     if (!writing) return;
+    writerLoad.cancel();
     writing = null;
     writingError = "";
     editorRequest++;
@@ -1078,26 +1105,29 @@
     if (!editor) return;
     if (activeEditor || signingOut || deletingContent) return;
     showWriting(page, remember);
+    writerBundleFailed = false;
+    const signal = writerLoad.open();
     const request = ++editorRequest;
     const { kind, id } = page;
     if (kind === "post") {
       if (id && posts.some(p => p.id === id && p.unpublishedChanges)) resumeSlot = String(id);
       if (!id) startPost();
-      else await readPost(id, request);
+      else await readPost(id, request, signal);
     } else if (!id || row?.id === id) {
       writeMoment(row);
     } else {
       // Use the authenticated moment response for direct links and history
       // navigation. Never open an empty document if the read failed.
       await loadContentList("moments");
-      if (request !== editorRequest) return;
+      if (signal.aborted || request !== editorRequest) return;
       const item = !listFailed && moments.find(entry => entry.id === id);
       if (item && typeof item.content === "string") writeMoment(item);
-      else writingError = listFailed ? copy.readFailure : at.overviewPanel.noMatch;
+      else writingError = listFailed ? at.opening.readError : at.overviewPanel.noMatch;
     }
   }
 
   function readLocation() {
+    cancelAlbumRead();
     const page = writingPage(location.pathname);
     if (page && !editor) {
       writing = null;
@@ -1155,6 +1185,7 @@
     window.addEventListener("popstate", readLocation);
     return () => {
       editorRequest++;
+      writerLoad.cancel();
       stopGlass();
       window.removeEventListener("storage", receiveCursorChange);
       window.removeEventListener("keydown", cancelLoading);
@@ -1188,10 +1219,10 @@
     beginEditor("post");
   }
 
-  async function readPost(id: number, request: number) {
+  async function readPost(id: number, request: number, signal: AbortSignal) {
     try {
-      const res = await postsApi.get(id);
-      if (request !== editorRequest) return;
+      const res = await postsApi.get(id, signal);
+      if (signal.aborted || request !== editorRequest) return;
       const p = res.data || res.post;
       if (!res.success || p?.id !== id || typeof p.content !== "string") {
         writingError = res.error || copy.readFailure;
@@ -1201,7 +1232,7 @@
       postForm = postFormFrom(p);
       beginEditor("post");
     } catch {
-      if (request === editorRequest) writingError = copy.readFailure;
+      if (!signal.aborted && request === editorRequest) writingError = copy.readFailure;
     }
   }
 
@@ -1302,15 +1333,25 @@
     beginEditor("album");
   }
 
+  let albumRead = $state.raw<AbortController>();
+  function cancelAlbumRead() {
+    albumRead?.abort();
+    albumRead = undefined;
+  }
+  onDestroy(cancelAlbumRead);
+
   async function openEditAlbumModal(album: any) {
+    if (!editor || albumRead || activeEditor || signingOut) return;
+    const controller = new AbortController();
+    albumRead = controller;
     const request = ++editorRequest;
     lastUploadedAlbumPhotoUrl = "";
     try {
-      const res = await albumsApi.get(album.id);
-      if (request !== editorRequest) return;
+      const res = await albumsApi.get(album.id, controller.signal);
+      if (controller.signal.aborted || request !== editorRequest) return;
       const a = res.data || res.album;
       if (!res.success || a?.id !== album.id || !Array.isArray(a.photos) || !a.isUnlocked) {
-        return showMessage(res.error || "相册详情读取失败，请重试", true);
+        return showMessage(res.error || at.opening.readError, true);
       }
       editingAlbum = a;
       albumForm = {
@@ -1335,8 +1376,10 @@
           : "",
       };
       beginEditor("album");
-    } catch (e: any) {
-      if (request === editorRequest) showMessage("加载相册详情失败: " + e.message, true);
+    } catch {
+      if (!controller.signal.aborted && request === editorRequest) showMessage(at.opening.readError, true);
+    } finally {
+      if (albumRead === controller) albumRead = undefined;
     }
   }
 
@@ -2761,26 +2804,33 @@
     onclick={() => location.reload()}>{assetLabels.reload}</button>
 {/snippet}
 
-{#snippet moduleStatus(dialog: boolean, failed = false)}
-  {@const message = failed ? assetLabels.message : getUserMenuText(adminLang).loadingPanel}
-  {#if dialog}
-    <dialog use:showModalDialog out:dialogExit class="admin-modal rounded-3xl bg-[var(--surface)] text-[var(--on-surface)]"
-      aria-label={message} oncancel={e => { e.preventDefault(); closeEditor(); }}>
-      <div class="p-5 flex flex-wrap items-center justify-between gap-3">
-        <span role={failed ? "alert" : "status"}>{message}</span>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" data-dialog-close class="m3-state-layer min-h-11 rounded-full px-5 text-primary"
-            onclick={closeEditor}>{at.cancel}</button>
-          {#if failed}{@render moduleReload()}{/if}
-        </div>
+{#snippet pendingDialog(kind: "post" | "album", label: string, cancel: () => void, failed = false)}
+  <dialog use:showModalDialog class="admin-modal pending-dialog" data-opening-dialog={kind}
+    aria-label={label} oncancel={e => { e.preventDefault(); cancel(); }}>
+    <div class="p-4 sm:p-5 flex items-center justify-between flex-wrap gap-3">
+      {#if failed}
+        <p role="alert">{assetLabels.message}</p>
+      {:else}
+        <AdminProgress {label} {kind}/>
+      {/if}
+      <div class="flex flex-wrap gap-2 ms-auto">
+        <button type="button" data-dialog-close class="m3-state-layer min-h-11 rounded-full px-5 text-primary"
+          onclick={cancel}>{at.cancel}</button>
+        {#if failed}{@render moduleReload()}{/if}
       </div>
-    </dialog>
-  {:else}
-    <div class="px-4 py-6 text-sm text-[var(--on-surface-variant)] flex flex-wrap items-center gap-3">
-      <p role={failed ? "alert" : "status"}>{message}</p>
-      {#if failed}{@render moduleReload()}{/if}
     </div>
-  {/if}
+  </dialog>
+{/snippet}
+
+{#snippet moduleStatus(section: string, failed = false)}
+  <div class="px-4 py-6 text-sm text-[var(--on-surface-variant)] flex flex-wrap items-center gap-3">
+    {#if failed}
+      <p role="alert">{assetLabels.message}</p>
+      {@render moduleReload()}
+    {:else}
+      <AdminProgress compact label={at.opening.section.replace("{section}", section)}/>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet dateFilter(filter: WritingFilter | null, kind: WritingKind)}
@@ -2809,7 +2859,7 @@
       </button>
     </div>
   {:else if listBusy}
-    <span role="status" class="text-xs text-[var(--on-surface-variant)]">{getUserMenuText(adminLang).loadingPanel}</span>
+    <AdminProgress compact label={at.opening.section.replace("{section}", at[tab])}/>
   {/if}
 {/snippet}
 
@@ -3118,7 +3168,7 @@
                   <span>{at.composer.taxTitle} ({existingTagsWithCount.length + categoryCounts.length})</span>
                 </button>
                 <button type="button" class="m3-state-layer content-filter inline-flex items-center gap-2 font-semibold"
-                  disabled={rowsLocked || markdownOpen} onclick={()=>markdownOpen=true}>
+                  aria-haspopup="dialog" disabled={rowsLocked} onclick={() => markdownOpen = true}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
                     <path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M12 3v12m-5-5 5 5 5-5"/>
                   </svg>
@@ -3263,6 +3313,9 @@
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {#if loadingTab === "albums" && !albums.length}
+              <AdminProgress compact label={at.opening.section.replace("{section}", at.albums)}/>
+            {/if}
             {#each albums as album}
               <div class="rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] overflow-hidden shadow-sm flex flex-col">
                 <div class="h-40 bg-[var(--surface-container)] relative overflow-hidden">
@@ -3504,7 +3557,9 @@
                 {/each}
               </tbody>
             </table>
-            {#if pages.length === 0}
+            {#if loadingTab === "pages" && !pages.length}
+              <div class="p-5"><AdminProgress compact label={at.opening.section.replace("{section}", at.pages)}/></div>
+            {:else if pages.length === 0 && failedTab !== "pages"}
               <div class="p-8 text-center space-y-3">
                 <p class="text-sm text-[var(--on-surface-variant)]">暂无独立页面记录。预设的「关于」可通过一键同步导入。</p>
                 {#if owner}
@@ -4910,7 +4965,7 @@
                         {getUserMenuText(adminLang).retry}
                       </button>
                     {:else}
-                      <p class="mt-2 text-xs" role="status">{getUserMenuText(adminLang).loadingPanel}</p>
+                      <AdminProgress compact label={at.opening.section.replace("{section}", at.settings)}/>
                     {/if}
                   {/if}
                   <p class="text-xs text-[var(--on-surface-variant)] mt-3 leading-relaxed">{copy.cursorSiteHint}</p>
@@ -4973,14 +5028,14 @@
             </section>
 
             {#await import("./account-settings")}
-              {@render moduleStatus(false)}
+              {@render moduleStatus(at.accountSettings)}
             {:then { OAuthSettings, EmailSettings, SmsSettings, NotificationSettings }}
               <OAuthSettings />
               <EmailSettings lang={adminLang} />
               <NotificationSettings lang={adminLang} />
               <SmsSettings />
             {:catch}
-              {@render moduleStatus(false, true)}
+              {@render moduleStatus(at.accountSettings, true)}
             {/await}
             <!-- Check-in Points Policy -->
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -5039,11 +5094,11 @@
             </div>
 
             {#await import("./StorageSettings.svelte")}
-              {@render moduleStatus(false)}
+              {@render moduleStatus(at.media)}
             {:then { default: StorageSettings }}
               <StorageSettings ondefaultchange={(id) => { mediaStorage = id; changeMediaStorage(); }} />
             {:catch}
-              {@render moduleStatus(false, true)}
+              {@render moduleStatus(at.media, true)}
             {/await}
             <!-- Storage & Cloud Services Settings -->
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -5190,8 +5245,12 @@
             </div>
 
             {#if settingsReady}
-              {#await import("./NavigationSettings.svelte") then module}
-                <module.default lang={adminLang} githubUrl={siteConfigState.githubUrl} />
+              {#await import("./NavigationSettings.svelte")}
+                {@render moduleStatus(at.composer.navTitle)}
+              {:then { default: NavigationSettings }}
+                <NavigationSettings lang={adminLang} githubUrl={siteConfigState.githubUrl} />
+              {:catch}
+                {@render moduleStatus(at.composer.navTitle, true)}
               {/await}
             {/if}
             <!-- Site Core Settings -->
@@ -6097,12 +6156,12 @@
 
         {:else if currentTab === "comments"}
           {#await import("./DiscussionModeration.svelte")}
-            {@render moduleStatus(false)}
+            {@render moduleStatus(at.inbox.title)}
           {:then { default: DiscussionModeration }}
             <DiscussionModeration {manager} {editor} bind:sourceFilter lang={adminLang} initial={commentStart} onpending={updateWaitingComments}
               bind:drafts={replyDrafts} bind:sending={commentSending} />
           {:catch}
-            {@render moduleStatus(false, true)}
+            {@render moduleStatus(at.inbox.title, true)}
           {/await}
         {:else if currentTab === "media"}
           <!-- Media Library Panel -->
@@ -6488,60 +6547,53 @@
 
         {:else if currentTab === "guide"}
           {#await import("./WritingGuide.svelte")}
-            {@render moduleStatus(false)}
+            {@render moduleStatus(at.guide)}
           {:then { default: WritingGuide }}
             <WritingGuide lang={adminLang} {copyToClipboard} {moduleStatus} />
           {:catch}
-            {@render moduleStatus(false, true)}
+            {@render moduleStatus(at.guide, true)}
           {/await}
         {/if}
       </main>
     </div>
 
-  {#if writing}
+  {#if writing && editor}
     <main class="writing-page" data-writing-page={writing.kind} aria-label={title}>
-      {#if writingError || !activeEditor}
-        <div class="writer-status">
-          <p role={writingError ? "alert" : "status"}>{writingError || getUserMenuText(adminLang).loadingPanel}</p>
-          <button type="button" data-dialog-close onclick={closeEditor}>{at.cancel}</button>
-          {#if writingError}
-            <button type="button" onclick={() => writing && loadWriting(writing, false)}>{getUserMenuText(adminLang).retry}</button>
-          {/if}
-        </div>
+      {#if writingError || !activeEditor || !writingTools}
+        <WritingPending lang={adminLang} kind={writing.kind} {title} post={pendingPost}
+          author={authStore.user?.nickname || authStore.user?.username || "Shirine"}
+          avatar={authStore.user?.avatar || "/assets/avatars/frieren.webp"}
+          reading={!activeEditor && !!writing.id} close={closeEditor}
+          error={writerBundleFailed ? assetLabels.message : writingError}
+          reload={writerBundleFailed}
+          retryLabel={writerBundleFailed ? assetLabels.reload : getUserMenuText(adminLang).retry}
+          retry={() => {
+            if (writerBundleFailed) location.reload();
+            else if (writing) void loadWriting(writing, false);
+          }}/>
       {:else}
-        {#await import("./writing-tools")}
-          {@render writerStatus(false)}
-        {:then { PostStudio, MomentComposer }}
-          {#if activeEditor === "post"}
-            <PostStudio liveToken={editingPost && !editingPost.draft ? editingPost.editToken : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
-              bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
-              busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
-              categories={existingCategories} tags={existingTagsWithCount} error={errorMsg} message={successMsg}
-              onclose={closeEditor} onsave={() => submitContent(savePost)} />
-          {:else}
-            <MomentComposer categories={momentCategories.map(item=>item.name)} tags={momentTags.map(item=>item.name)} resume={resumeSlot === "moment-" + (momentForm.id || "new")} bind:this={composer} bind:form={momentForm} bind:policy={momentCommentPolicy}
-              lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
-              busy={editorBusy} saving={savingContent || signingOut} message={errorMsg} avatar={authStore.user?.avatar || ""}
-              name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onclose={closeEditor}
-              onsave={() => submitContent(() => saveMoment(momentForm))} />
-          {/if}
-        {:catch}
-          {@render writerStatus(true)}
-        {/await}
+        {@const { PostStudio, MomentComposer } = writingTools}
+        {#if activeEditor === "post"}
+          <PostStudio liveToken={editingPost && !editingPost.draft ? editingPost.editToken : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
+            bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+            busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
+            categories={existingCategories} tags={existingTagsWithCount} error={errorMsg} message={successMsg}
+            onclose={closeEditor} onsave={() => submitContent(savePost)} />
+        {:else}
+          <MomentComposer categories={momentCategories.map(item=>item.name)} tags={momentTags.map(item=>item.name)} resume={resumeSlot === "moment-" + (momentForm.id || "new")} bind:this={composer} bind:form={momentForm} bind:policy={momentCommentPolicy}
+            lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+            busy={editorBusy} saving={savingContent || signingOut} message={errorMsg} avatar={authStore.user?.avatar || ""}
+            name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onclose={closeEditor}
+            onsave={() => submitContent(() => saveMoment(momentForm))} />
+        {/if}
       {/if}
     </main>
   {/if}
 
-  {#snippet writerStatus(failed: boolean)}
-    <div class="writer-status">
-      <p role={failed ? "alert" : "status"}>{failed ? assetLabels.message : getUserMenuText(adminLang).loadingPanel}</p>
-      <button type="button" data-dialog-close onclick={closeEditor}>{at.cancel}</button>
-      {#if failed}{@render moduleReload()}{/if}
-    </div>
-  {/snippet}
-
   <!-- Album Modal -->
-  {#if albumModalOpen}
+  {#if albumRead}
+    {@render pendingDialog("album", at.opening.album, cancelAlbumRead)}
+  {:else if albumModalOpen}
     <dialog use:showModalDialog out:dialogExit class="admin-modal" closedby="any"
       oncancel={e => { e.preventDefault(); closeEditor(); }}
       aria-labelledby="album-editor-title" data-content-editor="album"
@@ -6659,7 +6711,7 @@
   <!-- Page Edit/Create Modal -->
   {#if pageModalOpen}
     {#await import("./writing-tools")}
-      {@render moduleStatus(true)}
+      {@render pendingDialog("post", at.opening.editor, closeEditor)}
     {:then { WritingEditor }}
       <dialog use:showModalDialog out:dialogExit class="admin-modal" closedby="any"
         oncancel={e => { e.preventDefault(); closeEditor(); }}
@@ -6781,7 +6833,7 @@
         </div>
       </dialog>
     {:catch}
-      {@render moduleStatus(true, true)}
+      {@render pendingDialog("post", at.pages, closeEditor, true)}
     {/await}
   {/if}
 
@@ -6899,17 +6951,12 @@
 
   {#if markdownOpen && editor}
     {#await import("./MarkdownImport.svelte")}
-      <div class="fixed inset-x-0 bottom-4 mx-auto w-fit z-50 rounded-full bg-[var(--surface)] p-3" role="status">{at.inbox.loading}</div>
+      {@render pendingDialog("post", at.opening.markdown, () => markdownOpen = false)}
     {:then {default:MarkdownImport}}
       <MarkdownImport lang={adminLang} bind:busy={importingArticle} bind:storage={mediaStorage} changeStorage={changeMediaStorage}
         upload={uploadFile} open={openedImport} close={()=>markdownOpen=false}/>
     {:catch}
-      <dialog use:showModalDialog class="admin-modal" oncancel={()=>markdownOpen=false}>
-        <div class="p-5 flex gap-4">
-          <p role="alert">{at.inbox.failed}</p>
-          <button class="m3-state-layer" type="button" onclick={()=>markdownOpen=false}>{at.writing.close}</button>
-        </div>
-      </dialog>
+      {@render pendingDialog("post", at.composer.importMarkdown, () => markdownOpen = false, true)}
     {/await}
   {/if}
 
@@ -6947,7 +6994,7 @@
         {:else}<p>{at.composer.taxHelp}</p>{/if}
         {#if errorMsg}<p role="alert" class="text-error">{errorMsg}</p>{/if}
         {#if successMsg}<p role="status">{successMsg}</p>{/if}
-        {#if tagBusy}<span role="status">{at.inbox.loading}</span>{/if}
+        {#if tagBusy}<AdminProgress compact label={at.inbox.loading}/>{/if}
         {@render listFeedback(taxSource)}
         <ul aria-busy={tagBusy || listBusy}>
           {#if missingCount}
@@ -7039,6 +7086,8 @@
     color: var(--on-surface);
     overscroll-behavior: contain;
   }
+  .pending-dialog { width: min(94vw, 26rem); }
+  .pending-dialog button[data-dialog-close] { background: var(--surface-container); }
   .tag-manager { width: min(94vw, 38rem); }
   .tags-content {
     display: flex; flex-direction: column; max-height: 92dvh; overflow-y: auto; gap: .75rem; padding: 1.25rem;
@@ -7088,8 +7137,6 @@
   .writing-page {
     flex: 1; min-height: 0; width: 100%; background: var(--surface); color: var(--on-surface);
   }
-  .writer-status { display: flex; gap: .8rem; align-items: center; justify-content: center; flex-wrap: wrap; min-height: 60dvh; padding: 1.5rem; }
-  .writer-status button { min-height: 44px; padding-inline: 1.2rem; border-radius: 1.5rem; color: var(--primary); background: var(--surface-container); }
   .admin-record-table td {
     overflow-wrap: anywhere;
   }
