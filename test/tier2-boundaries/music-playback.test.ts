@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, jest, spyOn } from "bun:test";
 import { musicRouter } from "../../server/src/routes/music";
 import { resolveMusicOptions } from "../../client/src/config/musicConfig";
 import { fetchMetingTracks } from "../../client/src/utils/music/meting";
@@ -118,6 +118,7 @@ describe("Music provider responses", () => {
 
 class FakeAudio extends EventTarget {
   readyState = 0;
+  seeking = false;
   src = ""; paused = true; currentTime = 0; duration = NaN; volume = 1; muted = false; preload = "";
   getAttribute(name: string) { return name === "src" ? this.src : null; }
   removeAttribute(name: string) { if (name === "src") this.src = ""; }
@@ -130,6 +131,164 @@ const tracks = [{id:"one",title:"One",source:"/api/music/url?server=netease&id=1
 function runtime(audio: FakeAudio, fetcher: typeof fetch) {
   return createMusicRuntime({provider:"custom",playlist:tracks,defaultVolume:0.7,defaultMode:"sequence"}, {createAudio:()=>audio as any,getStorage:()=>null,fetch:fetcher});
 }
+const presetOptions = {
+  provider:"custom" as const,
+  playlist:tracks.map(t => ({...t, source:"/assets/music/url/"+t.id+".mp3"})),
+  defaultVolume:0.7, defaultMode:"sequence" as const
+};
+function presetRuntime(audio: FakeAudio) {
+  return createMusicRuntime(presetOptions,{createAudio:()=>audio as any,getStorage:()=>null});
+}
+describe("Music buffering", () => {
+  it("waits for the saved range even if time zero emitted canplay, playing and a resolved play promise", async () => {
+    jest.useFakeTimers();
+    const audio = new FakeAudio();
+    const player = presetRuntime(audio);
+    try {
+      player.seek(128.8);
+      audio.play = async () => {
+        audio.paused = false;
+        audio.dispatchEvent(new Event("play"));
+        audio.duration = 241;
+        audio.readyState = 1;
+        audio.seeking = true;
+        audio.dispatchEvent(new Event("loadedmetadata"));
+        audio.dispatchEvent(new Event("canplay"));
+        audio.dispatchEvent(new Event("playing"));
+        audio.dispatchEvent(new Event("seeking"));
+        audio.dispatchEvent(new Event("waiting"));
+      };
+      await player.play();
+      jest.advanceTimersByTime(19_000);
+      expect(audio.currentTime).toBe(128.8);
+      expect(player.getSnapshot()).toMatchObject({status:"loading",pendingPlay:true,currentTime:128.8,error:null});
+      audio.seeking = false;
+      audio.readyState = 4;
+      audio.dispatchEvent(new Event("seeked"));
+      audio.dispatchEvent(new Event("playing"));
+      jest.advanceTimersByTime(60_000);
+      expect(player.getSnapshot()).toMatchObject({status:"playing",pendingPlay:false,currentTime:128.8,error:null});
+    } finally { player.destroy(); jest.useRealTimers(); }
+  });
+
+  it("waits separately for the first bytes and the resume request while both players stay in sync", async () => {
+    jest.useFakeTimers();
+    const audio = new FakeAudio();
+    let finish!: () => void;
+    const pending = new Promise<void>(r => { finish = r; });
+    audio.play = async () => {
+      audio.paused = false;
+      audio.dispatchEvent(new Event("play"));
+      await pending;
+    };
+    const shared = createMusicController({createAudio:()=>audio as any,getStorage:()=>null});
+    try {
+      const a = shared.get(presetOptions);
+      const b = shared.get(presetOptions);
+      a.seek(25.7);
+      const start = b.play();
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.advanceTimersByTime(19_000);
+      expect(a.getSnapshot()).toMatchObject({status:"loading",pendingPlay:true});
+      audio.readyState = 1;
+      audio.seeking = true;
+      audio.duration = 241;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      audio.dispatchEvent(new Event("seeking"));
+      jest.advanceTimersByTime(19_000);
+      expect(b.getSnapshot()).toMatchObject({currentTime:25.7,status:"loading",pendingPlay:true});
+      audio.seeking = false;
+      audio.readyState = 4;
+      audio.dispatchEvent(new Event("playing"));
+      finish();
+      await start;
+      expect(a.getSnapshot()).toMatchObject({status:"playing",pendingPlay:false,currentTime:25.7});
+      expect(b.getSnapshot()).toEqual(a.getSnapshot());
+      jest.advanceTimersByTime(91_000);
+      expect(b.getSnapshot().error).toBeNull();
+    } finally { finish(); shared.destroy(); jest.useRealTimers(); }
+  });
+
+  it("allows progress but stops an endlessly buffering track without skipping or losing its position", async () => {
+    jest.useFakeTimers();
+    const audio = new FakeAudio();
+    const player = presetRuntime(audio);
+    try {
+      await player.play();
+      audio.duration = 241;
+      audio.currentTime = 42.5;
+      audio.readyState = 1;
+      audio.dispatchEvent(new Event("timeupdate"));
+      audio.dispatchEvent(new Event("waiting"));
+      for (let i = 0; i < 4; i++) {
+        jest.advanceTimersByTime(10_000);
+        audio.dispatchEvent(new Event("progress"));
+        audio.dispatchEvent(new Event("waiting"));
+        expect(player.getSnapshot().pendingPlay).toBeTrue();
+      }
+      jest.advanceTimersByTime(5_001);
+      expect(player.getSnapshot()).toMatchObject({error:"source-unavailable",currentTime:42.5,currentIndex:0,resumePending:true});
+      expect(audio.src).toBe("");
+      expect(audio.paused).toBeTrue();
+      audio.currentTime = 0;
+      await player.toggle();
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      expect(audio.currentTime).toBe(42.5);
+    } finally { player.destroy(); jest.useRealTimers(); }
+  });
+
+  it("cancels both timers when the listener pauses, changes songs or leaves during buffering", async () => {
+    for (const operation of ["pause","next","destroy"]) {
+      jest.useFakeTimers();
+      const audio = new FakeAudio();
+      const player = presetRuntime(audio);
+      try {
+        await player.play();
+        audio.currentTime = 17;
+        audio.dispatchEvent(new Event("waiting"));
+        expect(player.getSnapshot().pendingPlay).toBeTrue();
+        if (operation === "next") await player.next();
+        else if (operation === "destroy") player.destroy();
+        else await player.toggle();
+        const state = player.getSnapshot();
+        audio.dispatchEvent(new Event("progress"));
+        jest.advanceTimersByTime(70_000);
+        expect(player.getSnapshot()).toEqual(state);
+        expect(state.error).toBeNull();
+        expect(audio.paused).toBe(operation !== "next");
+        if (operation === "next") expect(state.currentIndex).toBe(1);
+      } finally { player.destroy(); jest.useRealTimers(); }
+    }
+  });
+
+  it("does not extend a silent external source or accept its late playback after timeout", async () => {
+    jest.useFakeTimers();
+    const audio = new FakeAudio();
+    const player = createMusicRuntime({...presetOptions,playlist:[{...tracks[0],source:"https://audio.example.test/one.mp3"}]},
+      {createAudio:()=>audio as any,getStorage:()=>null});
+    try {
+      let finish!: () => void;
+      const pending = new Promise<void>(r => { finish = r; });
+      audio.play = async () => {
+        audio.paused = false;
+        audio.dispatchEvent(new Event("play"));
+        await pending;
+      };
+      const play = player.play();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(audio.paused).toBeFalse();
+      jest.advanceTimersByTime(15_001);
+      finish();
+      await play;
+      audio.dispatchEvent(new Event("playing"));
+      expect(audio.paused).toBeTrue();
+      expect(player.getSnapshot()).toMatchObject({error:"source-unavailable",pendingPlay:false});
+    } finally { player.destroy(); jest.useRealTimers(); }
+  });
+});
+
 describe("Music playback recovery", () => {
   it("plays local tracks immediately while one slow remote list hydrates both controls", async () => {
     const audio = new FakeAudio();

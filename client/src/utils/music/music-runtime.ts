@@ -13,6 +13,7 @@ import { fetchMetingTracks } from "./meting";
 import { hasRemotePlaylist, initialMusicState } from "./initial-state";
 import { listeningKey, listKey, readProgress, saveProgress } from "./listening";
 import { nextTrackIndex, previousTrackIndex } from "./playlist";
+import { watchBuffering } from "./buffering";
 
 interface RuntimeState {
 	currentIndex: number;
@@ -26,7 +27,8 @@ interface RuntimeState {
 }
 
 interface MediaListeners {
-	canplay: () => void;
+	waiting: () => void;
+	playing: () => void;
 	loadedmetadata: () => void;
 	durationchange: () => void;
 	timeupdate: () => void;
@@ -92,7 +94,7 @@ export function createMusicRuntime(
 	let queuedFromResume = false;
 	const knownDurations = new Map<string, number>();
 	let metingFetched = false;
-	let loadTimeout: ReturnType<typeof setTimeout> | undefined;
+	let cancelBuffering: (() => void) | undefined;
 	let cancelAutoplayResume = () => {};
 
 	const list = listKey(options);
@@ -157,7 +159,8 @@ export function createMusicRuntime(
 	}
 	let playingOnLeave = false;
 	const onHide = () => {
-		playingOnLeave = !!options.autoplay && playbackRequested && state.status === "playing";
+		playingOnLeave = !!options.autoplay && playbackRequested &&
+			(state.status === "playing" || state.status === "loading");
 		remember(true);
 	};
 	const onReturn = (event: PageTransitionEvent) => {
@@ -227,8 +230,35 @@ export function createMusicRuntime(
 		}
 	}
 
+	function stopBuffering(): void {
+		cancelBuffering?.();
+		cancelBuffering = undefined;
+	}
+
+	function beginBuffering(): void {
+		if (!audio || !playbackRequested || cancelBuffering) return;
+		const attempt = playbackAttemptGeneration;
+		const source = sourceGeneration;
+		cancelBuffering = watchBuffering(audio, () => {
+			if (attempt === playbackAttemptGeneration && source === sourceGeneration && playbackRequested) {
+				void recoverFromSourceError();
+			}
+		});
+		if (state.status !== "loading") patch({ status: "loading", error: null });
+	}
+
+	function markPlaying(): void {
+		// The first "playing" event and play() resolution can belong to time 0
+		// while loadedmetadata has already started a seek to the saved position.
+		if (!audio || audio.paused || audio.seeking || !playbackRequested) return;
+		stopBuffering();
+		heard = true;
+		resumePending = false;
+		if (state.status !== "playing") patch({ status: "playing", error: null });
+	}
+
 	function removeMediaListeners(): void {
-		clearTimeout(loadTimeout);
+		stopBuffering();
 		if (!audio || !mediaListeners) return;
 		for (const [event, listener] of Object.entries(mediaListeners)) {
 			audio.removeEventListener(event, listener);
@@ -240,7 +270,12 @@ export function createMusicRuntime(
 		if (!audio) return;
 		const isCurrent = () => generation === sourceGeneration && audio !== null;
 		mediaListeners = {
-			canplay: () => { if (isCurrent()) clearTimeout(loadTimeout); },
+			waiting: () => {
+				if (isCurrent() && audio && !audio.paused && audio.readyState < 3) beginBuffering();
+			},
+			playing: () => {
+				if (isCurrent() && audio && audio.readyState >= 2) markPlaying();
+			},
 			loadedmetadata: () => {
 				if (!isCurrent() || !audio) return;
 				const duration = finiteMediaValue(audio.duration);
@@ -257,9 +292,13 @@ export function createMusicRuntime(
 				}
 				const track = currentPlaylist[state.currentIndex];
 				if (track && duration > 0) knownDurations.set(track.id, duration);
+				if (audio.seeking && !audio.paused) beginBuffering();
 				const blocked = state.error === "autoplay-blocked";
+				const status = playbackRequested
+					? (cancelBuffering || audio.paused ? "loading" : "playing")
+					: (audio.currentTime > 0 ? "paused" : "ready");
 				patch({
-					status: blocked ? "error" : !audio.paused ? "playing" : playbackRequested ? "loading" : audio.currentTime > 0 ? "paused" : "ready",
+					status: blocked ? "error" : status,
 					currentTime: finiteMediaValue(audio.currentTime),
 					duration: duration || track?.duration || knownDurations.get(track?.id ?? "") || 0,
 					error: blocked ? state.error : null,
@@ -279,7 +318,7 @@ export function createMusicRuntime(
 				});
 			},
 			timeupdate: () => {
-				if (!isCurrent() || !audio || audio.error || queuedSeek !== null) return;
+				if (!isCurrent() || !audio || audio.error || queuedSeek !== null || audio.seeking) return;
 				patch({ currentTime: finiteMediaValue(audio.currentTime) });
 				remember();
 			},
@@ -295,12 +334,10 @@ export function createMusicRuntime(
 						if (clip !== audio && !clip.paused) clip.pause();
 					}
 				}
-				heard = true;
-				resumePending = false;
-				patch({ status: "playing", error: null });
 			},
 			pause: () => {
 				if (!isCurrent() || !audio?.paused || state.status === "error") return;
+				stopBuffering();
 				remember(true);
 				patch({ status: state.currentTime > 0 ? "paused" : "ready" });
 			},
@@ -502,6 +539,7 @@ export function createMusicRuntime(
 
 	async function playLoadedSource(): Promise<void> {
 		cancelAutoplayResume();
+		stopBuffering();
 		playbackRequested = true;
 		const attempt = ++playbackAttemptGeneration;
 		if (currentPlaylist.length === 0 || saved || resumePending || state.error === "autoplay-blocked")
@@ -516,12 +554,8 @@ export function createMusicRuntime(
 		) {
 			return;
 		}
-		clearTimeout(loadTimeout);
-		loadTimeout = setTimeout(() => {
-			if (attempt === playbackAttemptGeneration && generation === sourceGeneration && playbackRequested) {
-				void recoverFromSourceError();
-			}
-		}, 15000);
+		beginBuffering();
+		if (attempt !== playbackAttemptGeneration || generation !== sourceGeneration) return;
 		try {
 			await audio.play();
 			if (
@@ -530,10 +564,7 @@ export function createMusicRuntime(
 			) {
 				return;
 			}
-			clearTimeout(loadTimeout);
-			heard = true;
-			resumePending = false;
-			patch({ status: "playing", error: null });
+			markPlaying();
 			// Load the rest only when it can be used, without delaying local playback.
 			if (options.provider === "mixed") void initialize();
 		} catch (error) {
@@ -543,7 +574,7 @@ export function createMusicRuntime(
 			) {
 				return;
 			}
-			clearTimeout(loadTimeout);
+			stopBuffering();
 			playbackRequested = false;
 			if (isAutoplayError(error)) {
 				patch({ status: "error", error: "autoplay-blocked" });
@@ -584,6 +615,7 @@ export function createMusicRuntime(
 	}
 
 	async function selectInternal(index: number): Promise<void> {
+		stopBuffering();
 		playbackRequested = false;
 		playbackAttemptGeneration += 1;
 		if (
@@ -624,7 +656,6 @@ export function createMusicRuntime(
 	}
 
 	async function recoverFromSourceError(): Promise<void> {
-		clearTimeout(loadTimeout);
 		cancelAutoplayResume();
 		playbackRequested = false;
 		playbackAttemptGeneration += 1;
@@ -641,7 +672,12 @@ export function createMusicRuntime(
 		queuedSeek = usable ? offset : null;
 		queuedFromResume = resumePending = usable;
 		heard = false;
-		if (audio) { audio.pause(); audio.removeAttribute("src"); }
+		if (audio) {
+			audio.pause();
+			audio.removeAttribute("src");
+			// Drop an outstanding range transfer before the user retries.
+			audio.load();
+		}
 		loadedIndex = -1;
 		patch({ status: "error", currentTime: queuedSeek ?? 0, error: "source-unavailable" });
 	}
@@ -674,7 +710,7 @@ export function createMusicRuntime(
 		},
 		pause() {
 			cancelAutoplayResume();
-			clearTimeout(loadTimeout);
+			stopBuffering();
 			playbackRequested = false;
 			playbackAttemptGeneration += 1;
 			// Invalidate a pending resolver without interrupting a loaded track.
@@ -842,7 +878,8 @@ export function createMusicController(dependencies: MusicRuntimeDependencies = {
         // The first mounted control owns the visit, regardless of hydration
         // order. Later controls and in-site navigation respect a manual pause.
         const startOnEntry = !player && options.autoplay === true;
-        const wasPlaying = player?.getSnapshot().status === "playing";
+        const previous = player?.getSnapshot();
+        const wasPlaying = previous?.status === "playing" || previous?.pendingPlay;
         unsubscribe(); player?.destroy();
         player = createMusicRuntime(options, dependencies); optionsKey = key;
         unsubscribe = player.subscribe(snapshot => { for (const listener of listeners) listener(snapshot); });

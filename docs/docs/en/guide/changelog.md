@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-21 Private previews and music buffering
+
+- The server withholds covers, first photos and thumbnails for [restricted albums and posts](./permissions) until the reader meets the access requirements. Going back after signing out triggers another access check.
+- The dashboard loads editors and management panels on demand. If another administrator changes the same collection before you save, the dashboard prompts you to review the changes.
+- [Music playback](./admin) waits for the audio at the saved position. You can pause while it buffers and retry the same song after a failed transfer.
+
 ## 2026-12-21 Grouped comments and playback on return
 
 - [Comment management](./comments-storage) groups messages by source. Staff have individual unread badges and can mark a group or the whole inbox as read. Editors and managers can reply from the dashboard without a challenge.
