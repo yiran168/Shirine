@@ -7,8 +7,11 @@ import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { getDynamicAlbums } from "@utils/content-utils";
 
 const albumsToUse = await getDynamicAlbums(Astro.request);
+const sensitive = albumsToUse.some(album => album.protected);
 ---
 
 <MainGridLayout title={i18n(I18nKey.albums)} description={i18n(I18nKey.albumsBanner)} page="albums">
-	<AlbumSection albums={albumsToUse} client:visible />
+	<div data-protected-content={sensitive ? "true" : undefined} data-no-swup-cache={sensitive ? "true" : undefined}>
+		<AlbumSection albums={albumsToUse} client:visible />
+	</div>
 </MainGridLayout>

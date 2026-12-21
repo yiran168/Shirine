@@ -67,6 +67,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 相册详情、积分解锁和密码验证默认优先匹配分享别名。已知数据库编号时，使用 `GET /api/albums/1?by=id`、`POST /api/albums/1/unlock?by=id` 或 `POST /api/albums/1/password/verify?by=id`，避免选中别名恰好为 `1` 的其他相册。更新和删除必须使用编号。
 
+受限相册在锁定时返回空的 `cover`、`coverFocus` 和照片列表，省略 `coverThumbnail`，保留 `photoCount`。锁定的文章也会清空 `image` 和 `coverFocus`。只有所有条件满足后，解锁响应才会包含可用的封面。前端不能用首张照片或历史缓存填补被清空的字段。
+
 博文和相册的列表、详情分别返回积分记录 `isPurchased` 和当前访问权限 `isUnlocked`。是否展示正文、照片和评论以 `isUnlocked` 为准。若 `isPurchased` 为真且详情的 `lockReason` 为 `password_required`，只需重新验证密码。编辑时省略 `password` 会保留原密码。移除密码时传入空字符串，并同步取消仅密码保护模式。积分必须为非负整数，访问密码最长 128 个字符。
 
 新建或更新可提交布尔值 `draft` 和 `hidden`，以及字符串数组 `tags`。草稿仅管理员可读。隐藏相册不出现在公开列表或站点地图中，直接访问仍需满足相册权限。
@@ -105,10 +107,17 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/admin/users/:id/role` | `PUT` | 管理员 | 指定 `role` 为 `admin` 并传 `workspaceAccess`（`read`、`edit`、`manage`），或传 `role: "user"` 撤销后台权限。仅站长可变更管理权限 |
 | `/api/admin/users/:id/status` | `PUT` | 管理员 | 封禁或解封用户 |
 | `/api/config/site` | `GET` | 公开 | 获取全站视觉与基础配置 |
-| `/api/config/site` | `PUT` | 管理员 | 更新全站视觉配置 |
+| `/api/config/site` | `PUT` | 管理权限 | 更新全站视觉配置 |
+| `/api/config/site?view=layout` | `GET` | 公开 | 读取页面公共配置，可用 `section` 指定一个页面的数据 |
+| `/api/config/site?view=settings` | `GET` | 管理权限 | 读取可编辑的站点、名片、公告和音乐配置。导航和友链申请分别用 `view=navigation` 和 `view=friends` |
+| `/api/config/collections/:key` | `GET`、`PUT` | 管理权限 | 单独读取和保存一个栏目 |
 | `/api/config/system` | `GET` | 公开 | 返回 `registrationEnabled`、`turnstileEnabled`（登录与注册）和 `commentTurnstileEnabled`（评论与回复）等公开设置 |
 | `/api/config/system/admin` | `GET` | 管理员 | 读取系统设置与签到规则，已设置的密钥会被遮蔽 |
 | `/api/config/system` | `PUT` | 管理员 | 按需提交布尔值 `registrationEnabled`、`turnstileEnable`（登录与注册）或 `commentTurnstileEnabled`，也可保存签到规则、验证密钥和看板娘配置 |
+
+栏目键为 `projects`、`devices`、`skills`、`compass`、`anime`、`timeline`。前台可通过 `GET /api/config/site?view=layout&section=anime` 读取公共布局和追番列表。友链页的 `section` 使用 `friendApplyInfo`。无参数的站点接口继续兼容旧客户端。
+
+后台先读取栏目响应中的 `data.items` 和 `data.version`，编辑后将 `items` 和原 `version` 一起发回同一地址。保存成功后使用返回的新版本。返回 `409 COLLECTION_CHANGED` 时请保留本地内容，重新读取后合并。若读取时返回 `503`，请稍后重试，避免把默认内容当成原始配置保存。
 
 账号接口返回的 `workspaceAccess` 对普通用户为 `null`。更新时可带上 `previous`（原权限或 `user`），原值变化时返回 `409`。更改成功后目标账号须重新登录。
 

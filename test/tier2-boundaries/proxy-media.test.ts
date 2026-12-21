@@ -146,6 +146,9 @@ test("only a signed same-origin media refresh succeeds and malformed requests fa
   expect((await refresh("/api/blob/a")).status).toBe(403);
   expect((await refresh("/api/blob/%ZZ")).status).toBe(400);
   expect((await refresh("https://[")).status).toBe(400);
+  // A signature by itself cannot renew an unpublished file.
+  expect((await refresh(link)).status).toBe(403);
+  await env.createPost({ image: link.split("?")[0] });
   const response = await refresh(link);
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toContain("no-store");

@@ -11,8 +11,10 @@ interface Props {
 	album: AlbumIndexItem;
 }
 
+import { canShowCover } from "@utils/cover-visibility";
+
 const { album } = Astro.props;
-const imageSource = album.cover ? url(album.coverThumbnail || album.cover) : "";
+const imageSource = canShowCover(album) && album.cover ? url(album.coverThumbnail || album.cover) : "";
 const albumUrl = url(albumPath(album));
 ---
 

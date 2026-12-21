@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { albumCover } from "./cover-visibility";
 import path from "node:path";
 import type {
 	AlbumGroup,
@@ -230,6 +231,10 @@ export function toAlbumIndexItem(album: AlbumGroup): AlbumIndexItem {
 	const { photos, password, ...metadata } = album;
 	return {
 		...metadata,
+		...albumCover(album),
+		isUnlocked: !password,
+		requiresPassword: Boolean(password),
+		permissionType: password ? "password" : "public",
 		photoCount: photos.length,
 		protected: Boolean(password),
 	};

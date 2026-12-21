@@ -2,7 +2,7 @@ import { readBoundedJson } from "./response-json";
 import type { Env } from "../types";
 import { readEmailConfig, normalizeEmail, type EmailConfig } from "./email-config";
 import { sendEmail } from "./email-providers";
-import { seal, unseal } from "./oauth-config";
+import { seal, unseal } from "./crypto";
 import { hmac } from "./sms-providers";
 import { claimSmsBudget, smsHash } from "./sms-registration";
 

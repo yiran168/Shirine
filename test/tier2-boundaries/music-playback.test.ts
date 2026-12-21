@@ -317,9 +317,10 @@ describe("Music playback recovery", () => {
       expect(player.getSnapshot().error).toBe("source-unavailable");
     } finally { player.destroy(); }
   });
-  it("destroying an autoplay-blocked player removes its document interaction handlers", async () => {
+  it("waits for a committed click or keyboard gesture to resume playback and cleans up both handlers", async () => {
     const original = Object.getOwnPropertyDescriptor(globalThis, "document");
     const doc = new EventTarget();
+    const add = spyOn(doc, "addEventListener");
     const remove = spyOn(doc, "removeEventListener");
     Object.defineProperty(globalThis, "document", { configurable: true, value: doc });
     const audio = new FakeAudio();
@@ -328,11 +329,12 @@ describe("Music playback recovery", () => {
     try {
       await player.play();
       expect(player.getSnapshot().error).toBe("autoplay-blocked");
+      expect(add.mock.calls.map(call=>call[0])).toEqual(["click","keydown"]);
       remove.mockClear();
       player.destroy();
-      expect(remove.mock.calls.map(call=>call[0])).toEqual(["pointerdown","keydown","touchstart","click"]);
+      expect(remove.mock.calls.map(call=>call[0])).toEqual(["click","keydown"]);
     } finally {
-      player.destroy(); remove.mockRestore();
+      player.destroy(); add.mockRestore(); remove.mockRestore();
       if (original) Object.defineProperty(globalThis, "document", original); else Reflect.deleteProperty(globalThis,"document");
     }
   });

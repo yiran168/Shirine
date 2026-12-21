@@ -24,6 +24,13 @@ Open the [homepage](http://127.0.0.1:4321/) and [admin panel](http://127.0.0.1:4
 
 The frontend command sets `SHIRINE_LOCAL_API` to `1` and sends same-origin `/api` traffic to the local Worker. Both Worker development and local schema creation explicitly use `server/wrangler.jsonc` and local mode. Put optional development secrets in the Git-ignored `server/.dev.vars`. Keep production credentials, buckets and data separate.
 
+## Module boundaries and regression checks
+
+- Keep portable API contracts and pure data rules in `shared/`. Browser requests go through `client/src/services/api.ts`. Server rendering uses `client/src/services/ssr-api.ts` with a separate API binding and authentication context per request.
+- Handle configuration requests in `server/src/routes/config/` and data access in `server/src/core/config/`. The dashboard reads menu and role definitions from `client/src/components/admin/admin-tabs.ts` and loads editors when first opened.
+- Review `content-access.ts`, `post-visibility.ts` and `media-permissions.ts` together for access changes. Run `bun test test/tier2-boundaries/private-covers.test.ts` to check originals, thumbnails, link renewal, purchases and password combinations.
+- Run `bun scripts/audit-source.mjs` to verify module boundaries. After building, run `node scripts/check-pages-render.mjs` to compare guest and authorized HTML, check deferred imports and enforce the dashboard size budget.
+
 ## Troubleshooting and builds
 
 - `/api/auth/setup/status` reports the initialization state. If the login screen cannot read configuration, check both processes and confirm that this endpoint returns JSON.

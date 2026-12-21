@@ -53,6 +53,7 @@
   let count = $state(untrack(() => initial?.comments ?? 0));
   let likes = $state(untrack(() => initial?.likes ?? 0));
   let liked = $state(untrack(() => initial?.liked ?? false));
+  let interactive = $state(false);
   let reacting = $state(false);
   let refreshing = $state(false);
   let reactionError = $state("");
@@ -155,6 +156,8 @@
   }
 
   onMount(() => {
+    // The SSR button has no click handler until this island is hydrated.
+    interactive = true;
     const deepLink = () => {
       if (location.hash === "#discussion-" + target) {
         open = true;
@@ -532,7 +535,7 @@
   <div class="tools">
     <button class="reaction m3-state-layer" type="button" aria-pressed={liked}
       aria-label={`${liked ? t.unlike : t.like} · ${likes}`} title={readOnly ? t.readOnly : liked ? t.unlike : t.like}
-      disabled={reacting || refreshing || busy || readOnly || policy === "off"} onclick={react}>
+      disabled={!interactive || reacting || refreshing || busy || readOnly || policy === "off"} onclick={react}>
       {@render heart(liked)} <span>{likes}</span>
     </button>
     {@render share?.()}

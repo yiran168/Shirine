@@ -6,7 +6,7 @@ import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, count, and, sql } from "drizzle-orm";
-import { digest } from "../core/oauth-config";
+import { digest } from "../core/crypto";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";

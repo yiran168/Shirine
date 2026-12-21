@@ -6,6 +6,7 @@ import type { Env, Variables } from "./types";
 import { canManage } from "../../shared/workspace-access";
 import { authMiddleware, requireEditor } from "./core/middleware";
 import { handleBlobStream } from "./core/blob-handler";
+import { mediaDenial } from "./core/media-permissions";
 import { authRouter } from "./routes/auth";
 import { oauthRouter } from "./routes/oauth";
 import { smsRouter } from "./routes/sms";
@@ -190,6 +191,8 @@ app.post("/api/media/refresh", async c => {
     return c.json({ success: false }, 400);
   }
   if (!await verifyMediaSignature(key, url, c.env, true)) return c.json({ success: false }, 403);
+  const denied = await mediaDenial(c, key);
+  if (denied) return c.json({ success: false }, denied.status === 503 ? 503 : 403);
   return c.json({ success: true, url: await signedMediaUrl(key, c.env) });
 });
 app.get("/api/blob/*", (c) => handleBlobStream(c));

@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import type { Env, Variables } from "../types";
 import type { Interaction, DiscussionPolicy } from "../../../shared/discussion";
-import { digest } from "./oauth-config";
+import { digest } from "./crypto";
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Row = { key: string; policy: DiscussionPolicy; comments: number; likes: number; liked: number };

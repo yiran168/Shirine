@@ -41,4 +41,12 @@ Only owners and managers can access the [AI workbench](./workbench) to moderate 
 - **Points required** content can be unlocked by spending check-in points. The purchase belongs to the account and item. Reopening it on that account does not spend points again.
 - **Passwords** may apply alongside other requirements. Expired password access can require another verification even when the points purchase is still valid.
 
+### Covers, photos and thumbnails
+
+Locked albums show their title, public description, total photo count and access prompt. The API omits the actual cover, first photo and thumbnail URLs until the reader meets every requirement. Selecting the first photo as a cover does not make it public. An image used only inside a members-only article section also stays out of the public preview.
+
+The media library checks current access for originals, thumbnails and link renewal. When the same file is attached to both public and restricted content, the restriction still applies. Upload a separate public preview for public content.
+
+Keep storage private. For R2, check both [the managed domain and custom domains](https://developers.cloudflare.com/r2/buckets/public-buckets/). Files on external hosts, in public buckets or in the site's public directory may be served directly. Changes to blog permissions cannot recall copies already downloaded.
+
 A discussion inherits its item's reading requirements. Eligible visitors can reply or like a comment only when allowed by the discussion policy. Review [comments and storage](./comments-storage) for moderation and media access.

@@ -6,14 +6,8 @@
 import { collectWindows } from "../utils/content-window";
 import { audioSizeLimit, streamAudioAt } from "../../../shared/audio-format";
 
-export function normalizeApiUrl(rawUrl?: string): string {
-  if (!rawUrl) return "";
-  let base = rawUrl.trim().replace(/\/+$/, "");
-  if (base.startsWith("http") && !base.endsWith("/api")) {
-    base = `${base}/api`;
-  }
-  return base;
-}
+import { normalizeApiUrl } from "./api-url";
+export { normalizeApiUrl };
 
 export function getAuthKey(request?: Request): string {
   if (!request) return "anon";
@@ -278,11 +272,11 @@ export const friendsApi = {
 // Configs API
 // -------------------------------------------------------------
 export const configApi = {
-  getSite: () => request("/config/site"),
-  getSiteForEditing: () => request("/config/site?view=music-editor"),
+  getSite: (view: "settings" | "friends" | "navigation", signal?: AbortSignal) =>
+    request("/config/site?view=" + view, { signal }),
   updateSite: (body: any) => request("/config/site", { method: "PUT", body: JSON.stringify(body) }),
   getSystem: () => request("/config/system"),
-  getAdminSystem: () => request("/config/system/admin"),
+  getAdminSystem: (signal?: AbortSignal) => request("/config/system/admin", { signal }),
   updateSystem: (body: any) => request("/config/system", { method: "PUT", body: JSON.stringify(body) }),
 };
 

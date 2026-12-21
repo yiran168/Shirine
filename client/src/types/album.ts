@@ -40,4 +40,9 @@ export type AlbumIndexItem = Omit<AlbumGroup, "photos" | "password"> & {
 	slug?: string | null;
 	photoCount: number;
 	protected: boolean;
+	permissionType?: import("../../../shared/content-access").ContentAccessMode;
+	requiredPoints?: number;
+	isUnlocked?: boolean;
+	isPurchased?: boolean;
+	requiresPassword?: boolean;
 };

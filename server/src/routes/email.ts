@@ -5,7 +5,7 @@ import { requireAdmin } from "../core/middleware";
 import { managedAdminName } from "../core/auth";
 import { registrationClosed, registrationOpen } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
-import { digest, randomValue } from "../core/oauth-config";
+import { digest, randomValue } from "../core/crypto";
 import { emailProviders, normalizeEmail, readEmailConfig, writeEmailConfig, type EmailConfig } from "../core/email-config";
 import { sendEmail } from "../core/email-providers";
 import { validateSmtpHost } from "../core/smtp";

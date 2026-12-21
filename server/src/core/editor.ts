@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import { schema, type getDb } from "../db";
-import { digest } from "./oauth-config";
+import { digest } from "./crypto";
 import { indexPublicText } from "./post-search";
 
 type Post = typeof schema.posts.$inferSelect;

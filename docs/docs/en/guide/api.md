@@ -31,6 +31,7 @@ Staff responses include `workspaceAccess` with `read`, `edit` or `manage`. Membe
 - Use `GET /api/posts/slug/:slug` to resolve numeric post slugs before IDs. Album details and unlocks also prefer slugs. For a known album ID, use `GET /api/albums/1?by=id`, `POST /api/albums/1/unlock?by=id` and `POST /api/albums/1/password/verify?by=id`. Updates and deletions require an ID.
 - The same `?by=id` option applies to post details, unlocks and password checks. If the post was deleted after the reader opened it, `POST /api/posts/1/unlock?by=id` stops without charging for another post that uses the slug `1`.
 - Album writes accept boolean `draft` and `hidden` fields and a `tags` array of strings. Drafts are admin-only. Hidden albums stay out of public lists and the sitemap while direct links follow the album's access rules.
+- A locked album returns empty `cover` and `coverFocus` fields, omits `coverThumbnail`, and keeps `photoCount`. Its detail response has an empty photo list. A locked post clears `image` and `coverFocus`. Use only the cover supplied after all requirements are met. Do not substitute a first photo or a cached URL.
 - Post and album lists and details distinguish a saved purchase (`isPurchased`) from current access (`isUnlocked`). Use only `isUnlocked` to decide whether to show the content and discussion. If a returning buyer sees `password_required`, verify the password again without charging points. Omit `password` on edits to keep the current password. Access passwords can be up to 128 characters and point costs must be nonnegative integers.
 - `GET /api/config/site` and `GET /api/config/system` return site and public system settings. Administrative configuration requires an admin session.
 - `GET /api/config/system` exposes `registrationEnabled`, `turnstileEnabled` for sign-in and registration, and `commentTurnstileEnabled` for comments and replies. Send only the changed booleans to `PUT /api/config/system`. The write field for sign-in verification is `turnstileEnable` without the trailing d. The other two field names are unchanged.
@@ -42,6 +43,12 @@ Staff responses include `workspaceAccess` with `read`, `edit` or `manage`. Membe
 
 - Administrators can inspect a file with `GET /api/upload/references?key=…`. Supply the complete key from the listing. The report includes a count, up to 25 examples and a revision for the current set of references.
 - Use `DELETE /api/upload/:key` with the URL-encoded key. When references exist, review the report and pass `?confirmedReferences=` with its revision only after explicit confirmation. An unconfirmed or changed set of references returns `409 MEDIA_IN_USE` and an updated report.
+
+## Page configuration and collections
+
+Use `GET /api/config/site?view=layout` to read only public layout fields. Add one `section` for a page, such as `section=anime` or `section=friendApplyInfo`. The original unfiltered endpoint remains available. The `settings`, `navigation` and `friends` views require management access.
+
+Managers can use `GET /api/config/collections/:key` for `projects`, `devices`, `skills`, `compass`, `anime` and `timeline`. Read `data.items` and `data.version`, then send the edited `items` and original `version` in a `PUT` to the same URL. Keep the new version after each save. On `409 COLLECTION_CHANGED`, retain local edits and merge them with a fresh read. If a read returns `503`, retry before editing to avoid overwriting a stored list with defaults.
 
 ## Discussions
 

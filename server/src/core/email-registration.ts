@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { registrationOpenSql } from "./registration";
 import type { Env, Variables } from "../types";
-import { digest } from "./oauth-config";
+import { digest } from "./crypto";
 import { normalizeEmail, readEmailConfig } from "./email-config";
 import { SmsError, smsHash } from "./sms-registration";
 type EmailProof={id:string;recipientHash:string;browserHash:string;codeHash:string};

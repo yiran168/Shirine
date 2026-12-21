@@ -110,20 +110,6 @@ const favicons: Favicon[] =
 const uiLang = Astro.locals.lang || siteConfig.lang || "zh_CN";
 const siteLang = (lang || uiLang).replace("_", "-");
 const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
-const runtimeBinding =
-	(Astro.locals as any)?.runtime?.env?.SHIRINE_SERVER ||
-	(Astro.locals as any)?.runtime?.env?.BACKEND ||
-	(Astro.locals as any)?.runtime?.env?.API;
-if (runtimeBinding && typeof runtimeBinding.fetch === "function") {
-	(globalThis as any).__SHIRINE_SERVICE_BINDING__ = runtimeBinding;
-}
-const runtimeApiUrl =
-	(Astro.locals as any)?.runtime?.env?.PUBLIC_API_URL ||
-	import.meta.env.PUBLIC_API_URL ||
-	"";
-if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
-	(globalThis as any).__SHIRINE_RUNTIME_API_URL__ = runtimeApiUrl;
-}
 ---
 
 <!DOCTYPE html>
@@ -137,13 +123,6 @@ if (runtimeApiUrl && !(globalThis as any).__SHIRINE_RUNTIME_API_URL__) {
 		<script is:inline data-gallery-hydration set:html={galleryHydration}></script>
 		<style is:inline>@layer properties, theme, base, components, utilities;</style>
 
-		{runtimeApiUrl && (
-			<script is:inline define:vars={{ runtimeApiUrl }}>
-				if (typeof window !== "undefined") {
-					window.__SHIRINE_API_URL__ = runtimeApiUrl;
-				}
-			</script>
-		)}
 
 		<title>{pageTitle}</title>
 

@@ -1,3 +1,4 @@
+import { apiBinding } from "../../services/ssr-api";
 import type { APIRoute } from "astro";
 
 export const prerender = false;
@@ -34,7 +35,7 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
   // 1. Service Binding proxy fallback on Cloudflare Pages
-  const serviceBinding = runtimeEnv.SHIRINE_SERVER || runtimeEnv.BACKEND || runtimeEnv.API || (globalThis as any).__SHIRINE_SERVICE_BINDING__;
+  const serviceBinding = apiBinding(runtimeEnv);
   if (serviceBinding && typeof serviceBinding.fetch === "function") {
     const targetUrl = cleanPath
       ? `${incomingUrl.origin}/api/${cleanPath}${incomingUrl.search}`

@@ -13,7 +13,7 @@ import { inboxStats } from "../core/inbox";
 import { workbenchRouter } from "./workbench";
 import { writingRouter } from "./writing";
 import { configRouter } from "./config";
-import type { AdminStatsDto, UserDto } from "../types/dto";
+import type { AdminStatsDto } from "../types/dto";
 
 export const adminRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 

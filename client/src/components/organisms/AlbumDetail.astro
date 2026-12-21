@@ -10,6 +10,7 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { url } from "@utils/url-utils";
 import { Icon } from "astro-icon/components";
+import { focusStyle } from "../../../../shared/cover-focus";
 import type { AlbumPageData } from "@utils/album-detail";
 
 interface Props { album: AlbumPageData }
@@ -26,9 +27,10 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 >
 	<section class="album-detail" data-protected-content={protectedContent ? "true" : undefined}
 		data-no-swup-cache={protectedContent ? "true" : undefined}>
-		<div class="album-detail__hero">
-			{resolvedAlbum.cover && <img
+		<div class="album-detail__hero" data-locked={isLocked ? "" : undefined}>
+			{!isLocked && resolvedAlbum.cover && <img
 				src={url(resolvedAlbum.cover)}
+				style={"object-position:" + focusStyle(resolvedAlbum.coverFocus)}
 				alt={resolvedAlbum.title}
 				loading="eager"
 				decoding="async"
@@ -141,13 +143,15 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 			overflow: hidden
 			border-radius: var(--shape-corner-l)
 			background: var(--surface-container-high)
-			> img
+			> :global(img)
 				position: absolute
 				inset: 0
 				width: 100%
 				height: 100%
 				object-fit: cover
 				filter: saturate(0.9)
+		&__hero[data-locked]
+			background: unquote("radial-gradient(ellipse at 85% 15%, var(--primary-container), transparent 62%), linear-gradient(135deg, var(--secondary-container), var(--surface-container-high))")
 		&__hero::after
 			position: absolute
 			inset: 0

@@ -8,7 +8,7 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { projectsConfig } from "@/config/projectsConfig";
 import { resolveProjectsData } from "@/utils/feature-data";
-import { getDynamicProjects } from "@utils/content-utils";
+import { getDynamicProjects } from "@utils/site-sections";
 
 if (!projectsConfig.enable) {
 	return Astro.redirect("/404/");

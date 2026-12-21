@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import { seal, unseal } from "./oauth-config";
+import { seal, unseal } from "./crypto";
 
 export interface SmsField { key: string; label: string; secret?: boolean; default?: string; optional?: boolean; multiline?: boolean }
 const f = (key: string, label: string, extras: Partial<SmsField> = {}): SmsField => ({ key, label, ...extras });

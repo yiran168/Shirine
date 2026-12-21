@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import { seal, unseal } from "./oauth-config";
+import { seal, unseal } from "./crypto";
 
 const defaultEndpoint = "https://api.openai.com/v1";
 const defaultModel = "gpt-4o-mini";

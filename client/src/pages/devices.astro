@@ -8,7 +8,7 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { devicesConfig } from "@/config/devicesConfig";
 import { resolveDevicesData } from "@/utils/feature-data";
-import { getDynamicDevices } from "@utils/content-utils";
+import { getDynamicDevices } from "@utils/site-sections";
 
 if (!devicesConfig.enable) {
 	return Astro.redirect("/404/");

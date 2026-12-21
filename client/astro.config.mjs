@@ -117,12 +117,14 @@ const shikiVirtualPlugin = {
 // Follow the client build's static edges only. Dynamic imports include the
 // whole admin workspace and must stay behind the session check.
 const clientImports = new Map();
+const lazyImports = new Map();
 const adminPreloadPlugin = {
 	name: "shirine-admin-preload",
 	generateBundle(_options, bundle) {
 		for (const chunk of Object.values(bundle)) {
 			if (chunk.type === "chunk" && chunk.fileName.startsWith("_astro/")) {
 				clientImports.set(chunk.fileName, chunk.imports);
+				lazyImports.set(chunk.fileName, chunk.dynamicImports);
 			}
 		}
 	},
@@ -170,10 +172,20 @@ function adminPreloads(manifest, dir) {
 	const page = manifest.routes.find(({ routeData }) => routeData.route === "/admin");
 	if (page && login) {
 		const script = (file) => readFileSync(join(fileURLToPath(dir), file), "utf-8");
-		const entry = script(login);
-		const dashboard = [...clientImports.keys()].find(file =>
-			/^_astro\/AdminDashboard\.[\w-]+\.js$/.test(file) && entry.includes(file));
-		const workspace = dashboard ? script(dashboard) : "";
+		// Walk only the admin tree. Extract the styles that the generated
+		// dynamic-import preloader actually schedules, even for nested panels.
+		const scheduled = new Set();
+		const seen = new Set();
+		function collect(file) {
+			if (seen.has(file) || !clientImports.has(file)) return;
+			seen.add(file);
+			const lazy = lazyImports.get(file) ?? [];
+			if (lazy.length > 0) {
+				for (const name of script(file).match(/_astro\/[\w.-]+\.css/g) ?? []) scheduled.add(name);
+			}
+			for (const child of [...clientImports.get(file), ...lazy]) collect(child);
+		}
+		collect(login);
 		const previews = [...clientImports.keys()].filter(file => /^_astro\/formula-runtime\.[\w-]+\.js$/.test(file))
 			.map(script);
 		page.styles = page.styles.filter(style => {
@@ -183,9 +195,8 @@ function adminPreloads(manifest, dir) {
 			if (/^_astro\/(dynamic-formula|mermaid)\.[\w-]+\.css$/.test(style.src)) {
 				return !previews.some(source => source.includes(style.src));
 			}
-			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects)\.[\w-]+\.css$/.test(style.src)) return !entry.includes(style.src);
-			if (/^_astro\/(writing-tools|account-settings|DiscussionModeration|StorageSettings)\.[\w-]+\.css$/.test(style.src)) {
-				return !workspace.includes(style.src);
+			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects|SystemSettings|MediaLibrary|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings)\.[\w-]+\.css$/.test(style.src)) {
+				return !scheduled.has(style.src);
 			}
 			return true;
 		});

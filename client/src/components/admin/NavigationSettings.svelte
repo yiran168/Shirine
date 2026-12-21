@@ -41,7 +41,7 @@
     if (busy) return;
     busy = true;
     changed();
-    const [site, pageList] = await Promise.all([configApi.getSite(), request<NavigationPage[]>("/pages?view=navigation")]);
+    const [site, pageList] = await Promise.all([configApi.getSite("navigation"), request<NavigationPage[]>("/pages?view=navigation")]);
     if (site.success && pageList.success && Array.isArray(pageList.data)) {
       pages = pageList.data;
       previous = safeNavigation(site.data?.site?.navigation);

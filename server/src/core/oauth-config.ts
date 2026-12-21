@@ -1,4 +1,6 @@
 import type { Env } from "../types";
+import { seal, unseal } from "./crypto";
+export { base64url, digest, randomValue, seal, unseal } from "./crypto";
 
 export const oauthProviders = [
   { id: "microsoft", name: "Microsoft", icon: "fa6-brands:microsoft", help: "支持微软个人邮箱及工作/学校账号；注册 Web 应用并添加回调 URL。", docs: "https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc" },
@@ -17,31 +19,8 @@ export type OAuthProvider = typeof oauthProviders[number]["id"];
 export type ProviderConfig = { enabled: boolean; clientId: string; secret: string; teamId?: string; keyId?: string; tenant?: string };
 export type OAuthConfig = { origin: string; providers: Partial<Record<OAuthProvider, ProviderConfig>> };
 const configKey = "oauth_providers_v1";
-const encoder = new TextEncoder();
 
 export function isProvider(id: string): id is OAuthProvider { return oauthProviders.some(p => p.id === id); }
-export function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-export function randomValue(): string { return base64url(crypto.getRandomValues(new Uint8Array(32))); }
-export async function digest(value: string): Promise<string> {
-  return base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))));
-}
-async function encryptionKey(env: Env) {
-  const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(`Shirine OAuth encryption v1\0${env.JWT_SECRET}`));
-  return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
-}
-export async function seal(value: string, env: Env, purpose: string): Promise<string> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: encoder.encode(purpose) }, await encryptionKey(env), encoder.encode(value));
-  return `v1.${base64url(iv)}.${base64url(new Uint8Array(ciphertext))}`;
-}
-export async function unseal(value: string, env: Env, purpose: string): Promise<string> {
-  const [version, iv, ciphertext] = value.split(".");
-  if (version !== "v1" || !iv || !ciphertext) throw new Error("Invalid encrypted OAuth settings");
-  const decode = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), ch => ch.charCodeAt(0));
-  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(iv), additionalData: encoder.encode(purpose) }, await encryptionKey(env), decode(ciphertext)));
-}
 export async function readOAuthConfig(env: Env): Promise<OAuthConfig> {
   const row = await env.DB.prepare("SELECT value FROM system_configs WHERE key = ?").bind(configKey).first<{ value: string }>();
   return row ? JSON.parse(await unseal(row.value, env, configKey)) : { origin: "", providers: {} };

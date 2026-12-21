@@ -19,7 +19,8 @@ import Discussion from "@components/organisms/comment/Discussion.svelte";
 import CommentSection from "@components/organisms/comment/CommentSection.astro";
 import UmamiStats from "@components/organisms/UmamiStats.astro";
 import PermissionBadge from "@components/permissions/PermissionBadge.svelte";
-import CoverLockOverlay from "@components/permissions/CoverLockOverlay.svelte";
+import type { PostDetailDto } from "@/types/dto";
+import { canShowCover } from "@utils/cover-visibility";
 import PostUnlockCard from "@components/permissions/PostUnlockCard.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
@@ -60,7 +61,7 @@ import {
 // Both route families must use the same body, visibility and comment controls.
 interface Props {
   slug: string;
-  dynamicDetail: any;
+  dynamicDetail: PostDetailDto | null;
   localEntry?: CollectionEntry<"posts">;
 }
 const { slug, dynamicDetail, localEntry } = Astro.props;
@@ -172,8 +173,9 @@ const isUnlocked = Boolean((entry.data as any).isUnlocked);
 const dbId = Number((entry.data as any).dbId || (entry.data as any).id || (dynamicDetail?.id ?? 0));
 
 const isLocked = dynamicDetail
-	? !dynamicDetail.isUnlocked
+	? dynamicDetail.isUnlocked !== true || !canShowCover(dynamicDetail)
 	: ((permissionType !== "public" && !isUnlocked) || isEncrypted);
+if (isLocked || !canShowCover(dynamicDetail ?? entry.data)) entry.data.image = "";
 const authenticated = Boolean(dynamicDetail?.isAuthenticated);
 const visible = parseMemberContent(isLocked ? "" : entry.body || "", authenticated);
 const containsMemberBlock = Boolean(dynamicDetail?.hasMemberContent || visible.hasMemberContent);
@@ -384,7 +386,6 @@ const jsonLd = {
 				{!entry.data.image && <div class="border-[var(--line-divider)] border-dashed border-b-[1px] mb-5"></div>}
 			</div>
 
-            <!-- cover with lock overlay if locked -->
 			{entry.data.image &&
 				<div class="relative mb-8 rounded-xl overflow-hidden banner-container onload-animation">
 					<ImageWrapper
@@ -399,10 +400,7 @@ const jsonLd = {
 						formats={["avif", "webp"]}
 						quality={65}
 					/>
-					{isLocked && (
-						<CoverLockOverlay client:load type={permissionType} points={requiredPoints}
-							isPurchased={Boolean(dynamicDetail?.isPurchased)} target={`post:${dbId || slug}`} />
-					)}
+
 				</div>
 			}
 

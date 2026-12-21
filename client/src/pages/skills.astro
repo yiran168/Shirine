@@ -8,7 +8,7 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { skillsConfig } from "@/config/skillsConfig";
 import { resolveSkillsData } from "@/utils/feature-data";
-import { getDynamicSkills } from "@utils/content-utils";
+import { getDynamicSkills } from "@utils/site-sections";
 
 if (!skillsConfig.enable) {
 	return Astro.redirect("/404/");

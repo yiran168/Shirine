@@ -6,7 +6,8 @@ import { managedAdminName, signToken } from "../core/auth";
 import { registrationOpenSql } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
 import { authorizeUrl, exchangeIdentity, type OAuthFlow } from "../core/oauth-providers";
-import { callbackUrl, configured, digest, isProvider, oauthProviders, randomValue, readOAuthConfig, safeReturnPath, seal, unseal, validOrigin, writeOAuthConfig, type OAuthConfig, type OAuthProvider, type ProviderConfig } from "../core/oauth-config";
+import { digest, randomValue, seal, unseal } from "../core/crypto";
+import { callbackUrl, configured, isProvider, oauthProviders, readOAuthConfig, safeReturnPath, validOrigin, writeOAuthConfig, type OAuthConfig, type OAuthProvider, type ProviderConfig } from "../core/oauth-config";
 
 type AppContext = Context<{ Bindings: Env; Variables: Variables }>;
 type StoredFlow = OAuthFlow & { origin: string; returnTo: string; fingerprint: string };

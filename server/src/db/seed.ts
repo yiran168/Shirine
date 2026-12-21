@@ -7,7 +7,7 @@ import {
 } from "./seed-data";
 import { ensureD1Schema } from "./migrate";
 import { indexPublicText } from "../core/post-search";
-import { defaultSiteConfig } from "../routes/config";
+import { defaultSiteConfig } from "../core/config/defaults";
 
 export const PRESET_PAGES = [
   {

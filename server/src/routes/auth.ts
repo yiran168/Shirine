@@ -108,8 +108,6 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
       return c.json({ success: false, error: "Username is already taken" }, 400);
     }
 
-    const role = "user";
-    const points = 0;
     let smsProof = null, emailProof = null;
     try {
       if (registrationMethod === "phone") smsProof = await verifyRegistrationSms(c, body);

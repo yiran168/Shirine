@@ -9,7 +9,7 @@ import { dynamicMarkdownSyntaxes, getMarkdownStylesheetAssets } from "@utils/mar
 import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
 import { formatDateToYYYYMMDD } from "@utils/date-utils";
 import type { PageDto } from "@/types/dto";
-import { fetchApi } from "@utils/content-utils";
+import { fetchApi } from "@services/ssr-api";
 
 const { slug } = Astro.params;
 if (!slug) {

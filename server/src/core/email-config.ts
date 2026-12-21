@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import { seal, unseal } from "./oauth-config";
+import { seal, unseal } from "./crypto";
 export const emailProviders = [
   { id:"aliyun",name:"阿里云邮件推送",docs:"https://help.aliyun.com/zh/direct-mail/developer-reference/api-dm-2015-11-23-singlesendmail" },
   { id:"tencent",name:"腾讯云 SES",docs:"https://cloud.tencent.com/document/api/1288/51034" },

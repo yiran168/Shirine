@@ -1,6 +1,6 @@
 import { AwsClient } from "aws4fetch";
 import type { Env } from "../types";
-import { seal, unseal } from "./oauth-config";
+import { seal, unseal } from "./crypto";
 import { encodeMediaKey } from "./media-access";
 
 export type StorageChannel = {

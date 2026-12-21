@@ -3,8 +3,10 @@ import type { CollectionEntry } from "astro:content";
 import { getPostUrl } from "@utils/url-utils";
 import { POST_CARD_MIN_WIDTH, postListConfig } from "@/config/postListConfig";
 import PostCard from "./PostCard.astro";
+import { hasProtectedCover } from "@utils/cover-visibility";
 
 const { page } = Astro.props;
+const sensitive = page.data.some((entry: CollectionEntry<"posts">) => hasProtectedCover(entry.data));
 
 const { mode, cover, cardWidth } = postListConfig.layout;
 ---
@@ -21,6 +23,8 @@ const { mode, cover, cardWidth } = postListConfig.layout;
             { "m3e-post-list--cover-left": mode === "list" && cover === "left" },
         ]}
         data-layout-mode={mode}
+        data-protected-content={sensitive ? "true" : undefined}
+        data-no-swup-cache={sensitive ? "true" : undefined}
         style={`--post-card-min: ${POST_CARD_MIN_WIDTH[cardWidth]};`}
     >
         {page.data.map((entry: CollectionEntry<"posts">) => (

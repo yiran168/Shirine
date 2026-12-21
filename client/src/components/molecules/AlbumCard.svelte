@@ -8,13 +8,17 @@ import { albumPath } from "@utils/album-path";
 import PermissionBadge from "@components/permissions/PermissionBadge.svelte";
 import CoverLockOverlay from "@components/permissions/CoverLockOverlay.svelte";
 
-let { album }: { album: any } = $props();
+import type { AlbumIndexItem } from "@/types/album";
+import { canShowCover } from "@utils/cover-visibility";
+
+let { album }: { album: AlbumIndexItem } = $props();
+const visible = $derived(canShowCover(album));
 </script>
 
 <article class="album-card">
 	<a class="album-card__link m3-state-layer" href={url(albumPath(album))} aria-label={album.title}>
 		<div class="album-card__cover">
-			{#if album.cover}
+			{#if visible && album.cover}
 				<img
 					src={url(album.coverThumbnail || album.cover)}
 					style:object-position={focusStyle(album.coverFocus)}
@@ -31,7 +35,7 @@ let { album }: { album: any } = $props();
 				<CoverLockOverlay
 					permissionType={album.permissionType}
 					requiredPoints={album.requiredPoints}
-					isUnlocked={album.isUnlocked ?? true}
+					isUnlocked={visible}
 					isPurchased={album.isPurchased}
 				/>
 			{/if}
@@ -50,7 +54,7 @@ let { album }: { album: any } = $props();
 					<PermissionBadge
 						permissionType={album.permissionType}
 						requiredPoints={album.requiredPoints}
-						isUnlocked={album.isUnlocked ?? true}
+						isUnlocked={visible}
 						isPurchased={album.isPurchased}
 					/>
 				</div>
@@ -64,7 +68,7 @@ let { album }: { album: any } = $props();
 			{/if}
 			<div class="album-card__meta">
 				<span>{album.date}</span>
-				<span>{album.photoCount ?? album.count ?? 0} {i18n(I18nKey.albumsPhotos)}</span>
+				<span>{album.photoCount ?? 0} {i18n(I18nKey.albumsPhotos)}</span>
 				{#if album.location}<span>{album.location}</span>{/if}
 			</div>
 			{#if album.tags.length > 0}

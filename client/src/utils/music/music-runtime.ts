@@ -549,8 +549,12 @@ export function createMusicRuntime(
 				patch({ status: "error", error: "autoplay-blocked" });
 				if (options.autoplay !== false && typeof document !== "undefined") {
 					const target = document;
+					// Wait until the browser has committed the click. Removing the blocked
+					// notice on pointerdown can shorten a sidebar, scroll the document,
+					// and move a different control under the pointer before release.
+					const gestures = ["click", "keydown"] as const;
 					cancelAutoplayResume = () => {
-						["pointerdown", "keydown", "touchstart", "click"].forEach(evt => target.removeEventListener(evt, resumeOnFirstInteraction, { capture: true }));
+						gestures.forEach(evt => target.removeEventListener(evt, resumeOnFirstInteraction, { capture: true }));
 						cancelAutoplayResume = () => {};
 					};
 					const resumeOnFirstInteraction = (event: Event) => {
@@ -569,8 +573,8 @@ export function createMusicRuntime(
 							playLoadedSource().catch(() => {});
 						}
 					};
-					["pointerdown", "keydown", "touchstart", "click"].forEach((evt) => {
-						document.addEventListener(evt, resumeOnFirstInteraction, { capture: true });
+					gestures.forEach((evt) => {
+						target.addEventListener(evt, resumeOnFirstInteraction, { capture: true });
 					});
 				}
 				return;

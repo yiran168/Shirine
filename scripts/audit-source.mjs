@@ -3,6 +3,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
+import { boundaryIssue, componentImports, typescriptImports } from "./architecture.mjs";
 import { checkProjectManifest } from "./check-manifest.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -29,19 +30,27 @@ for (const file of [...new Set(paths)].sort()) {
   const source = fs.readFileSync(file, "utf8");
   const ext = path.extname(file);
   const entry = { path: path.relative(root, file).replaceAll("\\", "/"), sha256: createHash("sha256").update(source).digest("hex"), lines: source.split(/\r?\n/).length, checks: ["inventory", "sensitive-operation scan"], errors: [], operations: [] };
+  const checkImport = (source, browser = false) => {
+    const issue = boundaryIssue(entry.path, source, browser);
+    if (issue) entry.errors.push(issue + " (" + source + ")");
+  };
   try {
     if ([".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".cjs"].includes(ext)) {
       const kind = ext === ".tsx" ? ts.ScriptKind.TSX : ext === ".jsx" ? ts.ScriptKind.JSX : [".js", ".mjs", ".cjs"].includes(ext) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
       const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
-      entry.checks.push("TypeScript/JavaScript syntax");
+      typescriptImports(ts, ast, checkImport);
+      entry.checks.push("import boundaries", "TypeScript/JavaScript syntax");
       entry.errors.push(...ast.parseDiagnostics.map(d => ts.flattenDiagnosticMessageText(d.messageText, " ")));
     } else if (ext === ".svelte") {
       const processed = await svelte.preprocess(source, svelteConfig.preprocess, { filename: file });
-      svelte.parse(processed.code, { modern: true });
-      entry.checks.push("Svelte syntax");
+      const ast = svelte.parse(processed.code, { modern: true });
+      componentImports(ast.instance, checkImport, true);
+      componentImports(ast.module, checkImport, true);
+      entry.checks.push("import boundaries", "Svelte syntax");
     } else if (ext === ".astro") {
-      await parseAstro(source);
-      entry.checks.push("Astro syntax");
+      const { ast } = await parseAstro(source);
+      componentImports(ast, checkImport);
+      entry.checks.push("import boundaries", "Astro syntax");
     } else if (ext === ".json") {
       JSON.parse(source); entry.checks.push("JSON syntax");
     } else if (ext === ".html") {
@@ -65,6 +74,7 @@ console.log(JSON.stringify({
   files: results.length,
   lines: results.reduce((n, f) => n + f.lines, 0),
   syntaxChecked: results.filter(f => f.checks.some(c => c.endsWith("syntax"))).length,
+  importsChecked: results.filter(f => f.checks.includes("import boundaries")).length,
   components: checkProjectManifest(),
   errors: errors.map(f => ({ path: f.path, errors: f.errors })),
   operationFiles: results.filter(f => f.operations.length).length,

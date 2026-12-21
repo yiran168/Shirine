@@ -8,7 +8,7 @@ import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { timelineConfig } from "@/config/timelineConfig";
 import { resolveTimelineData } from "@/utils/feature-data";
-import { getDynamicTimeline } from "@utils/content-utils";
+import { getDynamicTimeline } from "@utils/site-sections";
 
 if (!timelineConfig.enable) {
 	return Astro.redirect("/404/");

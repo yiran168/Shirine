@@ -1,7 +1,8 @@
 import { readBoundedJson } from "./response-json";
 import { createRemoteJWKSet, importPKCS8, jwtVerify, SignJWT, type JWTPayload } from "jose";
 import { providerDisplayName } from "./display-name";
-import { digest, type OAuthProvider, type ProviderConfig } from "./oauth-config";
+import { digest } from "./crypto";
+import { type OAuthProvider, type ProviderConfig } from "./oauth-config";
 
 export type OAuthFlow = { verifier: string; nonce: string; callback: string };
 export type OAuthIdentity = { subject: string; nickname: string };

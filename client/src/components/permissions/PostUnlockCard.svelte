@@ -2,6 +2,8 @@
   import { authStore } from "../../stores/auth";
   import { getCurrentLang } from "@i18n/translation";
   import { getPermissionText } from "@i18n/permission";
+  import { focusStyle } from "../../../../shared/cover-focus";
+  import { url } from "@utils/url-utils";
   import { accessPasswordLimit } from "../../../../shared/content-access";
   import { postsApi, albumsApi } from "../../services/api";
   import { onDestroy, onMount } from "svelte";
@@ -40,6 +42,25 @@
   let sourceTitle = $state("");
   let unlockedContent = $state<string | null>(null);
   let unlockedPhotos = $state<AlbumPhoto[] | null>(null);
+  let postCover = $state("");
+  let albumCover = $state("");
+  let albumFocus = $state("");
+
+  // A locked document contains no photo URL, even in serialized island props.
+  // Attach the authorized cover only inside the album that received the grant.
+  function revealAlbumCover(node: HTMLElement) {
+    const hero = node.closest(".album-detail")?.querySelector<HTMLElement>(".album-detail__hero[data-locked]");
+    if (!hero || !albumCover) return;
+    const image = new Image();
+    image.alt = sourceTitle;
+    image.referrerPolicy = "no-referrer";
+    image.decoding = "async";
+    image.style.objectPosition = focusStyle(albumFocus);
+    image.src = url(albumCover);
+    hero.prepend(image);
+    hero.removeAttribute("data-locked");
+    return { destroy() { image.remove(); hero.setAttribute("data-locked", ""); } };
+  }
   let hasMemberBlock = $state(false);
   let authenticated = $state(false);
   let checkedUser = $state<number | null>(null);
@@ -93,7 +114,7 @@
         authStore.user.points = res.remainingPoints;
         authStore.notify();
       }
-      if (data.isUnlocked === false || data.lockReason) {
+      if (data.isUnlocked !== true || data.lockReason) {
         if (permissionType === "points_required" &&
             (data.isPurchased || (action === "points" && data.lockReason === "password_required"))) {
           isPurchased = true;
@@ -102,8 +123,11 @@
         return;
       }
       if (itemType === "album" && Array.isArray(data.photos)) {
+        albumCover = typeof data.cover === "string" ? data.cover : "";
+        albumFocus = data.coverFocus || "";
         unlockedPhotos = data.photos;
       } else if (itemType === "post" && typeof data.content === "string") {
+        postCover = typeof data.image === "string" ? data.image : "";
         unlockedContent = data.content;
         hasMemberBlock = Boolean(data.hasMemberContent);
         authenticated = Boolean(viewer);
@@ -145,6 +169,7 @@
 </script>
 
 {#if unlockedPhotos !== null}
+  <span hidden use:revealAlbumCover></span>
   {#if unlockedPhotos.length > 0}
     <div class="my-6 w-full onload-animation">
       <AlbumGallery photos={unlockedPhotos} {layout} {columns} />
@@ -161,6 +186,11 @@
     </div>
   {/if}
 {:else if unlockedContent !== null}
+  {#if postCover}
+    <div class="relative mb-8 rounded-xl overflow-hidden banner-container onload-animation">
+      <img id="post-cover" class="w-full" src={url(postCover)} alt={sourceTitle} decoding="async" referrerpolicy="no-referrer" />
+    </div>
+  {/if}
   <div class="my-6 w-full onload-animation prose prose-neutral dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed custom-md markdown-content">
     <MarkdownContent content={unlockedContent} canReload onRendered={initPostDecryption} />
   </div>

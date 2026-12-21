@@ -2,7 +2,7 @@ import { getCookie } from "hono/cookie";
 import type { Context } from "hono";
 import { registrationOpenSql } from "./registration";
 import type { Env, Variables } from "../types";
-import { digest } from "./oauth-config";
+import { digest } from "./crypto";
 import { readSmsConfig, normalizePhone } from "./sms-config";
 import { hex, hmac } from "./sms-providers";
 

@@ -2,7 +2,7 @@ import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { albumPreviews } from "../core/thumbnails";
 import { validFocus } from "../../../shared/cover-focus";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { eq, desc, and, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
@@ -11,7 +11,8 @@ import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost 
 import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { contentInteraction } from "../core/interaction";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
-import { signAlbumGrant, verifyAlbumGrant } from "../core/auth";
+import { albumAccess } from "../core/content-access";
+import { signAlbumGrant } from "../core/auth";
 import type { AlbumIndexDto, AlbumDetailDto, AlbumPhotoDto } from "../types/dto";
 
 export const albumsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -52,55 +53,12 @@ async function readAlbumPhotos(env: Env, db: ReturnType<typeof getDb>, album: ty
   }));
 }
 
-function extractAlbumGrant(c: any, albumId: number): string | undefined {
-  const headerGrant = c.req.header("X-Album-Grant");
-  if (headerGrant) return headerGrant;
-
-  const cookieHeader = c.req.header("Cookie") || "";
-  const matchMap = cookieHeader.match(/shirine_album_grants=([^;]+)/);
-  if (matchMap) {
-    try {
-      const parsed = JSON.parse(decodeURIComponent(matchMap[1]));
-      if (parsed && typeof parsed === "object" && parsed[albumId.toString()]) {
-        return parsed[albumId.toString()];
-      }
-    } catch {}
-  }
-
-  const matchSingle = cookieHeader.match(new RegExp(`shirine_album_grant_${albumId}=([^;]+)`));
-  if (matchSingle) return matchSingle[1];
-
-  return undefined;
-}
-
-// Every entry point applies all configured access requirements.
-export async function albumAccess(c: any, album: typeof schema.albums.$inferSelect, unlockedIds?: Set<number>, passwordVerified = false) {
-  const user = c.get("user");
-  const privileged = user && (user.role === "admin" || user.role === "superadmin" || user.id === album.uid);
-  const hasPassword = album.permissionType === "password" || album.encrypted === 1 || Boolean(album.password);
-  // A password grant expires separately from the account's permanent purchase.
-  let isPurchased = false;
-  if (album.permissionType === "points_required" && user && !privileged) {
-    isPurchased = unlockedIds ? unlockedIds.has(album.id) : Boolean(await getDb(c.env.DB).query.albumUnlocks.findFirst({
-      where: and(eq(schema.albumUnlocks.userId, user.id), eq(schema.albumUnlocks.albumId, album.id)),
-    }));
-  }
-  let lockReason = "";
-  if (!privileged) {
-    if (hasPassword && !passwordVerified) {
-      const grant = extractAlbumGrant(c, album.id);
-      if (!grant || !await verifyAlbumGrant(grant, album.id, album.passwordVersion ?? 1, user?.id ?? null, c.env.JWT_SECRET)) {
-        lockReason = "password_required";
-      }
-    }
-    if (!lockReason && ["login_required", "points_required"].includes(album.permissionType) && !user) {
-      lockReason = "login_required";
-    }
-    if (!lockReason && album.permissionType === "points_required" && !isPurchased) {
-      lockReason = "points_required";
-    }
-  }
-  return { hasPassword, isPurchased, isUnlocked: !lockReason, lockReason };
+async function unlockedAlbum(c: Context<{ Bindings: Env; Variables: Variables }>, db: ReturnType<typeof getDb>, album: typeof schema.albums.$inferSelect) {
+  const [photos, interaction] = await Promise.all([
+    readAlbumPhotos(c.env, db, album),
+    contentInteraction(c, "album:" + album.id),
+  ]);
+  return { photos, interaction, title: album.title, cover: album.cover, coverFocus: album.coverFocus };
 }
 
 // List albums
@@ -142,41 +100,41 @@ albumsRouter.get("/", async (c) => {
       countMap.set(row.albumId, row.count);
     }
 
-    const covers = await albumPreviews(c.env, allAlbums.map(a => a.cover));
-    const albumsWithPerms: AlbumIndexDto[] = await Promise.all(
-      allAlbums.map(async (album, i) => {
-        const { hasPassword, isPurchased, isUnlocked } = await albumAccess(c, album, unlockedAlbumIds);
+    // Only issue preview links after checking every condition, including
+    // password grants on albums the viewer has already purchased.
+    const access = await Promise.all(allAlbums.map(album => albumAccess(c, album, unlockedAlbumIds)));
+    const covers = await albumPreviews(c.env, allAlbums.map((a, i) => access[i].isUnlocked ? a.cover : ""));
+    const albumsWithPerms: AlbumIndexDto[] = allAlbums.map((album, i) => {
+      const { hasPassword, isPurchased, isUnlocked } = access[i];
+      const photoCount = countMap.get(album.id) ?? 0;
 
-        const photoCount = countMap.get(album.id) ?? 0;
-
-        return {
-          id: album.id,
-          slug: album.slug,
-          title: album.title,
-          description: album.description,
-          cover: album.cover,
-          coverThumbnail: covers[i],
-          coverFocus: album.coverFocus,
-          photoCount,
-          count: photoCount, // legacy alias
-          permissionType: album.permissionType as any,
-          requiredPoints: album.requiredPoints,
-          isUnlocked,
-          isPurchased,
-          protected: album.permissionType !== "public" || hasPassword,
-          requiresPassword: hasPassword,
-          passwordHint: album.passwordHint || undefined,
-          draft: album.draft === 1,
-          hidden: album.hidden === 1,
-          layout: (album.layout as "grid" | "masonry") || "masonry",
-          columns: album.columns || 3,
-          tags: albumTags(album.tags),
-          date: album.createdAt ? new Date(album.createdAt).toISOString().slice(0, 10) : "",
-          createdAt: album.createdAt,
-          updatedAt: album.updatedAt,
-        };
-      })
-    );
+      return {
+        id: album.id,
+        slug: album.slug,
+        title: album.title,
+        description: album.description,
+        cover: isUnlocked ? album.cover : "",
+        coverThumbnail: isUnlocked ? covers[i] : undefined,
+        coverFocus: isUnlocked ? album.coverFocus : "",
+        photoCount,
+        count: photoCount, // legacy alias
+        permissionType: album.permissionType as any,
+        requiredPoints: album.requiredPoints,
+        isUnlocked,
+        isPurchased,
+        protected: album.permissionType !== "public" || hasPassword,
+        requiresPassword: hasPassword,
+        passwordHint: album.passwordHint || undefined,
+        draft: album.draft === 1,
+        hidden: album.hidden === 1,
+        layout: (album.layout as "grid" | "masonry") || "masonry",
+        columns: album.columns || 3,
+        tags: albumTags(album.tags),
+        date: album.createdAt ? new Date(album.createdAt).toISOString().slice(0, 10) : "",
+        createdAt: album.createdAt,
+        updatedAt: album.updatedAt,
+      };
+    });
 
     return c.json({ success: true, data: albumsWithPerms, nextOffset });
   } catch (err: any) {
@@ -231,8 +189,8 @@ albumsRouter.get("/:id", async (c) => {
       slug: album.slug,
       title: album.title,
       description: album.description,
-      cover: album.cover,
-      coverFocus: album.coverFocus,
+      cover: isUnlocked ? album.cover : "",
+      coverFocus: isUnlocked ? album.coverFocus : "",
       layout: (album.layout as "grid" | "masonry") || "masonry",
       columns: album.columns || 3,
       photoCount: totalPhotoCount,
@@ -296,7 +254,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       return c.json({
         success: true, isUnlocked: true,
         message: isAdmin || user.id === album.uid ? "Album unlocked (privileged access)" : "Album already unlocked",
-        photos: await readAlbumPhotos(c.env, db, album),
+        ...await unlockedAlbum(c, db, album),
       });
     }
 
@@ -310,7 +268,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
 
       return c.json({
         success: true, isUnlocked: true, message: "Album unlocked",
-        photos: await readAlbumPhotos(c.env, db, album),
+        ...await unlockedAlbum(c, db, album),
       });
     }
 
@@ -342,7 +300,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       if (existingUnlockAfterError) {
         return c.json({
           success: true, isUnlocked: true, message: "Album already unlocked",
-          photos: await readAlbumPhotos(c.env, db, album),
+          ...await unlockedAlbum(c, db, album),
         });
       }
       throw err;
@@ -374,7 +332,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       success: true, isUnlocked: true,
       message: `Successfully unlocked album! Spent ${album.requiredPoints} points.`,
       remainingPoints: updatedUser?.points ?? 0,
-      photos: await readAlbumPhotos(c.env, db, album),
+      ...await unlockedAlbum(c, db, album),
     });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to unlock album" }, 500);
@@ -407,7 +365,7 @@ albumsRouter.post("/:id/password/verify", async (c) => {
         success: true,
         message: "This album does not require a password",
         isUnlocked: true,
-        photos: await readAlbumPhotos(c.env, db, album),
+        ...await unlockedAlbum(c, db, album),
       });
     }
 
@@ -449,7 +407,7 @@ albumsRouter.post("/:id/password/verify", async (c) => {
       message: "相册解锁成功",
       isUnlocked: true,
       grant,
-      photos: await readAlbumPhotos(c.env, db, album),
+      ...await unlockedAlbum(c, db, album),
     });
   } catch (err: any) {
     return c.json({ success: false, error: "Password verification failed" }, 500);

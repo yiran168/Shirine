@@ -4,6 +4,7 @@
   import { getAdminText } from "@i18n/adminI18n";
   import { workspaceText } from "@i18n/workspace";
   import { authStore } from "../../../stores/auth";
+  import { cursorSettings } from "@utils/cursor-settings.svelte";
   import { watchGlass } from "@utils/glass";
   import { panelChange } from "@utils/motion";
   import { sameWorkAuthorization } from "@utils/workbench-draft";
@@ -18,6 +19,7 @@
   import "./workbench.css";
   let {lang,navigate,signingOut}:{lang:string;navigate:(event:MouseEvent)=>void;signingOut:boolean}=$props();
   let composer=$state<Compose>(), rules=$state<Rules>();
+  cursorSettings("admin");
   const lifetime=new AbortController();
   export function leaveState() {
     if (saving || running || actionRunning) return "busy";

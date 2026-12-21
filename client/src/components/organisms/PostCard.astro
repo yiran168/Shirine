@@ -11,6 +11,7 @@ import PostCard from "@components/atoms/blog/PostCard.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { formatDateToYYYYMMDD } from "@utils/date-utils";
+import { canShowCover } from "@utils/cover-visibility";
 import { isEncryptedPost } from "@utils/post-encryption";
 import { getCategoryUrl, getDir, getTagUrl } from "@utils/url-utils";
 import { getProjectImageLoader } from "@utils/project-images";
@@ -39,10 +40,12 @@ const {
 	pinned,
 	tags,
 	category,
-	image,
+	image: candidate,
 	description,
 	style,
 } = Astro.props;
+const isUnlocked = canShowCover(entry.data);
+const image = isUnlocked ? candidate : undefined;
 const className = Astro.props.class;
 
 const rawDir = getDir(entry.id);
@@ -152,7 +155,6 @@ const tagLinks = tags.map((t) => ({ name: t.trim(), href: getTagUrl(t) }));
 const isEncrypted = isEncryptedPost(entry.data);
 const permissionType = (entry.data as any)?.permissionType || "public";
 const requiredPoints = (entry.data as any)?.requiredPoints || 0;
-const isUnlocked = (entry.data as any)?.isUnlocked ?? true;
 
 const words = remarkPluginFrontmatter.words ?? 0;
 const wordCount =

@@ -1,3 +1,4 @@
+import { coverSource, postCover, postGrant } from "../core/post-visibility";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { validFocus } from "../../../shared/cover-focus";
@@ -16,7 +17,8 @@ import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost 
 import { canEdit, canManage } from "../../../shared/workspace-access";
 import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
-import { signPostGrant, verifyPostGrant } from "../core/auth";
+import { postRequiresPassword, readPostGrants, resolvePostAccess, extractPostGrant } from "../core/content-access";
+import { signPostGrant } from "../core/auth";
 import type { PostListDto, PostDetailDto } from "../types/dto";
 
 export const postsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -70,6 +72,7 @@ postsRouter.get("/", async (c) => {
           extras: {
             ...(dashboard ? { commentCount: sql<number>`(SELECT count(*) FROM discussion_comments AS dc
               WHERE dc.thread_key = 'post:' || "posts"."id" AND dc.deleted = 0)`.as("comment_count") } : {}),
+            coverSource: user ? sql<string>`''`.as("cover_source") : coverSource(options.limit),
             memberBlock: sql<number>`instr(${schema.posts.content}, ':::') > 0
               AND instr(${schema.posts.content}, 'login') > 0`.as("member_block"),
             preview: sql<string>`substr(${schema.posts.content}, 1, 220)`.as("preview"),
@@ -138,8 +141,7 @@ postsRouter.get("/", async (c) => {
         title: post.title,
         lang: post.lang || "",
         description: post.hideHomeContent === 1 && hasPassword ? "" : post.description,
-        image: post.image,
-        coverFocus: post.coverFocus,
+        ...postCover(post, isUnlocked, Boolean(user)),
         category: post.category,
         tags: parsedTags,
         pinned: post.pinned === 1,
@@ -183,131 +185,6 @@ postsRouter.get("/", async (c) => {
     return c.json({ success: false, error: "Failed to fetch posts" }, 500);
   }
 });
-
-interface ResolvedPostAccess {
-  draftPassed: boolean;
-  passwordPassed: boolean;
-  authPassed: boolean;
-  purchasePassed: boolean;
-  allGatesSatisfied: boolean;
-  lockReason: "" | "password_required" | "login_required" | "points_required";
-}
-
-type AccessPost = Pick<typeof schema.posts.$inferSelect,
-  "id" | "uid" | "permissionType" | "draft" | "encrypted" | "password" | "passwordVersion">;
-
-function postRequiresPassword(post: AccessPost) {
-  return post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password);
-}
-
-export async function resolvePostAccess(
-  post: AccessPost,
-  user: { id: number; role: string } | undefined,
-  grant: string | undefined,
-  db: ReturnType<typeof getDb>,
-  jwtSecret: string,
-  unlockedIds?: ReadonlySet<number>
-): Promise<ResolvedPostAccess> {
-  const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
-  const isAuthor = user && post.uid && user.id === post.uid;
-  const isPrivileged = Boolean(isAdmin || isAuthor);
-
-  // 1. Draft Gate
-  const draftPassed = post.draft === 0 || Boolean(isAdmin);
-
-  // 2. Password Gate
-  const hasPassword = postRequiresPassword(post);
-  let passwordPassed = true;
-  if (hasPassword && !isPrivileged) {
-    if (grant) {
-      passwordPassed = await verifyPostGrant(
-        grant,
-        post.id,
-        post.passwordVersion ?? 1,
-        user ? user.id : null,
-        jwtSecret
-      );
-    } else {
-      passwordPassed = false;
-    }
-  }
-
-  // 3. Auth Gate
-  let authPassed = true;
-  if (post.permissionType === "login_required" && !isPrivileged) {
-    authPassed = Boolean(user);
-  }
-
-  // 4. Purchase Gate
-  let purchasePassed = true;
-  if (post.permissionType === "points_required" && !isPrivileged) {
-    if (!user) {
-      purchasePassed = false;
-    } else if (unlockedIds) {
-      purchasePassed = unlockedIds.has(post.id);
-    } else {
-      const unlock = await db.query.postUnlocks.findFirst({
-        where: and(
-          eq(schema.postUnlocks.userId, user.id),
-          eq(schema.postUnlocks.postId, post.id)
-        ),
-      });
-      purchasePassed = Boolean(unlock);
-    }
-  }
-
-  let lockReason: "" | "password_required" | "login_required" | "points_required" = "";
-  if (!passwordPassed) {
-    lockReason = "password_required";
-  } else if (!purchasePassed) {
-    lockReason = "points_required";
-  } else if (!authPassed) {
-    lockReason = "login_required";
-  }
-
-  const allGatesSatisfied = Boolean(draftPassed && passwordPassed && authPassed && purchasePassed);
-
-  return {
-    draftPassed,
-    passwordPassed,
-    authPassed,
-    purchasePassed,
-    allGatesSatisfied,
-    lockReason,
-  };
-}
-
-function readPostGrants(cookie: string): Record<string, string> {
-  const encoded = cookie.match(/(?:^|;\s*)shirine_post_grants=([^;]+)/)?.[1];
-  if (!encoded) return {};
-  try {
-    const parsed = JSON.parse(decodeURIComponent(encoded));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const grants: Record<string, string> = {};
-      for (const [id, value] of Object.entries(parsed)) {
-        if (positiveId(id) && typeof value === "string" && value) grants[id] = value;
-      }
-      return grants;
-    }
-  } catch { /* Malformed cookies carry no access. */ }
-  return {};
-}
-
-export function extractPostGrant(c: any, postId: number, knownGrants?: Record<string, string>): string | undefined {
-  const headerGrant = c.req.header("X-Post-Grant");
-  if (headerGrant) return headerGrant;
-
-  const cookieHeader = c.req.header("Cookie") || "";
-  const saved = (knownGrants ?? readPostGrants(cookieHeader))[postId];
-  if (saved) return saved;
-
-  // 2. Legacy fallback: shirine_post_grant_<id>=<grant>
-  const matchSingle = cookieHeader.match(new RegExp(`shirine_post_grant_${postId}=([^;]+)`));
-  if (matchSingle) return matchSingle[1];
-
-  return undefined;
-}
-
 // Legacy URLs accept an ID or an alias. A resolved ID from an editor or
 // unlock form must stop at a missing row, even when a numeric alias exists.
 async function resolvePost(db: ReturnType<typeof getDb>, key = "", by?: string) {
@@ -407,8 +284,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       permalink: post.permalink,
       title: post.title,
       description: post.hideHomeContent === 1 && hasPassword && !isUnlocked ? "" : post.description,
-      image: post.image,
-      coverFocus: post.coverFocus,
+      ...postCover(post, isUnlocked, Boolean(user)),
       category: post.category,
       tags: parsedTags,
       pinned: post.pinned === 1,
@@ -482,9 +358,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
       return c.json({
         success: true,
         message: "This post does not require a password",
-        isUnlocked: access.allGatesSatisfied,
-        lockReason: access.lockReason,
-        content: access.allGatesSatisfied ? post.content : null,
+        ...postGrant(post, access, Boolean(user)),
       });
     }
 
@@ -542,9 +416,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
     return c.json({
       success: true,
       grant,
-      isUnlocked: access.allGatesSatisfied,
-      lockReason: access.lockReason,
-      content: access.allGatesSatisfied ? post.content : null,
+      ...postGrant(post, access, Boolean(user)),
       message: "密码验证成功",
     });
   } catch (err: any) {
@@ -582,9 +454,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
       return c.json({
         success: true,
         message: "Post unlocked (privileged access)",
-        isUnlocked: access.allGatesSatisfied,
-        lockReason: access.lockReason,
-        content: access.allGatesSatisfied ? post.content : null,
+        ...postGrant(post, access, Boolean(user)),
       });
     }
 
@@ -600,9 +470,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
       return c.json({
         success: true,
         message: "Post already unlocked",
-        isUnlocked: access.allGatesSatisfied,
-        lockReason: access.lockReason,
-        content: access.allGatesSatisfied ? post.content : null,
+        ...postGrant(post, access, Boolean(user)),
       });
     }
 
@@ -618,9 +486,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
       return c.json({
         success: true,
         message: "Post unlocked",
-        isUnlocked: access.allGatesSatisfied,
-        lockReason: access.lockReason,
-        content: access.allGatesSatisfied ? post.content : null,
+        ...postGrant(post, access, Boolean(user)),
       });
     }
 
@@ -654,9 +520,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
         return c.json({
           success: true,
           message: "Post already unlocked",
-          isUnlocked: access.allGatesSatisfied,
-          lockReason: access.lockReason,
-          content: access.allGatesSatisfied ? post.content : null,
+          ...postGrant(post, access, Boolean(user)),
         });
       }
       throw err;
@@ -697,9 +561,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
         ? `Successfully unlocked post! Spent ${post.requiredPoints} points.`
         : `Spent ${post.requiredPoints} points to purchase access. Additional password verification required to view content.`,
       remainingPoints: updatedUser?.points ?? 0,
-      isUnlocked: access.allGatesSatisfied,
-      lockReason: access.lockReason,
-      content: access.allGatesSatisfied ? post.content : null,
+      ...postGrant(post, access, Boolean(user)),
     });
   } catch (err: any) {
     console.error("Unlock error:", err instanceof Error ? err.name : "Unexpected error");

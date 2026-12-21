@@ -24,6 +24,13 @@ bun run dev:client
 
 前端开发命令将 `SHIRINE_LOCAL_API` 设置为 `1`，同域 `/api` 连接本地 Worker。后端与建表命令都明确使用 `server/wrangler.jsonc` 和本地模式。开发密钥可以放在 `server/.dev.vars`，文件由 Git 忽略。请将测试数据、存储桶与正式环境分开。
 
+## 模块边界与回归检查
+
+- 前后台共用的接口字段和纯数据规则在 `shared/`。浏览器通过 `client/src/services/api.ts` 访问同域接口。服务端渲染使用 `client/src/services/ssr-api.ts`，每个请求单独传递站点绑定和登录状态。
+- 在 `server/src/routes/config/` 处理请求，在 `server/src/core/config/` 读取、合并和保存配置。后台从 `client/src/components/admin/admin-tabs.ts` 读取菜单和角色规则，首次打开栏目才加载对应编辑器。
+- 修改阅读权限时，同时检查 `content-access.ts`、`post-visibility.ts` 和 `media-permissions.ts`。在项目根目录运行 `bun test test/tier2-boundaries/private-covers.test.ts`，覆盖原图、缩略图、旧链接续期、购买和密码组合。
+- `bun scripts/audit-source.mjs` 检查导入方向。构建后执行 `node scripts/check-pages-render.mjs`，核对访客与已授权读者的页面输出、按需加载和后台脚本体积。
+
 ## 调试与构建
 
 - 在 `/api/auth/setup/status` 查看初始化状态。若登录页无法读取配置，先确认两个进程都在运行，再检查这个接口能否返回 JSON。

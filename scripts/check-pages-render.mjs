@@ -42,12 +42,14 @@ const profileLinks = [
 
 // Block the layout responses until the full set of independent reads has
 // started. A serialized waterfall will time out without relying on CPU timings.
+const siteViews = [];
 const initialReads = new Set(["/api/config/site", "/api/config/system", "/api/pages", "/api/posts", "/api/moments"]);
 let releaseReads;
 let firstVisit;
 let exportMode = false;
 async function api(request) {
-  const { pathname: path, origin } = new URL(request.url);
+  const { pathname: path, origin, searchParams } = new URL(request.url);
+  if (path === "/api/config/site") siteViews.push(searchParams.toString());
   if (path.startsWith("/api/posts/slug/") || path === "/api/albums/qa") contentOrigins.add(origin);
   calls.set(path, (calls.get(path) || 0) + 1);
   if (firstVisit && initialReads.delete(path)) {
@@ -72,6 +74,13 @@ async function api(request) {
     return Response.json({success:true,data:[row,{...row,id:2,slug:"export-2",permissionType:"points_required",
       isUnlocked:false,title:"Subscribers",content:"never-print-this"},{...row,id:4,draft:true,title:"draft-marker"}],nextOffset:2});
   }
+  if (path === "/api/posts" && request.headers.get("cookie")?.startsWith("qaIndex=")) {
+    const member = request.headers.get("cookie") === "qaIndex=reader";
+    const row = { id: 49, slug: "qa-protected", title: "QA card", isUnlocked: member,
+      createdAt: "2026-01-08T01:00:00Z", tags: [], published: true, permissionType: "login_required",
+      image: "/images/qa-card-cover.webp" };
+    return Response.json({ success: true, data: [row], total: 1 });
+  }
   if (snapshot && path === "/api/posts") {
     const data = [{
       id: 41, slug: "qa-layout-" + snapshot, title: "Title-" + snapshot, words: snapshot === "a" ? 2034 : 103,
@@ -90,12 +99,18 @@ async function api(request) {
       },
     }), { status: 206, headers: { "Content-Type": "application/octet-stream", "Content-Range": "bytes 0-3/8" } });
   }
-  if (path === "/api/albums/qa") {
+  if (path === "/api/albums/qa" || path === "/api/albums") {
+    // A rolling release can briefly render against the old API, which sent
+    // the cover (sometimes the first photo) even while the album was locked.
     const member = request.headers.get("cookie") === "qa=reader";
-    return Response.json({ success: true, data: {
-      id: 42, slug: "qa", title: "Shirine", permissionType: "points", requiredPoints: 10,
-      isUnlocked: member, isAuthenticated: member, isPurchased: member,
+    const album = {
+      id: 42, slug: "qa", title: "Shirine", permissionType: "points_required", requiredPoints: 10,
+      cover: "/images/qa-private-cover.webp", coverThumbnail: "/images/qa-private-thumbnail.webp",
+      isUnlocked: member, isAuthenticated: member, isPurchased: member, protected: true,
       createdAt: "2026-11-12T00:00:00Z", photoCount: 1,
+    };
+    return Response.json({ success: true, data: path === "/api/albums" ? [album] : {
+      ...album,
       photos: member ? [{ id: 9, src: "/images/qa-private-photo.webp", title: "Member photo" }] : [],
     } });
   }
@@ -111,6 +126,7 @@ async function api(request) {
     return Response.json({ success: true, data: {
       id: 1, slug, title: "Shirine", published: true, createdAt: "2026-11-12T00:00:00Z",
       content: locked ? "" : '## Preview heading\n\n::github{repo="yiran168/Shirine"}',
+      image: locked ? "/images/qa-private-article.webp" : "",
       isUnlocked: !locked, permissionType: locked ? "password" : "public",
       commentEnabled: slug !== "qa-disabled",
       interaction: slug === "qa-enabled" ? {
@@ -266,7 +282,7 @@ try {
         assert.doesNotMatch(html, /<link\b[^>]*href="\/_astro\/(dynamic-formula|mermaid|CursorEffects)\..*?\.css"/, "Wait for the actual editor or cursor settings");
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
-        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
+        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
           "No editor scripts or styles before authentication");
         const entry = html.match(/component-url="(\/_astro\/AdminEntry\.[\w-]+\.js)"/)?.[1];
         const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
@@ -281,8 +297,18 @@ try {
         assert.match(loginScript, /_astro\/AdminDashboard\.[\w-]+\.css/);
         assert.ok(!loginScript.includes("config-system-ai-enabled"), "Settings are part of the private workspace");
         const dashboard = readFileSync(join(dist, "_astro", workspace), "utf8");
-        for (const section of ["writing-tools", "MarkdownImport", "account-settings", "DiscussionModeration", "StorageSettings", "NavigationSettings", "WritingGuide"]) {
-          assert.ok(["'", '"', "`"].some(q => dashboard.includes("import(" + q + "./" + section + ".")), section + " must be loaded on demand");
+        assert.ok(Buffer.byteLength(dashboard) < 215 * 1024, "Keep the overview bundle below 215 KiB");
+        const settings = dashboard.match(/import\(["'`]\.\/(SystemSettings\.[\w-]+\.js)["'`]\)/)?.[1];
+        assert.ok(settings && !dashboard.includes("config-system-ai-enabled"), "Defer system settings until selected");
+        const settingsScript = readFileSync(join(dist, "_astro", settings), "utf8");
+        for (const [script, sections] of [
+          [dashboard, ["MediaLibrary", "writing-tools", "MarkdownImport", "DiscussionModeration", "WritingGuide",
+            "Projects", "Devices", "Skills", "Compass", "Anime", "Timeline"]],
+          [settingsScript, ["account-settings", "StorageSettings", "NavigationSettings"]],
+        ]) {
+          for (const section of sections) {
+            assert.ok(["'", '"', "`"].some(q => script.includes("import(" + q + "./" + section + ".")), section + " must be loaded on demand");
+          }
         }
         assert.ok(!dashboard.includes("/admin/editor/draft/"), "Writing tools must not be part of the overview");
         for (const path of hints) {
@@ -333,11 +359,12 @@ try {
   live2dModel = undefined;
   console.log("Mao, Hiyori and custom model preload attributes verified for public and admin pages");
   for (const route of ["/", "/moments/", "/archive/", "/about/", "/posts/qa-enabled/",
-    "/posts/qa-locked/", "/posts/qa-disabled/", "/albums/qa/"]) {
+    "/posts/qa-locked/", "/posts/qa-disabled/", "/albums/", "/albums/qa/"]) {
     const url = "https://shirine.example" + route;
     const direct = await runtime.dispatchFetch(url);
     assert.equal(direct.status, 200, route);
     const full = await direct.text();
+    assert.doesNotMatch(full, /qa-private-(cover|thumbnail|photo|article)/, route + " guest HTML must not serialize locked covers");
     if (route === "/") {
       // Check the delivered rules. The optimizer can collapse the standard
       // declaration into only a vendor prefix even if both exist in source.
@@ -399,6 +426,7 @@ try {
       assert.equal(html.includes(marker), full.includes(marker), route + " lost " + marker);
     }
     assert.equal(calls.get("/api/pages") || 0, 0, route + " loaded the navigation again");
+    assert.doesNotMatch(html, /qa-private-(cover|thumbnail|photo|article)/, route + " guest navigation must not serialize locked covers");
     assert.ok((calls.get("/api/posts") || 0) <= 1, route + " fetched the same index twice");
     assert.equal(calls.get("/api/config/site"), 1, route + " must resolve settings once");
     if (route === "/albums/qa/") {
@@ -414,10 +442,38 @@ try {
     });
     const html = await response.text();
     assert.equal(response.status, 200);
+    assert.equal(html.includes("qa-private-cover.webp"), member, "album cover must follow access");
     assert.equal(html.includes("qa-private-photo.webp"), member, "album access must stay request-specific");
     assert.equal(html.includes("discussion-album:42"), member, "discussion must follow album access");
   }
-  console.log("Member and guest album permissions verified");
+  for (const member of [false, true, false]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/albums/", {
+      headers: { cookie: member ? "qa=reader" : "qa=guest" },
+    });
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    assert.equal(html.includes("qa-private-cover.webp"), member, "list must omit the locked cover even in hydration data");
+    assert.equal(html.includes("qa-private-thumbnail.webp"), member, "list must omit the locked preview");
+    assert.ok(html.includes("data-protected-content="), "protect history after logout");
+  }
+  for (const member of [true, false, true]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/", {
+      headers: { cookie: member ? "qaIndex=reader" : "qaIndex=guest" },
+    });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.equal(html.includes("qa-card-cover.webp"), member, "locked cards must drop even legacy image fields");
+    if (member) assert.match(html, /id="post-list"[^>]*data-protected-content="true"[^>]*data-no-swup-cache="true"/);
+  }
+  console.log("Member and guest album and article permissions verified");
+  assert.ok(siteViews.length && siteViews.every(view => view === "view=layout"), "ordinary pages should read only the layout");
+  for (const section of ["projects", "devices", "skills", "anime", "compass", "timeline", "friends"]) {
+    siteViews.length = 0;
+    const response = await runtime.dispatchFetch("https://shirine.example/" + section + "/");
+    await response.text();
+    assert.equal(response.status, 200, section);
+    assert.deepEqual(siteViews, ["view=layout&section=" + (section === "friends" ? "friendApplyInfo" : section)], section);
+  }
   assert.deepEqual([...contentOrigins], ["https://shirine.example"], "SSR must recognize copied same-site media URLs");
   contentOrigins.clear();
   const alternate = await runtime.dispatchFetch("https://alternate.example/posts/qa-enabled/");

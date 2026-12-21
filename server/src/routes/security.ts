@@ -7,7 +7,7 @@ import { normalizeEmail, readEmailConfig, type EmailConfig } from "../core/email
 import { accountCode } from "../core/email-content";
 import { sendEmail } from "../core/email-providers";
 import { requireAuth } from "../core/middleware";
-import { digest, randomValue } from "../core/oauth-config";
+import { digest, randomValue } from "../core/crypto";
 import { claimSmsBudget, SmsError, smsHash } from "../core/sms-registration";
 import { verifyTurnstile } from "../core/turnstile";
 

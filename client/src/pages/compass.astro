@@ -9,7 +9,7 @@ import CompassSection from "@components/organisms/CompassSection.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
-import { getDynamicCompass } from "@utils/content-utils";
+import { getDynamicCompass } from "@utils/site-sections";
 
 const shelves = await getDynamicCompass(Astro.request);
 ---

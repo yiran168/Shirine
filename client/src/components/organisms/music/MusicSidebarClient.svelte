@@ -67,6 +67,7 @@ const modeIcons: Record<PlaybackMode, string> = {
 const playing = $derived(snapshot.status === "playing");
 const canPause = $derived(playing || snapshot.pendingPlay);
 const retry = $derived(snapshot.error === "source-unavailable");
+const playHint = $derived(snapshot.error === "autoplay-blocked" ? labels.errors["autoplay-blocked"] : "");
 const playLabel = $derived(retry ? getUserMenuText(getCurrentLang()).retrySong : canPause ? labels.pause : labels.play);
 const loading = $derived(snapshot.status === "loading");
 const hasTracks = $derived(snapshot.playlist.length > 0);
@@ -211,7 +212,7 @@ function setVolume(event: Event): void {
 			</div>
 			<div class="music-player__metadata">
 				<strong title={currentTitle}>{currentTitle}</strong>
-				<span title={currentArtist}>{currentArtist}</span>
+				<span title={playHint ? currentArtist + " · " + playHint : currentArtist}>{playHint || currentArtist}</span>
 				<div class="music-player__submeta">
 					<div class="music-player__time-display" aria-hidden="true">
 						<span>{displayTime}</span>
@@ -296,7 +297,7 @@ function setVolume(event: Event): void {
 					onclick={() => void runtime?.previous()}
 				/>
 			</Tooltip>
-			<Tooltip label={playLabel} placement="top">
+			<Tooltip label={playHint || playLabel} placement="top">
 				<IconButton
 					icon={retry ? "material-symbols:refresh-rounded" : "material-symbols:play-arrow-rounded"}
 					checkedIcon="material-symbols:pause-rounded"
@@ -373,7 +374,7 @@ function setVolume(event: Event): void {
 		{/if}
 	</div>
 
-	{#if snapshot.error && snapshot.status === "error"}
+	{#if snapshot.error && !playHint && snapshot.status === "error"}
 		<p class="music-player__error">{labels.errors[snapshot.error]}</p>
 	{/if}
 	<p class="sr-only" aria-live="polite" aria-atomic="true">{liveMessage}</p>

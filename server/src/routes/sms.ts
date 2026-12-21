@@ -5,7 +5,7 @@ import { requireAdmin } from "../core/middleware";
 import { managedAdminName } from "../core/auth";
 import { registrationClosed, registrationOpen } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
-import { digest, randomValue, seal } from "../core/oauth-config";
+import { digest, randomValue, seal } from "../core/crypto";
 import { isSmsProvider, normalizePhone, providerValues, readSmsConfig, smsProviders, validateSmsValues, writeSmsConfig, type SmsConfig, type SmsValues } from "../core/sms-config";
 import { sendSms } from "../core/sms-providers";
 import { claimSmsBudget, SmsError, smsHash } from "../core/sms-registration";

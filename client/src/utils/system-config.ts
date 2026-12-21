@@ -1,4 +1,4 @@
-import { fetchApi } from "./content-utils";
+import { fetchApi } from "../services/ssr-api";
 export interface PublicSystemConfig {
   liquidGlassMode?: import("../../../shared/appearance").GlassMode;
   registrationEnabled?: boolean;

@@ -1,3 +1,6 @@
+import type { AlbumIndexDto, PostDetailDto, PostListDto } from "../types/dto";
+import type { AlbumIndexItem } from "../types/album";
+import { albumCover, canShowCover } from "./cover-visibility";
 import { collectWindows } from "./content-window";
 import { momentItem, withMomentThumbnails, type MomentItem, type MomentFilters } from "./moment-data";
 export type { MomentImage, MomentItem } from "./moment-data";
@@ -5,7 +8,6 @@ import { contentTags } from "../../../shared/content-tags";
 import { memberContent, parseMemberContent } from "../../../shared/member-content";
 import { createRequestCache } from "./request-cache";
 import type { NavigationPage } from "./nav-utils";
-const contentCache = createRequestCache();
 import { type CollectionEntry, getCollection } from "astro:content";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
@@ -19,114 +21,9 @@ import { generatePermalinkSlug, removeFileExtension } from "@utils/permalink-uti
 import { permalinkConfig } from "@/config/permalinkConfig";
 import { getCategoryUrl, getPostUrl } from "@utils/url-utils";
 import type { FriendItem } from "../data/friends";
-import { normalizeApiUrl, getAuthKey } from "@/services/api";
+import { fetchApi, needsLiveContent } from "../services/ssr-api";
 
-export { normalizeApiUrl, getAuthKey };
-
-export function isSameOriginSubrequest(apiUrl: string, request?: Request): boolean {
-	if (typeof window !== "undefined" || !request) return false;
-	try {
-		const reqUrl = new URL(request.url);
-		const targetUrl = new URL(apiUrl);
-		if (reqUrl.origin === targetUrl.origin) return true;
-		return false;
-	} catch {
-		return false;
-	}
-}
-
-export function resolveApiBase(request?: Request): string {
-	if (import.meta.env.PUBLIC_API_URL) {
-		return normalizeApiUrl(import.meta.env.PUBLIC_API_URL);
-	}
-	if (typeof window !== "undefined" && window.location) {
-		if (window.location.port === "4321") {
-			return "http://127.0.0.1:11498/api";
-		}
-		return `${window.location.origin}/api`;
-	}
-	if (request) {
-		try {
-			const u = new URL(request.url);
-			if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.port === "4321") {
-				return "http://127.0.0.1:11498/api";
-			}
-			return `${u.origin}/api`;
-		} catch {}
-	}
-	return "http://127.0.0.1:11498/api";
-}
-
-export async function fetchApi(
-	endpoint: string,
-	request?: Request,
-	init?: RequestInit
-): Promise<Response | null> {
-	const cleanPath = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
-
-	// 1. Service Binding proxy fallback on Cloudflare Pages
-	const serviceBinding = (globalThis as any).__SHIRINE_SERVICE_BINDING__;
-	if (serviceBinding && typeof serviceBinding.fetch === "function") {
-		try {
-			// Keep the page origin, as the browser API proxy does. The Worker
-			// uses it to recognize absolute media links copied from this site.
-			const origin = request ? new URL(request.url).origin : "https://shirine-internal";
-			const targetUrl = `${origin}/api${cleanPath}`;
-			const headers = new Headers(init?.headers);
-			if (request) {
-				// Match the browser proxy's anonymous reaction identity on the same
-				// service binding, without sending visitor IPs to an HTTP fallback.
-				const ip = request.headers.get("CF-Connecting-IP");
-				if (ip) headers.set("CF-Connecting-IP", ip);
-				const cookie = request.headers.get("cookie");
-				if (cookie && !headers.has("cookie")) headers.set("cookie", cookie);
-				const auth = request.headers.get("authorization");
-				if (auth && !headers.has("authorization")) headers.set("authorization", auth);
-			}
-			headers.delete("host");
-			const res = await serviceBinding.fetch(targetUrl, {
-				...init,
-				headers,
-				signal: init?.signal || AbortSignal.timeout(3500),
-			});
-			if (res && res.status < 500) {
-				return res;
-			}
-		} catch {}
-	}
-
-	// 2. HTTP proxy forwarding or direct fetch
-	const runtimeApi = (globalThis as any).__SHIRINE_RUNTIME_API_URL__;
-	const apiBase = runtimeApi || resolveApiBase(request);
-	if (!apiBase) return null;
-
-	// In SSR: Never make an outbound HTTP request to oneself inside Cloudflare Pages (deadlock prevention)
-	if (isSameOriginSubrequest(apiBase, request)) {
-		return null;
-	}
-
-	try {
-		const baseClean = apiBase.replace(/\/+$/, "");
-		const url = `${baseClean}${cleanPath}`;
-		const headers = new Headers(init?.headers);
-		if (request) {
-			const cookie = request.headers.get("cookie");
-			if (cookie && !headers.has("cookie")) headers.set("cookie", cookie);
-			const auth = request.headers.get("authorization");
-			if (auth && !headers.has("authorization")) headers.set("authorization", auth);
-		}
-		const res = await fetch(url, {
-			...init,
-			headers,
-			signal: init?.signal || AbortSignal.timeout(3500),
-		});
-		return res;
-	} catch {
-		return null;
-	}
-}
-
-
+const contentCache = createRequestCache();
 export function clearContentCache() { contentCache.clear(); }
 
 type PostEntry = CollectionEntry<"posts">;
@@ -137,14 +34,6 @@ function localPostEntries(request?: Request): Promise<PostEntry[]> {
 	);
 }
 
-export function needsLiveContent(): boolean {
-	return Boolean(import.meta.env.PROD && (
-		import.meta.env.PUBLIC_API_URL ||
-		(globalThis as any).__SHIRINE_RUNTIME_API_URL__ ||
-		(globalThis as any).__SHIRINE_SERVICE_BINDING__
-	));
-}
-
 /** Resolve both URL families against the same publication and permission rules. */
 export async function getPostForPage(request: Request, slug: string, route: "slug" | "permalink") {
 	const [response, local] = await Promise.all([
@@ -152,7 +41,7 @@ export async function getPostForPage(request: Request, slug: string, route: "slu
 		localPostEntries(request),
 	]);
 	const payload = response?.ok ? await response.json().catch(() => null) : null;
-	const dynamicDetail = payload?.success ? payload.data || payload.post : null;
+	const dynamicDetail: PostDetailDto | null = payload?.success ? payload.data || payload.post || null : null;
 	// Deleted, unpublished or unavailable dynamic posts must not fall back to
 	// a static copy at the same URL in a deployed database-backed site.
 	if (!dynamicDetail && (needsLiveContent() || response?.status === 404 && import.meta.env.PROD)) return null;
@@ -216,7 +105,7 @@ export async function exportPosts(url:URL) {
 	return {posts:postEntries(rows,local,true),next};
 }
 
-function postEntries(rows:any[]|null,localPosts:PostEntry[],includeBody:boolean): PostEntry[] {
+function postEntries(rows: PostListDto[] | null, localPosts: PostEntry[], includeBody: boolean): PostEntry[] {
 	let posts: PostEntry[];
 	if (rows) {
 		const byId = new Map(localPosts.map(entry => [entry.id, entry]));
@@ -242,8 +131,8 @@ function postEntries(rows:any[]|null,localPosts:PostEntry[],includeBody:boolean)
 					published: new Date(p.createdAt),
 					updated: p.updatedAt ? new Date(p.updatedAt) : undefined,
 					description: memberContent(p.description || p.excerpt || "", false),
-					image: p.image || local?.data.image || "",
-					coverFocus: p.coverFocus || "",
+					image: canShowCover(p) ? (p.image ?? local?.data.image ?? "") : "",
+					coverFocus: canShowCover(p) ? p.coverFocus || "" : "",
 					category: p.category || "",
 					tags: contentTags(p.tags),
 					pinned: Boolean(p.pinned),
@@ -252,7 +141,7 @@ function postEntries(rows:any[]|null,localPosts:PostEntry[],includeBody:boolean)
 					hasMemberContent: Boolean(p.hasMemberContent),
 					encrypted: Boolean(p.password || p.permissionType === "password" || p.encrypted || p.requiresPassword),
 					password: p.password || undefined,
-					passwordHint: p.passwordHint || undefined,
+					passwordHint: p.passwordHint || "",
 					permissionType: p.permissionType || "public",
 					requiredPoints: p.requiredPoints || 0,
 					isUnlocked: Boolean(p.isUnlocked),
@@ -261,8 +150,8 @@ function postEntries(rows:any[]|null,localPosts:PostEntry[],includeBody:boolean)
 					isPurchased: Boolean(p.isPurchased),
 					isAuthenticated: Boolean(p.isAuthenticated),
 					lockReason: p.lockReason || "",
-					alias: p.alias,
-					permalink: p.permalink,
+					alias: p.alias ?? undefined,
+					permalink: p.permalink ?? undefined,
 					prevTitle: "",
 					prevSlug: "",
 					nextTitle: "",
@@ -278,7 +167,7 @@ function postEntries(rows:any[]|null,localPosts:PostEntry[],includeBody:boolean)
 			const parsed = parseMemberContent(post.body || "", false);
 			const entry = {
 				...post,
-				data: { ...post.data, description: memberContent(post.data.description || "", false) },
+				data: { ...post.data, image: canShowCover(post.data) ? post.data.image : "", description: memberContent(post.data.description || "", false) },
 				body: parsed.content,
 			};
 			if (parsed.hasMemberContent) {
@@ -535,167 +424,55 @@ async function getDynamicFriendsUncached(request?: Request): Promise<FriendItem[
 }
 
 
-export function getDynamicAlbums(request?: Request): Promise<any[]> {
+export function getDynamicAlbums(request?: Request): Promise<AlbumIndexItem[]> {
 	return contentCache.get(request, "getDynamicAlbums", () => getDynamicAlbumsUncached(request));
 }
 
-async function getDynamicAlbumsUncached(request?: Request): Promise<any[]> {
-
-	let dynamicAlbums: any[] = [];
-	let apiConnected = false;
+async function getDynamicAlbumsUncached(request?: Request): Promise<AlbumIndexItem[]> {
 
 	try {
 		const json = await collectWindows(async offset=>{
 			const res = await fetchApi("/albums?public=1&offset="+offset, request);
 			return res?.ok ? res.json() : null;
 		}, 18);
-		if (json) {
-			if (json.success && Array.isArray(json.data)) {
-				apiConnected = true;
-				// Admin API responses include drafts and unlisted albums for editing.
-				dynamicAlbums = json.data.filter((a: any) => !a.hidden && !a.draft).map((a: any) => ({
-					id: a.slug || String(a.id),
-					dbId: a.id,
-					slug: a.slug || null,
-					hidden: Boolean(a.hidden),
-					title: a.title,
-					description: a.description || "",
-					cover: a.cover || "",
-					coverFocus: a.coverFocus || "",
-					coverThumbnail: a.coverThumbnail || undefined,
-					count: a.photoCount ?? 0,
-					photoCount: a.photoCount ?? 0,
-					draft: Boolean(a.draft),
-					permissionType: a.permissionType || "public",
-					requiredPoints: a.requiredPoints || 0,
-					isUnlocked: Boolean(a.isUnlocked),
-					isPurchased: Boolean(a.isPurchased),
-					protected: a.permissionType !== "public" || Boolean(a.requiresPassword),
-					requiresPassword: Boolean(a.requiresPassword),
-					passwordHint: a.passwordHint || undefined,
-					tags: Array.isArray(a.tags) ? a.tags : [],
-					layout: a.layout || "masonry",
-					columns: a.columns || 3,
-					date: a.date || (a.createdAt ? new Date(a.createdAt).toISOString().slice(0, 10) : ""),
-				}));
-			}
+		if (json?.success && Array.isArray(json.data)) {
+			// Never pass the original API object into an island. A previous API
+			// version may include a locked cover or an administrative field.
+			const albums: AlbumIndexDto[] = json.data;
+			return albums.filter(a => !a.hidden && !a.draft).map(a => ({
+				id: a.slug || String(a.id),
+				dbId: a.id,
+				slug: a.slug || null,
+				hidden: false,
+				title: a.title,
+				description: a.description || "",
+				...albumCover(a),
+				location: "",
+				photoCount: a.photoCount ?? a.count ?? 0,
+				permissionType: a.permissionType || "public",
+				requiredPoints: a.requiredPoints || 0,
+				isUnlocked: canShowCover(a),
+				isPurchased: Boolean(a.isPurchased),
+				protected: Boolean(a.protected || a.requiresPassword || (a.permissionType && a.permissionType !== "public") || !canShowCover(a)),
+				requiresPassword: Boolean(a.requiresPassword),
+				passwordHint: a.passwordHint || undefined,
+				tags: Array.isArray(a.tags) ? a.tags : [],
+				layout: a.layout === "grid" ? "grid" : "masonry",
+				columns: a.columns === 2 || a.columns === 4 ? a.columns : 3,
+				date: a.date || String(a.createdAt || "").slice(0, 10),
+			}));
 		}
-	} catch {}
+	} catch { /* Fallback is only available for a local content build. */ }
 
-	let localAlbums: any[] = [];
-	if (!apiConnected) {
-		if (needsLiveContent()) return [];
-		try {
-			const { scanVisibleAlbums, toAlbumIndexItem } = await import("./album-scanner");
-			localAlbums = scanVisibleAlbums().map(toAlbumIndexItem);
-		} catch {}
-	}
-
-	const result = apiConnected ? dynamicAlbums : localAlbums;
-
-	return result;
-}
-
-
-
-// Shared by the layout and feature pages, always scoped to this SSR request.
-export function getRawSiteConfigData(request?: Request): Promise<any> {
-	return contentCache.get(request, "getRawSiteConfigData", () => getRawSiteConfigDataUncached(request));
-}
-
-async function getRawSiteConfigDataUncached(request?: Request): Promise<any> {
+	if (needsLiveContent()) return [];
 	try {
-		const res = await fetchApi("/config/site", request);
-		if (res && res.ok) {
-			const json = await res.json();
-			return json.success === false ? null : json.data || json.config || json.site || null;
-		}
-	} catch {}
-	return null;
-}
-
-export async function getDynamicCompass(request?: Request): Promise<any[]> {
-  const cfg = await getRawSiteConfigData(request);
-  if (Array.isArray(cfg?.compass)) return cfg.compass;
-  const { compassData } = await import("../data/compass");
-  return compassData;
-}
-
-export async function getDynamicAnime(request?: Request): Promise<any[]> {
-  const cfg = await getRawSiteConfigData(request);
-  if (Array.isArray(cfg?.anime)) return cfg.anime;
-  const { getAnimeList } = await import("./anime-data");
-  return getAnimeList();
-}
-
-export async function getDynamicProjects(request?: Request): Promise<any[]> {
-	const siteCfg = await getRawSiteConfigData(request);
-	if (siteCfg && Array.isArray(siteCfg.projects)) {
-		return siteCfg.projects;
+		const { scanVisibleAlbums, toAlbumIndexItem } = await import("./album-scanner");
+		return scanVisibleAlbums().map(toAlbumIndexItem);
+	} catch {
+		return [];
 	}
-	const { projectsData } = await import("../data/projects");
-	return projectsData;
 }
 
-export async function getDynamicDevices(request?: Request): Promise<any[]> {
-	const siteCfg = await getRawSiteConfigData(request);
-	if (siteCfg && Array.isArray(siteCfg.devices)) {
-		return siteCfg.devices;
-	}
-	const { devicesData } = await import("../data/devices");
-	return devicesData;
-}
-
-export async function getDynamicSkills(request?: Request): Promise<any[]> {
-	const siteCfg = await getRawSiteConfigData(request);
-	if (siteCfg && Array.isArray(siteCfg.skills)) {
-		return siteCfg.skills;
-	}
-	const { skillsData } = await import("../data/skills");
-	return skillsData;
-}
-
-export async function getDynamicTimeline(request?: Request): Promise<any[]> {
-	const siteCfg = await getRawSiteConfigData(request);
-	if (siteCfg && Array.isArray(siteCfg.timeline)) {
-		return siteCfg.timeline;
-	}
-	const { timelineData } = await import("../data/timeline");
-	return timelineData;
-}
-
-export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
-	name: string;
-	url: string;
-	avatar: string;
-	desc: string;
-}> {
-	const defaultInfo = {
-		name: "Shirine",
-		url: "https://github.com/yiran168/Shirine",
-		avatar: "/assets/images/demo-avatar.webp",
-		desc: "The rain remembers what the sky forgot to say.",
-	};
-	const siteCfg = await getRawSiteConfigData(request);
-	if (siteCfg && siteCfg.friendApplyInfo && typeof siteCfg.friendApplyInfo === "object") {
-		return {
-			name: siteCfg.friendApplyInfo.name || defaultInfo.name,
-			url: siteCfg.friendApplyInfo.url || defaultInfo.url,
-			avatar: siteCfg.friendApplyInfo.avatar || defaultInfo.avatar,
-			desc: siteCfg.friendApplyInfo.desc || defaultInfo.desc,
-		};
-	}
-	if (siteCfg) {
-		return {
-			name: siteCfg.title || siteCfg.name || defaultInfo.name,
-			url: (typeof siteCfg.site === "string" ? siteCfg.site : siteCfg.site?.site)
-				|| (request ? new URL(request.url).origin : defaultInfo.url),
-			avatar: siteCfg.avatar || siteCfg.profile?.avatar || defaultInfo.avatar,
-			desc: siteCfg.bio || siteCfg.profile?.bio || siteCfg.subtitle || defaultInfo.desc,
-		};
-	}
-	return defaultInfo;
-}
 
 export function getNavigationPages(request?: Request): Promise<NavigationPage[]> {
 	return contentCache.get(request, "navigation-pages", () => fetchNavigationPages(request));

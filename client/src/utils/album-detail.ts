@@ -1,7 +1,8 @@
+import { albumCover, canShowCover } from "./cover-visibility";
 import { albumEndpoint } from "@/services/api";
 import type { AlbumDetailDto, PermissionType } from "@/types/dto";
 import type { AlbumGroup } from "@/types/album";
-import { fetchApi, needsLiveContent } from "./content-utils";
+import { fetchApi, needsLiveContent } from "../services/ssr-api";
 
 export type AlbumPageData = Omit<AlbumGroup, "password"> & {
 	dbId?: number;
@@ -29,7 +30,7 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 		if (!local) return null;
 		const { password, photos, ...metadata } = local;
 		return {
-			...metadata, draft: false, protected: Boolean(password),
+			...metadata, ...albumCover(local), draft: false, protected: Boolean(password),
 			permissionType: password ? "password" : "public", requiredPoints: 0,
 			isLocked: Boolean(password), photoCount: photos.length, photos: password ? [] : photos,
 		};
@@ -38,7 +39,7 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 	const payload = await response.json().catch(() => null);
 	const album: AlbumDetailDto | undefined = payload?.data ?? payload?.album;
 	if (!album || (response.ok && !payload.success) || (typeof key === "number" && album.id !== key)) return null;
-	const isLocked = !response.ok || album.isUnlocked !== true;
+	const isLocked = !response.ok || album.isUnlocked !== true || !canShowCover(album);
 	const pictures = Array.isArray(album.photos) ? album.photos : [];
 	return {
 		id: album.slug || String(album.id),
@@ -46,7 +47,7 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 		interaction: isLocked ? undefined : album.interaction,
 		title: album.title,
 		description: album.description || "",
-		cover: album.cover || "",
+		...albumCover({ ...album, isLocked }),
 		date: album.date || String(album.createdAt ?? "").slice(0, 10),
 		location: "",
 		tags: Array.isArray(album.tags) ? album.tags : [],
