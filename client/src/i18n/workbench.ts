@@ -2,6 +2,12 @@ import { normalizePermissionLang } from "./permission";
 
 const labels = {
   zh_CN: {
+    ruleChanged: "工作台设置已变化。请选择保留哪些修改，再核对并确认。",
+    latest: "当前生效",
+    proposed: "合并后",
+    useLatest: "载入最新设置",
+    keepEdits: "保留本页修改",
+    draftKept: "未提交的内容仍在本页。重新启用后请先核对再提交。",
     home: "返回后台",
     tools: "新建任务",
     runbook: "执行设置",
@@ -153,6 +159,12 @@ const labels = {
     runPublish: "生成并公开发布",
   },
   zh_TW: {
+    ruleChanged: "工作臺設定已變更。請選擇要保留的修改，再核對並確認。",
+    latest: "目前生效",
+    proposed: "合併後",
+    useLatest: "載入最新設定",
+    keepEdits: "保留本頁修改",
+    draftKept: "未送出的內容仍在本頁。重新啟用後請先核對再送出。",
     home: "返回後台",
     tools: "新增工作",
     runbook: "執行設定",
@@ -304,6 +316,12 @@ const labels = {
     runPublish: "產生並公開發佈",
   },
   en: {
+    ruleChanged: "The settings changed. Choose which edits to keep, then review and confirm.",
+    latest: "Current settings",
+    proposed: "With your edits",
+    useLatest: "Load latest settings",
+    keepEdits: "Keep my edits",
+    draftKept: "Unsubmitted text stays on this page. Review it before submitting when you resume.",
     home: "Back to dashboard",
     tools: "New task",
     runbook: "Execution settings",
@@ -455,6 +473,12 @@ const labels = {
     runPublish: "Generate and publish",
   },
   ja: {
+    ruleChanged: "設定が変更されました。残す内容を選び、設定を確認してから保存してください。",
+    latest: "現在の設定",
+    proposed: "変更を反映した場合",
+    useLatest: "最新の設定を読み込む",
+    keepEdits: "自分の変更を残す",
+    draftKept: "未送信の内容はこのページに残っています。再開後に内容を確認してから送信してください。",
     home: "管理画面に戻る",
     tools: "新しいタスク",
     runbook: "実行設定",

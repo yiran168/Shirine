@@ -14,7 +14,7 @@ import { readGlass, validGlass } from "../../../shared/appearance";
 import { validBannerFocus } from "../../../shared/cover-focus";
 import { navigationIssue, pageKey, safeNavigation } from "../../../shared/navigation";
 import { canManage } from "../../../shared/workspace-access";
-import { musicTrackError, trackId } from "../../../shared/music";
+import { musicTrackError, trackId, validMusicReturnMode } from "../../../shared/music";
 import { defaultProfileLinks } from "../../../shared/profile-links";
 import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../shared/cursor-effect";
 import { defaultMascotLibrary, defaultMascotModel, mascotLibraryIssue, mascotPath, readMascotLibrary } from "../../../shared/mascot-models";
@@ -112,6 +112,7 @@ export const defaultSiteConfig = {
   music: {
     enable: true,
     autoplay: true,
+    returnMode: "resume",
     provider: "mixed",
     defaultVolume: 0.7,
     defaultMode: "sequence",
@@ -956,11 +957,14 @@ configRouter.put("/site", requireAdmin, async (c) => {
         (!validCursorEffect(body.previousCursorEffect) || !validCursorEffect(body.cursorEffect))) {
       return c.json({ success: false, code: "INVALID_CURSOR_EFFECT", error: "Invalid cursor effect" }, 400);
     }
-    const music = { tracks: body.musicTracks, autoplay: body.musicAutoplay };
+    const music = { tracks: body.musicTracks, autoplay: body.musicAutoplay, returnMode: body.musicReturnMode };
     for (const update of [music, body.music, body.domain === "music" ? body.config : undefined]) {
       if (update === undefined) continue;
       if (!update || typeof update !== "object" || Array.isArray(update)) {
         return c.json({ success: false, error: "音乐配置格式不正确" }, 400);
+      }
+      if (update.returnMode !== undefined && !validMusicReturnMode(update.returnMode)) {
+        return c.json({ success: false, error: "再次进入网站的音乐播放方式无效" }, 400);
       }
       if (update.autoplay !== undefined && typeof update.autoplay !== "boolean") {
         return c.json({ success: false, error: "音乐自动播放开关必须为布尔值" }, 400);
@@ -1105,6 +1109,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
     if (
       "musicEnable" in body ||
       "musicAutoplay" in body ||
+      "musicReturnMode" in body ||
       "musicProvider" in body ||
       "musicVolume" in body ||
       "musicTracks" in body ||
@@ -1113,6 +1118,7 @@ configRouter.put("/site", requireAdmin, async (c) => {
     ) {
       const musicUpdates: Record<string, any> = {};
       if (body.musicEnable !== undefined) musicUpdates.enable = Boolean(body.musicEnable);
+      if (music.returnMode !== undefined) musicUpdates.returnMode = music.returnMode;
       if (body.musicAutoplay !== undefined) musicUpdates.autoplay = body.musicAutoplay;
       if (body.musicProvider !== undefined) musicUpdates.provider = body.musicProvider;
       if (body.musicVolume !== undefined) musicUpdates.defaultVolume = Number(body.musicVolume);

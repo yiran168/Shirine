@@ -56,7 +56,7 @@ test("only management can access the workbench, including under the legacy admin
   const set=(role:string,access:string)=>env.d1.sqlite.query("UPDATE users SET role=?,workspace_access=? WHERE id=?").run(role,access,user.id);
   for(const [role,access] of [["user","manage"],["admin","read"],["admin","edit"]]){
     set(role,access);
-    for(const [route,method] of [["/status","GET"],["/rules","PUT"],["/targets?kind=member","GET"],["/jobs","POST"],["/jobs/1/approve","POST"]])
+    for(const [route,method] of [["/status","GET"],["/rules","PUT"],["/targets?kind=member","GET"],["/jobs","POST"],["/review-pending","POST"],["/jobs/1/approve","POST"]])
       expect((await api(route,method==="GET"?undefined:{},method,user.cookie)).status).toBe(403);
   }
   set("admin","manage");
@@ -145,6 +145,81 @@ test("automatic removal redacts public text, preserves the reply and restores th
   expect((await confirm(job.id,"restore")).status).toBe(409);
   expect((await listing()).data[0].content).toContain("literal@");
   expect(one("SELECT count(*) n FROM workbench_trash").n).toBe(0);
+});
+
+test("inbox review visits a fixed selection, shows advice and never publishes or removes a pending item",async()=>{
+  await setup();
+  const p=await env.createPost(), other=await env.createPost({title:"Other",slug:"other"});
+  const base="/api/discussions/moderation";
+  await send(base+"/settings",{mode:"all"},"PUT");
+  for (const id of [p.id,other.id,p.id]) expect((await comment(id,"Check "+id)).status).toBe(202);
+  const target="post:"+p.id;
+  const snapshot={through:(await send(base+"/badge")).data.data.pending,version:1,target};
+  expect((await comment(p.id,"Too new")).status).toBe(202);
+  reply=blocked;
+  const review=(fields={})=>api("/review-pending",{...snapshot,...fields});
+  for(const value of [{direct:true},{before:50},{through:0},{target:"x"},{version:"1"}])
+    expect((await review(value)).status).toBe(400);
+  expect((await review({version:2})).status).toBe(409);
+  expect(requests).toHaveLength(0);
+  const first=(await review()).data.data;
+  expect(first).toMatchObject({targetId:3,state:"ready",reason:"spam",more:true});
+  reply={reason:"ordinary",confidence:95};
+  expect((await review({before:first.targetId})).data.data)
+    .toMatchObject({targetId:1,state:"skipped",reason:"ordinary",more:false});
+  expect((await review()).data.data).toEqual({targetId:null,more:false});
+  expect(requests).toHaveLength(2);
+  expect(requests.join("")).not.toContain("Too new");
+  const page=(await send(base+"?view=pending&target="+target)).data.data;
+  expect(page[0].aiReason).toBeNull();
+  expect(page[1]).toMatchObject({aiReason:"spam",aiConfidence:99,aiAction:"remove"});
+  const advice=async(cookie?:string)=>(await send(base+"/groups?view=pending",undefined,"GET",cookie)).data.data;
+  expect((await advice())[0]).toMatchObject({target,flagged:1});
+  expect((await advice())[1].flagged).toBe(0);
+  for (const view of ["sources","unread"]) {
+    const groups=(await send(base+"/groups?view="+view)).data.data;
+    expect(groups[0]).toMatchObject({target,flagged:1});
+    expect(groups[1].flagged).toBe(0);
+  }
+  expect(page[2]).toMatchObject({aiReason:"ordinary",aiAction:"keep"});
+  expect(one("SELECT count(*) n FROM discussion_queue").n).toBe(4);
+  expect(one("SELECT count(*) n FROM discussion_comments").n).toBe(0);
+  expect((await review({target:""})).data.data).toMatchObject({targetId:2,more:false});
+  expect((await send(base+"/batch",{action:"approve",ids:[3]})).data.affected).toBe(1);
+  expect(one("SELECT state FROM workbench_jobs WHERE target_id=3").state).toBe("canceled");
+  expect((await advice()).map((g:any)=>g.flagged)).toEqual([0,0]);
+  expect((await confirm(1)).status).toBe(409);
+  expect((await send("/api/discussions/"+target)).data.data[0]).not.toHaveProperty("aiReason");
+  env.d1.sqlite.query("UPDATE users SET role='admin', workspace_access='edit' WHERE id=?").run(user.id);
+  expect((await send(base+"?view=pending",undefined,"GET",user.cookie)).data.data[0]).not.toHaveProperty("aiReason");
+  expect((await advice(user.cookie))[0]).not.toHaveProperty("flagged");
+});
+
+test("repeated pending review shares one reservation, handles retries, skips image-only content and respects the quota",async()=>{
+  await setup({dailyLimit:3});
+  const p=await env.createPost();
+  await send("/api/discussions/moderation/settings",{mode:"all"},"PUT");
+  expect((await comment(p.id,"Queued")).status).toBe(202);
+  env.d1.sqlite.query("INSERT INTO discussion_queue(thread_key,images,content) VALUES(?,?,'')")
+    .run("post:"+p.id,'["https://example.org/sample.png"]');
+  const review=()=>api("/review-pending",{version:1,through:10});
+  reply=new Response("later",{status:500});
+  expect((await review()).data.data).toMatchObject({state:"failed",more:false});
+  reply={reason:"uncertain",confidence:41};
+  const both=await Promise.all([review(),review()]);
+  expect(both.some(r=>r.data.data?.reason==="uncertain")).toBeTrue();
+  expect(requests).toHaveLength(2);
+  expect(requests.join("")).not.toContain("sample.png");
+  expect((await review()).data.data.targetId).toBeNull();
+  await comment(p.id,"One");
+  await comment(p.id,"Two");
+  reply=blocked;
+  expect((await review()).data.data.state).toBe("ready");
+  expect((await review()).status).toBe(429);
+  expect(requests).toHaveLength(3);
+  expect(one("SELECT count(*) n FROM discussion_queue").n).toBe(4);
+  expect((await send("/api/discussions/moderation/batch",{action:"reject",ids:[4]})).data.affected).toBe(1);
+  expect(one("SELECT state FROM workbench_jobs WHERE target_id=4").state).toBe("canceled");
 });
 
 test("queue items never become public through AI, even when restored",async()=>{

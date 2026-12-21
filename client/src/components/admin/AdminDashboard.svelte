@@ -60,6 +60,7 @@
     configApi,
     mediaApi,
     aiApi,
+    request as apiRequest,
     uploadFile as uploadMediaFile,
   } from "../../services/api";
   import { getDiscussionText } from "@i18n/discussion";
@@ -86,18 +87,41 @@
 
   let currentTab = $state<TabType>("overview");
   let sourceFilter = $state<{ target: string; title: string }>();
-  let commentStart = $state<"published" | "pending" | "unanswered">("published");
-  let waitingComments = $state(0);
-  function updateWaitingComments(count: number) {
-    waitingComments = Number.isSafeInteger(count) && count > 0 ? count : 0;
+  let commentStart = $state<"sources" | "published" | "pending" | "unanswered">("sources");
+  let unreadComments = $state(0);
+  let badgeVersion = 0;
+  function updateUnread(count: number) {
+    badgeVersion++;
+    unreadComments = Number.isSafeInteger(count) && count > 0 ? count : 0;
   }
+
+  // Never replace a newer receipt with an older response or interrupt an open reply.
+  onMount(() => {
+    let lastCheck = 0;
+    const poll = async () => {
+      if (document.hidden || !isAdmin || signingOut || commentSending || Date.now() - lastCheck < 15000) return;
+      lastCheck = Date.now();
+      const version = ++badgeVersion;
+      const response = await apiRequest<{ unread: number }>("/discussions/moderation/badge");
+      if (version === badgeVersion && response.success && response.data) updateUnread(response.data.unread);
+    };
+    const timer = window.setInterval(poll, 60000);
+    window.addEventListener("focus", poll);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      badgeVersion++;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", poll);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  });
   let replyDrafts = $state<Record<number,string>>({});
   let commentSending = $state(false);
   const pendingReply = $derived(Object.values(replyDrafts).some(value => !!value.trim()));
   const at = $derived(getAdminText(adminLang));
   const copy = $derived(getContentText(adminLang));
   const accessText = $derived(getPermissionText(adminLang));
-  const reviewCount = $derived(at.inbox.pending + " · " + waitingComments);
+  const reviewCount = $derived(at.inbox.unread + " · " + unreadComments);
   let isAdmin = $derived(
     authStore.user && (authStore.user.role === "superadmin" || authStore.user.role === "admin")
   );
@@ -463,6 +487,7 @@
     ] as Array<{ text: string; url: string }>,
     musicEnable: true,
     musicAutoplay: true,
+    musicReturnMode: "resume",
     musicProvider: "mixed",
     musicVolume: 0.7,
     musicMetingServer: "netease",
@@ -874,6 +899,7 @@
               : (a.link && a.link.url ? [{ text: a.link.text || "GitHub", url: a.link.url }] : siteConfigState.announcementLinks),
             musicEnable: m.enable ?? siteConfigState.musicEnable,
             musicAutoplay: m.autoplay ?? true,
+            musicReturnMode: m.returnMode ?? "resume",
             musicProvider: m.provider ?? siteConfigState.musicProvider,
             musicVolume: m.defaultVolume ?? siteConfigState.musicVolume,
             musicMetingServer: m.meting?.server ?? siteConfigState.musicMetingServer,
@@ -958,7 +984,7 @@
       if (removingMedia || commentSending) return;
       if (isSavingAllSettings) return showMessage(at.waitForTransfer, true);
       if (settingsChanged() && !window.confirm(at.discardEdits)) return;
-      if (currentTab === "comments") { commentStart = "published"; sourceFilter = undefined; }
+      if (currentTab === "comments") { commentStart = "sources"; sourceFilter = undefined; }
       if (currentTab !== "overview") resumeSlot = "";
       mediaInspection = null;
       renaming = null;
@@ -2996,19 +3022,16 @@
         {/if}
 
         <button
-          onclick={() => {
-            if (currentTab !== "comments" && waitingComments) commentStart = "pending";
-            switchTab("comments");
-          }}
-          aria-describedby={waitingComments ? "sidebar-review-count" : undefined}
-          title={waitingComments ? reviewCount : undefined}
+          onclick={() => switchTab("comments")}
+          aria-describedby={unreadComments ? "sidebar-review-count" : undefined}
+          title={unreadComments ? reviewCount : undefined}
           aria-current={currentTab === "comments" ? "page" : undefined}
           class="flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium transition-all text-left whitespace-nowrap {currentTab === 'comments' ? 'bg-primary text-on-primary shadow-sm' : 'hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)]'}"
         >
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 9h8m-8 4h5M5 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4z"/></svg>
           <span>{at.inbox.title}</span>
-          {#if waitingComments}
-            <span aria-hidden="true" class="review-count">{waitingComments > 99 ? "99+" : waitingComments}</span>
+          {#if unreadComments}
+            <span aria-hidden="true" class="review-count">{unreadComments > 99 ? "99+" : unreadComments}</span>
             <span hidden id="sidebar-review-count">{reviewCount}</span>
           {/if}
         </button>
@@ -3073,7 +3096,7 @@
         {/if}
         {#if currentTab === "overview"}
           <AdminOverview {manager} {editor} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
-            navigate={visitOverviewItem} onday={visitWritingDay} resume={resumeWriting} onpending={updateWaitingComments} />
+            navigate={visitOverviewItem} onday={visitWritingDay} resume={resumeWriting} onunread={updateUnread} />
 
           {#if editor}
           <!-- Quick Actions -->
@@ -5683,24 +5706,34 @@
             <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
               <div class="flex items-center justify-between mb-2">
                 <h2 class="text-lg font-bold flex items-center gap-2">
-                  <span>🎵 全局背景音乐播放器</span>
+                  <span>🎵 {at.musicPlayer}</span>
                 </h2>
                 <label class="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" bind:checked={siteConfigState.musicEnable} class="sr-only peer" />
+                  <input type="checkbox" aria-label={at.musicPlayer} bind:checked={siteConfigState.musicEnable} class="sr-only peer" />
                   <div class="w-11 h-6 bg-surface-container peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
                 </label>
               </div>
-              <p class="text-xs text-[var(--on-surface-variant)] mb-4">支持网易云、QQ 音乐、酷狗在线歌单，以及本地、R2 或 S3 音频。</p>
+              <p class="text-xs text-[var(--on-surface-variant)] mb-4">{at.musicSources}</p>
 
               {#if siteConfigState.musicEnable}
                 <div class="space-y-4">
                   <label class="flex gap-3 items-start cursor-pointer rounded-2xl bg-[var(--surface-container-low)] p-4">
                     <input type="checkbox" class="w-4 h-4 mt-0.5 accent-primary shrink-0" bind:checked={siteConfigState.musicAutoplay} />
                     <span class="grid gap-1 text-xs">
-                      <strong>进入网站时自动播放</strong>
-                      <span class="text-[var(--on-surface-variant)]">浏览器限制自动播放时，首次互动后尝试播放。关闭后由访客点击播放器开始播放。</span>
+                      <strong>{at.musicAutoplay}</strong>
+                      <span class="text-[var(--on-surface-variant)]">{at.autoplayHelp}</span>
                     </span>
                   </label>
+                  <div class="grid gap-1.5">
+                    <label for="config-site-music-return" class="text-xs font-semibold">{at.musicReturn}</label>
+                    <select id="config-site-music-return" bind:value={siteConfigState.musicReturnMode}
+                      class="w-full min-w-0 px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm">
+                      <option value="resume">{at.musicResume}</option>
+                      <option value="restart">{at.musicRestart}</option>
+                      <option value="first">{at.musicFirst}</option>
+                    </select>
+                    <p class="text-xs text-[var(--on-surface-variant)]">{at.returnHelp}</p>
+                  </div>
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label for="config-site-music-provider" class="text-xs font-semibold block mb-1.5">播放源模式</label>
@@ -6163,8 +6196,8 @@
           {#await import("./DiscussionModeration.svelte")}
             {@render moduleStatus(at.inbox.title)}
           {:then { default: DiscussionModeration }}
-            <DiscussionModeration {manager} {editor} bind:sourceFilter lang={adminLang} initial={commentStart} onpending={updateWaitingComments}
-              bind:drafts={replyDrafts} bind:sending={commentSending} />
+            <DiscussionModeration {manager} {editor} bind:sourceFilter lang={adminLang} initial={commentStart} unread={unreadComments} onunread={updateUnread}
+              {navigate} bind:drafts={replyDrafts} bind:sending={commentSending} />
           {:catch}
             {@render moduleStatus(at.inbox.title, true)}
           {/await}

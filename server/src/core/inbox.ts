@@ -50,6 +50,10 @@ export function removeComments(db: D1Database, ids: number[], owner?: { userId: 
 export function moderateBatch(db: D1Database, action: string, ids: number[]) {
   const places = ids.map(() => "?").join(",");
   const valid = `c.id IN (${places}) AND c.deleted=0`;
+  const closeReview = () => db.prepare(`UPDATE workbench_jobs SET state='canceled',reason='stale',
+      finished_at=unixepoch(),payload='',stamp=NULL
+    WHERE kind='queue' AND target_id IN (${places}) AND state IN ('running','ready')
+      AND NOT EXISTS(SELECT 1 FROM discussion_queue q WHERE q.id=workbench_jobs.target_id)`).bind(...ids);
   switch (action) {
     case "handled":
       return [db.prepare(`INSERT OR IGNORE INTO discussion_handled(comment_id)
@@ -60,7 +64,7 @@ export function moderateBatch(db: D1Database, action: string, ids: number[]) {
     case "remove":
       return removeComments(db, ids);
     case "reject":
-      return [db.prepare(`DELETE FROM discussion_queue WHERE id IN (${places})`).bind(...ids)];
+      return [db.prepare(`DELETE FROM discussion_queue WHERE id IN (${places})`).bind(...ids),closeReview()];
     case "approve": {
       // Re-evaluate current thread policy and parent at approval. Blocked entries stay available for review.
       // Use one timestamp for both statements even if a mute expires during the batch.
@@ -73,7 +77,14 @@ export function moderateBatch(db: D1Database, action: string, ids: number[]) {
       return [
         db.prepare(`INSERT INTO discussion_comments(thread_key,user_id,guest_name,parent_id,content,images)
           SELECT thread_key,user_id,guest_name,parent_id,content,images FROM discussion_queue WHERE id IN (${eligible}) ORDER BY id`).bind(...ids, now),
+        // The batch holds the write lock. Pair the consecutive IDs allocated by
+        // the ordered INSERT with their queue IDs before removing the queue rows.
+        // A message already marked read must stay read after moderation.
+        db.prepare(`INSERT INTO discussion_approvals(comment_id,queue_id)
+          SELECT (SELECT max(id) FROM discussion_comments) - row_number() OVER (ORDER BY id DESC) + 1, id
+          FROM discussion_queue WHERE id IN (${eligible})`).bind(...ids, now),
         db.prepare(`DELETE FROM discussion_queue WHERE id IN (${eligible})`).bind(...ids, now),
+        closeReview(),
       ];
     }
     default: return null;

@@ -60,7 +60,11 @@ The discussion key combines the resource type and its numeric ID, such as `post:
 | `GET` or `PUT /api/discussions/:key/policy` | Read the policy with workspace access. Changes require editor or manager access. |
 | `GET /api/discussions/moderation` | Browse comments as staff. Pass `target=post:15` to select one conversation. |
 | `PUT` or `DELETE /api/discussions/moderation/:id` | Change `pinned` or delete a message |
-| `GET /api/discussions/moderation/summary` | Read review mode and inbox counts |
+| `GET /api/discussions/moderation/summary` | Read the mode, inbox counts and badge. Pass `target` for group counts. |
+| `GET /api/discussions/moderation/groups` | Group by source. Use `view=sources`, `unread` or a moderation state. Supports `kind`, `q` and `page` with 18 groups per page. |
+| `GET /api/discussions/moderation/badge` | Get the caller's unread total, queue count and latest published and pending IDs. |
+| `PUT /api/discussions/moderation/read` | Send `scope` (source key or `*`) plus the previously read `published` and `pending` IDs. Only affects the caller. |
+| `POST /api/discussions/moderation/reply/:key` | Editors and managers reply to an existing comment using `expectedAuthor`, `parentId` and `content`. |
 | `PUT /api/discussions/moderation/settings` | Set `mode` to `direct`, `guests` or `all` |
 | `POST /api/discussions/moderation/batch` | Send 1 to 30 `ids` with `action` set to `approve`, `reject`, `handled`, `reopen` or `remove` |
 | `GET /api/discussions/moderation/mutes` | List active account restrictions |
@@ -123,6 +127,7 @@ Only owners and managers may call routes under `/api/admin/workbench`. Send JSON
 | --- | --- |
 | `GET /status`, `PUT /rules` | Read workbench status, version and daily usage or update execution settings |
 | `GET /targets?kind=comment` | Search with optional `q` and `before` |
+| `POST /review-pending` | Review a single queued text comment. Send the policy `version`, queue ID ceiling `through` and optional source `target`. If `more` is true, pass the returned `targetId` as `before` for the next request. |
 | `POST /jobs` | Create an `article`, `moment`, `member`, `comment` or `queue` task |
 | `GET /jobs`, `GET /jobs/:id` | List activity or inspect a job. Filter the list by `view` and `before` |
 | `POST /jobs/:id/:action` | Use `approve`, `draft`, `cancel` or `restore` |

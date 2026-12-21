@@ -1,6 +1,6 @@
 import { expect, test, spyOn } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
-import { createMusicRuntime } from "../../client/src/utils/music/music-runtime";
+import { createMusicController, createMusicRuntime } from "../../client/src/utils/music/music-runtime";
 import { activeLyric, parseLyrics } from "../../client/src/utils/music/lyrics";
 import { listeningKey, listKey, PROGRESS_KEY, saveProgress } from "../../client/src/utils/music/listening";
 import { parseMetingSong } from "../../client/src/utils/music/meting";
@@ -26,6 +26,135 @@ function setup() {
   const getStorage = () => ({ getItem:(k:string)=>values.get(k), setItem:(k:string,v:string)=>values.set(k,v), removeItem:(k:string)=>values.delete(k) } as unknown as Storage);
   return { values, audio, deps:{ getStorage, createAudio:()=>audio as any } };
 }
+
+test("each return mode works with and without autoplay and a second player cannot undo a pause",async()=>{
+  for (const returnMode of ["resume","restart","first"] as const) for (const autoplay of [true,false]) {
+    const {audio,deps,values}=setup();
+    const play=spyOn(audio,"play");
+    const entry={...options,autoplay,returnMode};
+    saveProgress(deps.getStorage,{list:listKey(entry),track:listeningKey(tracks[1]),seconds:27,online:false});
+    const shared=createMusicController(deps);
+    try {
+      const a=shared.get(entry);
+      const b=shared.get({...entry});
+      await Bun.sleep(0);
+      const currentIndex=returnMode==="first"?0:1;
+      const currentTime=returnMode==="resume"?27:0;
+      expect(a.getSnapshot()).toMatchObject({currentIndex,currentTime});
+      expect(play).toHaveBeenCalledTimes(autoplay?1:0);
+      if (!autoplay) {
+        expect(audio.src).toBe("");
+        expect(a.getSnapshot().resumePending).toBe(returnMode==="resume");
+        await b.toggle();
+      }
+      audio.duration=180;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      expect(audio.currentTime).toBe(currentTime);
+      expect(audio.src).toBe(tracks[currentIndex].source);
+      expect(b.getSnapshot()).toMatchObject({currentIndex,currentTime,status:"playing",resumePending:false});
+      audio.currentTime=49;
+      b.pause();
+      expect(shared.get(entry).getSnapshot().status).toBe("paused");
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(values.has(PROGRESS_KEY)).toBe(returnMode!=="first");
+    } finally { shared.destroy();play.mockRestore(); }
+  }
+});
+
+test("an automatic attempt waits for a saved remote track, falls back if missing and a slow feed respects pause",async()=>{
+  for (const behavior of ["resume","restart","missing","pause"] as const) {
+    const {audio,deps}=setup();
+    const entry={...options,autoplay:true,returnMode:behavior==="restart"?"restart" as const:"resume" as const,
+      provider:"mixed" as const,meting:{server:"netease" as const,id:"124"}};
+    const song={id:"221",url:"https://music.example/remote.mp3",name:"Remote"};
+    const target=parseMetingSong(song,2,"netease")!;
+    saveProgress(deps.getStorage,{list:listKey(entry),track:listeningKey(target),seconds:39,online:true});
+    let finish!:(r:Response)=>void;
+    let requested=false;
+    const fetcher=()=>requested ? Promise.resolve(Response.json([])) : new Promise<Response>(r=>{requested=true;finish=r;});
+    const shared=createMusicController({...deps,fetch:fetcher as typeof fetch});
+    try {
+      const player=shared.get(entry);
+      expect(player.getSnapshot().pendingPlay).toBeTrue();
+      await Bun.sleep(0);
+      if (behavior==="pause") player.pause();
+      finish(Response.json(behavior==="missing"?[]:[song]));
+      await player.initialize();
+      await Bun.sleep(0);
+      if (behavior==="pause") {
+        expect(audio.src).toBe("");
+        expect(player.getSnapshot().pendingPlay).toBeFalse();
+        await player.toggle();
+      }
+      audio.duration=88;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      expect(audio.src).toBe(behavior==="missing"?tracks[0].source:song.url);
+      expect(audio.currentTime).toBe(behavior==="missing"||behavior==="restart"?0:39);
+      expect(player.getSnapshot().status).toBe("playing");
+    } finally { shared.destroy(); }
+  }
+});
+
+test("returning via browser history uses the configured entry mode once and respects a manual pause",async()=>{
+  const original=Object.getOwnPropertyDescriptor(globalThis,"window");
+  const browser=new EventTarget();
+  Object.defineProperty(globalThis,"window",{configurable:true,value:browser});
+  const show=(persisted:boolean)=>browser.dispatchEvent(Object.assign(new Event("pageshow"),{persisted}));
+  try {
+    for(const returnMode of ["resume","restart","first"] as const) for(const autoplay of [true,false]){
+      const {audio,deps}=setup();
+      const play=spyOn(audio,"play");
+      const player=createMusicRuntime({...options,returnMode,autoplay},deps);
+      try {
+        await player.select(1);
+        audio.duration=90;
+        audio.dispatchEvent(new Event("loadedmetadata"));
+        audio.currentTime=39;
+        audio.dispatchEvent(new Event("timeupdate"));
+        browser.dispatchEvent(new Event("pagehide"));
+        // The browser can suspend a media element without a user pause.
+        audio.pause();
+        show(true);
+        await Bun.sleep(0);
+        expect(play).toHaveBeenCalledTimes(autoplay?2:1);
+        expect(audio.paused).toBe(!autoplay);
+        expect(player.getSnapshot().currentIndex).toBe(autoplay && returnMode==="first"?0:1);
+        expect(player.getSnapshot().currentTime).toBe(autoplay && returnMode!=="resume"?0:39);
+        show(true);
+        player.pause();
+        browser.dispatchEvent(new Event("pagehide"));
+        show(true);
+        show(false);
+        await Bun.sleep(0);
+        expect(play).toHaveBeenCalledTimes(autoplay?2:1);
+        expect(audio.paused).toBeTrue();
+      } finally {player.destroy();play.mockRestore();}
+    }
+  } finally {
+    if(original) Object.defineProperty(globalThis,"window",original);
+    else Reflect.deleteProperty(globalThis,"window");
+  }
+});
+
+test("a browser refusal preserves the saved offset and can be retried with one press", async()=>{
+  const {audio,deps,values}=setup();
+  const entry={...options,autoplay:true};
+  saveProgress(deps.getStorage,{list:listKey(entry),track:listeningKey(tracks[1]),seconds:13.5,online:false});
+  const spy=spyOn(audio,"play").mockRejectedValueOnce(new DOMException("Gesture required","NotAllowedError"));
+  const shared=createMusicController(deps);
+  try {
+    const player=shared.get(entry);
+    await Bun.sleep(0);
+    expect(player.getSnapshot()).toMatchObject({error:"autoplay-blocked",currentTime:13.5,pendingPlay:false});
+    expect(values.has(PROGRESS_KEY)).toBeTrue();
+    await shared.get(entry).toggle();
+    audio.duration=110;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    expect(audio.currentTime).toBe(13.5);
+    expect(player.getSnapshot()).toMatchObject({error:null,status:"playing",resumePending:false});
+    expect(spy).toHaveBeenCalledTimes(2);
+  } finally { shared.destroy();spy.mockRestore(); }
+});
 
 test("only remember a local progress key, wait for a click, and seek after metadata on fresh signed paths",async()=>{
   const { values, audio, deps } = setup();

@@ -7,7 +7,9 @@ import { approve } from "./workbench-actions";
 import { activeCheck, actorArgs, actorCheck, changed, context, ensureActive, expireJobs,
   priorJob, readRules, reserve, WorkError, type Actor, type WorkContext } from "./workbench-data";
 import { InvalidAnswer, propose } from "./workbench-model";
-import { subject } from "./workbench-records";
+import { reviewWhere, subject } from "./workbench-records";
+import { threadKey } from "./inbox-groups";
+import type { QueueReviewStep, WorkState } from "../../../shared/workbench";
 
 export function parseTask(body: Record<string, unknown>): WorkInput {
   const {kind,publish,prompt,targetId,action,amount}=body;
@@ -79,6 +81,43 @@ export async function requestJob(env: Env,user: UserPayload,body: Record<string,
   const info=await context(env);
   if (info.policy.version!==body.version) return changed();
   return run(env,user,info,input,key,body.direct);
+}
+
+// One model request per step keeps provider timeouts bounded. The caller
+// walks down from the original high-water mark, so newly submitted comments
+// cannot join an ongoing batch. A step never grants direct execution.
+export async function reviewPending(env: Env, user: UserPayload, body: Record<string,unknown>): Promise<QueueReviewStep> {
+  const {target="",through,before=0,version}=body;
+  if (typeof target!=="string" || (target!=="" && !threadKey.test(target)) ||
+      typeof through!=="number" || !Number.isSafeInteger(through) || through<1 ||
+      typeof before!=="number" || !Number.isSafeInteger(before) || before<0 || before>through ||
+      typeof version!=="number" || !Number.isSafeInteger(version) || version<1 ||
+      Object.keys(body).some(k=>!["target","through","before","version"].includes(k))) throw new WorkError("invalid");
+  const info=await context(env);
+  if (version!==info.policy.version) return changed();
+  ensureActive(info);
+  if (!before) await expireJobs(env.DB);
+  // Reuse successful advice for the active policy. A failed call can be
+  // retried on the next pass, and a restored message stays with a human.
+  const {results}=await env.DB.prepare(`SELECT c.id,coalesce(j.id,0) prior
+    FROM discussion_queue c
+    LEFT JOIN workbench_jobs j ON j.id=(SELECT id FROM workbench_jobs
+      WHERE kind='queue' AND target_id=c.id ORDER BY id DESC LIMIT 1)
+    WHERE c.id<=? ${target ? "AND c.thread_key=?" : ""} AND ${reviewWhere("queue")}
+      AND (j.id IS NULL OR (j.state NOT IN ('running','restored','canceled') AND
+        (j.version<>? OR j.state IN ('failed','expired'))))
+    ORDER BY c.id DESC LIMIT 2`)
+    .bind(before ? before-1 : through,...(target ? [target] : []),version).all<{id:number;prior:number}>();
+  const item=results[0];
+  if (!item) return {targetId:null,more:false};
+  // Share the first key with the incoming hook and all managers. An
+  // overlapping request can observe its result but cannot spend quota twice.
+  const key=item.prior ? "queue-review-"+version+"-"+item.id+"-"+item.prior : "incoming-queue-"+item.id;
+  const id=await run(env,user,info,{kind:"queue",targetId:item.id},key,false);
+  const result=await env.DB.prepare("SELECT state,reason FROM workbench_jobs WHERE id=?")
+    .bind(id).first<{state:WorkState;reason:WorkReason}>();
+  if (!result) return changed();
+  return {targetId:item.id,more:results.length>1,...result};
 }
 
 // This hook runs only for a new non-staff comment. A failure never prevents

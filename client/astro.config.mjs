@@ -174,9 +174,16 @@ function adminPreloads(manifest, dir) {
 		const dashboard = [...clientImports.keys()].find(file =>
 			/^_astro\/AdminDashboard\.[\w-]+\.js$/.test(file) && entry.includes(file));
 		const workspace = dashboard ? script(dashboard) : "";
+		const previews = [...clientImports.keys()].filter(file => /^_astro\/formula-runtime\.[\w-]+\.js$/.test(file))
+			.map(script);
 		page.styles = page.styles.filter(style => {
 			if (style.type !== "external") return true;
-			if (/^_astro\/(AdminDashboard|Workbench)\.[\w-]+\.css$/.test(style.src)) return !entry.includes(style.src);
+			// Math and diagram styles are scheduled by the editor's dynamic
+			// preview imports. Never remove a sheet without that lazy reference.
+			if (/^_astro\/(dynamic-formula|mermaid)\.[\w-]+\.css$/.test(style.src)) {
+				return !previews.some(source => source.includes(style.src));
+			}
+			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects)\.[\w-]+\.css$/.test(style.src)) return !entry.includes(style.src);
 			if (/^_astro\/(writing-tools|account-settings|DiscussionModeration|StorageSettings)\.[\w-]+\.css$/.test(style.src)) {
 				return !workspace.includes(style.src);
 			}

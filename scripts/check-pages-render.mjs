@@ -168,7 +168,9 @@ try {
       if (route === "/") {
         const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)]
           .map(match => [match[1], readFileSync(join(dist, match[1]), "utf8").trim()]);
-        assert.ok(styles.length, "Homepage lost its linked styles");
+        assert.equal(styles.length, 1, "The homepage drawer and cursor styles should not delay first paint");
+        const styled = styles[0][1]+html;
+        assert.ok(styled.includes(".site-drawer__panel") && styled.includes(".cursor-layer"), "Missing drawer or cursor styles");
         for (const [i, [file, css]] of styles.entries()) {
           assert.ok(!styles.slice(0, i).some(([, earlier]) => earlier.includes(css)),
             "Homepage blocks on a duplicated stylesheet " + file);
@@ -249,6 +251,7 @@ try {
       } else {
         assert.doesNotMatch(html, /data-shirine-entry=|class="shirine-tide"|furina-admin-loader|id="admin-(?:account|password)"/,
           route + " must not replay the site splash or render a sign-in form before the session check");
+        assert.doesNotMatch(html, /<link\b[^>]*href="\/_astro\/(dynamic-formula|mermaid|CursorEffects)\..*?\.css"/, "Wait for the actual editor or cursor settings");
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
         assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,

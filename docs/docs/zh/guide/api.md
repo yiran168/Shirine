@@ -150,7 +150,11 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/discussions/:key/policy` | `GET`、`PUT` | 只读可查，编辑及以上可写 | 读取或保存当前内容的 `policy` |
 | `/api/discussions/moderation` | `GET` | 只读及以上 | 分页查询全站评论，传 `target=post:15` 可按原文精确筛选 |
 | `/api/discussions/moderation/:id` | `PUT`、`DELETE` | 管理员 | 更新 `pinned` 或删除评论 |
-| `/api/discussions/moderation/summary` | `GET` | 只读及以上 | 获取审核模式及待办统计 |
+| `/api/discussions/moderation/summary` | `GET` | 只读及以上 | 获取审核模式、待办统计和未读数。可按 `target` 读取单组统计 |
+| `/api/discussions/moderation/groups` | `GET` | 只读及以上 | 按原文分组，每页 18 组。支持 `view=sources`、`unread` 等状态及 `kind`、`q`、`page` |
+| `/api/discussions/moderation/badge` | `GET` | 只读及以上 | 返回当前账号未读数、待审数和已发布、待审两个列表的最新编号 |
+| `/api/discussions/moderation/read` | `PUT` | 只读及以上 | 传 `scope`（原文编号或 `*`）和此前读取的 `published`、`pending` 编号，只更新本账号 |
+| `/api/discussions/moderation/reply/:key` | `POST` | 编辑及以上 | 传 `expectedAuthor`、`parentId` 和 `content`，后台回复已有评论 |
 | `/api/discussions/moderation/settings` | `PUT` | 管理员 | `mode` 可选 `direct`、`guests`、`all` |
 | `/api/discussions/moderation/batch` | `POST` | 管理员 | 提交 1 至 30 个 `ids`，`action` 支持 `approve`、`reject`、`handled`、`reopen`、`remove` |
 | `/api/discussions/moderation/mutes` | `GET` | 管理员 | 查看当前受限账号 |
@@ -211,6 +215,7 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | --- | --- |
 | `GET /status`、`PUT /rules` | 获取工作台状态、版本和当日用量，保存执行设置 |
 | `GET /targets?kind=comment` | 搜索任务对象，可传 `q` 与 `before` |
+| `POST /review-pending` | 一次审查一条待审文字评论。传策略 `version`、队列最新编号 `through`，可限定原文 `target`。返回 `more` 时将 `targetId` 作为下一次的 `before` |
 | `POST /jobs` | 新建 `article`、`moment`、`member`、`comment` 或 `queue` 任务 |
 | `GET /jobs`、`GET /jobs/:id` | 读取记录和详情，列表可按 `view` 和 `before` 筛选 |
 | `POST /jobs/:id/:action` | `approve` 确认、`draft` 改存草稿、`cancel` 取消、`restore` 恢复评论 |

@@ -1,5 +1,5 @@
 import { request } from "../services/api";
-import type { WorkInput, WorkStats, WorkPolicy, WorkJob, WorkMember, WorkComment, WorkDetail, WorkKind } from "../../../shared/workbench";
+import type { QueueReviewStep, WorkInput, WorkStats, WorkPolicy, WorkJob, WorkMember, WorkComment, WorkDetail, WorkKind } from "../../../shared/workbench";
 
 export type RecordView="all"|"ready"|"trash"|"failed";
 export type Command="approve"|"draft"|"cancel"|"restore";
@@ -17,6 +17,8 @@ async function call<T>(path:string, body?:unknown, method=body ? "POST" : "GET",
 export const workbench = {
   status:(signal?:AbortSignal)=>call<WorkStats>("status",undefined,"GET",signal),
   save:(rules:WorkPolicy,stats:WorkStats)=>call<WorkStats>("rules",{...rules,origin:stats.origin,model:stats.model},"PUT"),
+  reviewPending:(version:number,through:number,before:number,target="")=>
+    call<QueueReviewStep>("review-pending",{version,through,before,target}),
   targets:(kind:WorkKind,q:string,before?:number,signal?:AbortSignal)=>
     call<Page<Target>>("targets?"+new URLSearchParams({kind,q,before:String(before||"")}),undefined,"GET",signal),
   run:(input:WorkInput,version:number,direct:boolean,requestId:string)=>

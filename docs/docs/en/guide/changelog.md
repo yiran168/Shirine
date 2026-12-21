@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-21 Grouped comments and playback on return
+
+- [Comment management](./comments-storage) groups messages by source. Staff have individual unread badges and can mark a group or the whole inbox as read. Editors and managers can reply from the dashboard without a challenge.
+- Managers can enable automatic moderation or review queued text comments for one group or the whole site. The workbench preserves in-page writing briefs and helps merge conflicting settings.
+- [Music settings](./admin) support autoplay, resuming a track, restarting it or starting at the first track. The sidebar and floating controls share one playback request.
+
 ## 2026-12-21 Writing, management and deployment checks
 
 - The dashboard now has its own welcome animation. Direct links to the workbench and editors skip it. The sign-in form waits for the session check. Switching workspaces supports cancellation, retry and prompts for unsaved changes.

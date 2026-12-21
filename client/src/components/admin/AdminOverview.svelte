@@ -6,7 +6,7 @@
   export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published";
   type Series = "posts" | "moments" | "comments" | "likes" | "users";
   type Draft = { slot: string; updatedAt: number; title: string };
-  type Activity = { databaseBytes?: number; last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending", number>;
+  type Activity = { databaseBytes?: number; last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending"|"unread", number>;
     drafts: Draft[]; activity: { kind: Series; day: number; total: number }[] };
 </script>
 
@@ -18,11 +18,11 @@
   import { adminApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
 
-  let { lang, manager, editor, name, navigate, resume, onpending, onday }: {
+  let { lang, manager, editor, name, navigate, resume, onunread, onday }: {
     onday: (kind: WritingKind, filter: WritingFilter) => void;
     lang: string; name: string; navigate: (item: OverviewLink) => void; resume: (slot: string) => void;
     manager: boolean; editor: boolean;
-    onpending: (total: number) => void;
+    onunread: (total: number) => void;
   } = $props();
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.overviewPanel);
@@ -96,7 +96,7 @@
       stats = res.data;
       details = res.overview;
       revision++;
-      if (details?.inbox) onpending(details.inbox.pending);
+      if (details?.inbox) onunread(details.inbox.unread);
       if (manager && details?.inbox?.searchPending) void indexOlderPosts(id, details.inbox.searchPending);
     } else error = res.error || ui.inbox.failed;
   }

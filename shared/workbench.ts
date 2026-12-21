@@ -50,6 +50,12 @@ export interface WorkStats {
 }
 export type WorkReason = "spam" | "abuse" | "scam" | "ordinary" | "uncertain" | "conflict" |
   "provider" | "invalid" | "timeout" | "paused" | "declined" | "stale" | "none";
+export interface QueueReviewStep {
+  targetId: number | null;
+  state?: WorkState;
+  reason?: WorkReason;
+  more: boolean;
+}
 export interface WorkJob {
   id: number;
   kind: WorkKind;

@@ -1,20 +1,32 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { reviewDraft, writingDraft } from "@utils/workbench-draft";
   import { workText } from "@i18n/workbench";
   import { getAdminText } from "@i18n/adminI18n";
   import { workbench, type Target } from "@utils/workbench";
   import { isWriting, canRunDirect, memberActions, validAmount, memberApplicable, type WorkInput, type WorkKind,
     type MemberAction, type WorkStats } from "../../../../../shared/workbench";
   import Mark from "./Mark.svelte";
-  let { lang,stats,running,submit }:{
-    lang:string;stats:WorkStats;running:boolean;submit:(task:WorkInput,direct:boolean)=>Promise<boolean>;
+  let { lang,stats,running,active,blocked,submit }:{
+    lang:string;stats:WorkStats;running:boolean;active:boolean;blocked:boolean;submit:(task:WorkInput,direct:boolean)=>Promise<boolean>;
   }=$props();
   const t=$derived(workText(lang));
   const sections=["article","moment","comment","member"] as const;
   let kind=$state<WorkKind>("article");
-  let briefs=$state({article:"",moment:""}), instruction=$state("");
-  let publish=$state(false), previewOnly=$state(false);
+  const briefs=$state({article:writingDraft(),moment:writingDraft()});
+  let instruction=$state(""), targetPreview=$state(false);
   const writing=$derived(kind==="moment"?"moment":"article");
+  const draft=$derived(briefs[writing]);
+  const previewOnly=$derived(isWriting(kind) ? draft.previewOnly : targetPreview);
+  function setPreview(value:boolean) {
+    if (isWriting(kind)) draft.previewOnly=value;
+    else targetPreview=value;
+  }
+  export function reviewAuthorization() {
+    reviewDraft(briefs.article);
+    reviewDraft(briefs.moment);
+    if (selected) targetPreview=true;
+  }
   let action=$state<MemberAction|"suggest">("suggest");
   let points=$state(10), days=$state(1);
   let search=$state(""), term=$state(""), revision=$state(0);
@@ -25,12 +37,12 @@
   let searchField=$state<HTMLInputElement>();
   const amount=$derived(action==="points"?points:action==="mute"?days:0);
   const rules=$derived(stats.policy);
-  const auto=$derived(canRunDirect(kind,rules) && (kind!=="member" || action!=="suggest"));
+  const auto=$derived(active && canRunDirect(kind,rules) && (kind!=="member" || action!=="suggest"));
   const direct=$derived(auto && !previewOnly);
   const available=$derived(stats.used<rules.dailyLimit);
   const account=$derived(kind==="member" && selected && "points" in selected ? selected : null);
   const possible=$derived(!account || action==="suggest" || (validAmount(action,amount) && memberApplicable(account,action,amount)));
-  const ready=$derived(available && !running && (isWriting(kind) ? !!briefs[writing].trim() :
+  const ready=$derived(active && !blocked && available && !running && (isWriting(kind) ? !!draft.text.trim() :
     account ? !!instruction.trim() && possible : kind!=="member" && !!selected));
 
   async function list(type:WorkKind,q:string,tail?:number) {
@@ -53,7 +65,8 @@
     const type=kind;
     void revision;
     targets=[]; more=false;
-    if (!isWriting(type)) void list(type,term);
+    if (active && !isWriting(type)) void list(type,term);
+    else working=false;
     return ()=>controller?.abort();
   });
 
@@ -66,39 +79,37 @@
     if (type===kind || !discardInstruction()) return;
     selected=undefined;
     term=search="";
-    previewOnly=false;
-    publish=false;
+    targetPreview=false;
     kind=type;
   }
   function choose(target?:Target) {
     if (!discardInstruction()) return;
     selected=target;
-    previewOnly=false;
+    targetPreview=false;
     action="suggest";
     points=10;
     days=1;
     if (!target || kind==="member") void tick().then(()=> (target?field:searchField)?.focus({preventScroll:true}));
   }
   export function hasChanges() {
-    return !!(briefs.article.trim() || briefs.moment.trim() || instruction.trim());
+    return !!(briefs.article.text.trim() || briefs.moment.text.trim() || instruction.trim());
   }
   async function send() {
     if (!ready) return;
     let input:WorkInput;
-    if (kind==="article" || kind==="moment") input={kind,prompt:briefs[kind].trim(),publish};
+    if (kind==="article" || kind==="moment") input={kind,prompt:draft.text.trim(),publish:draft.publish};
     else if (!selected) return;
     else if (kind==="member") input={kind,targetId:selected.id,action,amount,prompt:instruction.trim()};
     else input={kind,targetId:selected.id};
     const sent=await submit(input,direct);
     if (sent) {
-      previewOnly=false;
-      if (isWriting(kind)) { briefs[kind]=""; publish=false; }
+      if (isWriting(input.kind)) briefs[input.kind]=writingDraft();
       else { instruction=""; choose(); revision++; }
     }
   }
 </script>
 <section class="wb-compose wb-stack" aria-label={t.tools}>
-  <div class="wb-row"><h2>{t.tools}</h2><span class="wb-hint"><Mark name="shield" size={16}/>{direct ? t.directRun : t.reviewFirst}</span></div>
+  <div class="wb-row"><h2>{t.tools}</h2><span class="wb-hint"><Mark name="shield" size={16}/>{!active ? t.off : direct ? t.directRun : t.reviewFirst}</span></div>
   <div class="wb-tabs" role="group" aria-label={t.tools}>
     {#each sections as type}
       <button type="button" class="m3-state-layer" aria-pressed={kind===type || (type==="comment" && kind==="queue")}
@@ -127,7 +138,7 @@
           <small>{selected.status==="banned"?t.banned:t.active} · {t.balance} {selected.points}</small>
         {/if}
       </div>
-    {:else}
+    {:else if active}
       <form class="wb-search" onsubmit={e=>{e.preventDefault();term=search.trim();revision++;}}>
         <input type="search" bind:this={searchField} maxlength="80" bind:value={search} aria-label={t.search}
           placeholder={kind==="member" ? t.findMember : t.findComment}/>
@@ -154,13 +165,13 @@
     <fieldset disabled={running} class="wb-stack">
       {#if isWriting(kind)}
         <label class="wb-field">{t.brief}
-          <textarea maxlength="4000" rows="7" bind:value={briefs[writing]} required placeholder={kind==="moment"?t.whatMoment:t.what}></textarea>
-          <small class="wb-count">{briefs[writing].length} / 4000</small>
+          <textarea maxlength="4000" rows="7" bind:value={draft.text} required placeholder={kind==="moment"?t.whatMoment:t.what}></textarea>
+          <small class="wb-count">{draft.text.length} / 4000</small>
         </label>
         <small class="wb-writing-hint"><Mark name="model" size={15}/>{kind==="moment"?t.momentHint:t.articleHint}</small>
         <div class="wb-row">
           <b>{t.destination}</b>
-          <select aria-label={t.destination} bind:value={publish}>
+          <select aria-label={t.destination} bind:value={draft.publish}>
             <option value={false}>{t.draft}</option><option value={true}>{t.publish}</option>
           </select>
         </div>
@@ -189,14 +200,14 @@
         {#if !possible}<p role="alert" class="wb-warning">{t.invalid}</p>{/if}
       {/if}
       {#if auto && (isWriting(kind) || selected)}
-        <label class="wb-check"><input type="checkbox" checked={direct} onchange={e=>previewOnly=!e.currentTarget.checked}/><span>{t.direct}<small>{t.directNote}</small></span></label>
+        <label class="wb-check"><input type="checkbox" checked={direct} onchange={e=>setPreview(!e.currentTarget.checked)}/><span>{t.direct}<small>{t.directNote}</small></span></label>
       {/if}
     </fieldset>
-    {#if !available}<p role="status" class="wb-warning">{t.quota}</p>{/if}
+    {#if active && !available}<p role="status" class="wb-warning">{t.quota}</p>{/if}
     {#if running}<small role="status">{t.waiting}</small>{/if}
     <div class="wb-end">
       <button type="submit" class="wb-primary m3-state-layer" disabled={!ready} aria-busy={running}>
-        {running?t.inProgress:direct?isWriting(kind)?(publish?t.runPublish:t.runDraft):t.directRun:isWriting(kind)?t.preview:t.decide}
+        {running?t.inProgress:direct?isWriting(kind)?(draft.publish?t.runPublish:t.runDraft):t.directRun:isWriting(kind)?t.preview:t.decide}
         <Mark name="next"/>
       </button>
     </div>

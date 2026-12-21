@@ -14,7 +14,7 @@ Turnstile verifies a visitor before a protected action. The browser receives a p
 ## What is verified
 
 - **Sign-in and registration** covers public and dashboard sign-in, signup, sending registration codes and [third-party authorization](./oauth). Each new authorization attempt needs a fresh challenge.
-- **Comments and replies** covers guests, signed-in users and dashboard replies on posts, moments and albums. Reading and liking are unaffected. Comment policies and moderation still apply.
+- **Comments and replies** covers public comment forms for guests and signed-in users, including staff. Signed-in editors and managers replying to an existing comment from the dashboard do not need a second challenge. The server checks the account, content access, discussion policy and parent comment. Reading and liking are unaffected.
 
 The two switches are independent. After an upgrade, comment verification starts with the previous verification setting. To verify only account actions, leave **Sign-in and registration** on and turn off **Comments and replies**. To check the result, reload a public discussion in a separate window and check for the widget below the comment box.
 

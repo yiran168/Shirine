@@ -2,6 +2,7 @@
 @import "./markdown/audio-clip.css";
 @import "./glass.css";
 @import "./interaction.css";
+@import "./cursor-effects.css";
 
 /* Tailwind v4 discovers utility classes by scanning the project, and it always
    skips `node_modules`. That is exactly where the theme lives once it is

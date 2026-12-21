@@ -8,7 +8,7 @@ const siteKeys = [
   "cursorEffect", "bannerFocus", "title", "subtitle", "lang", "githubUrl", "liquidGlassMode",
   "themeHue", "themeStyle", "topAppBarAlign", "wallpaperMode", "texturePreset", "textureOpacity",
   "avatar", "authorName", "bio", "profileLinks", "announcementEnable",
-  "announcementTitle", "announcementContent", "announcementLinks", "musicEnable", "musicAutoplay",
+  "announcementTitle", "announcementContent", "announcementLinks", "musicEnable", "musicAutoplay", "musicReturnMode",
   "musicProvider", "musicVolume", "musicMetingServer", "musicMetingId", "musicTracks",
 ] as const;
 const accountKeys = [

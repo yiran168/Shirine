@@ -50,10 +50,18 @@ describe("Music provider responses", () => {
     expect((await save({title:"Shirine", musicTracks: tracks})).status).toBe(200);
     const read = async () => (await env.requestJson("/api/config/site")).data.data;
     expect((await read()).music.tracks[0].id).toBe("legacy-track-1");
+    expect((await read()).music.returnMode).toBe("resume");
+    for(const musicReturnMode of ["restart","first","resume"]){
+      expect((await save({musicReturnMode,musicAutoplay:false})).status).toBe(200);
+      expect((await read()).music).toMatchObject({returnMode:musicReturnMode,autoplay:false});
+      expect((await read()).music.tracks[0].id).toBe("legacy-track-1");
+    }
+    expect((await save({musicAutoplay:true})).status).toBe(200);
     for (const body of [
       { musicTracks: [null] }, { musicTracks: [{title:"Missing"}] },
       { music: { tracks: [{title:"Bad", source:"javascript:void(0)"}] } },
-      { music: { autoplay: "false" } },
+      { music: { autoplay: "false" } },{musicReturnMode:true},{music:{returnMode:"off"}},
+      {domain:"music",config:{returnMode:null}},
       { domain: "music", config: { tracks: [ { ...tracks[0], id: "x" }, { ...tracks[0], id: "x" } ] } },
     ]) {
       expect((await save({title: "Unexpected change", ...body})).status).toBe(400);

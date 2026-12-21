@@ -27,9 +27,13 @@ async function outbound(req) {
   switch (hostname) {
     case "ai.example":
       if (pathname === "/v1/models") return Response.json({data:[{id:"qa-model"}]});
-      if (pathname === "/v1/chat/completions") return Response.json({
-        choices:[{message:{content:JSON.stringify(sample)},finish_reason:"stop"}],
-      });
+      if (pathname === "/v1/chat/completions") {
+        const messages = (await req.json()).messages;
+        const result = messages[0].content.startsWith("Classify") ? {reason:"spam",confidence:96} : sample;
+        return Response.json({
+          choices:[{message:{content:JSON.stringify(result)},finish_reason:"stop"}],
+        });
+      }
       break;
     case "api.resend.com":
       email.push((await req.json()).to[0]);
@@ -178,9 +182,42 @@ try {
     `INSERT INTO discussion_queue(id,thread_key,parent_id,content)
       SELECT id,'post:901',id,'reply' FROM users WHERE id BETWEEN 1001 AND 1030`,
   ]);
+  // Use a partially read queue to verify the mapping of queue IDs to live
+  // IDs across a full D1 batch, including a duplicate approval request.
+  const inbox = "discussions/moderation";
+  const group = (await read(inbox + "/groups?view=unread")).data.find(item=>item.target==="post:901");
+  assert.equal(group.unread,60);
+  assert.equal(group.pending,30);
+  const receipt = await save(inbox + "/read",{scope:group.target,published:group.lastPublished,pending:1017});
+  assert.equal(receipt.data.data.unread,13);
+  const advice = (await api(ai + "/review-pending",{version:1,target:group.target,through:group.lastPending})).data.data;
+  assert.equal(advice.targetId,1030);
+  assert.equal(advice.state,"ready");
+  for (const view of ["sources","unread","pending"]) {
+    const list=await read(inbox + "/groups?view=" + view);
+    const flagged=list.data.find(item=>item.target===group.target);
+    assert.equal(flagged.flagged,1);
+    assert.equal(flagged.unread,13);
+  }
+  const queued = await read(inbox + "?view=pending&target=post:901");
+  assert.equal(queued.data[0].aiReason,"spam");
+  assert.equal(queued.data[0].aiConfidence,96);
+  assert.equal(queued.data.length,30);
   const approve = () => api("discussions/moderation/batch",{action:"approve",ids:Array.from({length:30},(_,i) => 1001+i)});
   assert.equal((await approve()).data.affected,30);
   assert.equal((await approve()).data.affected,0);
+  const counts = await read(inbox + "/summary?target=post:901");
+  assert.equal(counts.thread.pending,0);
+  assert.equal((await read(inbox + "/groups")).data.find(item=>item.target===group.target).flagged,0);
+  assert.equal(counts.thread.published,60);
+  assert.equal(counts.thread.unreadPublished,13);
+  assert.equal(counts.badge.unread,13);
+  const approved = (await read(inbox + "?view=published&target=post:901")).data;
+  assert.equal(approved.length,30);
+  for (const row of approved) assert.equal(row.unread,row.parentId>1017);
+  assert.equal(await db.prepare("SELECT state FROM workbench_jobs WHERE kind='queue' AND target_id=1030").first("state"),"canceled");
+  await save(inbox + "/read",{scope:"*",published:counts.badge.published,pending:counts.badge.pending});
+  assert.equal((await read(inbox + "/badge")).data.unread,0);
   const until = Date.now()+10000;
   while (email.length < 31 && Date.now() < until) await new Promise(resolve => setTimeout(resolve,25));
   assert.equal(email.length,31);

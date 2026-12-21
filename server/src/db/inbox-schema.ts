@@ -23,4 +23,18 @@ export const inboxSchema = [
     until_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS discussion_reply_idx ON discussion_comments(parent_id,deleted,user_id)`,
+  `CREATE TABLE IF NOT EXISTS discussion_inbox_start (
+    id INTEGER PRIMARY KEY CHECK (id=1), published INTEGER NOT NULL, pending INTEGER NOT NULL
+  )`,
+  `INSERT OR IGNORE INTO discussion_inbox_start(id,published,pending)
+    SELECT 1,coalesce((SELECT max(id) FROM discussion_comments),0),coalesce((SELECT max(id) FROM discussion_queue),0)`,
+  `CREATE TABLE IF NOT EXISTS discussion_inbox_reads (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL, published INTEGER NOT NULL, pending INTEGER NOT NULL,
+    PRIMARY KEY(user_id,scope)
+  )`,
+  `CREATE TABLE IF NOT EXISTS discussion_approvals (
+    comment_id INTEGER PRIMARY KEY REFERENCES discussion_comments(id) ON DELETE CASCADE,
+    queue_id INTEGER NOT NULL UNIQUE
+  )`,
 ];

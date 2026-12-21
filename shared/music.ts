@@ -1,3 +1,9 @@
+export const musicReturnModes = ["resume","restart","first"] as const;
+export type MusicReturnMode = typeof musicReturnModes[number];
+export function validMusicReturnMode(value: unknown): value is MusicReturnMode {
+  return musicReturnModes.some(mode => mode === value);
+}
+
 /** Older libraries may have no id or use numeric ids. Keep both players in sync
  * without ever including a temporary signed URL in the identifier. */
 export function trackId(value: unknown, index: number): string {

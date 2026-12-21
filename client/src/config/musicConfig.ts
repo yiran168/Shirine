@@ -1,5 +1,5 @@
 import { musicTracks } from "../data/music.ts";
-import { musicSource, trackId } from "../../../shared/music.ts";
+import { musicSource, trackId, validMusicReturnMode, type MusicReturnMode } from "../../../shared/music.ts";
 import type {
 	MetingMusicConfig,
 	MusicConfig,
@@ -68,6 +68,7 @@ export const musicConfig: MusicConfig = withUserConfig("music", {
 	defaultVolume: 0.7,
 	defaultMode: "sequence",
 	autoplay: true,
+	returnMode: "resume",
 });
 
 export interface ResolvedMusicOptions {
@@ -77,6 +78,7 @@ export interface ResolvedMusicOptions {
 	readonly defaultVolume: number;
 	readonly defaultMode: PlaybackMode;
 	readonly autoplay?: boolean;
+	readonly returnMode?: MusicReturnMode;
 }
 
 function normalizeTrack(
@@ -113,6 +115,10 @@ export function resolveMusicOptions(
 ): ResolvedMusicOptions | null {
 	if (!config?.enable) return null;
 
+	const entry = {
+		autoplay: config.autoplay ?? true,
+		returnMode: validMusicReturnMode(config.returnMode) ? config.returnMode : "resume" as const,
+	};
 	const provider: MusicProvider = config.provider ?? "local";
 	const metingId = String(config.meting?.id ?? "").trim();
 	const meting = metingId && /^[\w-]{1,100}$/.test(metingId)
@@ -127,7 +133,7 @@ export function resolveMusicOptions(
 			meting,
 			defaultVolume: clampMusicVolume(config.defaultVolume),
 			defaultMode: config.defaultMode,
-			autoplay: config.autoplay ?? true,
+			...entry,
 		});
 	}
 
@@ -151,7 +157,7 @@ export function resolveMusicOptions(
 			meting,
 			defaultVolume: clampMusicVolume(config.defaultVolume),
 			defaultMode: config.defaultMode,
-			autoplay: config.autoplay ?? true,
+			...entry,
 		});
 	}
 
@@ -162,6 +168,6 @@ export function resolveMusicOptions(
 		playlist: Object.freeze(playlist),
 		defaultVolume: clampMusicVolume(config.defaultVolume),
 		defaultMode: config.defaultMode,
-		autoplay: config.autoplay ?? true,
+		...entry,
 	});
 }

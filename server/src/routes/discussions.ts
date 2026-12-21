@@ -11,7 +11,9 @@ import { authAttemptBudget } from "../core/auth-attempt-budget";
 import { reviewNewComment } from "../core/workbench";
 import { inBackground } from "../core/background";
 import { notifyReplies, notifyStaff } from "../core/notifications";
-import { commentInsert, inboxStats, moderateBatch, removeComments, replied, unanswered } from "../core/inbox";
+import { commentInsert, inboxStats, moderateBatch, removeComments, replied } from "../core/inbox";
+import { canManage } from "../../../shared/workspace-access";
+import { adviceJoin, inboxBadge, inboxFilter, inboxGroups, inboxKinds, inboxViews, isUnread, markInboxRead, readJoins, threadCounts, threadKey } from "../core/inbox-groups";
 import { publicExcerpt } from "../../../shared/content-excerpt";
 import { actor, interaction, interactionFields, lookupInteraction } from "../core/interaction";
 
@@ -120,6 +122,7 @@ function serialize(row: CommentRow) {
 }
 
 discussionsRouter.use("*", async (c, next) => {
+  if (c.req.path.includes("/moderation")) c.header("Cache-Control","private, no-store");
   if (c.get("authBackendError")) return fail(c, "暂时无法验证登录状态，请稍后重试", 503);
   if (["POST", "PUT", "DELETE"].includes(c.req.method)) {
     if (c.req.header("Sec-Fetch-Site") === "cross-site") return fail(c, "不允许跨站提交", 403);
@@ -185,8 +188,41 @@ discussionsRouter.get("/activity", requireAuth, async c => {
 });
 
 discussionsRouter.get("/moderation/summary", requireReader, async c => {
-  const summary = await c.env.DB.prepare(inboxStats).first();
-  return c.json({ success: true, summary });
+  const db=c.env.DB, userId=c.get("user")!.id, target=c.req.query("target") || "";
+  if (target && !threadKey.test(target)) return fail(c,"内容编号无效");
+  const queries=[db.prepare(inboxStats),inboxBadge(db,userId)];
+  if (target) queries.push(threadCounts(db,userId,target));
+  const [summary,badge,thread] = await db.batch(queries);
+  return c.json({ success: true, summary:summary.results[0], badge:badge.results[0], thread:thread?.results[0] });
+});
+
+discussionsRouter.get("/moderation/badge",requireReader,async c=>{
+  return c.json({success:true,data:await inboxBadge(c.env.DB,c.get("user")!.id).first()});
+});
+
+discussionsRouter.put("/moderation/read",requireReader,async c=>{
+  const body=await parseBody(c);
+  const scope=body?.scope, published=body?.published, pending=body?.pending;
+  if (typeof scope!=="string" || (scope!=="*" && !threadKey.test(scope)) ||
+      typeof published!=="number" || typeof pending!=="number" ||
+      !Number.isSafeInteger(published) || !Number.isSafeInteger(pending) || published<0 || pending<0) {
+    return fail(c,"已读位置无效");
+  }
+  const userId=c.get("user")!.id;
+  const [marked,counts]=await c.env.DB.batch([
+    markInboxRead(c.env.DB,userId,scope,published,pending),inboxBadge(c.env.DB,userId),
+  ]);
+  if (!marked.meta.changes) return fail(c,"评论来源不存在",404);
+  return c.json({success:true,data:counts.results[0]});
+});
+
+discussionsRouter.get("/moderation/groups",requireReader,async c=>{
+  const view=c.req.query("view") || "sources", kind=c.req.query("kind") || "all", search=c.req.query("q")?.trim() || "";
+  if (![...inboxViews,"sources","unread"].includes(view) || !inboxKinds.includes(kind) || search.length>100)
+    return fail(c,"筛选条件无效");
+  const user=c.get("user")!;
+  const page=await inboxGroups(c.env.DB,user.id,view,kind,search,getPage(c),canManage(user));
+  return c.json({success:true,...page});
 });
 
 discussionsRouter.put("/moderation/settings", requireAdmin, async c => {
@@ -240,35 +276,23 @@ discussionsRouter.get("/moderation", requireReader, async c => {
   const kind = c.req.query("kind") || "all";
   const search = c.req.query("q")?.trim() || "";
   const thread = c.req.query("target") || "";
-  if (thread && !/^(?:post|moment|album):[1-9]\d{0,9}$/.test(thread)) return fail(c, "内容编号无效");
-  if (!["all","unanswered","handled","answered","pending","published","pinned","deleted"].includes(view) ||
-    !["all","post","moment","album"].includes(kind) || search.length > 100) return fail(c, "筛选条件无效");
+  if (thread && !threadKey.test(thread)) return fail(c, "内容编号无效");
+  if (!inboxViews.includes(view) || !inboxKinds.includes(kind) || search.length > 100) return fail(c, "筛选条件无效");
   const queue = view === "pending";
-  const where: string[] = [];
-  const params: string[] = [];
-  if (thread) { where.push("c.thread_key=?"); params.push(thread); }
-  if (view === "unanswered") where.push(unanswered);
-  if (view === "handled") where.push("c.deleted=0 AND h.comment_id IS NOT NULL");
-  if (view === "answered") where.push("c.deleted=0 AND " + replied);
-  if (view === "published") where.push("c.deleted=0");
-  if (view === "pinned") where.push("c.deleted=0 AND c.pinned=1");
-  if (view === "deleted") where.push("c.deleted=1");
-  if (kind !== "all") { where.push("c.thread_key LIKE ?"); params.push(kind + ":%"); }
-  if (search) {
-    where.push(`instr(lower(c.content || char(10) || coalesce(u.nickname,'') || char(10) || coalesce(u.username,c.guest_name)
-      || char(10) || coalesce(post.title,album.title,substr(moment.content,1,96),'') || char(10) || c.thread_key),lower(?))>0`);
-    params.push(search);
-  }
+  const {where,params}=inboxFilter(view,kind,search,thread);
+  const showAdvice = queue && canManage(c.get("user"));
   const queueFields = `c.id,c.thread_key AS target,c.parent_id AS parentId,c.content,c.images,c.created_at AS createdAt,
     COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name, COALESCE(u.role,'guest') AS role,
     COALESCE(u.avatar,'') AS avatar, p.deleted AS parentDeleted,
     CASE WHEN p.deleted=1 THEN '' ELSE COALESCE(NULLIF(pu.nickname,''),pu.username,p.guest_name) END AS replyTo,
-    0 AS pinned,0 AS deleted,0 AS liked,0 AS likes,0 AS handled,0 AS answered`;
+    0 AS pinned,0 AS deleted,0 AS liked,0 AS likes,0 AS handled,0 AS answered
+    ${showAdvice ? ", suggestion.reason AS aiReason,suggestion.confidence AS aiConfidence,suggestion.action AS aiAction" : ""}`;
   const fields = queue ? queueFields : commentFields + ", h.comment_id IS NOT NULL AS handled, " + replied + " AS answered";
   const joins = queue ? commentJoins.replace("FROM discussion_comments c ", "FROM discussion_queue c ")
     : commentJoins + " LEFT JOIN discussion_handled h ON h.comment_id=c.id";
+  params.unshift(c.get("user")!.id);
   if (!queue) params.unshift(await actor(c));
-  const result = await c.env.DB.prepare(`SELECT ${fields}, t.policy,c.user_id AS userId,
+  const result = await c.env.DB.prepare(`SELECT ${fields}, t.policy,c.user_id AS userId, ${isUnread(queue)} AS unread,
     CASE WHEN p.deleted=0 THEN substr(p.content,1,160) ELSE NULL END AS parentText,
     COALESCE(post.title,album.title,substr(moment.content,1,96)) AS title,post.slug AS slug,
     CASE WHEN u.role='user' AND m.until_at>unixepoch() THEN m.until_at END AS mutedUntil
@@ -278,13 +302,15 @@ discussionsRouter.get("/moderation", requireReader, async c => {
     LEFT JOIN albums album ON album.id=t.album_id
     LEFT JOIN moments moment ON moment.id=t.moment_id
     LEFT JOIN discussion_mutes m ON m.user_id=c.user_id
-    ${where.length ? "WHERE " + where.join(" AND ") : ""}
+    ${readJoins(queue)}
+    ${showAdvice ? adviceJoin : ""}
+    ${where}
     ORDER BY c.id DESC LIMIT ? OFFSET ?`)
-    .bind(...params, ADMIN_PAGE_SIZE + 1, (page - 1) * ADMIN_PAGE_SIZE).all<CommentRow & {handled:number; answered:number; target:string; title:string | null}>();
+    .bind(...params, ADMIN_PAGE_SIZE + 1, (page - 1) * ADMIN_PAGE_SIZE).all<CommentRow & {unread:number; handled:number; answered:number; target:string; title:string | null}>();
   return c.json({
     success: true, page,
     data: result.results.slice(0, ADMIN_PAGE_SIZE).map(row => ({
-      ...serialize(row), handled: !!row.handled, answered: !!row.answered, pending: queue,
+      ...serialize(row), unread: !!row.unread, handled: !!row.handled, answered: !!row.answered, pending: queue,
       title: row.target.startsWith("moment:") ? publicExcerpt(row.title ?? "") : row.title,
     })),
     hasMore: result.results.length > ADMIN_PAGE_SIZE,
@@ -435,7 +461,11 @@ function imageUrl(value: unknown): string | null {
   }
 }
 
-discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), async c => {
+// Only a staff reply to an existing comment can use this authenticated
+// endpoint. A body flag, a role label, or a normal public post never opts out.
+discussionsRouter.post("/moderation/reply/:key", requireEditor, authAttemptBudget(30,60,"inbox-reply"), c => writeComment(c,true));
+discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), c => writeComment(c,false));
+async function writeComment(c:Ctx, staffReply:boolean) {
   const t = await target(c);
   if (!t) return fail(c, "内容不存在或尚未获得访问权限", 403);
   if (t.policy === "off") return fail(c, "评论已关闭", 403, "DISCUSSION_CLOSED");
@@ -457,6 +487,8 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
   if (!content && !images.length) return fail(c, "评论不能为空");
 
   const parentId = body.parentId ?? null;
+  if (staffReply && (!user || body.expectedAuthor !== user.id || parentId === null || !content || images.length))
+    return fail(c,"请确认后台账号和回复目标",400,"DISCUSSION_CHANGED");
   if (parentId !== null) {
     if (typeof parentId !== "number" || !Number.isSafeInteger(parentId) || parentId < 1) return fail(c, "回复目标无效");
     const parent = await c.env.DB.prepare("SELECT id FROM discussion_comments WHERE id=? AND thread_key=? AND deleted=0")
@@ -467,8 +499,10 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
     const muted = await c.env.DB.prepare("SELECT 1 FROM discussion_mutes WHERE user_id=? AND until_at>unixepoch()").bind(user.id).first();
     if (muted) return fail(c, "当前账号暂时无法评论", 403, "DISCUSSION_MUTED");
   }
-  const verification = await verifyTurnstile(c, typeof body.turnstileToken === "string" ? body.turnstileToken : undefined, "comment");
-  if (!verification.success) return fail(c, verification.message || "请完成人机验证", 403, "VERIFICATION_REQUIRED");
+  if (!staffReply) {
+    const verification = await verifyTurnstile(c, typeof body.turnstileToken === "string" ? body.turnstileToken : undefined, "comment");
+    if (!verification.success) return fail(c, verification.message || "请完成人机验证", 403, "VERIFICATION_REQUIRED");
+  }
 
   // Turnstile can take several seconds. Recheck the policy and parent in the write itself.
   const [, inserted, queued] = await c.env.DB.batch([
@@ -493,7 +527,7 @@ discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), as
     if (parentId) await notifyReplies(c.env, id);
   })());
   return c.json({ success: true, id: inserted.meta.last_row_id }, 201);
-});
+}
 
 // Content reactions are separate from likes on individual responses.
 discussionsRouter.put("/:key/reaction", authAttemptBudget(60, 60, "discussion-reaction"), async c => {

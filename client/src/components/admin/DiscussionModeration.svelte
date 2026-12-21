@@ -1,18 +1,24 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import Icon from "@components/atoms/display/Icon.svelte";
-  import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { getDiscussionText } from "@i18n/discussion";
   import { commentLink } from "../../../../shared/discussion";
   import { request } from "@/services/api";
   import { authStore } from "@/stores/auth";
+  import { workText } from "@i18n/workbench";
+  import type { WorkReason } from "../../../../shared/workbench";
+  import CommentReview from "./CommentReview.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
   import WritingAssistant from "./WritingAssistant.svelte";
 
   type Policy = "public" | "login_required" | "off";
   type Mode = "direct" | "guests" | "all";
   type View = "all" | "published" | "pending" | "unanswered" | "answered" | "handled" | "pinned" | "deleted" | "muted";
+  type Listing = View | "sources" | "unread";
+  type Badge = { unread: number; published: number; pending: number };
+  type Group = { target: string; title: string; latest: number; published: number; pending: number;
+    unread: number; unreadQueue: number; flagged?: number; excerpt: string; name: string };
   type Action = "approve" | "reject" | "handled" | "reopen" | "remove";
   type Kind = "post" | "moment" | "album";
   type Muted = { userId: number; name: string; mutedUntil: number };
@@ -22,22 +28,36 @@
     slug: string | null; userId: number | null; role: string; mutedUntil: number | null;
     content: string; images: string[]; replyTo: string | null; parentText: string | null;
     deleted: boolean; parentDeleted: boolean; pinned: boolean; pending: boolean; handled: boolean;
-    answered: boolean; likes: number; policy: Policy;
+    aiAction?: "keep" | "remove"; aiReason?: WorkReason; aiConfidence?: number;
+    answered: boolean; unread: boolean; likes: number; policy: Policy;
   }
 
-  let { lang, manager, editor, sourceFilter = $bindable(), initial = "published", drafts = $bindable({}), sending = $bindable(false), onpending }: {
-    lang: string; initial?: View; drafts?: Record<number,string>; sending?: boolean;
+  let { lang, manager, editor, sourceFilter = $bindable(), initial = "sources", drafts = $bindable({}), sending = $bindable(false), unread, onunread, navigate }: {
+    lang: string; initial?: Listing; drafts?: Record<number,string>; sending?: boolean;
     manager: boolean; editor: boolean;
     sourceFilter?: { target: string; title: string };
-    onpending: (total: number) => void;
+    navigate: (event: MouseEvent) => void;
+    unread: number; onunread: (total: number) => void;
   } = $props();
   const labels = $derived(getDiscussionText(lang));
   const tr = $derived(getAdminText(lang).inbox);
-  const mainViews = $derived((["published", "unanswered", "pending", "pinned", "muted"] as const).filter(view => manager || view !== "muted"));
+  const ai = $derived(workText(lang));
+  const mainViews = $derived((["published", "unanswered", "pending", "pinned", "muted"] as const)
+    .filter(view => (manager && !sourceFilter) || view !== "muted"));
   const extraViews = ["all", "answered", "handled", "deleted"] as const;
   const base = "/discussions/moderation";
+  const icons = {
+    post: "material-symbols:article-outline-rounded", moment: "material-symbols:chat-bubble-outline-rounded",
+    album: "material-symbols:photo-library-outline-rounded",
+  };
   let stats = $state<Stats>();
-  let view = $state<View>(untrack(() => initial));
+  let badge = $state<Badge>();
+  let thread = $state<Pick<Stats, "published"|"pending"|"pinned"|"unanswered"> & { unreadQueue: number; unreadPublished: number }>();
+  const threadUnread = $derived((thread?.unreadPublished ?? 0) + (thread?.unreadQueue ?? 0));
+  let view = $state<Listing>(untrack(() => initial));
+  let groups = $state<Group[]>([]);
+  const grouped = $derived(view !== "muted" && !sourceFilter);
+  let previous: { target: string; view: Listing; kind: string; search: string; page: number; top: number } | undefined;
   let kind = $state("all");
   let query = $state("");
   let search = $state("");
@@ -54,10 +74,6 @@
   let error = $state("");
   let notice = $state("");
   let assistant = $state(false);
-  let ready = $state(false);
-  let token = $state("");
-  let reset = $state(0);
-  let verificationRevision = $state(0);
   let days = $state(7);
   let panel = $state<HTMLElement>();
   let list = $state<HTMLDivElement>();
@@ -70,16 +86,51 @@
 
   const staff = (row: Row) => row.role === "admin" || row.role === "superadmin";
   const needsReply = (row: Row) => !staff(row) && !row.handled && !row.answered && !row.pending && !row.deleted;
-  const source = (row: Row) => tr[row.target.split(":")[0] as Kind];
+  const source = (row: Pick<Row,"target">) => tr[row.target.split(":")[0] as Kind];
   const date = (stamp: number) => new Date(stamp * 1000).toLocaleString(lang.replace("_", "-"), {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
   });
-  async function narrow(row?: Row) {
+  async function openSource(group: Group) {
     if (busy) return;
-    sourceFilter = row ? { target: row.target, title: row.title || row.target } : undefined;
-    query = search = "";
+    previous = { target: group.target, view, kind, search, page, top: scrollArea()?.scrollTop ?? 0 };
+    sourceFilter = { target: group.target, title: group.title || group.target };
+    if (view === "sources" || view === "unread") {
+      const queueFirst = group.unread === group.unreadQueue && (group.unread > 0 || !!group.flagged);
+      view = !group.published || queueFirst ? "pending" : "published";
+    }
     kind = "all";
+    query = search;
     await load(1);
+    jumpToTop();
+  }
+
+  let inbox = $state<HTMLElement>();
+  const scrollArea = () => inbox?.closest<HTMLElement>("[data-admin-scroll]");
+  function jumpToTop() {
+    void tick().then(() => inbox?.scrollIntoView({ block:"start", behavior:"instant" }));
+  }
+  async function backToGroups() {
+    if (busy) return;
+    sourceFilter = undefined;
+    kind = previous?.kind ?? "all";
+    query = search = previous?.search ?? "";
+    view = previous?.view ?? "sources";
+    await load(previous?.page ?? 1);
+    await tick();
+    if (previous) {
+      scrollArea()?.scrollTo({ top: previous.top, behavior:"instant" });
+      const opener = Array.from(inbox?.querySelectorAll<HTMLButtonElement>(".group-open") ?? [])
+        .find(button => button.dataset.thread === previous?.target);
+      opener?.focus({ preventScroll:true });
+    } else jumpToTop();
+    previous = undefined;
+  }
+
+  async function markRead(scope: string) {
+    // "Read group" covers both tabs, up to the last loaded checkpoint only.
+    const snapshot = badge;
+    if (!snapshot || busy) return;
+    await act(base + "/read", {scope, published:snapshot.published, pending:snapshot.pending}, "PUT", tr.marked);
   }
 
   async function load(next = page, keep = false, result = "") {
@@ -91,22 +142,28 @@
     const queryString = new URLSearchParams({ view, kind, q: search, page: String(next) });
     if (sourceFilter) queryString.set("target", sourceFilter.target);
     const [counts, response] = await Promise.all([
-      request(base + "/summary"),
-      view === "muted" ? request<Muted[]>(base + "/mutes?page=" + next) : request<Row[]>(base + "?" + queryString),
+      request(base + "/summary" + (sourceFilter ? "?target=" + encodeURIComponent(sourceFilter.target) : "")),
+      view === "muted" ? request<Muted[]>(base + "/mutes?page=" + next)
+        : grouped ? request<Group[]>(base + "/groups?" + queryString) : request<Row[]>(base + "?" + queryString),
     ]);
     if (counts.success) {
       stats = counts.summary;
-      onpending(counts.summary.pending);
+      badge = counts.badge;
+      thread = counts.thread;
+      onunread(counts.badge?.unread ?? 0);
+    } else {
+      stats = badge = thread = undefined;
     }
     if (!response.success || !counts.success) error = response.error || counts.error || tr.failed;
     const data = response.success ? response.data ?? [] : [];
     if (!data.length && next > 1 && response.success) return load(next - 1, false, result);
     page = next;
     hasMore = !!response.hasMore;
-    rows = view === "muted" ? [] : data as Row[];
+    groups = grouped ? data as Group[] : [];
+    rows = sourceFilter ? data as Row[] : [];
     mutes = view === "muted" ? data as Muted[] : [];
     const exists = rows.some(row => row.id === retained);
-    current = exists ? retained : rows[0]?.id;
+    current = exists ? retained : (rows.find(row => row.unread) ?? rows[0])?.id;
     if (!exists) {
       opened = false;
       if (feed) feed.scrollTop = 0;
@@ -114,7 +171,7 @@
     loading = false;
   }
 
-  async function filter(to: View, group = kind) {
+  async function filter(to: Listing, group = kind) {
     if (busy) return;
     search = query.trim();
     if (kind !== group || to === "muted") sourceFilter = undefined;
@@ -141,7 +198,6 @@
     try {
       const res = await request(path, { method, body: JSON.stringify(body) });
       if (!res.success) {
-        if (res.code === "VERIFICATION_REQUIRED") verificationRevision++;
         error = res.error || tr.failed;
         return;
       }
@@ -160,6 +216,14 @@
   function mute(id: number, duration: number) {
     if (!duration || confirm(tr.confirmMute)) void act(base + "/mutes/" + id, { days: duration });
   }
+  async function reviewFinished(hasAdvice: boolean) {
+    if (hasAdvice) {
+      view = "pending";
+      query = search = "";
+      kind = "all";
+      await load(1);
+    } else await load(page, true);
+  }
   async function review(el: HTMLSelectElement) {
     const mode = el.value;
     if (stats) el.value = stats.mode;
@@ -167,18 +231,21 @@
   }
   async function reply(row: Row) {
     const content = drafts[row.id]?.trim();
-    if (!ready || !content || content.length > 2000 || busy || row.deleted || row.pending || !authStore.user) return;
-    const previousVerification = verificationRevision;
-    const accepted = await act("/discussions/" + encodeURIComponent(row.target), {
-      parentId: row.id, content, images: [], turnstileToken: token || undefined, expectedAuthor: authStore.user.id,
+    if (!content || content.length > 2000 || busy || row.deleted || row.pending || !authStore.user) return;
+    const accepted = await act(base + "/reply/" + encodeURIComponent(row.target), {
+      parentId: row.id, content, images: [], expectedAuthor: authStore.user.id,
     }, "POST", tr.sent);
-    if (verificationRevision === previousVerification) reset++;
     if (accepted) delete drafts[row.id];
   }
   onMount(() => { void load(); });
+  $effect(() => {
+    if (grouped && !busy && !error && badge && badge.unread !== unread) {
+      untrack(() => { void load(); });
+    }
+  });
 </script>
 
-<section class="inbox" aria-busy={busy}>
+<section class="inbox" aria-busy={busy} bind:this={inbox}>
   <header>
     <div><h2>{tr.title}</h2><p>{tr.description}</p></div>
     {#if manager}
@@ -193,21 +260,104 @@
     {/if}
   </header>
 
+  {#if sourceFilter}
+    <div class="thread-bar">
+      <button type="button" class="source-filter m3-state-layer" disabled={busy} onclick={backToGroups}
+        title={tr.backSources}>
+        <Icon icon="material-symbols:arrow-back-rounded" width="18"/>{tr.backSources}
+      </button>
+      <h3>{source(sourceFilter)} · {sourceFilter.title}</h3>
+      {#if threadUnread}
+        <button type="button" class="mark m3-state-layer" disabled={busy || !badge}
+          onclick={() => sourceFilter && markRead(sourceFilter.target)}>{tr.markSource} · {threadUnread}</button>
+      {/if}
+    </div>
+  {/if}
+  {#if manager && view !== "muted"}
+    <CommentReview {lang} {busy} {navigate} target={sourceFilter?.target} through={badge?.pending ?? 0}
+      waiting={thread?.pending ?? stats?.pending ?? 0} bind:running={sending} onfinish={reviewFinished}/>
+  {/if}
   <div class="filters">
+    {#if !sourceFilter}
+      <button type="button" class="m3-state-layer" aria-pressed={view === "sources"} disabled={busy}
+        onclick={() => filter("sources")}>{tr.sources}</button>
+      <button type="button" class="m3-state-layer" aria-pressed={view === "unread"} disabled={busy}
+        onclick={() => filter("unread")}>{tr.unread}<b>{unread}</b></button>
+    {/if}
     {#each mainViews as item}
       <button type="button" class="m3-state-layer" aria-pressed={view === item} disabled={busy} onclick={() => filter(item)}>
-        {tr[item]}<b>{stats?.[item] ?? "–"}</b>
+        {tr[item]}<b>{thread && item !== "muted" ? thread[item] : stats?.[item] ?? "–"}</b>
       </button>
     {/each}
-    <select aria-label={tr.title} value={view} disabled={busy} onchange={e => filter(e.currentTarget.value as View)}>
-      {#each [...extraViews, ...mainViews] as item}<option value={item}>{tr[item]}</option>{/each}
+    <select aria-label={tr.moreFilters} value={extraViews.some(item => item === view) ? view : ""} disabled={busy}
+      onchange={e => filter(e.currentTarget.value as Listing)}>
+      <option value="" disabled>{tr.moreFilters}</option>
+      {#each extraViews as item}<option value={item}>{tr[item]}</option>{/each}
     </select>
     <button type="button" class="m3-state-layer refresh" disabled={busy} aria-label={tr.refresh} title={tr.refresh}
       onclick={() => load(page, true)}><Icon icon="material-symbols:refresh-rounded" width="20"/></button>
   </div>
+  {#if sourceFilter && !busy && badge && badge.unread !== unread}
+    <button type="button" class="mark m3-state-layer" onclick={() => load(page,true)}>{tr.changed}</button>
+  {/if}
   {#if error}<p role="alert">{error}</p>{:else if busy}<p role="status">{tr.loading}</p>
   {:else if notice}<p role="status">{notice}</p>{/if}
-  {#if view === "muted"}
+  {#snippet searchForm()}
+    <form onsubmit={e => { e.preventDefault(); void filter(view); }}>
+      {#if grouped}
+        <select aria-label={tr.kind} value={kind} disabled={busy} onchange={e => filter(view, e.currentTarget.value)}>
+          <option value="all">{tr.kinds}</option><option value="post">{tr.post}</option>
+          <option value="moment">{tr.moment}</option><option value="album">{tr.album}</option>
+        </select>
+      {/if}
+      <input type="search" bind:value={query} maxlength="100" placeholder={tr.placeholder} aria-label={tr.placeholder}
+        oninput={e => { if (search && !e.currentTarget.value) { query = ""; void filter(view); } }} disabled={busy}/>
+      <button type="submit" class="m3-state-layer" aria-label={tr.search} disabled={busy}><Icon icon="material-symbols:search-rounded" width="20"/></button>
+    </form>
+  {/snippet}
+  {#if grouped}
+    <div class="sources">
+      <div class="group-tools">
+        {@render searchForm()}
+        <button type="button" class="mark m3-state-layer" disabled={busy || !badge || !unread} onclick={() => markRead("*")}>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m2 13 5 5L18 6m-6 11 1 1 9-10"/>
+          </svg>
+          {tr.markAll}
+        </button>
+      </div>
+      {#each groups as group (group.target)}
+        <div class="group" class:fresh={group.unread > 0}>
+          <button type="button" class="group-open m3-state-layer" data-thread={group.target} onclick={() => openSource(group)} disabled={busy}>
+            <span class="group-icon"><Icon icon={icons[group.target.split(":")[0] as Kind]} width="21"/></span>
+            <span class="group-text">
+              <span class="group-name"><small>{source(group)}</small><strong>{group.title || group.target}</strong>
+                {#if group.unread}<b class="badge">{tr.unread} {group.unread}</b>{/if}
+              </span>
+              <span class="preview">{group.name || tr.guest} · {group.excerpt || (view === "deleted" ? tr.deleted : tr.images)}</span>
+              <span class="group-meta">
+                {#if group.published}
+                  <span>{view === "sources" || view === "unread" ? tr.published : tr[view]} {group.published}</span>
+                {/if}
+                {#if group.pending}<em>{tr.pending} {group.pending}</em>{/if}
+                {#if manager && group.flagged}<em class="danger">AI · {tr.suggestRemove} {group.flagged}</em>{/if}
+                <time>{date(group.latest)}</time>
+              </span>
+            </span>
+            <Icon icon="material-symbols:chevron-right-rounded" width="19"/>
+          </button>
+          {#if group.unread}
+            <button class="mark m3-state-layer" type="button" disabled={busy || !badge} title={group.title}
+              onclick={() => markRead(group.target)}>
+              {tr.markSource}
+            </button>
+          {/if}
+        </div>
+      {:else}
+        {#if !busy && !error}<p class="empty">{tr.empty}</p>{/if}
+      {/each}
+    </div>
+  {:else if view === "muted"}
     {#each mutes as user (user.userId)}
       <div class="mute-row">
         <strong>{user.name}</strong><small>{tr.until} {date(user.mutedUntil)}</small>
@@ -219,21 +369,7 @@
   {:else}
     <div class="columns" class:opened>
       <div class="list" bind:this={list}>
-        <form onsubmit={e => { e.preventDefault(); void filter(view); }}>
-          <select aria-label={tr.kind} value={kind} disabled={busy} onchange={e => filter(view, e.currentTarget.value)}>
-            <option value="all">{tr.kinds}</option><option value="post">{tr.post}</option>
-            <option value="moment">{tr.moment}</option><option value="album">{tr.album}</option>
-          </select>
-          <input type="search" bind:value={query} maxlength="100" placeholder={tr.placeholder} aria-label={tr.placeholder}
-            oninput={e => { if (search && !e.currentTarget.value) { query = ""; void filter(view); } }} disabled={busy}/>
-          <button type="submit" class="m3-state-layer" aria-label={tr.search} disabled={busy}><Icon icon="material-symbols:search-rounded" width="20"/></button>
-        </form>
-        {#if sourceFilter}
-          <button class="source-filter m3-state-layer" type="button" aria-label={labels.clearThread} title={labels.clearThread}
-            disabled={busy} onclick={() => narrow()}>
-            <span>{labels.source} · {sourceFilter.title}</span><Icon icon="material-symbols:close-rounded" width="17"/>
-          </button>
-        {/if}
+        {@render searchForm()}
         {#if manager && eligible.length}
           <div class="bulk">
             <label><input type="checkbox" checked={chosen.length === eligible.length} indeterminate={chosen.length > 0 && chosen.length < eligible.length}
@@ -261,12 +397,14 @@
               <button class="row-action m3-state-layer" disabled={busy} type="button" onclick={() => select(row)} aria-pressed={row.id === current}>
                 <span class="line">
                   <strong>{row.deleted ? tr.deleted : row.name || tr.guest}</strong>
+                  {#if row.unread}<em class="badge">{tr.unread}</em>{/if}
                   {#if row.pinned}<Icon icon="material-symbols:keep-rounded" width="15"/>{/if}
                   {#if !row.pending && drafts[row.id]?.trim()}<em>{tr.unsent}</em>{/if}
                   <time>{date(row.createdAt)}</time>
                 </span>
                 <span class="excerpt">{row.content || (row.images.length ? tr.images : "—")}</span>
                 <span class="line meta"><span>{source(row)} · {row.title || row.target}</span>
+                  {#if manager && row.pending && row.aiReason}<em class:danger={row.aiAction === "remove"}>AI · {ai[row.aiReason]}</em>{/if}
                   {#if row.likes}<small>♡ {row.likes}</small>{/if}
                   {#if row.answered}<em>{tr.answered}</em>{:else if row.handled}<em>{tr.handled}</em>{:else if needsReply(row)}<em>{tr.unanswered}</em>{/if}
                 </span>
@@ -293,9 +431,6 @@
             <a class="source" href={commentLink(row)} target="_blank" rel="noopener noreferrer" title={tr.original}>
               {source(row)} · {row.title || row.target} <Icon icon="material-symbols:open-in-new-rounded" width="15"/>
             </a>
-            {#if !sourceFilter}
-              <button type="button" class="narrow m3-state-layer" disabled={busy} onclick={() => narrow(row)}>{labels.sameThread}</button>
-            {/if}
             {#if row.parentDeleted}
               <blockquote>{labels.deleted}</blockquote>
             {:else if row.replyTo != null}
@@ -303,6 +438,13 @@
             {/if}
             {#if !row.deleted}
               <p class="body">{row.content}</p>
+              {#if manager && row.pending && row.aiReason}
+                <p class="suggestion" class:danger={row.aiAction === "remove"}>
+                  <Icon icon="material-symbols:auto-awesome-rounded" width="17"/>
+                  {ai[row.aiReason]} · {row.aiConfidence}%
+                  {#if row.aiAction === "remove"} · {tr.suggestRemove}{/if}
+                </p>
+              {/if}
               {#if row.images.length}
                 <details ontoggle={e => {
                   const el = e.currentTarget;
@@ -347,10 +489,9 @@
                       </button>
                     {/if}
                     <small class:danger={(drafts[row.id]?.length || 0) > 2000}>{drafts[row.id]?.length || 0}/2000</small>
-                    <button type="button" class="primary m3-state-layer" disabled={busy || !ready || !drafts[row.id]?.trim() || drafts[row.id].length > 2000}
+                    <button type="button" class="primary m3-state-layer" disabled={busy || !drafts[row.id]?.trim() || drafts[row.id].length > 2000}
                       onclick={() => reply(row)}><Icon icon="material-symbols:send-rounded" width="17"/>{tr.send}</button>
                   </div>
-                  <TurnstileGate scope="comment" {lang} bind:token bind:ready resetKey={reset} refreshKey={verificationRevision}/>
                 </div>
                 {#if assistant}
                   <WritingAssistant {lang} surface="comment" source={row.content}
@@ -422,7 +563,8 @@
   .list, article, .mute-row { min-width: 0; border-radius: 22px; border: 1px solid var(--outline-variant); background: var(--surface-container-low); }
   .list { padding: .8rem; }
   .feed { max-height: max(24rem, calc(100dvh - 24rem)); overflow: auto; scrollbar-width: thin; }
-  form input { flex: 1; min-width: 0; }
+  form input { flex: 1; width: 0; min-width: 0; }
+  form select { max-width: 44%; }
   form { gap: .35rem; margin-bottom: .6rem; }
   form button, form select { padding-inline: .55rem; }
   input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--primary); }
@@ -434,6 +576,7 @@
   .row-action { display: block; min-width: 0; flex: 1; background: transparent; color: inherit; font-weight: 400; text-align: start; padding: .85rem .6rem; }
   .row label + button { padding-left: 0; }
   .row time { font-size: .73rem; }
+  .row .meta em { max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   time, .mute-row button, .reply small { margin-left: auto; }
   em, time { flex-shrink: 0; }
   em { font-style: normal; font-size: .75rem; color: var(--primary); font-weight: 600; }
@@ -446,10 +589,44 @@
   .author { margin: .35rem 0; flex-wrap: wrap; }
   .author strong { font-size: 1.12rem; }
   .source, summary { color: var(--primary); padding-block: .65rem; cursor: pointer; }
-  .source-filter { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .4rem; }
-  .source-filter span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta small { flex-shrink: 0; color: var(--on-surface-variant); }
-  .narrow { font-size: .8rem; color: var(--primary); margin-block: .3rem; }
+  .suggestion { display: flex; align-items: center; gap: .4rem; font-size: .88rem; padding: .65rem .8rem;
+    border-radius: 14px; background: var(--surface-container); margin-bottom: .8rem; }
+  .sources { border: 1px solid var(--outline-variant); background: var(--surface-container-low); border-radius: 22px; padding: .85rem; }
+  .thread-bar, .group-tools, .group, .group-meta, .group-name { display: flex; align-items: center; gap: .65rem; }
+  .thread-bar, .group-tools, .group-meta { flex-wrap: wrap; }
+  .thread-bar { margin-top: 1rem; }
+  .thread-bar h3 { flex: 1 1 12rem; font-size: 1rem; font-weight: 650; }
+  .group-tools { justify-content: space-between; padding-bottom: .7rem; }
+  .group-tools form { min-width: 0; width: 100%; flex: 1 1 16rem; max-width: 38rem; margin: 0; }
+  .mark, .source-filter { font-size: .83rem; color: var(--primary); }
+  .group { padding: .45rem 0; border-top: 1px solid var(--outline-variant); }
+  .group-open { flex: 1; min-width: 0; text-align: start; padding: .8rem; gap: .95rem; font-weight: 400; background: transparent; }
+  .group-icon { display: grid; place-items: center; border-radius: 14px; width: 42px; height: 42px; background: var(--surface-container); color: var(--on-surface-variant); flex-shrink: 0; }
+  .fresh .group-icon { background: var(--primary-container); color: var(--on-primary-container); }
+  .group-text { min-width: 0; flex: 1; display: grid; gap: .32rem; }
+  .group-text > * { min-width: 0; }
+  .group-name small, .badge { flex-shrink: 0; }
+  .group-name strong, .preview { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+  .group-name strong { font-size: 1rem; font-weight: 650; }
+  .badge { font-size: .73rem; padding: .08rem .45rem; border-radius: 12px; background: var(--primary); color: var(--on-primary); font-weight: 600; }
+  .group-meta, .preview { color: var(--on-surface-variant); }
+  .group-meta { font-size: .78rem; }
+  .group-meta time { margin-left: 0; font-size: inherit; }
+  .inbox { scroll-margin-top: 5rem; }
+  @container (max-width: 620px) {
+    header { gap: .65rem; }
+    .filters { padding-block: .8rem; }
+    .sources { padding: .65rem; }
+    .group { gap: .25rem; flex-wrap: wrap; }
+    .group-open { flex-basis: 100%; padding-inline: .4rem; gap: .35rem; }
+    .group-icon { display: none; }
+    .group-meta { gap: .4rem; }
+    .group-name { gap: .35rem; }
+    .group-tools form { flex-basis: 100%; }
+    .group-tools .mark, .group > .mark { margin-inline-start: .25rem; }
+    .thread-bar .mark { margin-inline-start: auto; }
+    .thread-bar h3 { order: 1; flex-basis: 100%; }
+  }
   .source { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; }
   .source:hover { text-decoration: underline; }
   blockquote { border-inline-start: 3px solid var(--primary); padding: .55rem .85rem; background: var(--surface-container); border-radius: 0 12px 12px 0; }

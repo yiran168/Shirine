@@ -32,9 +32,19 @@ Choose 7 or 30 days to inspect recent activity. **Content likes** counts active 
 
 ## Manage readers and discussions
 
-Set a discussion policy for each post, moment or album. Comments publish immediately by default. To review them first, choose guest comments or all comments from non-administrators. Open the inbox to check the original content and replies, approve or delete messages, pin a comment or temporarily mute a reader. AI suggestions go to the reply box for review. See [moderation](./comments-storage) for details.
+Set a discussion policy for each post, moment or album. Comments publish immediately by default. To review them first, choose guest comments or all comments from non-administrators. The inbox groups comments by source. The badge counts your unread messages. Mark a group or the entire inbox as read separately from moderation. Managers can enable automatic review of new comments or request AI suggestions for the current queue. AI suggestions go to the reply box for review. See [moderation](./comments-storage) for details.
 
 Review friend-link applications in the friend manager. Return a signed-in user's application with a private reason so they can edit and resubmit it. A guest's submission has no associated account. Enable [reminders](./webhook) for pending comments and applications. See [roles and points](./permissions) before editing accounts.
+
+## Music on return visits
+
+In **System settings → Music Player**, choose automatic or manual playback and a return position. Save the settings. Both controls use one player.
+
+- **Resume the last song at the saved position** is the default. The position stays in this browser. If the saved song is missing, the player uses an available track.
+- **Restart the last song** starts that track at zero.
+- **Start at the first song** clears the saved position.
+
+With autoplay off, pressing play starts from the chosen position. With autoplay on, the browser can still block sound until you interact. Press play to retry. Navigating between pages keeps a manual pause.
 
 ## System settings
 

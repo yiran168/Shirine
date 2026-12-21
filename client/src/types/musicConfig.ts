@@ -64,6 +64,8 @@ export interface MusicConfig {
 	readonly defaultMode: PlaybackMode;
 	/** 是否在进入网页后自动播放 */
 	readonly autoplay?: boolean;
+	/** Behavior on the next full visit, independent of automatic playback. */
+	readonly returnMode?: import("../../../shared/music").MusicReturnMode;
 }
 
 export interface MusicSnapshot {

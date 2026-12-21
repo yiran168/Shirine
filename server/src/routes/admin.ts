@@ -8,6 +8,7 @@ import { canManage, validWorkspaceAccess, workspaceAccess } from "../../../share
 import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { editorRouter } from "./editor";
 import { pendingPublicText } from "../core/post-search";
+import { inboxBadge } from "../core/inbox-groups";
 import { inboxStats } from "../core/inbox";
 import { workbenchRouter } from "./workbench";
 import { writingRouter } from "./writing";
@@ -91,7 +92,8 @@ adminRouter.get("/stats", async (c) => {
         UNION ALL SELECT 'users', (created_at+28800)/86400 day, count(*) FROM users
           WHERE role='user' AND created_at>=? GROUP BY day`).bind(start, start, start, start, start),
     );
-    const [countResult, inbox, drafts, activity] = await db.batch(queries);
+    if (detailed) queries.push(inboxBadge(db, c.get("user")!.id));
+    const [countResult, inbox, drafts, activity, badge] = await db.batch<Record<string, unknown>>(queries);
     const totals = countResult.results[0] as Record<string, number> | undefined;
     if (!totals) throw new Error("Dashboard totals unavailable");
     const { postsCount, usersCount, albumsCount, momentsCount } = totals;
@@ -114,7 +116,7 @@ adminRouter.get("/stats", async (c) => {
       data: stats,
       stats, // Backward compatibility alias (#21)
       ...(detailed ? { overview: {
-        last, inbox: inbox.results[0], drafts: drafts.results, activity: activity.results,
+        last, inbox: { ...inbox.results[0], unread: badge.results[0]?.unread ?? 0 }, drafts: drafts.results, activity: activity.results,
         // Reuse D1 metadata. Never scan the bucket or the database for a size estimate.
         ...(canManage(c.get("user")) && countResult.meta.size_after > 0
           ? { databaseBytes: countResult.meta.size_after } : {}),

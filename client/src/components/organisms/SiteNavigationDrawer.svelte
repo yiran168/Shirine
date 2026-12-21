@@ -254,7 +254,7 @@ onMount(() => {
 		padding: 8px 12px 16px
 
 	/* 一级/子项：全宽 56dp，选中整项 secondary-container 全圆 pill */
-	&__item
+	&__item, &__group-head
 		display: flex
 		align-items: center
 		gap: 12px
@@ -262,6 +262,8 @@ onMount(() => {
 		min-height: 56px
 		box-sizing: border-box
 		padding: 0 16px
+		border: none
+		background: none
 		border-radius: var(--shape-corner-full)
 		color: var(--on-surface-variant)
 		text-decoration: none
@@ -277,6 +279,7 @@ onMount(() => {
 			outline: 2px solid var(--secondary)
 			outline-offset: -2px
 
+	&__item
 		&--active
 			background: var(--secondary-container)
 			color: var(--on-secondary-container)
@@ -287,7 +290,7 @@ onMount(() => {
 			min-height: 48px
 			padding-left: 32px
 
-	&__item-icon
+	&__item-icon, &__group-icon
 		display: flex
 		flex: none
 		color: var(--on-surface-variant)
@@ -312,33 +315,6 @@ onMount(() => {
 	/* 分组头部 */
 	&__group
 		margin-top: 4px
-
-	&__group-head
-		display: flex
-		align-items: center
-		gap: 12px
-		width: 100%
-		min-height: 56px
-		box-sizing: border-box
-		padding: 0 16px
-		border: none
-		border-radius: var(--shape-corner-full)
-		background: none
-		color: var(--on-surface-variant)
-		cursor: pointer
-		transition: background-color var(--m3e-duration-short) var(--m3e-easing-standard)
-		&:hover
-			background: unquote("color-mix(in oklab, var(--on-surface) 8%, transparent)")
-		&:focus-visible
-			outline: 2px solid var(--secondary)
-			outline-offset: -2px
-
-	&__group-icon
-		display: flex
-		flex: none
-		> :global(svg)
-			width: 1.5rem
-			height: 1.5rem
 
 	&__group-label
 		flex: 1

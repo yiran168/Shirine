@@ -16,14 +16,26 @@ You can paste a full image URL from this site. Shirine saves a relative media pa
 
 Readers can open unread replies from their avatar and [subscribe to email](./webhook). Managers can use the [AI workbench](./workbench) for pending and published text comments. Workbench removals have a seven-day recovery period.
 
-Use the comments shortcut beside a post, moment or album in the dashboard to open its conversation. The inbox also lets you narrow the list to a single source and clear that filter.
+Use the comments shortcut beside a post, moment or album in the dashboard to open its conversation. Select a title in the inbox to open a conversation. **Back to groups** restores the previous filters.
 
 The inbox defaults to immediate publication. You can review only guests or all non-administrator comments and replies. Reading access and each item's comment policy still apply. A pending submission is only available in the admin queue. Changing the mode leaves existing submissions in the queue.
 
-1. Open pending or unanswered comments from the overview. Refreshing the overview or inbox updates the sidebar badge. When a count is visible, entering from the sidebar opens the pending queue. Filter by type or keyword, read context and load external images on demand.
+1. Open **Comments** in the sidebar. Each post, moment and album has a separate group. Groups with unread messages come first. Filter by type, keyword or status, then select a title. Switch between published, pending and unanswered comments inside the group. The overview links directly to pending and unanswered groups.
 2. Approve or reject pending submissions. Approval rechecks the thread policy, parent comment and account status. Ineligible submissions remain in the queue. Select up to 30 at a time.
 3. Reply, pin, remove or mark a published message handled. Reopen it if needed. Mute a reader account for 1, 7 or 30 days, or end the mute early.
 4. The optional [AI assistant](./writing) can draft a reply. Review what will be sent to the provider and check the result before posting manually.
+
+### Unread messages
+
+The sidebar badge counts unread reader comments, both pending and published. Choose **Mark group as read** for one conversation or **Mark all as read** for the whole site. Each staff member has a separate read history. Marking a comment as read leaves moderation unchanged. Approving a comment preserves its read state. Old comments start as read on upgrade. Staff replies do not trigger unread alerts.
+
+The dashboard checks for updates periodically while visible. Finish typing a reply before refreshing the conversation. Editors and managers can reply to an existing comment in the dashboard without a challenge. The public comment form still uses the configured verification setting.
+
+### AI review
+
+Configure a model in system settings. A manager can enable manual review or automatic review of new comments from the inbox. Automatic review uses the [workbench threshold](./workbench) to remove high-confidence spam, scams or abuse. You can restore those removals for seven days. Pending comments still need a human decision to publish.
+
+Select **Review all pending with AI** to assess text submitted by the time you start, across all pages and filters. Open a group to review only that conversation. Only the comment text goes to the model. The review skips image-only comments and existing assessments for the active policy. The grouped, unread and pending lists show the number of suggested removals for each group. Open a comment to see its classification and confidence before approving or rejecting it. A batch only produces suggestions. Stopping after the current comment preserves completed assessments. You can resume after a service interruption or a daily limit reset.
 
 Readers can sort by newest, oldest or popular, with pinned items first. A reply can jump to the original comment and back.
 

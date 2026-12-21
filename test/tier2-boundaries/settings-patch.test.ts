@@ -28,7 +28,7 @@ test("a snapshot is detached from mutable form lists, expiring links and unrelat
     bannerSubtitles: " One \n\nTwo", authorName: "Shirine", bio: "", profileLinks: [{ name: "GitHub", url: "" }],
     avatar: "/api/blob/avatar.webp?expires=125&signature=" + "a".repeat(64),
     announcementEnable: false, announcementTitle: "", announcementContent: "", announcementLinks: [],
-    musicEnable: true, musicProvider: "mixed", musicAutoplay: true, musicVolume: 0.5, musicMetingServer: "tencent",
+    musicEnable: true, musicProvider: "mixed", musicAutoplay: true, musicReturnMode:"resume", musicVolume: 0.5, musicMetingServer: "tencent",
     musicMetingId: "123", musicTracks: [{ title: "Song" }], projects: ["unused"], timeline: [], friendApplyInfo: {},
   };
   const system = {
@@ -39,6 +39,8 @@ test("a snapshot is detached from mutable form lists, expiring links and unrelat
     ai_config: { apiKey: "not a credential" }, live2d: {}, turnstile: {}, effectivePublicR2Url: "ignored",
   };
   const before = settingsSnapshot(site, system, false);
+  const music = settingsSnapshot({...site,musicAutoplay:false,musicReturnMode:"first"},system,false);
+  expect(changedSettings(before.site,music.site)).toEqual({musicAutoplay:false,musicReturnMode:"first"});
   expect(before.site.avatar).toBe("/api/blob/avatar.webp");
   expect(before.site.bannerSubtitles).toEqual(["One", "Two"]);
   expect(before.site).not.toHaveProperty("projects");

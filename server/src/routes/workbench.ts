@@ -8,7 +8,7 @@ import { requireAdmin } from "../core/middleware";
 import { approve, cancel, restore } from "../core/workbench-actions";
 import { expireJobs, overview, setRules, WorkError } from "../core/workbench-data";
 import { candidates, detail, jobs } from "../core/workbench-records";
-import { requestJob } from "../core/workbench";
+import { requestJob, reviewPending } from "../core/workbench";
 
 export const workbenchRouter=new Hono<{Bindings:Env;Variables:Variables}>();
 workbenchRouter.use("*",requireAdmin);
@@ -61,6 +61,10 @@ workbenchRouter.get("/jobs",async c=>{
 });
 workbenchRouter.get("/jobs/:id",async c=>{
   return c.json({success:true,data:await detail(c.env.DB,idOf(c.req.param("id")))});
+});
+workbenchRouter.post("/review-pending",authAttemptBudget(120,60,"review-pending"),async c=>{
+  const data=await reviewPending(c.env,c.get("user")!,object(await c.req.json().catch(()=>null)));
+  return c.json({success:true,data});
 });
 workbenchRouter.post("/jobs",authAttemptBudget(20,60,"workbench"),async c=>{
   const id=await requestJob(c.env,c.get("user")!,object(await c.req.json().catch(()=>null)));

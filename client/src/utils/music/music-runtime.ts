@@ -96,7 +96,9 @@ export function createMusicRuntime(
 	let cancelAutoplayResume = () => {};
 
 	const list = listKey(options);
-	let saved = readProgress(getStorage,list);
+	const firstTrack = options.returnMode === "first";
+	if (firstTrack) saveProgress(getStorage,null);
+	let saved = firstTrack ? null : readProgress(getStorage,list);
 	let resumePending = !!saved;
 	let lastWrite = -1;
 	let heard = false;
@@ -108,19 +110,25 @@ export function createMusicRuntime(
 		if (index < 0 && !final && item.online && hasMeting) return;
 		saved = null;
 		const selected = currentPlaylist[index];
-		if (!selected || (selected.duration && item.seconds >= selected.duration - .4)) {
+		if (!selected || (options.returnMode !== "restart" && selected.duration && item.seconds >= selected.duration - .4)) {
 			resumePending = false;
 			saveProgress(getStorage,null);
+			return;
+		}
+		if (options.returnMode === "restart") {
+			resumePending = false;
+			state = { ...state,currentIndex:index,currentTime:0,duration:selected.duration || 0,
+				status:playbackRequested ? "loading" : "ready",error:null };
 			return;
 		}
 		queuedSeek = item.seconds;
 		queuedFromResume = true;
 		state = { ...state,currentIndex:index,currentTime:item.seconds,duration:selected.duration || 0,
-			status:"paused",error:null };
+			status:playbackRequested ? "loading" : "paused",error:null };
 	}
 
 	function remember(force = false) {
-		if (!heard || !audio || queuedSeek !== null || loadedIndex !== state.currentIndex || state.status==="error") return;
+		if (firstTrack || !heard || !audio || queuedSeek !== null || loadedIndex !== state.currentIndex || state.status==="error") return;
 		const now = finiteMediaValue(audio.currentTime);
 		const duration = finiteMediaValue(audio.duration) || state.duration;
 		if (!force && Math.abs(now-lastWrite)<5) return;
@@ -141,9 +149,26 @@ export function createMusicRuntime(
 		lastWrite = -1;
 		saveProgress(getStorage,null);
 	}
-	const onHide = () => remember(true);
-	const visibility = () => { if (document.hidden) onHide(); };
-	if (typeof window !== "undefined") window.addEventListener?.("pagehide",onHide);
+	let playingOnLeave = false;
+	const onHide = () => {
+		playingOnLeave = !!options.autoplay && playbackRequested && state.status === "playing";
+		remember(true);
+	};
+	const onReturn = (event: PageTransitionEvent) => {
+		const restart = event.persisted && playingOnLeave && playbackRequested && audio?.paused;
+		playingOnLeave = false;
+		if (!restart) return;
+		// History restores the existing player. Apply the same entry rule as a
+		// fresh visit, without overriding a manual pause or a playing tab.
+		if (firstTrack) void selectInternal(0);
+		else if (options.returnMode === "restart") void selectInternal(state.currentIndex);
+		else void playLoadedSource();
+	};
+	const visibility = () => { if (document.hidden) remember(true); };
+	if (typeof window !== "undefined") {
+		window.addEventListener?.("pagehide",onHide);
+		window.addEventListener?.("pageshow",onReturn);
+	}
 	if (typeof window !== "undefined" && typeof document !== "undefined") document.addEventListener?.("visibilitychange",visibility);
 	restore(false);
 	if (saved?.online && hasMeting) void initialize();
@@ -379,7 +404,7 @@ export function createMusicRuntime(
 			}
 			if (generation === lifecycleGeneration && saved) {
 				restore(true);
-				if (!resumePending && currentPlaylist.length) patch({ status: "ready", error: null });
+				if (!resumePending && currentPlaylist.length) patch({ status: playbackRequested ? "loading" : "ready", error: null });
 				else emit();
 			}
 		});
@@ -394,10 +419,10 @@ export function createMusicRuntime(
 	async function ensureSource(attempt = playbackAttemptGeneration): Promise<number | null> {
 		// Local tracks work immediately even when a remote playlist is very slow.
 		const lifecycle = lifecycleGeneration;
-		const waitingForTrack = !!saved;
 		if (currentPlaylist.length && !saved) prepareAudio();
 		else await initialize();
-		if (waitingForTrack && !resumePending) return null;
+		// A missing saved track falls back to the first available song. A pause or
+		// manual selection made while waiting still cancels this attempt.
 		if (lifecycle !== lifecycleGeneration || attempt !== playbackAttemptGeneration) return null;
 		if (state.currentIndex < 0 || !currentPlaylist[state.currentIndex]) {
 			patch({ status: "error", error: "empty-playlist" });
@@ -466,7 +491,8 @@ export function createMusicRuntime(
 		cancelAutoplayResume();
 		playbackRequested = true;
 		const attempt = ++playbackAttemptGeneration;
-		if (currentPlaylist.length === 0) patch({ status: "loading", error: null });
+		if (currentPlaylist.length === 0 || saved || resumePending || state.error === "autoplay-blocked")
+			patch({ status: "loading", error: null });
 		const generation = await ensureSource(attempt);
 		if (generation === null && attempt === playbackAttemptGeneration) playbackRequested = false;
 		if (
@@ -508,13 +534,16 @@ export function createMusicRuntime(
 			playbackRequested = false;
 			if (isAutoplayError(error)) {
 				patch({ status: "error", error: "autoplay-blocked" });
-				if (typeof document !== "undefined") {
+				if (options.autoplay !== false && typeof document !== "undefined") {
 					const target = document;
 					cancelAutoplayResume = () => {
 						["pointerdown", "keydown", "touchstart", "click"].forEach(evt => target.removeEventListener(evt, resumeOnFirstInteraction, { capture: true }));
 						cancelAutoplayResume = () => {};
 					};
 					const resumeOnFirstInteraction = (event: Event) => {
+						// Synthetic events and navigation keys cannot unlock audio.
+						if (!event.isTrusted || (event instanceof KeyboardEvent && (event.repeat ||
+							event.key === "Escape" || event.ctrlKey || event.metaKey || event.altKey))) return;
 						// The control's own click/keyboard handler already requests playback.
 						// Starting in capture would make the very first click pause it again.
 						if (typeof Element !== "undefined" && event.target instanceof Element &&
@@ -528,7 +557,7 @@ export function createMusicRuntime(
 						}
 					};
 					["pointerdown", "keydown", "touchstart", "click"].forEach((evt) => {
-						document.addEventListener(evt, resumeOnFirstInteraction, { capture: true, once: true });
+						document.addEventListener(evt, resumeOnFirstInteraction, { capture: true });
 					});
 				}
 				return;
@@ -625,7 +654,11 @@ export function createMusicRuntime(
 			if (!audio?.getAttribute("src")) sourceGeneration += 1;
 			if (!audio) return;
 			audio.pause();
-			patch({ status: state.currentTime > 0 ? "paused" : "ready", error: null });
+			// A pause can precede the next timeupdate, especially on mobile.
+			const currentTime = loadedIndex === state.currentIndex && queuedSeek === null
+				? finiteMediaValue(audio.currentTime) : state.currentTime;
+			remember(true);
+			patch({ currentTime, status: currentTime > 0 ? "paused" : "ready", error: null });
 		},
 		async toggle() {
 			if (state.status === "playing" || (playbackRequested && state.status === "loading")) this.pause();
@@ -695,7 +728,10 @@ export function createMusicRuntime(
 		},
 		destroy() {
 			remember(true);
-			if (typeof window!=="undefined") window.removeEventListener?.("pagehide",onHide);
+			if (typeof window!=="undefined") {
+				window.removeEventListener?.("pagehide",onHide);
+				window.removeEventListener?.("pageshow",onReturn);
+			}
 			if (typeof window!=="undefined" && typeof document!=="undefined") document.removeEventListener?.("visibilitychange",visibility);
 			saved=null;
 			queuedFromResume = resumePending = heard = false;
@@ -770,11 +806,14 @@ export function createMusicController(dependencies: MusicRuntimeDependencies = {
     get(options: ResolvedMusicOptions) {
       const key = resolveOptionsKey(options);
       if (!player || key !== optionsKey) {
+        // The first mounted control owns the visit, regardless of hydration
+        // order. Later controls and in-site navigation respect a manual pause.
+        const startOnEntry = !player && options.autoplay === true;
         const wasPlaying = player?.getSnapshot().status === "playing";
         unsubscribe(); player?.destroy();
         player = createMusicRuntime(options, dependencies); optionsKey = key;
         unsubscribe = player.subscribe(snapshot => { for (const listener of listeners) listener(snapshot); });
-        if (wasPlaying) void player.play();
+        if (wasPlaying || startOnEntry) void player.play();
       }
       return controller;
     },

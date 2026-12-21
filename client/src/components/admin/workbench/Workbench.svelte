@@ -6,6 +6,7 @@
   import { authStore } from "../../../stores/auth";
   import { watchGlass } from "@utils/glass";
   import { panelChange } from "@utils/motion";
+  import { sameWorkAuthorization } from "@utils/workbench-draft";
   import { workbench, type Command } from "@utils/workbench";
   import type { WorkInput,WorkDetail,WorkPolicy,WorkStats } from "../../../../../shared/workbench";
   import Activity from "./Activity.svelte";
@@ -47,12 +48,21 @@
   let scroller:HTMLElement;
   let loadId=0,detailId=0;
   let retryKey="",signature="";
+  const hideComposer=$derived(settings || !!info || (!active && !composer?.hasChanges()));
   const display=$derived(settings ? "rules" : info ? "detail-"+info.job.id : active ? "create" : "intro");
 
   function notice(err:unknown) {
     const key=err instanceof Error?err.message:"";
     error=key==="WORKSPACE_FORBIDDEN" ? t.forbidden : Object.hasOwn(t,key) ? t[key as keyof typeof t] : t.unavailable;
     void tick().then(()=>scroller?.querySelector<HTMLElement>(".wb-error")?.focus());
+  }
+
+  function updateStats(next:WorkStats) {
+    if (stats && !sameWorkAuthorization(stats,next)) {
+      composer?.reviewAuthorization();
+      rules?.receive(next.policy);
+    }
+    stats=next;
   }
 
   async function reload(clear=true) {
@@ -68,7 +78,7 @@
       const current=await workbench.status(controller.signal);
       if (id!==loadId) return;
       if (stats) revision++;
-      stats=current;
+      updateStats(current);
       if (info && !actionRunning && !reading) void open(info.job.id,false);
     } catch(err) {if (id===loadId) notice(err);}
     finally {
@@ -102,7 +112,8 @@
     moveFocus();
   }
   async function save(fields:WorkPolicy) {
-    if (!stats || saving) return;
+    if (!stats || saving || fields.version!==stats.policy.version) return;
+    const retainRules=!fields.enabled && !!rules?.hasChanges();
     saving=true;
     status=""; error="";
     try {
@@ -111,8 +122,8 @@
       statusRequest?.abort();
       stopReading();
       loading=slow=false;
-      stats=updated;
-      settings=false;
+      updateStats(updated);
+      settings=retainRules;
       info=undefined;
       status=fields.enabled?"saved":"stopped";
       revision++;
@@ -141,7 +152,7 @@
   }
 
   async function submit(input:WorkInput,direct:boolean) {
-    if (!stats || running || actionRunning || saving || !active) return false;
+    if (!stats || running || actionRunning || saving || loading || reading || !active) return false;
     status="";error="";
     running=true;
     stopReading();
@@ -196,7 +207,7 @@
             <button type="button" class="m3-state-layer wb-soft" disabled={saving}
               onclick={()=>stats && save({...stats.policy,enabled:false})}><Mark name="pause" size={16}/>{t.pause}</button>
           {/if}
-          <button type="button" aria-expanded={settings} class="m3-state-layer wb-soft" disabled={saving || actionRunning}
+          <button type="button" aria-expanded={settings} class="m3-state-layer wb-soft" disabled={saving || actionRunning || running}
             onclick={()=>showRules(!settings)}><Mark name="controls"/>{t.runbook}</button>
         {:else if loading}
           <span class="wb-placeholder wb-policy-placeholder" aria-hidden="true"></span>
@@ -248,30 +259,27 @@
       <div class="wb-columns">
         {#if stats}
         <div class="wb-pane" bind:this={pane} tabindex="-1" data-glass-panel use:panelChange={display}>
-          {#if active}
-            <div hidden={display!=="create"} inert={display!=="create"}>
-              <Compose bind:this={composer} {stats} {lang} {running} {submit}/>
-            </div>
-          {/if}
           {#if settings}
-            {#key stats.policy.version}
-              <Rules bind:this={rules} {stats} {lang} {save} saving={saving || !!reading} close={()=>showRules(false)}/>
-            {/key}
+            <Rules bind:this={rules} {stats} {lang} {save} saving={saving || !!reading || loading} close={()=>showRules(false)}/>
           {:else if info}
             <Details {info} {lang} {active} {decide} running={actionRunning || !!reading} close={()=>showRules(false)}/>
           {:else if !active}
-            <div class="wb-start wb-stack">
+            <div class="wb-start wb-stack" class:wb-retained={composer?.hasChanges()}>
               <span class="wb-badge"><Mark name="controls" size={28}/></span>
               <h2>{t.startTitle}</h2>
               <p>{!stats.configured?t.configure:stats.policy.enabled?t.rebind:t.disclosure}</p>
+              {#if composer?.hasChanges()}<small>{t.draftKept}</small>{/if}
               <div class="wb-line">
                 {#if stats.configured}
-                  <button type="button" class="m3-state-layer wb-primary" onclick={()=>showRules(true)}>{t.on}<Mark name="next"/></button>
+                  <button type="button" class="m3-state-layer wb-primary" disabled={saving || running} onclick={()=>showRules(true)}>{t.on}<Mark name="next"/></button>
                 {/if}
                 <a class="wb-link m3-state-layer" data-no-swup href={`/admin/?lang=${lang}#ai-service`}>{t.setup}<Mark name="arrow" size={15}/></a>
               </div>
             </div>
           {/if}
+          <div hidden={hideComposer} inert={hideComposer}>
+            <Compose bind:this={composer} {stats} {lang} {running} {active} {submit} blocked={loading || saving || !!reading || actionRunning}/>
+          </div>
         </div>
         {:else}
           <div class="wb-pane wb-sheets wb-stack" data-glass-panel aria-hidden="true">
@@ -286,7 +294,7 @@
           </div>
         {/if}
         <aside data-glass-panel aria-label={t.feed}>
-          <Activity {revision} {lang} {reading} selection={info?.job.id} disabled={!stats || actionRunning || saving} {open}/>
+          <Activity {revision} {lang} {reading} selection={info?.job.id} disabled={!stats || actionRunning || saving || running} {open}/>
         </aside>
       </div>
     {/if}

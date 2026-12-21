@@ -1,7 +1,6 @@
 import { onMount } from "svelte";
 import { defaultCursorEffect, readCursorEffect, type CursorEffect } from "../../../shared/cursor-effect";
 import { saveCursorPreference, showCursorEffect, watchCursorPreferences, watchCursorSupport, type CursorState } from "./cursor-effects";
-import "../styles/cursor-effects.css";
 
 export function cursorSettings(surface: "guest" | "admin") {
   let site = $state.raw(defaultCursorEffect());

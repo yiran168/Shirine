@@ -11,6 +11,10 @@ Use the dashboard's AI workspace link or the workbench's return link to switch v
 - Wait for a task or save to finish before switching views. Use **Pause all** to stop automatic processing. Cancelling navigation leaves running tasks alone.
 - Signing out in another tab forces the current page to recheck your session. Save important changes before signing out.
 
+Pausing keeps unsubmitted post and moment briefs in this page. Switch tasks to retrieve each brief and publishing choice. Save important text before refreshing or closing the page. If another manager grants wider permissions, pending input returns to preview.
+
+When another manager changes the settings while you edit them, compare the latest settings with the proposed merge. Load the latest settings or keep your edits, then review the result and authorize it again. Saving invalidates existing previews.
+
 ## Try it with a draft
 
 1. Enable the writing assistant in system settings. Save the provider URL, key and model. In **Execution settings**, check the displayed domain and model.
@@ -31,6 +35,8 @@ Use the dashboard's AI workspace link or the workbench's return link to switch v
 - **Writing** creates new content. Posts include a title, description, body, category and tags. Moments include text, mood, category and tags. Publishing makes the result public with comments enabled. For a password, points, members-only access or closed comments, save a draft and edit it first.
 - **Moderation** works on published and queued text comments. A spam, scam or abuse removal can run automatically when it meets the configured score. The default is 95, adjustable from 80 to 100. Lower-scoring removal proposals require review. Ordinary or uncertain comments keep their current status. A queued comment still needs approval to go live. Pinned, staff and previously processed comments are excluded from automatic removal.
 - **Account management** applies one action to one selected reader. Suspend or restore the account, mute comments for 1, 7 or 30 days, unmute or change points by up to 1,000 in either direction. Balances cannot become negative. For direct execution the returned action and amount must match your selection. Asking for a suggestion always requires confirmation.
+
+[Comment management](./comments-storage) also lets you switch automatic review on or off. Batch review of the existing queue proposes a decision for each text comment. Each call uses one unit of the daily allowance. Batch review leaves publication and removal to staff. Check the service, model and threshold before enabling automatic removal.
 
 ## Review, recover and pause
 

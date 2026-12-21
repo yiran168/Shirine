@@ -108,7 +108,7 @@ test("upgrading keeps existing verification until each scope is separately confi
     .toBe("private-test-value");
 });
 
-test("comment verification covers posts, albums, moments and dashboard replies but never likes", async () => {
+test("public comment verification covers posts, albums, moments and staff replying on the public site but never likes", async () => {
   const member = await env.createUser();
   const first = await post();
   expect(first.status).toBe(201);
@@ -124,7 +124,7 @@ test("comment verification covers posts, albums, moments and dashboard replies b
   expect((await send(thread + "/reaction", member.cookie, { liked: true }, "PUT")).status).toBe(200);
 });
 
-test("dashboard replies require a valid verification result when only comment verification is enabled", async () => {
+test("the public reply endpoint requires valid verification even for a staff account", async () => {
   const first = await post();
   await save({ commentTurnstileEnabled: true, turnstileSiteKey: "local" });
   const fetcher = globalThis.fetch;
