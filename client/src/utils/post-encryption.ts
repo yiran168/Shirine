@@ -1,3 +1,6 @@
+import { getPermissionText } from "../i18n/permission";
+import { nextAccessStep } from "./cover-visibility";
+
 export type PostEncryptionData = {
 	encrypted?: boolean;
 	password?: string | number;
@@ -22,4 +25,25 @@ export function isEncryptedPost(data?: PostEncryptionData | null): boolean {
 		data.permissionType === "password" ||
 		hasPassword
 	);
+}
+
+/** Keep a hidden excerpt private while describing the next step accurately.
+ * The generic password notice remains available in all site languages. */
+export function privatePostSummary(
+	data: PostEncryptionData & {
+		isUnlocked?: boolean;
+		isAuthenticated?: boolean;
+		lockReason?: string;
+		requiredPoints?: number;
+	},
+	lang: string,
+	passwordNotice: string,
+): string {
+	const t = getPermissionText(lang);
+	if (data.isUnlocked && !data.lockReason) return t.unlocked;
+	switch (nextAccessStep(data)) {
+		case "login_required": return t.signInPost;
+		case "points_required": return t.pointsRequired.replace("{points}", String(data.requiredPoints ?? 0));
+		default: return passwordNotice;
+	}
 }

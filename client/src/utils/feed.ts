@@ -1,9 +1,9 @@
 import { memberContent } from "../../../shared/member-content";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { getCurrentLang, i18n } from "@i18n/translation";
 import { getPublishedInstant, getUpdatedInstant } from "@utils/content-date";
 import { exportPosts } from "@utils/content-utils";
-import { isEncryptedPost } from "@utils/post-encryption";
+import { isEncryptedPost, privatePostSummary } from "@utils/post-encryption";
 import { getPostUrl } from "@utils/url-utils";
 import MarkdownIt from "markdown-it";
 import sanitizeHtml from "sanitize-html";
@@ -63,11 +63,9 @@ export async function getFeedPosts(url: URL) {
 		const isProtected = isEncrypted || permissionType !== "public";
 		let contentHtml: string;
 
-		if (isEncrypted) {
-			const notice = i18n(I18nKey.postRssEncryptedNotice);
-			contentHtml = `<p><em>🔒 ${notice}</em></p>`;
-		} else if (permissionType !== "public") {
-			contentHtml = `<p><em>🔒 本文为受保护内容（需登录或积分解锁），请前往站点浏览。</em></p>`;
+		if (isProtected) {
+			const notice = privatePostSummary(post.data, getCurrentLang(), i18n(I18nKey.postRssEncryptedNotice));
+			contentHtml = `<p><em>🔒 ${escapeXml(notice)}</em></p>`;
 		} else {
 			const isMdx = post.filePath?.endsWith(".mdx") || post.id.endsWith(".mdx");
 			const rawContent =
@@ -93,7 +91,7 @@ export async function getFeedPosts(url: URL) {
 			updated,
 			description:
 				isProtected && post.data.hideHomeContent
-					? i18n(I18nKey.postEncryptedSummary)
+					? privatePostSummary(post.data, getCurrentLang(), i18n(I18nKey.postEncryptedSummary))
 					: memberContent(post.data.description || "", false),
 			contentHtml,
 			category: post.data.category || undefined,

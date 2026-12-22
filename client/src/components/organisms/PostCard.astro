@@ -9,10 +9,10 @@ import { render } from "astro:content";
 import path from "node:path";
 import PostCard from "@components/atoms/blog/PostCard.astro";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { getCurrentLang, i18n } from "@i18n/translation";
 import { formatDateToYYYYMMDD } from "@utils/date-utils";
 import { canShowCover } from "@utils/cover-visibility";
-import { isEncryptedPost } from "@utils/post-encryption";
+import { isEncryptedPost, privatePostSummary } from "@utils/post-encryption";
 import { getCategoryUrl, getDir, getTagUrl } from "@utils/url-utils";
 import { getProjectImageLoader } from "@utils/project-images";
 
@@ -163,7 +163,7 @@ const wordCount =
 		: `${words} ${i18n(words === 1 ? I18nKey.wordCount : I18nKey.wordsCount)}`;
 const excerpt =
 	isEncrypted && entry.data.hideHomeContent
-		? i18n(I18nKey.postEncryptedSummary)
+		? privatePostSummary(entry.data, getCurrentLang(), i18n(I18nKey.postEncryptedSummary))
 		: description || remarkPluginFrontmatter.excerpt;
 ---
 

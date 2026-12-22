@@ -23,7 +23,8 @@ import type { PostDetailDto } from "@/types/dto";
 import { canShowCover } from "@utils/cover-visibility";
 import PostUnlockCard from "@components/permissions/PostUnlockCard.svelte";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { getCurrentLang, i18n } from "@i18n/translation";
+import { privatePostSummary } from "@utils/post-encryption";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { discoverArticles } from "@utils/article-discovery";
 import { resolveAsset } from "@utils/asset-utils";
@@ -255,7 +256,7 @@ const authorAvatarUrl = shareOptions
 
 const effectiveDescription =
 	isEncrypted && entry.data.hideHomeContent
-		? i18n(I18nKey.postEncryptedSummary)
+		? privatePostSummary(entry.data, getCurrentLang(), i18n(I18nKey.postEncryptedSummary))
 		: entry.data.description || entry.data.title;
 const ogImage = entry.data.image
 	? await resolveAsset(entry.data.image, imageBasePath)
@@ -414,7 +415,7 @@ const jsonLd = {
 					userPoints={dynamicDetail?.userPoints ?? 0}
 					isPurchased={Boolean(dynamicDetail?.isPurchased)}
 					isAuthenticated={authenticated}
-					lockReason={dynamicDetail?.lockReason || "password_required"}
+					lockReason={dynamicDetail?.lockReason || (isEncrypted ? "password_required" : undefined)}
 					passwordHint={dynamicDetail?.passwordHint || (entry.data as any).passwordHint}
 				/>
 			) : Content ? (

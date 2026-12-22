@@ -18,6 +18,22 @@ export function canShowCover(item: Access) {
     && (!item.permissionType || item.permissionType === "public");
 }
 
+/** The server still decides access. A password grant belongs to an account
+ * when membership or points are required, so sign in before asking for it. */
+export function nextAccessStep(item: {
+  permissionType?: string;
+  isAuthenticated?: boolean;
+  lockReason?: string;
+}) {
+  const { permissionType, lockReason } = item;
+  if (!item.isAuthenticated && (permissionType === "login_required" || permissionType === "points_required")) {
+    return "login_required";
+  }
+  if (lockReason) return lockReason;
+  return permissionType === "login_required" || permissionType === "points_required"
+    ? permissionType : "password_required";
+}
+
 /** Authorized images in an index also need revalidation on browser Back. */
 export function hasProtectedCover(item: Access & { image?: unknown; hasMemberContent?: boolean }) {
   return Boolean(item.image && (item.hasMemberContent || !canShowCover({ ...item, isUnlocked: undefined })));

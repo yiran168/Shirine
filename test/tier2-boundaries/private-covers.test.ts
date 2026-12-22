@@ -1,12 +1,30 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { albumEndpoint } from "../../client/src/services/api";
-import { albumCover, canShowCover, hasProtectedCover } from "../../client/src/utils/cover-visibility";
+import { privatePostSummary } from "../../client/src/utils/post-encryption";
+import { albumCover, canShowCover, hasProtectedCover, nextAccessStep } from "../../client/src/utils/cover-visibility";
 import { signedMediaUrl } from "../../server/src/core/media-access";
 import { TestEnvironment } from "../helpers/test-env";
 
 let env: TestEnvironment;
 beforeEach(() => { env = new TestEnvironment(); });
 afterEach(() => env.close());
+
+test("a combined preview explains each step in the order the reader can complete it", () => {
+  for (const permissionType of ["login_required", "points_required"]) {
+    const guest = { permissionType, lockReason: "password_required", requiredPoints: 6 };
+    expect(nextAccessStep(guest)).toBe("login_required");
+    expect(privatePostSummary(guest, "zh_CN", "密码")).toBe("请先登录，再继续阅读文章。");
+    expect(privatePostSummary(guest, "en", "password")).toBe("Sign in to continue reading this post.");
+    const reader = { ...guest, isAuthenticated: true };
+    expect(nextAccessStep(reader)).toBe("password_required");
+    expect(privatePostSummary(reader, "zh_CN", "密码")).toBe("密码");
+    const granted = { ...reader, lockReason: "", isUnlocked: true };
+    expect(privatePostSummary(granted, "zh_CN", "密码")).toBe("已解锁");
+  }
+  expect(privatePostSummary({ permissionType: "password" }, "en", "password")).toBe("password");
+  expect(privatePostSummary({ permissionType: "points_required", isAuthenticated: true,
+    lockReason: "points_required", requiredPoints: 6 }, "zh_CN", "密码")).toBe("需 6 积分解锁");
+});
 
 const key = "uploads/summer-private.webp";
 const preview = "_shirine-preview/v1/summer-thumb.webp";

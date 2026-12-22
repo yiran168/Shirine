@@ -89,7 +89,8 @@ async function api(request) {
     const member = request.headers.get("cookie") === "qaIndex=reader";
     const row = { id: 49, slug: "qa-protected", title: "QA card", isUnlocked: member,
       createdAt: "2026-01-08T01:00:00Z", tags: [], published: true, permissionType: "login_required",
-      image: "/images/qa-card-cover.webp" };
+      requiresPassword: true, hideHomeContent: true, isAuthenticated: member,
+      lockReason: member ? "" : "password_required", image: "/images/qa-card-cover.webp" };
     return Response.json({ success: true, data: [row], total: 1 });
   }
   if (snapshot && path === "/api/posts") {
@@ -478,12 +479,14 @@ try {
     assert.ok(html.includes("data-protected-content="), "protect history after logout");
   }
   for (const member of [true, false, true]) {
-    const response = await runtime.dispatchFetch("https://shirine.example/", {
+    const response = await runtime.dispatchFetch("https://shirine.example/?lang=en", {
       headers: { cookie: member ? "qaIndex=reader" : "qaIndex=guest" },
     });
     assert.equal(response.status, 200);
     const html = await response.text();
     verifyLockedPreview(html, "post", !member);
+    assert.equal(html.includes("Sign in to continue reading this post."), !member, "combined notice should lead with login");
+    assert.doesNotMatch(html, /This post is password-protected\./, "no premature password instruction");
     assert.equal(html.includes("qa-card-cover.webp"), member, "locked cards must drop even legacy image fields");
     if (member) assert.match(html, /id="post-list"[^>]*data-protected-content="true"[^>]*data-no-swup-cache="true"/);
   }

@@ -2,6 +2,7 @@
   import { authStore } from "../../stores/auth";
   import { getCurrentLang } from "@i18n/translation";
   import { getPermissionText } from "@i18n/permission";
+  import { nextAccessStep } from "@utils/cover-visibility";
   import { focusStyle } from "../../../../shared/cover-focus";
   import { url } from "@utils/url-utils";
   import { accessPasswordLimit } from "../../../../shared/content-access";
@@ -73,12 +74,9 @@
   onMount(() => { mounted = true; });
   onDestroy(() => { active = false; });
 
-  // Password confirmations belong to the current account. Sign in before
-  // collecting a password so the reader only needs to enter it once.
-  const loginFirst = $derived(!authStore.user && !isAuthenticated && lockReason === "password_required" &&
-    (permissionType === "points_required" || permissionType === "login_required"));
-  const effectiveReason = $derived(loginFirst ? "login_required" : lockReason ||
-    (permissionType === "public" || permissionType === "password" ? "password_required" : permissionType));
+  const effectiveReason = $derived(nextAccessStep({
+    permissionType, lockReason, isAuthenticated: Boolean(authStore.user) || isAuthenticated,
+  }));
   const isAdmin = $derived(
     authStore.user?.role === "admin" || authStore.user?.role === "superadmin"
   );
@@ -278,8 +276,10 @@
           >
             {t.signIn}
           </button>
-          {#if mounted && authStore.registrationEnabled}
+          {#if !mounted || authStore.registrationEnabled}
             <button
+              data-unlock-register
+              class:ready={mounted}
               onclick={() => authStore.openAuthModal("register")}
               class="px-6 py-2.5 rounded-full border border-outline/30 text-on-surface hover:bg-surface-container font-medium text-sm transition-all"
             >
@@ -386,6 +386,9 @@
     margin-bottom: 0.875rem;
   }
   .unlock-card__symbol svg { width: 1.5rem; height: 1.5rem; }
+  /* A partial navigation retains the document's registration policy. Use it
+     until the account store takes over, so the login button never moves. */
+  :global(html[data-registration-enabled="false"]) [data-unlock-register]:not(.ready) { display: none; }
   .unlock-card :is(input, button) { min-height: 44px; min-width: 0; }
   .unlock-card input { font-size: 16px; }
   @media (max-width: 39.99rem) {
