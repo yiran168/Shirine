@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { lockedScenes } from "../client/moment-previews.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
@@ -13,6 +14,16 @@ const client = join(import.meta.dirname, "..", "client");
 const dist = join(client, "dist");
 const config = unstable_readConfig({ config: join(client, "wrangler.toml") });
 const worker = readFileSync(join(dist, "_worker.js", "index.js"), "utf8");
+const publicScenes = new Set(await lockedScenes());
+function verifyLockedPreview(html, kind, locked) {
+  const preview = html.match(new RegExp('<span[^>]*data-locked-preview="' + kind + '"[^>]*>'))?.[0];
+  assert.equal(Boolean(preview), locked, kind + " preview must follow the access decision");
+  if (!locked) return;
+  const source = preview.match(/data:image\/webp;base64,[\w+/=]+/)?.[0];
+  assert.ok(publicScenes.has(source), "Only bundled defocused landscapes may be shown");
+  assert.ok(source.length < 1024, "Locked scenes should be smaller than 1 KiB inline");
+  return source;
+}
 const entryArt = readFileSync(join(dist, "assets/images/furina-loading.svg"), "utf8").replaceAll("\r", "").trim();
 const archives = readdirSync(join(dist, "pio", "packed")).filter(name => /^noir\.[a-f0-9]{64}\.bin$/.test(name));
 assert.equal(archives.length, 1, "Expected one version of the built-in mascot package");
@@ -358,6 +369,7 @@ try {
   }
   live2dModel = undefined;
   console.log("Mao, Hiyori and custom model preload attributes verified for public and admin pages");
+  let albumScene;
   for (const route of ["/", "/moments/", "/archive/", "/about/", "/posts/qa-enabled/",
     "/posts/qa-locked/", "/posts/qa-disabled/", "/albums/", "/albums/qa/"]) {
     const url = "https://shirine.example" + route;
@@ -365,6 +377,12 @@ try {
     assert.equal(direct.status, 200, route);
     const full = await direct.text();
     assert.doesNotMatch(full, /qa-private-(cover|thumbnail|photo|article)/, route + " guest HTML must not serialize locked covers");
+    const kind = route.startsWith("/albums/") ? "album" : route === "/posts/qa-locked/" ? "post" : undefined;
+    const scene = kind && verifyLockedPreview(full, kind, true);
+    if (kind === "album") {
+      albumScene ??= scene;
+      assert.equal(scene, albumScene, "album list and detail should share the same landscape");
+    }
     if (route === "/") {
       // Check the delivered rules. The optimizer can collapse the standard
       // declaration into only a vendor prefix even if both exist in source.
@@ -426,6 +444,7 @@ try {
       assert.equal(html.includes(marker), full.includes(marker), route + " lost " + marker);
     }
     assert.equal(calls.get("/api/pages") || 0, 0, route + " loaded the navigation again");
+    if (kind) assert.equal(verifyLockedPreview(html, kind, true), scene, "Swup should keep the same landscape");
     assert.doesNotMatch(html, /qa-private-(cover|thumbnail|photo|article)/, route + " guest navigation must not serialize locked covers");
     assert.ok((calls.get("/api/posts") || 0) <= 1, route + " fetched the same index twice");
     assert.equal(calls.get("/api/config/site"), 1, route + " must resolve settings once");
@@ -442,6 +461,7 @@ try {
     });
     const html = await response.text();
     assert.equal(response.status, 200);
+    verifyLockedPreview(html, "album", !member);
     assert.equal(html.includes("qa-private-cover.webp"), member, "album cover must follow access");
     assert.equal(html.includes("qa-private-photo.webp"), member, "album access must stay request-specific");
     assert.equal(html.includes("discussion-album:42"), member, "discussion must follow album access");
@@ -452,6 +472,7 @@ try {
     });
     const html = await response.text();
     assert.equal(response.status, 200);
+    verifyLockedPreview(html, "album", !member);
     assert.equal(html.includes("qa-private-cover.webp"), member, "list must omit the locked cover even in hydration data");
     assert.equal(html.includes("qa-private-thumbnail.webp"), member, "list must omit the locked preview");
     assert.ok(html.includes("data-protected-content="), "protect history after logout");
@@ -462,6 +483,7 @@ try {
     });
     assert.equal(response.status, 200);
     const html = await response.text();
+    verifyLockedPreview(html, "post", !member);
     assert.equal(html.includes("qa-card-cover.webp"), member, "locked cards must drop even legacy image fields");
     if (member) assert.match(html, /id="post-list"[^>]*data-protected-content="true"[^>]*data-no-swup-cache="true"/);
   }

@@ -11,7 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
-import { momentPreviews } from "./moment-previews.mjs";
+import { lockedScenes, momentPreviews } from "./moment-previews.mjs";
 import { ownerPreviews, packagedMascot, presetMedia } from "./public-assets.mjs";
 import { expressiveCodeConfig } from "./src/config/expressiveCodeConfig.ts";
 import { resolvedFontOptions } from "./src/config/fontConfig.ts";
@@ -367,6 +367,7 @@ export default defineConfig({
 		...(isDevCommand ? { cacheDir: fileURLToPath(new URL("./node_modules/.vite-dev", import.meta.url)) } : {}),
 		define: {
 			__SHIRINE_MOMENT_PREVIEWS__: JSON.stringify(previews.manifest),
+			__SHIRINE_LOCK_SCENES__: JSON.stringify(await lockedScenes()),
 			__SHIRINE_OWNER_IMAGES__: JSON.stringify(ownerImages.manifest),
 			__SHIRINE_PACKED_MASCOT__: JSON.stringify(mascot.src),
 			__SHIRINE_PRESET_MEDIA__: JSON.stringify(presetMedia()),

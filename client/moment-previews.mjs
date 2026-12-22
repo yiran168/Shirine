@@ -8,6 +8,22 @@ import { fileURLToPath } from "node:url";
 const publicRoot = fileURLToPath(new URL("./public/", import.meta.url));
 const images = join(publicRoot, "images", "moments");
 
+// A locked cover must never rely on a filter over the actual photo. Only these
+// bundled landscapes can reach the visitor, already defocused at build time.
+export async function lockedScenes() {
+	const { default: sharp } = await import("sharp");
+	const scenes = [];
+	for (const index of [1, 2, 3, 4]) {
+		const source = join(images, "scenery", `scene-${index}.webp`);
+		if (!existsSync(source)) continue;
+		const bytes = await sharp(source).rotate().resize(64, 40, { fit: "cover" })
+			.blur(3.1).modulate({ saturation: 1.12, brightness: 1.08 })
+			.webp({ quality: 82 }).toBuffer();
+		scenes.push("data:image/webp;base64," + bytes.toString("base64"));
+	}
+	return scenes;
+}
+
 export function momentPreviews(enabled) {
 	const manifest = {};
 	if (enabled && existsSync(images)) {

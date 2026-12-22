@@ -11,10 +11,12 @@ interface Props {
 	album: AlbumIndexItem;
 }
 
+import CoverLockOverlay from "@components/permissions/CoverLockOverlay.svelte";
 import { canShowCover } from "@utils/cover-visibility";
 
 const { album } = Astro.props;
-const imageSource = canShowCover(album) && album.cover ? url(album.coverThumbnail || album.cover) : "";
+const visible = canShowCover(album);
+const imageSource = visible && album.cover ? url(album.coverThumbnail || album.cover) : "";
 const albumUrl = url(albumPath(album));
 ---
 
@@ -29,21 +31,23 @@ const albumUrl = url(albumPath(album));
 				decoding="async"
 				referrerpolicy="no-referrer"
 			/>}
+			{!visible ? (
+				<CoverLockOverlay
+					itemType="album"
+					previewId={album.dbId || album.id}
+					permissionType={album.permissionType}
+					requiredPoints={album.requiredPoints}
+					isPurchased={album.isPurchased}
+				/>
+			) : !imageSource && (
 				<div class="album-card__cover-fallback" aria-hidden="true">
 					<Icon is:inline name="material-symbols:image-outline-rounded" />
 				</div>
-				<div class="album-card__badges">
-					<span class="album-card__count">
-						<Icon is:inline name="material-symbols:photo-library-outline-rounded" aria-hidden="true" />
-						{album.photoCount}
-					</span>
-					{album.protected && (
-						<span class="album-card__protected" title={i18n(I18nKey.albumPasswordTitle)}>
-							<Icon is:inline name="material-symbols:lock-rounded" aria-hidden="true" />
-							<span class="sr-only">{i18n(I18nKey.albumPasswordTitle)}</span>
-						</span>
-					)}
-				</div>
+			)}
+			<span class="album-card__count">
+				<Icon is:inline name="material-symbols:photo-library-outline-rounded" aria-hidden="true" />
+				{album.photoCount}
+			</span>
 		</div>
 		<div class="album-card__body">
 				<div class="album-card__title-row">
@@ -110,32 +114,23 @@ const albumUrl = url(albumPath(album));
 		color: var(--on-surface-variant)
 		font-size: 2rem
 
-		&__badges
-			position: absolute
-			z-index: 2
-			inset: 0.75rem 0.75rem auto
-			display: flex
-			justify-content: space-between
-			align-items: flex-start
-
-		&__count,
-		&__protected
-			display: inline-flex
-			align-items: center
-			gap: 0.25rem
-			min-height: 2rem
-			padding: 0.25rem 0.625rem
-			border-radius: var(--shape-corner-full)
-			background: unquote("color-mix(in oklab, var(--scrim) 78%, transparent)")
-			color: white
-			font: var(--m3e-type-label-medium)
-			backdrop-filter: blur(0.5rem)
-			> :global(svg)
-				width: 1.125rem
-				height: 1.125rem
-
-		&__protected
-			padding-inline: 0.5rem
+	&__count
+		position: absolute
+		z-index: 2
+		top: 0.75rem
+		left: 0.75rem
+		display: inline-flex
+		align-items: center
+		gap: 0.25rem
+		min-height: 2rem
+		padding: 0.25rem 0.625rem
+		border-radius: var(--shape-corner-full)
+		background: unquote("color-mix(in srgb, var(--surface) 84%, transparent)")
+		color: var(--on-surface)
+		font: var(--m3e-type-label-medium)
+		> :global(svg)
+			width: 1.125rem
+			height: 1.125rem
 
 	&__body
 		padding: 1rem 1.125rem 1.125rem

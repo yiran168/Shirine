@@ -54,6 +54,13 @@ export function getTranslation(lang: string): Translation {
 	return Object.hasOwn(map, key) ? map[key] : defaultTranslation;
 }
 
+export function albumPhotoCount(count: number, lang = getCurrentLang()): string {
+	const labels = getTranslation(lang);
+	const unit = count === 1 && labels === en ? "photo"
+		: count === 1 && labels === es ? "foto" : labels.albumsPhotos;
+	return `${count} ${unit}`;
+}
+
 export function i18n(key: I18nKey, langOverride?: string): string {
 	const lang = langOverride || getCurrentLang();
 	return getTranslation(lang)[key];

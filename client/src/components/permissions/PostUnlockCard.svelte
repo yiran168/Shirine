@@ -7,6 +7,7 @@
   import { accessPasswordLimit } from "../../../../shared/content-access";
   import { postsApi, albumsApi } from "../../services/api";
   import { onDestroy, onMount } from "svelte";
+  import LockedPreview from "./LockedPreview.svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { initPostDecryption } from "@utils/post-decryption";
   import AlbumGallery from "../organisms/AlbumGallery.svelte";
@@ -50,16 +51,18 @@
   // Attach the authorized cover only inside the album that received the grant.
   function revealAlbumCover(node: HTMLElement) {
     const hero = node.closest(".album-detail")?.querySelector<HTMLElement>(".album-detail__hero[data-locked]");
-    if (!hero || !albumCover) return;
-    const image = new Image();
-    image.alt = sourceTitle;
-    image.referrerPolicy = "no-referrer";
-    image.decoding = "async";
-    image.style.objectPosition = focusStyle(albumFocus);
-    image.src = url(albumCover);
-    hero.prepend(image);
+    if (!hero) return;
+    const image = albumCover ? new Image() : null;
+    if (image) {
+      image.alt = sourceTitle;
+      image.referrerPolicy = "no-referrer";
+      image.decoding = "async";
+      image.style.objectPosition = focusStyle(albumFocus);
+      image.src = url(albumCover);
+      hero.prepend(image);
+    }
     hero.removeAttribute("data-locked");
-    return { destroy() { image.remove(); hero.setAttribute("data-locked", ""); } };
+    return { destroy() { image?.remove(); hero.setAttribute("data-locked", ""); } };
   }
   let hasMemberBlock = $state(false);
   let authenticated = $state(false);
@@ -196,149 +199,146 @@
   </div>
   {#if hasMemberBlock}<MemberContentAccess {authenticated} />{/if}
 {:else}
-  <div class="unlock-card my-8 p-8 rounded-3xl border border-amber-500/20 bg-gradient-to-b from-amber-500/5 via-surface/40 to-surface/80 backdrop-blur-xl shadow-xl flex flex-col items-center text-center max-w-xl mx-auto transition-all">
-    {#if isAdmin}
-      <div class="w-16 h-16 rounded-2xl bg-primary/15 text-primary flex items-center justify-center mb-4 ring-1 ring-primary/30 shadow-inner animate-pulse">
-        <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+  <div class="unlock-panel" class:unlock-panel--post={itemType === "post"}>
+    {#if itemType === "post"}
+      <LockedPreview itemType="post" previewId={postId} />
+    {/if}
+    <div class="unlock-card flex flex-col items-center text-center">
+      <div class="unlock-card__symbol" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+          {#if isAdmin}
+            <path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+          {:else if effectiveReason === "points_required"}
+            <path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18m-13 0 4-5 4 5-4 11L8 9Z" />
+          {:else}
+            <rect x="5" y="10" width="14" height="11" rx="3" />
+            <path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3" />
+          {/if}
         </svg>
       </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">{t.adminAccess}</h3>
-    <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
-      {t.adminDescription}
-    </p>
-    <button
-      type="button"
-      disabled={loading}
-      onclick={() => void loadProtected("check")}
-      class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
-    >
-      {loading ? t.loading : t.viewNow}
-    </button>
-  {:else if effectiveReason === "password_required"}
-    <div class="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mb-4 ring-1 ring-amber-500/30 shadow-inner">
-      <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-      </svg>
-    </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">{t.passwordTitle}</h3>
-    <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
-      {#if isPurchased && permissionType === "points_required"}
-        {t.passwordAfterPurchase}
-      {:else}
-        {itemType === "album" ? t.albumPassword : t.postPassword}
-      {/if}
-    </p>
-
-    {#if passwordHint}
-      <div class="mb-4 text-xs text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-2 w-full max-w-md">
-        <span class="font-semibold">{t.passwordHint}</span> · {passwordHint}
-      </div>
-    {/if}
-
-    <form onsubmit={handleVerifyPassword} class="w-full max-w-md flex flex-col gap-3">
-      <div class="flex flex-col sm:flex-row gap-2">
-        <input
-          type="password"
-          aria-label={t.accessPassword}
-          maxlength={accessPasswordLimit}
-          bind:value={inputPassword}
-          placeholder={t.enterPassword}
-          class="flex-1 px-4 py-2.5 rounded-full border border-outline/30 bg-surface-container-low text-on-surface text-sm focus:border-primary focus:outline-none"
-        />
+      {#if isAdmin}
+        <h3 class="text-xl font-bold text-on-surface mb-2">{t.adminAccess}</h3>
+        <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
+          {t.adminDescription}
+        </p>
         <button
-          type="submit"
+          type="button"
           disabled={loading}
-          class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50 shrink-0"
+          onclick={() => void loadProtected("check")}
+          class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
         >
-          {loading ? t.verifying : t.verifyPassword}
+          {loading ? t.loading : t.viewNow}
         </button>
-      </div>
+      {:else if effectiveReason === "password_required"}
+        <h3 class="text-xl font-bold text-on-surface mb-2">{t.passwordTitle}</h3>
+        <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
+          {#if isPurchased && permissionType === "points_required"}
+            {t.passwordAfterPurchase}
+          {:else}
+            {itemType === "album" ? t.albumPassword : t.postPassword}
+          {/if}
+        </p>
 
-    </form>
+        {#if passwordHint}
+          <div class="mb-4 text-xs text-on-secondary-container bg-secondary-container rounded-xl px-4 py-2 w-full max-w-md">
+            <span class="font-semibold">{t.passwordHint}</span> · {passwordHint}
+          </div>
+        {/if}
 
-  {:else if effectiveReason === "login_required"}
-    <div class="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center mb-4 ring-1 ring-amber-500/30 shadow-inner">
-      <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-      </svg>
-    </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">{t.membersOnly}</h3>
-    <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
-      {itemType === "album" ? t.signInAlbum : t.signInPost}
-    </p>
-    <div class="flex flex-wrap justify-center items-center gap-3">
-      <button
-        onclick={() => authStore.openAuthModal("login")}
-        class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
-      >
-        {t.signIn}
-      </button>
-      {#if mounted && authStore.registrationEnabled}
-      <button
-        onclick={() => authStore.openAuthModal("register")}
-        class="px-6 py-2.5 rounded-full border border-outline/30 text-on-surface hover:bg-surface-container font-medium text-sm transition-all"
-      >
-        {t.signUp}
-      </button>
+        <form onsubmit={handleVerifyPassword} class="w-full max-w-md flex flex-col gap-3">
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              aria-label={t.accessPassword}
+              maxlength={accessPasswordLimit}
+              bind:value={inputPassword}
+              placeholder={t.enterPassword}
+              class="flex-1 px-4 py-2.5 rounded-full border border-outline/30 bg-surface-container-low text-on-surface text-sm focus:border-primary focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50 shrink-0"
+            >
+              {loading ? t.verifying : t.verifyPassword}
+            </button>
+          </div>
+
+        </form>
+
+      {:else if effectiveReason === "login_required"}
+        <h3 class="text-xl font-bold text-on-surface mb-2">{t.membersOnly}</h3>
+        <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
+          {itemType === "album" ? t.signInAlbum : t.signInPost}
+        </p>
+        <div class="flex flex-wrap justify-center items-center gap-3">
+          <button
+            onclick={() => authStore.openAuthModal("login")}
+            class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
+          >
+            {t.signIn}
+          </button>
+          {#if mounted && authStore.registrationEnabled}
+            <button
+              onclick={() => authStore.openAuthModal("register")}
+              class="px-6 py-2.5 rounded-full border border-outline/30 text-on-surface hover:bg-surface-container font-medium text-sm transition-all"
+            >
+              {t.signUp}
+            </button>
+          {/if}
+        </div>
+      {:else if effectiveReason === "points_required"}
+        <h3 class="text-xl font-bold text-on-surface mb-2">{t.pointsTitle}</h3>
+        <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
+          {t.pointsNotice}
+        </p>
+
+        <!-- Point balance bar -->
+        <div class="w-full bg-surface-container-low/70 border border-outline/10 rounded-2xl p-4 mb-6 flex items-center justify-around text-xs md:text-sm">
+          <div class="flex flex-col items-center">
+            <span class="text-on-surface-variant">{t.pointsCost}</span>
+            <span class="font-bold text-primary text-lg mt-0.5">{requiredPoints}</span>
+          </div>
+          <div class="h-8 w-px bg-outline/20"></div>
+          <div class="flex flex-col items-center">
+            <span class="text-on-surface-variant">{t.pointsBalance}</span>
+            <span class="font-bold text-on-surface text-lg mt-0.5">{authStore.user?.points ?? userPoints}</span>
+          </div>
+        </div>
+
+        {#if !authStore.user}
+          <button
+            onclick={() => authStore.openAuthModal("login")}
+            class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
+          >
+            {t.loginToUnlock}
+          </button>
+        {:else if (authStore.user.points ?? 0) >= requiredPoints}
+          <button
+            disabled={loading}
+            onclick={handleUnlockPoints}
+            class="px-8 py-3 rounded-full bg-primary text-on-primary font-semibold text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
+          >
+            {loading ? t.unlocking : t.spendPoints.replace("{points}", String(requiredPoints))}
+          </button>
+        {:else}
+          <div class="flex flex-col sm:flex-row items-center gap-3">
+            <button
+              onclick={() => authStore.openUserDrawer()}
+              class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg active:scale-95 transition-all"
+            >
+              {t.earnPoints}
+            </button>
+          </div>
+        {/if}
+      {/if}
+      {#if errorMsg}
+        <div role="alert" class="mt-4 text-xs text-error bg-error/10 border border-error/20 rounded-xl px-4 py-2 w-full">
+          {errorMsg}
+        </div>
       {/if}
     </div>
-  {:else if effectiveReason === "points_required"}
-    <div class="w-16 h-16 rounded-2xl bg-purple-500/15 text-purple-500 flex items-center justify-center mb-4 ring-1 ring-purple-500/30 shadow-inner">
-      <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-      </svg>
-    </div>
-    <h3 class="text-xl font-bold text-on-surface mb-2">{t.pointsTitle}</h3>
-    <p class="text-sm text-on-surface-variant max-w-md mb-4 leading-relaxed">
-      {t.pointsNotice}
-    </p>
-
-    <!-- Point balance bar -->
-    <div class="w-full bg-surface-container-low/70 border border-outline/10 rounded-2xl p-4 mb-6 flex items-center justify-around text-xs md:text-sm">
-      <div class="flex flex-col items-center">
-        <span class="text-on-surface-variant">{t.pointsCost}</span>
-        <span class="font-bold text-purple-600 dark:text-purple-400 text-lg mt-0.5">{requiredPoints}</span>
-      </div>
-      <div class="h-8 w-px bg-outline/20"></div>
-      <div class="flex flex-col items-center">
-        <span class="text-on-surface-variant">{t.pointsBalance}</span>
-        <span class="font-bold text-on-surface text-lg mt-0.5">{authStore.user?.points ?? userPoints}</span>
-      </div>
-    </div>
-
-    {#if !authStore.user}
-      <button
-        onclick={() => authStore.openAuthModal("login")}
-        class="px-8 py-3 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all"
-      >
-        {t.loginToUnlock}
-      </button>
-    {:else if (authStore.user.points ?? 0) >= requiredPoints}
-      <button
-        disabled={loading}
-        onclick={handleUnlockPoints}
-        class="px-8 py-3 rounded-full bg-gradient-to-r from-purple-600 to-indigo-600 text-white font-semibold text-sm shadow-md hover:shadow-purple-500/25 hover:brightness-105 active:scale-95 transition-all disabled:opacity-50"
-      >
-        {loading ? t.unlocking : t.spendPoints.replace("{points}", String(requiredPoints))}
-      </button>
-    {:else}
-      <div class="flex flex-col sm:flex-row items-center gap-3">
-        <button
-          onclick={() => authStore.openUserDrawer()}
-          class="px-6 py-2.5 rounded-full bg-amber-500 text-on-primary font-medium text-sm shadow-md hover:shadow-amber-500/20 active:scale-95 transition-all"
-        >
-          {t.earnPoints}
-        </button>
-      </div>
-    {/if}
-  {/if}
-  {#if errorMsg}
-    <div role="alert" class="mt-4 text-xs text-error bg-error/10 border border-error/20 rounded-xl px-4 py-2 w-full">
-      {errorMsg}
-    </div>
-  {/if}
-</div>
+  </div>
 {/if}
 
 {#if unlocked && hasThread && interaction?.policy !== "off"}
@@ -348,6 +348,66 @@
 {/if}
 
 <style>
+  .unlock-panel {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    padding: 1.25rem 0;
+    color: var(--on-surface);
+    overflow-wrap: anywhere;
+  }
+  .unlock-panel--post {
+    --unlock-surface: color-mix(in srgb, var(--surface) 88%, #a9b6f4);
+    overflow: hidden;
+    border-radius: var(--shape-corner-l);
+    padding: clamp(1.5rem, 5vw, 3.5rem) clamp(0.75rem, 3vw, 2rem);
+    margin-block: 0.5rem 1.5rem;
+  }
+  .unlock-card {
+    position: relative;
+    width: min(100%, 26rem);
+    min-width: 0;
+  }
+  .unlock-panel--post .unlock-card {
+    background: color-mix(in srgb, var(--unlock-surface) 88%, transparent);
+    border: 1px solid #ffffff52;
+    box-shadow: 0 8px 32px #25284d1c;
+    border-radius: var(--shape-corner-l);
+    padding: clamp(1.25rem, 3vw, 2rem) clamp(0.875rem, 3vw, 1.75rem);
+  }
+  .unlock-card__symbol {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    color: var(--on-primary-container);
+    background: var(--primary-container);
+    border-radius: var(--shape-corner-full);
+    margin-bottom: 0.875rem;
+  }
+  .unlock-card__symbol svg { width: 1.5rem; height: 1.5rem; }
   .unlock-card :is(input, button) { min-height: 44px; min-width: 0; }
   .unlock-card input { font-size: 16px; }
+  @media (max-width: 39.99rem) {
+    .unlock-panel--post {
+      --scene-height: clamp(8.5rem, 36vw, 11rem);
+      background: var(--unlock-surface);
+      padding: calc(var(--scene-height) - 3.5rem) 1rem 1.5rem;
+    }
+    .unlock-panel--post :global(.locked-preview) {
+      height: var(--scene-height);
+      background-position: center bottom;
+      mask-image: linear-gradient(to bottom, black 40%, transparent);
+    }
+    .unlock-panel--post .unlock-card {
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      padding: 0;
+      box-shadow: none;
+    }
+    .unlock-panel--post .unlock-card__symbol {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--unlock-surface) 60%, transparent);
+    }
+  }
 </style>

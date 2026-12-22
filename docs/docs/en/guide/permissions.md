@@ -43,7 +43,7 @@ Only owners and managers can access the [AI workbench](./workbench) to moderate 
 
 ### Covers, photos and thumbnails
 
-Locked albums show their title, public description, total photo count and access prompt. The API omits the actual cover, first photo and thumbnail URLs until the reader meets every requirement. Selecting the first photo as a cover does not make it public. An image used only inside a members-only article section also stays out of the public preview.
+A locked post or album uses the same soft-focus landscape on its card and detail page. The build blurs public landscapes bundled with the site. Existing posts and albums pick up this change automatically. Locked albums also show their title, public description, total photo count and access prompt. The API omits the actual cover, first photo and thumbnail URLs until the reader meets every requirement. Selecting the first photo as a cover does not make it public. An image used only inside a members-only article section also stays out of the public preview.
 
 The media library checks current access for originals, thumbnails and link renewal. When the same file is attached to both public and restricted content, the restriction still applies. Upload a separate public preview for public content.
 

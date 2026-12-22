@@ -40,6 +40,7 @@ interface Props {
 	permissionType?: string;
 	requiredPoints?: number;
 	isUnlocked?: boolean;
+	previewId?: number | string;
 	isPurchased?: boolean;
 	class?: string;
 	style?: string;
@@ -71,7 +72,7 @@ const {
 	style,
 } = Astro.props;
 
-const hasCover = !!image;
+const hasCover = !isUnlocked || !!image;
 const pinnedLabel = i18n(I18nKey.pinned);
 const encryptedLabel = i18n(I18nKey.postEncryptedBadge);
 /* 置顶 + 加密并存时合入可访问名称，避免屏幕阅读器丢失任一状态 */
@@ -152,35 +153,39 @@ const titleLabel =
 	</div>
 	{hasCover ? (
 		<a class="m3-blog-postcard__cover" href={href} aria-label={title}>
-			<span class="m3-blog-postcard__cover-loading" aria-hidden="true"></span>
-			{permissionType && permissionType !== "public" && (
+			{!isUnlocked ? (
 				<CoverLockOverlay
+					itemType="post"
+					previewId={Astro.props.previewId ?? href}
 					permissionType={permissionType}
 					requiredPoints={requiredPoints}
-					isUnlocked={isUnlocked ?? true}
 					isPurchased={isPurchased}
 				/>
+			) : (
+				<>
+					<span class="m3-blog-postcard__cover-loading" aria-hidden="true"></span>
+					<picture>
+						{imageAvifSrcset && <source type="image/avif" srcset={imageAvifSrcset} sizes={imageSizes} />}
+						<img
+							src={image}
+							style={Astro.props.coverFocus ? "object-position:" + focusStyle(Astro.props.coverFocus) : undefined}
+							srcset={imageSrcset}
+							sizes={imageSizes}
+							width={imageWidth}
+							height={imageHeight}
+							alt={imageAlt}
+							loading="lazy"
+							decoding="async"
+							onload="this.parentElement?.previousElementSibling?.classList.add('m3-blog-postcard__cover-loading--done')"
+							onerror="if (this.previousElementSibling) this.previousElementSibling.remove(); this.parentElement?.previousElementSibling?.classList.add('m3-blog-postcard__cover-loading--done')"
+						/>
+					</picture>
+					<span class="m3-blog-postcard__cover-mask" aria-hidden="true"></span>
+					<span class="m3-blog-postcard__cover-arrow" aria-hidden="true">
+						<Icon is:inline name="material-symbols:chevron-right-rounded" />
+					</span>
+				</>
 			)}
-			<picture>
-				{imageAvifSrcset && <source type="image/avif" srcset={imageAvifSrcset} sizes={imageSizes} />}
-				<img
-					src={image}
-					style={Astro.props.coverFocus ? "object-position:" + focusStyle(Astro.props.coverFocus) : undefined}
-					srcset={imageSrcset}
-					sizes={imageSizes}
-					width={imageWidth}
-					height={imageHeight}
-					alt={imageAlt}
-					loading="lazy"
-					decoding="async"
-					onload="this.parentElement?.previousElementSibling?.classList.add('m3-blog-postcard__cover-loading--done')"
-					onerror="if (this.previousElementSibling) this.previousElementSibling.remove(); this.parentElement?.previousElementSibling?.classList.add('m3-blog-postcard__cover-loading--done')"
-				/>
-			</picture>
-			<span class="m3-blog-postcard__cover-mask" aria-hidden="true"></span>
-			<span class="m3-blog-postcard__cover-arrow" aria-hidden="true">
-				<Icon is:inline name="material-symbols:chevron-right-rounded" />
-			</span>
 		</a>
 	) : (
 		<a class="m3-blog-postcard__enter" href={href} aria-label={title}>
@@ -411,6 +416,8 @@ const titleLabel =
 	   不能写 @media (--m3e-bp-md)：CSS 变量无法作 media 条件，该写法整块失效） */
 	@media (min-width: bp-md)
 		flex-direction: column
+		&__cover
+			--locked-badge-offset: 18%
 		&--cover &__body
 			padding-right: calc(35% + 1.25rem)
 		/* 无封面时为右侧渐隐箭头预留空间。 */
@@ -464,6 +471,7 @@ const titleLabel =
 
 		/* 纵向卡片使用向下渐隐。 */
 		:global({shell-selector} .m3e-post-list--grid) &__cover
+			--locked-badge-offset: 0
 			position: relative
 			inset: auto
 			width: auto
@@ -507,6 +515,7 @@ const titleLabel =
 	/* —— 列表封面居左：仅桌面 ≥md，镜像右侧布局 —— */
 	@media (min-width: bp-md)
 		:global(.m3e-post-list--cover-left) &__cover
+			--locked-badge-offset: -18%
 			right: auto
 			left: 0
 			-webkit-mask-image: linear-gradient(to left, transparent, rgba(0,0,0,.18) 10%, rgba(0,0,0,.65) 24%, black 42%)

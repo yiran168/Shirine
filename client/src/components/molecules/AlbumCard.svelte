@@ -1,7 +1,7 @@
 <script lang="ts">
 import { focusStyle } from "../../../../shared/cover-focus";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { albumPhotoCount, i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
 import { url } from "@utils/url-utils";
 import { albumPath } from "@utils/album-path";
@@ -13,12 +13,21 @@ import { canShowCover } from "@utils/cover-visibility";
 
 let { album }: { album: AlbumIndexItem } = $props();
 const visible = $derived(canShowCover(album));
+const coverId = $props.id();
 </script>
 
 <article class="album-card">
-	<a class="album-card__link m3-state-layer" href={url(albumPath(album))} aria-label={album.title}>
-		<div class="album-card__cover">
-			{#if visible && album.cover}
+	<a class="album-card__link m3-state-layer" href={url(albumPath(album))} aria-label={album.title} aria-describedby={visible ? undefined : coverId}>
+		<div id={coverId} class="album-card__cover">
+			{#if !visible}
+				<CoverLockOverlay
+					itemType="album"
+					previewId={album.dbId || album.id}
+					permissionType={album.permissionType}
+					requiredPoints={album.requiredPoints}
+					isPurchased={album.isPurchased}
+				/>
+			{:else if album.cover}
 				<img
 					src={url(album.coverThumbnail || album.cover)}
 					style:object-position={focusStyle(album.coverFocus)}
@@ -27,29 +36,14 @@ const visible = $derived(canShowCover(album));
 					decoding="async"
 					referrerpolicy="no-referrer"
 				/>
-			{/if}
-			<div class="album-card__cover-fallback" aria-hidden="true">
-				<Icon icon="material-symbols:image-outline-rounded" />
-			</div>
-			{#if album.permissionType && album.permissionType !== "public"}
-				<CoverLockOverlay
-					permissionType={album.permissionType}
-					requiredPoints={album.requiredPoints}
-					isUnlocked={visible}
-					isPurchased={album.isPurchased}
-				/>
-			{/if}
-			{#if album.requiresPassword && !album.isUnlocked}
-				<div class="album-card__badges">
-					<span class="album-card__protected" title={i18n(I18nKey.albumPasswordTitle)}>
-						<Icon icon="material-symbols:lock-rounded" aria-hidden="true" />
-						<span class="sr-only">{i18n(I18nKey.albumPasswordTitle)}</span>
-					</span>
+			{:else}
+				<div class="album-card__cover-fallback" aria-hidden="true">
+					<Icon icon="material-symbols:image-outline-rounded" />
 				</div>
 			{/if}
 		</div>
 		<div class="album-card__body">
-			{#if album.permissionType && album.permissionType !== "public"}
+			{#if (visible || album.isPurchased) && album.permissionType && album.permissionType !== "public"}
 				<div class="mb-1.5">
 					<PermissionBadge
 						permissionType={album.permissionType}
@@ -68,7 +62,7 @@ const visible = $derived(canShowCover(album));
 			{/if}
 			<div class="album-card__meta">
 				<span>{album.date}</span>
-				<span>{album.photoCount ?? 0} {i18n(I18nKey.albumsPhotos)}</span>
+				<span>{albumPhotoCount(album.photoCount ?? 0)}</span>
 				{#if album.location}<span>{album.location}</span>{/if}
 			</div>
 			{#if album.tags.length > 0}
@@ -120,27 +114,6 @@ const visible = $derived(canShowCover(album));
 		> :global(svg)
 			width: 2rem
 			height: 2rem
-	&__badges
-		position: absolute
-		z-index: 2
-		inset: 0.75rem 0.75rem auto
-		display: flex
-		justify-content: flex-end
-		align-items: flex-start
-	&__protected
-		display: inline-flex
-		align-items: center
-		gap: 0.25rem
-		min-height: 2rem
-		padding: 0.25rem 0.5rem
-		border-radius: var(--shape-corner-full)
-		background: unquote("color-mix(in oklab, var(--scrim) 78%, transparent)")
-		color: white
-		font: var(--m3e-type-label-medium)
-		backdrop-filter: blur(0.5rem)
-		> :global(svg)
-			width: 1.125rem
-			height: 1.125rem
 	&__body
 		padding: 1rem 1.125rem 1.125rem
 	&__title-row
@@ -150,6 +123,7 @@ const visible = $derived(canShowCover(album));
 		> h2
 			flex: 1
 			min-width: 0
+			overflow-wrap: anywhere
 			margin: 0
 			color: var(--on-surface)
 			font: var(--m3e-type-title-large)
