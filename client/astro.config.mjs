@@ -11,6 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
+import { adminStyles } from "./admin-styles.mjs";
 import { lockedScenes, momentPreviews } from "./moment-previews.mjs";
 import { ownerPreviews, packagedMascot, presetMedia } from "./public-assets.mjs";
 import { expressiveCodeConfig } from "./src/config/expressiveCodeConfig.ts";
@@ -80,6 +81,7 @@ const optionalMusicSidebarPlugin = {
 
 const isBuildCommand = process.argv.includes("build");
 const isDevCommand = process.argv.includes("dev");
+const workspaceStyles = adminStyles();
 const previews = momentPreviews(isBuildCommand);
 const ownerImages = ownerPreviews(isBuildCommand);
 const mascot = packagedMascot(isBuildCommand);
@@ -195,7 +197,7 @@ function adminPreloads(manifest, dir) {
 			if (/^_astro\/(dynamic-formula|mermaid)\.[\w-]+\.css$/.test(style.src)) {
 				return !previews.some(source => source.includes(style.src));
 			}
-			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects|SystemSettings|MediaLibrary|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings)\.[\w-]+\.css$/.test(style.src)) {
+			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings)\.[\w-]+\.css$/.test(style.src)) {
 				return !scheduled.has(style.src);
 			}
 			return true;
@@ -216,6 +218,7 @@ const cloudflareWorkerManifestIntegration = {
 			const workerFile = join(fileURLToPath(dir), "_worker.js", "index.js");
 			if (!existsSync(workerFile)) return;
 			dedupeComponentStyles(ssrManifest, dir);
+			workspaceStyles.install(ssrManifest, fileURLToPath(dir));
 			let content = readFileSync(workerFile, "utf-8");
 			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
 			const menu = Object.entries(ssrManifest.entryModules)
@@ -390,6 +393,7 @@ export default defineConfig({
 			],
 		},
 		plugins: [
+			workspaceStyles.plugin,
 			adminPreloadPlugin,
 			optionalMusicSidebarPlugin,
 			prismVirtualPlugin,

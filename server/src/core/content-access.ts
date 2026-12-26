@@ -1,104 +1,69 @@
 import type { Context } from "hono";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "../db";
 import type { Env, Variables } from "../types";
 import { positiveId } from "./positive-id";
 import { verifyAlbumGrant, verifyPostGrant } from "./auth";
+import { contentDecision, requirements, requiresPassword, type AccessItem, type ContentKind, type Viewer } from "./content-policy";
 
 type AccessContext = Context<{ Bindings: Env; Variables: Variables }>;
+type Database = ReturnType<typeof getDb>;
 
-// Detail, list and discussion endpoints must apply the same access requirements.
-interface ResolvedPostAccess {
-  draftPassed: boolean;
-  passwordPassed: boolean;
-  authPassed: boolean;
-  purchasePassed: boolean;
-  allGatesSatisfied: boolean;
-  lockReason: "" | "password_required" | "login_required" | "points_required";
+// One bound JSON parameter per list, even for a 500-item metadata window.
+// Only request receipts which the current viewer could actually need.
+export async function purchasedIds(db: Database, kind: ContentKind, user: Viewer, items: readonly AccessItem[]) {
+  const ids = new Set<number>();
+  if (!user) return ids;
+  const wanted = items.filter(item => {
+    const rules = requirements(item, user);
+    return rules.draftPassed && rules.needsPurchase;
+  }).map(item => item.id);
+  if (!wanted.length) return ids;
+  const table = kind === "post" ? schema.postUnlocks : schema.albumUnlocks;
+  const column = kind === "post" ? schema.postUnlocks.postId : schema.albumUnlocks.albumId;
+  const rows = await db.select({ id: column }).from(table).where(and(
+    eq(table.userId, user.id), sql`${column} IN (SELECT value FROM json_each(${JSON.stringify(wanted)}))`,
+  ));
+  for (const row of rows) ids.add(row.id);
+  return ids;
 }
 
-type AccessPost = Pick<typeof schema.posts.$inferSelect,
-  "id" | "uid" | "permissionType" | "draft" | "encrypted" | "password" | "passwordVersion">;
+async function resolveAccess(
+  kind: ContentKind, item: AccessItem, user: Viewer, db: () => Database, secret: string,
+  grant: string | undefined, knownPurchases?: ReadonlySet<number>, passwordVerified = false,
+) {
+  const rules = requirements(item, user);
+  if (!rules.draftPassed) return contentDecision(kind, rules, { verified: false, purchased: false });
+  let purchased = false;
+  if (user && rules.needsPurchase) {
+    const ids = knownPurchases ?? await purchasedIds(db(), kind, user, [item]);
+    purchased = ids.has(item.id);
+  }
 
-export function postRequiresPassword(post: AccessPost) {
-  return post.permissionType === "password" || post.encrypted === 1 || Boolean(post.password);
+  let verified = passwordVerified;
+  if (rules.needsPassword && !verified && grant) {
+    const verify = kind === "post" ? verifyPostGrant : verifyAlbumGrant;
+    verified = await verify(grant, item.id, item.passwordVersion ?? 1, user?.id ?? null, secret);
+  }
+  return contentDecision(kind, rules, { verified, purchased });
 }
 
-export async function resolvePostAccess(
-  post: AccessPost,
-  user: { id: number; role: string } | undefined,
-  grant: string | undefined,
-  db: ReturnType<typeof getDb>,
-  jwtSecret: string,
-  unlockedIds?: ReadonlySet<number>
-): Promise<ResolvedPostAccess> {
-  const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
-  const isAuthor = user && post.uid && user.id === post.uid;
-  const isPrivileged = Boolean(isAdmin || isAuthor);
+export function resolvePostAccess(
+  post: AccessItem, user: Viewer, grant: string | undefined, db: Database,
+  jwtSecret: string, unlockedIds?: ReadonlySet<number>,
+) {
+  return resolveAccess("post", post, user, () => db, jwtSecret, grant, unlockedIds);
+}
 
-  // 1. Draft Gate
-  const draftPassed = post.draft === 0 || Boolean(isAdmin);
-
-  // 2. Password Gate
-  const hasPassword = postRequiresPassword(post);
-  let passwordPassed = true;
-  if (hasPassword && !isPrivileged) {
-    if (grant) {
-      passwordPassed = await verifyPostGrant(
-        grant,
-        post.id,
-        post.passwordVersion ?? 1,
-        user ? user.id : null,
-        jwtSecret
-      );
-    } else {
-      passwordPassed = false;
-    }
-  }
-
-  // 3. Auth Gate
-  let authPassed = true;
-  if (post.permissionType === "login_required" && !isPrivileged) {
-    authPassed = Boolean(user);
-  }
-
-  // 4. Purchase Gate
-  let purchasePassed = true;
-  if (post.permissionType === "points_required" && !isPrivileged) {
-    if (!user) {
-      purchasePassed = false;
-    } else if (unlockedIds) {
-      purchasePassed = unlockedIds.has(post.id);
-    } else {
-      const unlock = await db.query.postUnlocks.findFirst({
-        where: and(
-          eq(schema.postUnlocks.userId, user.id),
-          eq(schema.postUnlocks.postId, post.id)
-        ),
-      });
-      purchasePassed = Boolean(unlock);
-    }
-  }
-
-  let lockReason: "" | "password_required" | "login_required" | "points_required" = "";
-  if (!passwordPassed) {
-    lockReason = "password_required";
-  } else if (!purchasePassed) {
-    lockReason = "points_required";
-  } else if (!authPassed) {
-    lockReason = "login_required";
-  }
-
-  const allGatesSatisfied = Boolean(draftPassed && passwordPassed && authPassed && purchasePassed);
-
-  return {
-    draftPassed,
-    passwordPassed,
-    authPassed,
-    purchasePassed,
-    allGatesSatisfied,
-    lockReason,
-  };
+export async function albumAccess(
+  c: AccessContext, album: AccessItem, unlockedIds?: ReadonlySet<number>, passwordVerified = false,
+) {
+  const access = await resolveAccess(
+    "album", album, c.get("user"), () => getDb(c.env.DB), c.env.JWT_SECRET,
+    passwordVerified || !requiresPassword(album) ? undefined : extractAlbumGrant(c, album.id), unlockedIds, passwordVerified,
+  );
+  const { hasPassword, isPurchased, allGatesSatisfied: isUnlocked, lockReason } = access;
+  return { hasPassword, isPurchased, isUnlocked, lockReason };
 }
 
 export function readPostGrants(cookie: string): Record<string, string> {
@@ -148,38 +113,4 @@ function extractAlbumGrant(c: AccessContext, albumId: number): string | undefine
     } catch { /* Missing or unreadable grant. */ }
   }
   return undefined;
-}
-
-type AccessAlbum = Pick<typeof schema.albums.$inferSelect,
-  "id" | "uid" | "permissionType" | "draft" | "encrypted" | "password" | "passwordVersion">;
-
-// Every entry point applies all configured access requirements.
-export async function albumAccess(c: AccessContext, album: AccessAlbum, unlockedIds?: ReadonlySet<number>, passwordVerified = false) {
-  const user = c.get("user");
-  const staff = user?.role === "admin" || user?.role === "superadmin";
-  const privileged = staff || Boolean(user && user.id === album.uid);
-  const hasPassword = album.permissionType === "password" || album.encrypted === 1 || Boolean(album.password);
-  // A password grant expires separately from the account's permanent purchase.
-  let isPurchased = false;
-  if (album.permissionType === "points_required" && user && !privileged) {
-    isPurchased = unlockedIds ? unlockedIds.has(album.id) : Boolean(await getDb(c.env.DB).query.albumUnlocks.findFirst({
-      where: and(eq(schema.albumUnlocks.userId, user.id), eq(schema.albumUnlocks.albumId, album.id)),
-    }));
-  }
-  let lockReason = album.draft === 1 && !staff ? "draft" : "";
-  if (!privileged && !lockReason) {
-    if (hasPassword && !passwordVerified) {
-      const grant = extractAlbumGrant(c, album.id);
-      if (!grant || !await verifyAlbumGrant(grant, album.id, album.passwordVersion ?? 1, user?.id ?? null, c.env.JWT_SECRET)) {
-        lockReason = "password_required";
-      }
-    }
-    if (!lockReason && ["login_required", "points_required"].includes(album.permissionType) && !user) {
-      lockReason = "login_required";
-    }
-    if (!lockReason && album.permissionType === "points_required" && !isPurchased) {
-      lockReason = "points_required";
-    }
-  }
-  return { hasPassword, isPurchased, isUnlocked: !lockReason, lockReason };
 }

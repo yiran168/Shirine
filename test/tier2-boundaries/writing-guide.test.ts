@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { legacyIndex } from "../../client/src/components/admin/legacy-guide-index";
-import { SUPPORTED_LANGUAGES, getAdminText } from "../../client/src/i18n/adminI18n";
+import { SUPPORTED_LANGUAGES, getAdminText, loadAdminText } from "../../client/src/i18n/adminI18n";
 import { renderDynamicMarkdown } from "../../client/src/utils/dynamic-markdown";
 import { writingExamples } from "../../client/src/utils/writing-guide";
 import { memberContent } from "../../shared/member-content";
 
 for (const { code } of SUPPORTED_LANGUAGES) {
-  test(`writing examples match the post renderer in ${code}`, () => {
+  test(`writing examples match the post renderer in ${code}`, async () => {
+    await loadAdminText(code);
     const examples = writingExamples(code);
     const labels = getAdminText(code);
     const docs = new Map(examples.map(item => [item.id, renderDynamicMarkdown(memberContent(item.source, true))]));

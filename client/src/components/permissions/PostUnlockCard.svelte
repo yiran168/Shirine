@@ -40,6 +40,7 @@
   let loading = $state(false);
   let errorMsg = $state("");
   let inputPassword = $state("");
+  let accessChanged = $state(false);
   let interaction = $state<import("../../../../shared/discussion").Interaction>();
   let sourceTitle = $state("");
   let unlockedContent = $state<string | null>(null);
@@ -102,11 +103,15 @@
     try {
       const res = action === "check" ? await api.get(postId)
         : action === "password" ? await api.verifyPassword(postId, inputPassword.trim())
-        : await api.unlock(postId);
+        : await api.unlock(postId, requiredPoints);
       if (!active || viewer !== authStore.user?.id) return;
       const data = res.data ?? res.post ?? res.album ?? res;
       if (data.lockReason) lockReason = data.lockReason;
       if (!res.success) {
+        if (res.code === "ACCESS_CHANGED") {
+          accessChanged = true;
+          return;
+        }
         errorMsg = res.code === "INVALID_PASSWORD" ? t.wrongPassword : res.error || t.unavailable;
         return;
       }
@@ -214,7 +219,13 @@
           {/if}
         </svg>
       </div>
-      {#if isAdmin}
+      {#if accessChanged}
+        <p role="status" class="text-sm text-on-surface-variant mb-4">{t.accessChanged}</p>
+        <button type="button" onclick={() => location.reload()}
+          class="m3-state-layer min-h-11 px-6 rounded-full bg-primary text-on-primary font-medium text-sm">
+          {t.reloadFragment}
+        </button>
+      {:else if isAdmin}
         <h3 class="text-xl font-bold text-on-surface mb-2">{t.adminAccess}</h3>
         <p class="text-sm text-on-surface-variant max-w-md mb-6 leading-relaxed">
           {t.adminDescription}

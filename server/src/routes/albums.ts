@@ -11,7 +11,9 @@ import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost 
 import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { contentInteraction } from "../core/interaction";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
-import { albumAccess } from "../core/content-access";
+import { albumAccess, purchasedIds } from "../core/content-access";
+import { requiresPassword } from "../core/content-policy";
+import { purchaseContent, changedPurchase, insufficientPoints } from "../core/content-purchase";
 import { signAlbumGrant } from "../core/auth";
 import type { AlbumIndexDto, AlbumDetailDto, AlbumPhotoDto } from "../types/dto";
 
@@ -77,18 +79,8 @@ albumsRouter.get("/", async (c) => {
       return c.json({ success: true, data: [] });
     }
 
-    // A single parameter scopes purchases and counts to this page, including windows over 100 IDs.
+    const unlockedAlbumIds = await purchasedIds(db, "album", user, allAlbums);
     const pageIds = JSON.stringify(allAlbums.map(album => album.id));
-    let unlockedAlbumIds = new Set<number>();
-    if (user && allAlbums.some(album => album.permissionType === "points_required")) {
-      const userUnlocks = await db.query.albumUnlocks.findMany({
-        columns: { albumId: true },
-        where: and(eq(schema.albumUnlocks.userId, user.id),
-          sql`${schema.albumUnlocks.albumId} IN (SELECT value FROM json_each(${pageIds}))`),
-      });
-      unlockedAlbumIds = new Set(userUnlocks.map((u) => u.albumId));
-    }
-
     const photoCountRows = await db
       .select({ albumId: schema.albumPhotos.albumId, count: sql<number>`count(*)` })
       .from(schema.albumPhotos)
@@ -118,7 +110,7 @@ albumsRouter.get("/", async (c) => {
         coverFocus: isUnlocked ? album.coverFocus : "",
         photoCount,
         count: photoCount, // legacy alias
-        permissionType: album.permissionType as any,
+        permissionType: album.permissionType,
         requiredPoints: album.requiredPoints,
         isUnlocked,
         isPurchased,
@@ -195,7 +187,7 @@ albumsRouter.get("/:id", async (c) => {
       columns: album.columns || 3,
       photoCount: totalPhotoCount,
       count: totalPhotoCount,
-      permissionType: album.permissionType as any,
+      permissionType: album.permissionType,
       requiredPoints: album.requiredPoints,
       isUnlocked,
       isPurchased,
@@ -242,6 +234,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
     }
 
     if (album.permissionType !== "points_required") {
+      if (c.req.query("cost") !== undefined) return c.json(changedPurchase, 409);
       return c.json({ success: false, error: "This album does not require points to unlock" }, 400);
     }
 
@@ -258,80 +251,17 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
       });
     }
 
-    // Free album unlock
-    if (album.requiredPoints <= 0) {
-      await db.insert(schema.albumUnlocks).values({
-        userId: user.id,
-        albumId: album.id,
-        pointsSpent: 0,
-      }).onConflictDoNothing();
-
-      return c.json({
-        success: true, isUnlocked: true, message: "Album unlocked",
-        ...await unlockedAlbum(c, db, album),
-      });
+    const purchase = await purchaseContent(c.env.DB, "album", album, user, c.req.query("cost"));
+    if (purchase.state === "changed") return c.json(changedPurchase, 409);
+    if (purchase.state === "insufficient") {
+      return c.json(insufficientPoints(album.requiredPoints, purchase.balance), 400);
     }
-
-    // Insert the unlock, deduct points and record the purchase in one D1 batch.
-    const idempotencyKey = `album_unlock_${user.id}_${album.id}`;
-    const stmtUnlock = c.env.DB.prepare(
-      "INSERT INTO album_unlocks (user_id, album_id, points_spent, created_at) SELECT ?, ?, ?, unixepoch() FROM users WHERE id = ? AND points >= ?"
-    ).bind(user.id, album.id, album.requiredPoints, user.id, album.requiredPoints);
-
-    const stmtDeduct = c.env.DB.prepare(
-      "UPDATE users SET points = points - ?, updated_at = unixepoch() WHERE id = ? AND points >= ? AND EXISTS (SELECT 1 FROM album_unlocks WHERE user_id = ? AND album_id = ?)"
-    ).bind(album.requiredPoints, user.id, album.requiredPoints, user.id, album.id);
-
-    const stmtLedger = c.env.DB.prepare(
-      "INSERT INTO point_transactions (user_id, type, amount, balance_after, target_id, idempotency_key, description, created_at) SELECT ?, 'album_unlock', -?, points, ?, ?, ?, unixepoch() FROM users WHERE id = ? AND EXISTS (SELECT 1 FROM album_unlocks WHERE user_id = ? AND album_id = ?)"
-    ).bind(user.id, album.requiredPoints, album.id, idempotencyKey, `Unlock album: ${album.title}`, user.id, user.id, album.id);
-
-    let batchResults;
-    try {
-      batchResults = await c.env.DB.batch([stmtUnlock, stmtDeduct, stmtLedger]);
-    } catch (err: any) {
-      // V10-P0-21: Re-query albumUnlocks to confirm whether it was actually already unlocked
-      const existingUnlockAfterError = await db.query.albumUnlocks.findFirst({
-        where: and(
-          eq(schema.albumUnlocks.userId, user.id),
-          eq(schema.albumUnlocks.albumId, album.id)
-        ),
-      });
-      if (existingUnlockAfterError) {
-        return c.json({
-          success: true, isUnlocked: true, message: "Album already unlocked",
-          ...await unlockedAlbum(c, db, album),
-        });
-      }
-      throw err;
-    }
-
-    const unlockChanges = batchResults[0]?.meta?.changes ?? 0;
-    const deductChanges = batchResults[1]?.meta?.changes ?? 0;
-
-    if (unlockChanges === 0 || deductChanges === 0) {
-      if (unlockChanges > 0 && deductChanges === 0) {
-        await c.env.DB.prepare("DELETE FROM album_unlocks WHERE user_id = ? AND album_id = ?").bind(user.id, album.id).run();
-      }
-      const currentUser = await db.query.users.findFirst({ where: eq(schema.users.id, user.id) });
-      const currentPoints = currentUser?.points ?? 0;
-      return c.json(
-        {
-          success: false,
-          error: `Insufficient points. You need ${album.requiredPoints} points, but have ${currentPoints}. Check in daily to earn more!`,
-          requiredPoints: album.requiredPoints,
-          userPoints: currentPoints,
-        },
-        400
-      );
-    }
-
-    const updatedUser = await db.query.users.findFirst({ where: eq(schema.users.id, user.id) });
-
+    const spent = purchase.state === "bought" && album.requiredPoints > 0;
+    const message = purchase.state === "existing" ? "Album already unlocked"
+      : spent ? `Successfully unlocked album! Spent ${album.requiredPoints} points.` : "Album unlocked";
     return c.json({
-      success: true, isUnlocked: true,
-      message: `Successfully unlocked album! Spent ${album.requiredPoints} points.`,
-      remainingPoints: updatedUser?.points ?? 0,
+      success: true, isUnlocked: true, message,
+      ...(spent ? { remainingPoints: purchase.balance } : {}),
       ...await unlockedAlbum(c, db, album),
     });
   } catch (err: any) {
@@ -353,10 +283,7 @@ albumsRouter.post("/:id/password/verify", async (c) => {
       return c.json({ success: false, error: "Album not published" }, 404);
     }
 
-    const hasPassword =
-      album.permissionType === "password" ||
-      album.encrypted === 1 ||
-      Boolean(album.password && album.password.length > 0);
+    const hasPassword = requiresPassword(album);
 
     if (!hasPassword) {
       const access = await albumAccess(c, album);

@@ -10,6 +10,7 @@
 
 export const permissionI18n = {
   zh_CN: {
+    accessChanged: "访问条件已变化，本次未扣积分。请刷新页面后重新确认。",
     unavailable: "暂时无法访问，请重试",
     loadFailed: "内容加载失败，请刷新重试",
     albumUnlocked: "相册已解锁",
@@ -58,6 +59,7 @@ export const permissionI18n = {
     passwordAfterPurchase: "积分已支付，请输入访问密码。验证后可直接查看，不会再次扣分。",
   },
   zh_TW: {
+    accessChanged: "存取條件已變更，本次未扣除積分。請重新整理後再確認。",
     unavailable: "暫時無法存取，請重試",
     loadFailed: "內容載入失敗，請重新整理後再試",
     albumUnlocked: "相簿已解鎖",
@@ -106,6 +108,7 @@ export const permissionI18n = {
     passwordAfterPurchase: "積分已支付，請輸入存取密碼。驗證後即可查看，不會再次扣分。",
   },
   en: {
+    accessChanged: "Access requirements have changed. No points were deducted. Refresh the page to review the new terms.",
     unavailable: "Unable to open this content. Please try again.",
     loadFailed: "Couldn’t load the content. Refresh the page and try again.",
     albumUnlocked: "Album unlocked",
@@ -154,6 +157,7 @@ export const permissionI18n = {
     passwordAfterPurchase: "You’ve already paid with points. Enter the access password to continue. You won’t be charged again.",
   },
   ja: {
+    accessChanged: "閲覧条件が変更されました。ポイントは引かれていません。ページを更新して条件をご確認ください。",
     unavailable: "コンテンツを開けません。もう一度お試しください。",
     loadFailed: "読み込みに失敗しました。ページを更新してください。",
     albumUnlocked: "アルバムを開きました",

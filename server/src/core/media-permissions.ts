@@ -5,7 +5,8 @@ import { and, eq, gt, or, sql } from "drizzle-orm";
 import { previewParent } from "./thumbnails";
 import { mediaMatcher, objectCandidates } from "./media-matcher";
 import { memberContent } from "../../../shared/member-content";
-import { albumAccess, extractPostGrant, postRequiresPassword, resolvePostAccess } from "./content-access";
+import { albumAccess, extractPostGrant, resolvePostAccess } from "./content-access";
+import { requiresPassword } from "./content-policy";
 
 // Read complete candidate rows in bounded groups. A single article can be
 // nearly 2 MB. Use an increasing primary key so deleting a previous match
@@ -116,7 +117,7 @@ async function checkReferences(c: MediaContext, decodedKey: string) {
     if (!user && inBody && !referencesObject(memberContent(post.content, false, false), decodedKey)) {
       return c.text("Authentication required for member-only media",401);
     }
-    const grant = postRequiresPassword(post) ? extractPostGrant(c, post.id) : undefined;
+    const grant = requiresPassword(post) ? extractPostGrant(c, post.id) : undefined;
     const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET, new Set(post.bought === null ? [] : [post.bought]));
     if (!access.draftPassed) return c.text("Forbidden: Draft post media is unpublished", 403);
     if (!access.authPassed || (!user && !access.purchasePassed)) {

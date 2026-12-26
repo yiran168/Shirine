@@ -120,8 +120,21 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
     }
   });
 
+  it("keeps every admin message and interpolation available across lazy language packs", async () => {
+    const { loadAdminText, getAdminText } = await import("../../client/src/i18n/adminI18n");
+    function shape(value: unknown): unknown {
+      if (typeof value === "string") return (value.match(/\{\w+\}/g) || []).sort();
+      if (value === null || typeof value !== "object") return typeof value;
+      return Object.fromEntries(Object.entries(value).map(([name, text]) => [name, shape(text)]));
+    }
+    const [base, ...rest] = await Promise.all(supportedLangs.map(loadAdminText));
+    for (const dictionary of rest) expect(shape(dictionary)).toEqual(shape(base));
+    for (const lang of supportedLangs) expect(loadAdminText(lang)).toBe(getAdminText(lang));
+  });
+
   it("Verifies admin dashboard i18n dictionary and language switcher components", async () => {
-    const { adminI18n, getAdminText, SUPPORTED_LANGUAGES } = await import("../../client/src/i18n/adminI18n");
+    const { adminI18n, getAdminText, loadAdminText, SUPPORTED_LANGUAGES } = await import("../../client/src/i18n/adminI18n");
+    await Promise.all(supportedLangs.map(loadAdminText));
     expect(SUPPORTED_LANGUAGES.length).toBe(4);
 
     const adminKeys = [
@@ -187,11 +200,12 @@ describe("Tier 4 - Scenario: 4-Language Switching & UI Text Parity", () => {
   });
 
   it("uses the same locale for admin sign-in, setup and account fields", async () => {
-    const { adminI18n, getAdminText } = await import("../../client/src/i18n/adminI18n");
+    const { adminI18n, getAdminText, loadAdminText } = await import("../../client/src/i18n/adminI18n");
     for (const [locale, expected] of [
       ["en-GB", "en"], ["ja_JP", "ja"], ["zh-TW", "zh_TW"], ["zh-HK", "zh_TW"],
       ["zh-CN", "zh_CN"], ["", "zh_CN"], ["unknown", "zh_CN"],
     ] as const) {
+      expect(await loadAdminText(locale)).toBe(adminI18n[expected]);
       expect(getAdminText(locale)).toBe(adminI18n[expected]);
       expect(getUserMenuText(locale)).toBe(userMenuI18n[expected]);
     }

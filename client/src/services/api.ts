@@ -185,6 +185,10 @@ export const userApi = {
 export function postEndpoint(key: number | string, action: "" | "/password/verify" | "/unlock" = "") {
   return `/posts/${encodeURIComponent(String(key))}${action}?by=${typeof key === "number" ? "id" : "slug"}`;
 }
+// A price shown on an open page can become stale before the reader confirms.
+export function unlockEndpoint(endpoint: string, displayedCost: number) {
+  return endpoint + (endpoint.includes("?") ? "&" : "?") + "cost=" + encodeURIComponent(String(displayedCost));
+}
 export const postsApi = {
   list: (params?: { page?: number; offset?:number; pageSize?: number; category?: string; tag?: string; search?: string; view?: "metadata" }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
@@ -200,7 +204,8 @@ export const postsApi = {
   get: (slugOrId: string | number, signal?: AbortSignal) => request(postEndpoint(slugOrId), { signal }),
   verifyPassword: (id: number | string, password: string) =>
     request(postEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number | string) => request(postEndpoint(id, "/unlock"), { method: "POST" }),
+  unlock: (id: number | string, cost: number) =>
+    request(unlockEndpoint(postEndpoint(id, "/unlock"), cost), { method: "POST" }),
   create: (body: any) => request("/posts", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/posts/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number) => request(`/posts/${id}`, { method: "DELETE" }),
@@ -219,11 +224,12 @@ async function completeList(path: "/pages"|"/albums"|"/moments",signal?:AbortSig
   return result ?? {success:false, data:[], legal:undefined, linkedPages:[]};
 }
 export const albumsApi = {
-  list: () => completeList("/albums"),
+  list: (signal?: AbortSignal) => completeList("/albums", signal),
   get: (id: number | string, signal?: AbortSignal) => request(albumEndpoint(id), { signal }),
   verifyPassword: (id: number | string, password: string) =>
     request(albumEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number | string) => request(albumEndpoint(id, "/unlock"), { method: "POST" }),
+  unlock: (id: number | string, cost: number) =>
+    request(unlockEndpoint(albumEndpoint(id, "/unlock"), cost), { method: "POST" }),
   create: (body: any) => request("/albums", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number | string, body: any) => request(`/albums/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number | string) => request(`/albums/${id}`, { method: "DELETE" }),
@@ -246,7 +252,7 @@ export const momentsApi = {
 // Custom Pages API
 // -------------------------------------------------------------
 export const pagesApi = {
-  list: () => completeList("/pages"),
+  list: (signal?: AbortSignal) => completeList("/pages", signal),
   get: (slug: string) => request(`/pages/${slug}`),
   create: (body: any) => request("/pages", { method: "POST", body: JSON.stringify(body) }),
   update: (slug: string, body: any) => request(`/pages/${encodeURIComponent(slug)}`, { method: "PUT", body: JSON.stringify(body) }),
@@ -257,7 +263,7 @@ export const pagesApi = {
 // Friends API
 // -------------------------------------------------------------
 export const friendsApi = {
-  list: () => request("/friends"),
+  list: (signal?: AbortSignal) => request("/friends", { signal }),
   mine: () => request("/friends/mine"),
   resubmit: (id: number, body: {name:string;avatar:string;url:string;desc:string;reviewVersion:number}) =>
     request(`/friends/${id}/resubmit`, { method:"PUT", body:JSON.stringify(body) }),
@@ -288,12 +294,12 @@ export const adminApi = {
     request("/admin/writing-calendar" + (week === undefined ? "" : "?week=" + week), { signal }),
   getStats: (activity = false) => request("/admin/stats" + (activity ? "?activity=1" : "")),
   indexArticles: () => request("/admin/editor/search-index", { method: "POST" }),
-  getUsers: (params?: { page?: number; pageSize?: number; search?: string }) => {
+  getUsers: (params?: { page?: number; pageSize?: number; search?: string }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
     if (params?.page) query.set("page", String(params.page));
     if (params?.pageSize) query.set("pageSize", String(params.pageSize));
     if (params?.search) query.set("search", params.search);
-    return request(`/admin/users?${query.toString()}`);
+    return request(`/admin/users?${query.toString()}`, { signal });
   },
   updateUserPoints: (id: number, body: { exactPoints?: number; delta?: number }) =>
     request(`/admin/users/${id}/points`, { method: "PUT", body: JSON.stringify(body) }),

@@ -1,3 +1,4 @@
+import { createLatestRead } from "./latest-read";
 import { collectWindows } from "./content-window";
 import { momentsApi, postsApi } from "../services/api";
 
@@ -16,12 +17,7 @@ const sources: Sources = {
 // Only one of the two lists is visible. Cancelling must also discard responses
 // which already reached the browser before the old request was aborted.
 export function createContentListReader(api = sources) {
-  let active: AbortController | undefined;
-
-  function cancel() {
-    active?.abort();
-    active = undefined;
-  }
+  const current = createLatestRead();
 
   async function collect(tab: "posts" | "moments", request: AbortController) {
     const response = await collectWindows(async(offset,page)=>{
@@ -35,14 +31,8 @@ export function createContentListReader(api = sources) {
   }
 
   async function read(tab: "posts" | "moments", commit: (items: Entry[] | null) => void) {
-    cancel();
-    const request = new AbortController();
-    active = request;
-    const items = await collect(tab, request).catch(() => null);
-    if (active !== request) return;
-    active = undefined;
-    commit(items);
+    return current.read(request => collect(tab, request), commit);
   }
 
-  return { read, cancel };
+  return { read, cancel: current.cancel };
 }

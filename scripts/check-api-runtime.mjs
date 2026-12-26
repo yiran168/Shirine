@@ -148,6 +148,31 @@ try {
   assert.ok((await callback.text()).includes("location.replace("));
   assert.equal(await db.prepare("SELECT count(*) AS n FROM oauth_accounts WHERE provider='github'").first("n"),1);
 
+  // Exercise changes() and the bound receipt query against actual local workerd D1.
+  const account = callback.headers.get("set-cookie")?.match(/shirine_token=[^;,\s]+/)?.[0];
+  assert.ok(account, "Expected a reader session from the simulated OAuth callback");
+  await execute([
+    "UPDATE users SET points=10 WHERE id=(SELECT user_id FROM oauth_accounts WHERE provider='github')",
+    "INSERT INTO posts(id,slug,title,content,permission_type,required_points) VALUES(9011,'receipt','reader','body','points_required',6)",
+    "INSERT INTO albums(id,title,permission_type,required_points) VALUES(9011,'album','points_required',4)",
+  ]);
+  for (const [collection, cost, balance] of [["posts",6,4],["albums",4,0]]) {
+    const action = collection + "/9011/unlock?by=id&cost=";
+    const stale = await api(action + (cost + 1), {}, "POST", 409, account);
+    assert.equal(stale.data.code, "ACCESS_CHANGED");
+    const buy = () => api(action + cost, {}, "POST", 200, account);
+    const first = await buy();
+    assert.equal(first.data.remainingPoints, balance);
+    const second = await buy();
+    assert.ok(first.data.isUnlocked && second.data.isUnlocked);
+    const detail = await api(collection + "/9011", undefined, "GET", 200, account);
+    assert.equal(detail.data.data.isPurchased, true);
+  }
+  const receipts = await db.prepare(
+    "SELECT amount, balance_after FROM point_transactions WHERE target_id=9011 ORDER BY id"
+  ).all();
+  assert.deepEqual(receipts.results, [{amount:-6, balance_after:4},{amount:-4, balance_after:0}]);
+
   await save("auth/email/settings",{
     enabled:true,provider:"resend",region:"us",notificationsEnabled:true,
     recipientDaily:5,ipHourly:10,totalDaily:100,sender:"test@example.com",apiKey:"local-only",

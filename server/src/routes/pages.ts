@@ -1,3 +1,4 @@
+import { isPageSlug, normalizePageSlug } from "../../../shared/page-path";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { legalSettings } from "../core/legal-pages";
@@ -142,7 +143,8 @@ pagesRouter.post("/", requireEditor, async (c) => {
       return c.json({ success: false, error: "Content is required" }, 400);
     }
 
-    const cleanSlug = slug.trim().toLowerCase().replace(/^[/\s]+|[/\s]+$/g, "");
+    const cleanSlug = normalizePageSlug(slug);
+    if (!isPageSlug(cleanSlug)) return c.json({ success: false, code: "INVALID_PAGE_SLUG", error: "Invalid page slug" }, 400);
     if (RESERVED_SLUGS.has(cleanSlug)) {
       return c.json(
         {
@@ -226,8 +228,11 @@ pagesRouter.put("/:idOrSlug", requireEditor, async (c) => {
     } else if (body.status !== undefined) {
       updates.draft = body.status === "draft" ? 1 : 0;
     }
-    if (body.slug !== undefined && body.slug.trim()) {
-      const cleanSlug = body.slug.trim().toLowerCase().replace(/^[/\s]+|[/\s]+$/g, "");
+    if (body.slug !== undefined) {
+      const cleanSlug = normalizePageSlug(body.slug);
+      if (cleanSlug !== existing.slug && !isPageSlug(cleanSlug)) {
+        return c.json({ success: false, code: "INVALID_PAGE_SLUG", error: "Invalid page slug" }, 400);
+      }
       if (cleanSlug !== existing.slug && RESERVED_SLUGS.has(cleanSlug)) {
         return c.json({ success: false, error: `Slug "${cleanSlug}" is reserved` }, 400);
       }

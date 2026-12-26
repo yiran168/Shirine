@@ -1,17 +1,13 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "./markdown/audio-clip.css";
 @import "./glass.css";
 @import "./interaction.css";
 @import "./cursor-effects.css";
 
-/* Tailwind v4 discovers utility classes by scanning the project, and it always
-   skips `node_modules`. That is exactly where the theme lives once it is
-   installed as an npm package, so without this the utilities used by the
-   theme's own components (`w-full`, `inline-flex`, `mx-auto`, …) are never
-   generated and the site renders unstyled. Sources are resolved relative to
-   this file, so `../` is the theme's `src/`, in both source and package mode.
-   Only code files are scanned — fonts and images stay out of the crawl. */
+/* Generate the same utilities in local and clean builds. Ignore generated
+   output and dependency files, even when the checkout has no .git directory. */
 @source "../**/*.{astro,svelte,ts,tsx,js,jsx,mjs,cjs,md,mdx,html}";
+@source "../../../shared/**/*.ts";
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:where(.dark, .dark *));
 

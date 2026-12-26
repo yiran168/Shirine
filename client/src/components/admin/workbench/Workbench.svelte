@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { workText } from "@i18n/workbench";
-  import { getAdminText } from "@i18n/adminI18n";
+  import { getAdminEntryText } from "@i18n/admin-entry";
   import { workspaceText } from "@i18n/workspace";
   import { authStore } from "../../../stores/auth";
   import { cursorSettings } from "@utils/cursor-settings.svelte";
@@ -103,7 +103,7 @@
     reading=undefined;
   }
   function leaveRules() {
-    return !rules?.hasChanges() || window.confirm(getAdminText(lang).discardEdits);
+    return !rules?.hasChanges() || window.confirm(getAdminEntryText(lang).discardEdits);
   }
   function showRules(show:boolean) {
     if (!show && !leaveRules()) return;

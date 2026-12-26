@@ -1,5 +1,5 @@
 ---
-import { getAdminText, type AdminLang } from "@i18n/adminI18n";
+import { getAdminEntryText, type AdminLang } from "@i18n/admin-entry";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
@@ -8,7 +8,7 @@ import { isWorkbench } from "@utils/workspace-navigation";
 import AdminProgress from "./AdminProgress.svelte";
 
 const { lang } = Astro.props as { lang: AdminLang };
-const admin = getAdminText(lang);
+const admin = getAdminEntryText(lang);
 // The shared shell is rewritten to /admin/. Retry the original workspace
 // without copying unrelated query parameters into the public response.
 const workbench = isWorkbench(Astro.originPathname);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
+import { normalizePageSlug, pagePath } from "../../shared/page-path";
 import { emptyLegal, legalHrefs } from "../../shared/legal-pages";
 
 let env: TestEnvironment, admin: string, editor: string;
@@ -20,6 +21,35 @@ const request = (route: string, Cookie="", data?: object, method=data?"PUT":"GET
 const links = async () => (await request("config/system")).data.data.legalLinks;
 const assign = (settings: ReturnType<typeof emptyLegal>, previous=emptyLegal(), user=admin) =>
   request("config/legal-pages",user,{settings,previous});
+
+test("unpublished About and unicode pages have stable editor and public links", async () => {
+  expect(pagePath("about")).toBe("/about/");
+  expect(pagePath("about", true)).toBe("/pages/about/");
+  expect(normalizePageSlug("  /AbOuT/ ")).toBe("about");
+  const slug = "关于我们";
+  const result = await request("pages", editor, { slug: "/" + slug + "/", title: "About", icon: "star", content: "Hello" }, "POST");
+  expect(result.status).toBe(200);
+  expect(result.data.data.slug).toBe(slug);
+  const href = pagePath(slug);
+  expect(href).toBe("/pages/" + encodeURIComponent(slug) + "/");
+  expect(legalHrefs({default:{terms:slug}}, "zh_CN")[0]?.href).toBe(href + "?lang=zh_CN");
+  const route = href.slice(1,-1);
+  expect((await request(route)).data.data.icon).toBe("star");
+  const edit = "pages/" + result.data.data.id;
+  expect((await request(edit, editor, {icon: "", draft: true})).status).toBe(200);
+  expect((await request(route, editor)).data.data.icon).toBe("");
+  expect((await request(route)).status).toBe(404);
+});
+
+test("invalid new paths are rejected but legacy pages can still be edited and renamed", async () => {
+  for (const slug of ["/", ".", "..", "one/two", "a?b", "a#b", "a%2fb", "a\\b", "\ud800"]) {
+    expect((await request("pages",editor,{slug,title:"Page",content:"test"},"POST")).status).toBe(400);
+    expect((await request("pages/1",editor,{slug})).status).toBe(400);
+  }
+  expect((await request("pages/6",editor,{slug:"invalid/slug", title:"Legacy"})).status).toBe(200);
+  expect((await request("pages/6",editor,{slug:"repaired"})).status).toBe(200);
+  expect((await request("pages/repaired")).data.data.title).toBe("Legacy");
+});
 
 test("only managers can bind published pages, with the same canonical URLs for registration and footer",async()=>{
   const settings = emptyLegal();

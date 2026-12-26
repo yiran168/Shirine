@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { getAdminText, SUPPORTED_LANGUAGES } from "../../client/src/i18n/adminI18n";
+import { getAdminText, loadAdminText, SUPPORTED_LANGUAGES } from "../../client/src/i18n/adminI18n";
 import { albumsApi, authApi, postsApi } from "../../client/src/services/api";
 import { createEditorLoad } from "../../client/src/utils/editor-load";
 
@@ -88,9 +88,11 @@ test("a temporary session failure is distinguishable from a signed-out visitor",
   } finally { fetcher.mockRestore(); }
 });
 
-test("all admin opening messages are translated and preserve the section placeholder", () => {
+test("all admin opening messages are translated and preserve the section placeholder", async () => {
+  await loadAdminText("zh_CN");
   for (const { code } of SUPPORTED_LANGUAGES) {
-    const text = getAdminText(code);
+    const text = await loadAdminText(code);
+    expect(getAdminText(code)).toBe(text);
     const opening = text.opening;
     expect(Object.keys(opening)).toEqual(Object.keys(getAdminText("zh_CN").opening));
     for (const [key, value] of Object.entries(opening)) {

@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { reviewDraft, writingDraft } from "@utils/workbench-draft";
   import { workText } from "@i18n/workbench";
-  import { getAdminText } from "@i18n/adminI18n";
+  import { getAdminEntryText } from "@i18n/admin-entry";
   import { workbench, type Target } from "@utils/workbench";
   import { isWriting, canRunDirect, memberActions, validAmount, memberApplicable, type WorkInput, type WorkKind,
     type MemberAction, type WorkStats } from "../../../../../shared/workbench";
@@ -71,7 +71,7 @@
   });
 
   function discardInstruction() {
-    if (instruction.trim() && !window.confirm(getAdminText(lang).discardEdits)) return false;
+    if (instruction.trim() && !window.confirm(getAdminEntryText(lang).discardEdits)) return false;
     instruction="";
     return true;
   }

@@ -348,7 +348,7 @@
           <span>{mediaSyncing ? "正在同步预设..." : "☁️ 同步预设至存储桶"}</span>
         </button>
       {/if}
-      <StoragePicker bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label={editor ? "查看与上传到" : levels.storage} />
+      <StoragePicker lang={adminLang} bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label={editor ? at.storagePicker.browse : levels.storage} />
       {#if editor}
         <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>

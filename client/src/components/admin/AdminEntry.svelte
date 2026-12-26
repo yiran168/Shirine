@@ -13,8 +13,9 @@
   import OAuthButtons from "@components/auth/OAuthButtons.svelte";
   import { authStore, initialSession } from "../../stores/auth";
   import { authApi } from "../../services/api";
-  import { SUPPORTED_LANGUAGES, getAdminText } from "@i18n/adminI18n";
+  import { SUPPORTED_LANGUAGES, getAdminEntryText } from "@i18n/admin-entry";
   import { normalizePermissionLang } from "@i18n/permission";
+  import { loadAdminText } from "@i18n/adminI18n";
   import { getUserMenuText } from "@i18n/userMenu";
   import type AdminDashboard from "./AdminDashboard.svelte";
   import AdminProgress from "./AdminProgress.svelte";
@@ -33,16 +34,16 @@
   // Admin Language i18n State
   // The dashboard is client-only. Use the server's cookie selection when
   // browser storage is unavailable, including on the first login screen.
-  function initialAdminLang() {
+  function initialAdminLang(url?: URL) {
     if (typeof window === "undefined") return "zh_CN";
-    return normalizePermissionLang(new URL(location.href).searchParams.get("lang")
+    return normalizePermissionLang((url ?? new URL(location.href)).searchParams.get("lang")
       || browserStorage.getItem("shirine_admin_lang") || browserStorage.getItem("shirine_lang")
       || document.documentElement.lang);
   }
   let adminLang = $state(initialAdminLang());
   let adminLangOpen = $state(false);
   let languageButton: HTMLButtonElement;
-  const at = $derived(getAdminText(adminLang));
+  const at = $derived(getAdminEntryText(adminLang));
   const accountText = $derived(getUserMenuText(adminLang));
   const shared = $derived(labels[adminLang]);
   $effect(() => {
@@ -59,10 +60,35 @@
     SUPPORTED_LANGUAGES.find((l) => l.code === adminLang) || SUPPORTED_LANGUAGES[0]
   );
 
-  function setAdminLanguage(langCode: string) {
-    adminLang = normalizePermissionLang(langCode);
+  let languageChange = 0;
+  let loadingLanguage = $state(false);
+  function cancelLanguageChange() {
+    languageChange++;
+    loadingLanguage = false;
+  }
+
+  async function setAdminLanguage(langCode: string) {
     adminLangOpen = false;
     languageButton?.focus({ preventScroll: true });
+    if (switching || signingOut) return;
+    cancelLanguageChange();
+    const next = normalizePermissionLang(langCode);
+    const version = languageChange;
+    if (adminLang === next) return;
+    if (isAdmin && !(workbench && canManage(authStore.user))) {
+      loadingLanguage = true;
+      try {
+        await loadAdminText(next);
+      } catch (error) {
+        document.dispatchEvent(new CustomEvent("shirine:asset-handled", { detail: error }));
+        if (version === languageChange) showMessage(shared.message, true);
+        return;
+      } finally {
+        if (version === languageChange) loadingLanguage = false;
+      }
+      if (version !== languageChange) return;
+    }
+    adminLang = next;
     if (typeof window !== "undefined") {
       browserStorage.setItem("shirine_admin_lang", langCode);
       browserStorage.setItem("shirine_lang", langCode);
@@ -199,14 +225,23 @@
   }
   let focusAfterSwitch = $state(false);
   let previousFocus: HTMLElement | null = null;
-  const openDashboard = workspaceModule(() => import("./AdminDashboard.svelte"));
+  const dashboardModule = workspaceModule(() => import("./AdminDashboard.svelte"));
+  function openDashboard(lang: string) {
+    const module = dashboardModule();
+    const text = loadAdminText(lang);
+    // Return the same module synchronously for an in-place language change.
+    // Resolving another promise here would unmount an open form.
+    if (!(text instanceof Promise) && !(module instanceof Promise)) return module;
+    return Promise.all([module, text]).then(([ready]) => ready);
+  }
   const openStudio = workspaceModule(() => import("./workbench/Workbench.svelte"));
   const change = createWorkspaceSwitch(
     signal => authApi.me({ signal: typeof AbortSignal.any === "function"
       ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : signal }),
     async ai => {
       try {
-        return await (ai ? openStudio() : openDashboard());
+        if (!pending) return;
+        return await (ai ? openStudio() : openDashboard(pending.lang));
       } catch (error) {
         document.dispatchEvent(new CustomEvent("shirine:asset-handled", { detail: error }));
         throw error;
@@ -225,6 +260,7 @@
   }
   async function signOut() {
     if (!canLeave()) return;
+    cancelLanguageChange();
     signingOut = true;
     try {
       await authStore.logout();
@@ -234,7 +270,7 @@
     }
   }
 
-  let pending: { url: URL; step: number; traversal: boolean } | null = null;
+  let pending: { url: URL; step: number; traversal: boolean; lang: typeof adminLang } | null = null;
   let slowNavigation: number | undefined;
   function cancelSwitch(restore = true) {
     navigation++;
@@ -259,13 +295,14 @@
       return;
     }
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    pending = { url, step, traversal };
+    cancelLanguageChange();
+    pending = { url, step, traversal, lang: initialAdminLang(url) };
     void verifySwitch();
   }
   async function verifySwitch() {
     const user = authStore.user;
     if (!pending || !user) return;
-    const { url, step, traversal } = pending;
+    const { url, step, traversal, lang } = pending;
     const id = ++navigation;
     const ai = targetAI = isWorkbench(url.pathname);
     switching = "loading";
@@ -296,7 +333,7 @@
     position = step;
     directWriter = writingPage(url.pathname);
     workbench = ai;
-    adminLang = initialAdminLang();
+    adminLang = lang;
     pending = null;
     previousFocus = null;
     switching = null;
@@ -384,7 +421,7 @@
       needsSetup = Boolean(setup.needsSetup && !isAdmin);
       access = "ready";
     });
-    return () => { events.abort(); cancelSwitch(false); };
+    return () => { events.abort(); cancelSwitch(false); cancelLanguageChange(); };
   });
 </script>
 
@@ -421,6 +458,7 @@
       <div id="shirine-admin-lang-container" class="relative inline-block text-left">
         <button
           bind:this={languageButton}
+          aria-busy={loadingLanguage}
           type="button"
           onclick={(e) => { e.stopPropagation(); adminLangOpen = !adminLangOpen; }}
           class="text-xs font-medium min-w-11 min-h-11 sm:min-h-0 px-3 py-1.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] transition-all flex items-center justify-center gap-1.5"
@@ -648,7 +686,7 @@
     {/await}
   {:else}
     <!-- Keep the workspace, writing tools and private data requests off the login path. -->
-    {#await openDashboard()}
+    {#await openDashboard(adminLang)}
       {@render preparing()}
     {:then { default: Dashboard }}
       {#key authStore.user?.id}

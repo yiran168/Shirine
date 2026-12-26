@@ -1,21 +1,25 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { getAdminText } from "@i18n/adminI18n";
   import { canUploadTo, loadStorageChoices, storageChoices } from "@/services/storage";
 
   let {
     value = $bindable(""),
     canUpload = $bindable(false),
     onchange,
-    label = "媒体库位置",
+    label,
+    lang,
     uploadOnly = false,
   }: {
     value?: string;
     canUpload?: boolean;
     onchange: () => void;
-    label?: string;
+    label: string;
+    lang: string;
     uploadOnly?: boolean;
   } = $props();
 
+  const text = $derived(getAdminText(lang).storagePicker);
   const config = $derived($storageChoices.config);
   const selected = $derived(config?.channels.find(channel => channel.id === value));
   const canRead = $derived(value === "r2" ? config?.r2Available : Boolean(selected));
@@ -47,25 +51,25 @@
       onchange={event => select(event.currentTarget.value)}
     >
       {#if !showSelection}
-        <option value="" disabled>{$storageChoices.loading ? "读取中…" : "请选择存储桶"}</option>
+        <option value="" disabled>{$storageChoices.loading ? text.loading : text.choose}</option>
       {/if}
       {#if config?.r2Available}<option value="r2">Cloudflare R2</option>{/if}
       {#if config}
         {#each config.channels as channel (channel.id)}
           {@const enabled = canUploadTo(config, channel.id)}
           {#if !uploadOnly || enabled}
-            <option value={channel.id}>{channel.name}{enabled ? "" : "（停用上传）"}</option>
+            <option value={channel.id}>{channel.name}{enabled ? "" : " · " + text.disabled}</option>
           {/if}
         {/each}
       {/if}
     </select>
   </label>
   {#if $storageChoices.error}
-    <span role="alert">存储桶读取失败 <button type="button" onclick={() => loadStorageChoices()}>重试</button></span>
+    <span role="alert">{text.failed} <button type="button" onclick={() => loadStorageChoices()}>{text.retry}</button></span>
   {:else if !$storageChoices.loading && !showSelection}
-    <span role="status">{config?.r2Available || config?.channels.some(c => c.enabled) ? "请重新选择存储桶" : "请先在系统设置中启用存储桶"}</span>
+    <span role="status">{config?.r2Available || config?.channels.some(c => c.enabled) ? text.reselect : text.enable}</span>
   {:else if !uploadOnly && canRead && !available}
-    <span role="status">此桶已停用上传，仍可管理已有文件。</span>
+    <span role="status">{text.readOnly}</span>
   {/if}
 </div>
 

@@ -1,8 +1,8 @@
 ---
-import { getAdminText, type AdminLang } from "@i18n/adminI18n";
+import { getAdminEntryText, type AdminLang } from "@i18n/admin-entry";
 
 const { lang } = Astro.props as { lang: AdminLang };
-const ui = getAdminText(lang);
+const ui = getAdminEntryText(lang);
 ---
 
 <!-- The public splash, writing routes and the AI workspace have separate

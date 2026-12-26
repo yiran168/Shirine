@@ -226,7 +226,7 @@
               </div>
               <input id="cover-url" type="text" bind:value={form.image} oninput={() => form.coverFocus = ""} placeholder="https://..."/>
               <CoverFocus {lang} kind="post" source={form.image} bind:value={form.coverFocus} />
-              <StoragePicker bind:value={storage} onchange={changeStorage} label={ui.writing.destination} uploadOnly />
+              <StoragePicker {lang} bind:value={storage} onchange={changeStorage} label={ui.writing.destination} uploadOnly />
             </div>
             <hr/>
             <h3>{tr.settingsDesc}</h3>

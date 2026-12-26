@@ -962,7 +962,7 @@
         <div>
           <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
             <label for="config-site-banner-desktop" class="text-xs font-semibold block">桌面端横幅图片 URL（支持多图，每行一张）</label>
-            <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+            <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
             <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
               <span>📤 上传到存储桶</span>
               <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => {
@@ -981,7 +981,7 @@
         <div>
           <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
             <label for="config-site-banner-mobile" class="text-xs font-semibold block">移动端横幅图片 URL（支持多图，每行一张）</label>
-            <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+            <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
             <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
               <span>📤 上传到存储桶</span>
               <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => {
@@ -1076,7 +1076,7 @@
       <div>
         <div class="flex items-center justify-between mb-1.5 flex-wrap min-w-0">
           <label for="config-site-avatar" class="text-xs font-semibold block">头像图片 URL</label>
-          <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+          <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
           <label class="cursor-pointer text-[10px] px-2 py-0.5 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors font-medium flex items-center gap-1">
             <span>📤 上传新头像</span>
             <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => { siteConfigState.avatar = url; })} />
@@ -1433,7 +1433,7 @@
                         placeholder="音频 URL (/assets/music/... 或 https://...)"
                         class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
                       />
-                      <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+                      <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
                       <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title="上传音频文件 (.mp3, .flac, .wav, .ogg, .m4a)">
                         <span>🎵 上传</span>
                         <input type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac" class="hidden" onchange={(e) => handleAudioTrackUpload(e, track)} />
@@ -1474,7 +1474,7 @@
                         placeholder="封面图片 URL"
                         class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
                       />
-                      <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label="上传到" uploadOnly />
+                      <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
                       <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title="上传封面图片">
                         <span>🖼️ 上传</span>
                         <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => { track.cover = url; })} />

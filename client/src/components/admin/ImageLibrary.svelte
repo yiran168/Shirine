@@ -135,7 +135,7 @@
   {#if source !== "url"}
     <div class="filters">
       {#if source === "bucket"}
-        <StoragePicker label={tr.bucket} bind:value={destination} onchange={() => { limit = 36; }}/>
+        <StoragePicker {lang} label={tr.bucket} bind:value={destination} onchange={() => { limit = 36; }}/>
       {/if}
       <input type="search" aria-label={audio ? tr.findAudio : tr.search} placeholder={audio ? tr.audioPlaceholder : tr.placeholder} bind:value={search} oninput={() => limit = 36}/>
       <select bind:value={order} aria-label={tr.order}>

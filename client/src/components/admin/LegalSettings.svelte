@@ -5,7 +5,8 @@
   import { request } from "@/services/api";
   import { legalKinds, legalLanguages, legalSlug, parseLegal, type LegalSettings } from "../../../../shared/legal-pages";
 
-  let { lang, pages, current, saved }: {
+  let { lang, pages, current, saved, disabled = false }: {
+    disabled?: boolean;
     lang:string; pages:{ id:number; slug:string; draft:boolean; title:string; content:string }[];
     current:LegalSettings; saved:(value:LegalSettings)=>void;
   } = $props();
@@ -19,9 +20,12 @@
   let working = $state(false), done = $state(false), error = $state("");
   const dirty = $derived(JSON.stringify(settings) !== JSON.stringify(current));
 
+  export function changed() { return dirty; }
+  export function busy() { return working; }
+
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (working || !dirty) return;
+    if (working || disabled || !dirty) return;
     working = true;
     error = "";
     done = false;
@@ -39,7 +43,7 @@
   <summary>{ui.legalPages}</summary>
   <form onsubmit={save}>
     <p>{t.legalHelp}</p>
-    <fieldset disabled={working}>
+    <fieldset disabled={working || disabled}>
       {#each legalLanguages as language}
         <div class="pair">
           <strong>{labels[language]}</strong>

@@ -1,3 +1,4 @@
+import { pagePath } from "../../../shared/page-path";
 import { navCustom, navGroup, safeNavigation, type NavigationEntry } from "../../../shared/navigation";
 import type { NavBarLink } from "@/types/navBarConfig";
 import manifest from "../generated/icon-manifest.json";
@@ -41,7 +42,7 @@ export function navigationWithPages(links: NavBarLink[], pages: NavigationPage[]
 		} else {
 			extra.push({
 				name: page.title,
-				url: `/pages/${encodeURIComponent(page.slug)}/`,
+				url: pagePath(page.slug),
 				icon: resolveSiteIcon(page.icon),
 				pageKey: `page-${page.slug}`,
 			});

@@ -82,6 +82,7 @@
       },
       "devDependencies": {
         "@types/canvas-confetti": "^1.9.0",
+        "lightningcss": "1.33.0",
         "svelte-check": "4.8.1",
       },
     },

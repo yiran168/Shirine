@@ -57,6 +57,7 @@ export function postCover(post: Cover, unlocked: boolean, signedIn: boolean) {
 export function postGrant(post: Article, access: Access, signedIn: boolean) {
   return {
     isUnlocked: access.allGatesSatisfied,
+    isPurchased: access.isPurchased,
     lockReason: access.lockReason,
     content: access.allGatesSatisfied ? post.content : null,
     ...postCover(post, access.allGatesSatisfied, signedIn),

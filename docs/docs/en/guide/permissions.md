@@ -41,6 +41,8 @@ Only owners and managers can access the [AI workbench](./workbench) to moderate 
 - **Points required** content can be unlocked by spending check-in points. The purchase belongs to the account and item. Reopening it on that account does not spend points again.
 - **Passwords** may apply alongside other requirements. Expired password access can require another verification even when the points purchase is still valid.
 
+If the price changes while the page is open, the unlock button asks you to refresh and review the new price. That attempt costs no points. Earlier purchases remain valid.
+
 ### Covers, photos and thumbnails
 
 A locked post or album uses the same soft-focus landscape on its card and detail page. The build blurs public landscapes bundled with the site. Existing posts and albums pick up this change automatically. Locked albums also show their title, public description, total photo count and access prompt. The API omits the actual cover, first photo and thumbnail URLs until the reader meets every requirement. Selecting the first photo as a cover does not make it public. An image used only inside a members-only article section also stays out of the public preview.

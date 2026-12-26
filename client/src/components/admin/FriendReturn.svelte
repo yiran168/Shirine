@@ -11,6 +11,9 @@
   let reason = $state("");
   let saving = $state(false);
   let error = $state("");
+  export function busy() { return saving; }
+  export function changed() { return !!reason.trim(); }
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (saving || !reason.trim()) return;

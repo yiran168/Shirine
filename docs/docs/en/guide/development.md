@@ -28,7 +28,10 @@ The frontend command sets `SHIRINE_LOCAL_API` to `1` and sends same-origin `/api
 
 - Keep portable API contracts and pure data rules in `shared/`. Browser requests go through `client/src/services/api.ts`. Server rendering uses `client/src/services/ssr-api.ts` with a separate API binding and authentication context per request.
 - Handle configuration requests in `server/src/routes/config/` and data access in `server/src/core/config/`. The dashboard reads menu and role definitions from `client/src/components/admin/admin-tabs.ts` and loads editors when first opened.
-- Review `content-access.ts`, `post-visibility.ts` and `media-permissions.ts` together for access changes. Run `bun test test/tier2-boundaries/private-covers.test.ts` to check originals, thumbnails, link renewal, purchases and password combinations.
+- Sign-in and the AI workspace use the small set of strings in `admin-entry.ts`. Call `loadAdminText` before rendering the dashboard or switching its language. Load albums, pages, members, friend links and taxonomy tools on demand. Use `latest-read.ts` for list requests so a slow response cannot overwrite a newer selection.
+- `client/admin-styles.mjs` collects dashboard styles from server and browser imports in their original order. If a build tool changes how styles are processed, the generator keeps the full sheet and the render check stops deployment. If you add a source directory containing Tailwind classes, update `@source` in `client/src/styles/main.css`.
+- Keep reading rules in `server/src/core/content-policy.ts`. Review `content-access.ts`, `post-visibility.ts` and `media-permissions.ts` together when changing them. The shared purchase handler in `content-purchase.ts` writes the receipt, balance and ledger entry in one D1 batch.
+- Run `bun test test/tier2-boundaries` from the repository root to check list navigation, originals, thumbnails, link renewal, price changes, concurrent purchases and password combinations.
 - Run `bun scripts/audit-source.mjs` to verify module boundaries. After building, run `node scripts/check-pages-render.mjs` to compare guest and authorized HTML, check deferred imports and enforce the dashboard size budget.
 
 ## Troubleshooting and builds

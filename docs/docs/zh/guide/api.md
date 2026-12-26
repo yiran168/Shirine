@@ -67,6 +67,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 相册详情、积分解锁和密码验证默认优先匹配分享别名。已知数据库编号时，使用 `GET /api/albums/1?by=id`、`POST /api/albums/1/unlock?by=id` 或 `POST /api/albums/1/password/verify?by=id`，避免选中别名恰好为 `1` 的其他相册。更新和删除必须使用编号。
 
+积分解锁时，建议把用户看到的积分价格作为 `cost` 参数提交，例如 `POST /api/posts/1/unlock?by=id&cost=5` 或 `POST /api/albums/1/unlock?by=id&cost=5`。首次购买时，如果价格已变或内容已不再要求积分，接口返回 `409` 和 `ACCESS_CHANGED`，不扣分。重新读取详情，让用户确认后再提交。已购买的内容不会重复扣分。旧客户端省略 `cost` 时按服务端当前价格处理。
+
 受限相册在锁定时返回空的 `cover`、`coverFocus` 和照片列表，省略 `coverThumbnail`，保留 `photoCount`。锁定的文章也会清空 `image` 和 `coverFocus`。只有所有条件满足后，解锁响应才会包含可用的封面。前端不能用首张照片或历史缓存填补被清空的字段。
 
 博文和相册的列表、详情分别返回积分记录 `isPurchased` 和当前访问权限 `isUnlocked`。是否展示正文、照片和评论以 `isUnlocked` 为准。若 `isPurchased` 为真且详情的 `lockReason` 为 `password_required`，只需重新验证密码。编辑时省略 `password` 会保留原密码。移除密码时传入空字符串，并同步取消仅密码保护模式。积分必须为非负整数，访问密码最长 128 个字符。

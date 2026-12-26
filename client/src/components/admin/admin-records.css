@@ -1,0 +1,196 @@
+.admin-modal[data-record-dialog] {
+  width: min(94vw, 42rem);
+  padding: 0;
+  border: 0;
+  margin: auto;
+  border-radius: 1.5rem;
+  max-height: 94dvh;
+  max-width: none;
+  background: var(--surface);
+  color: var(--on-surface);
+  overscroll-behavior: contain;
+}
+.admin-modal[data-record-dialog][data-content-editor="page"] { width: min(96vw, 64rem); }
+.admin-modal[data-record-dialog][data-content-editor="page"] > div { max-width: none; }
+.admin-modal[data-record-dialog]:has(> .max-w-sm) { width: min(94vw, 24rem); }
+.admin-modal[data-record-dialog]:has(> .max-w-md) { width: min(94vw, 28rem); }
+.admin-modal[data-record-dialog] button[aria-busy]:disabled { cursor: progress; opacity: .65; }
+.admin-modal[data-record-dialog]::backdrop { background: rgb(0 0 0 / .4); }
+.admin-modal[data-record-dialog] .modal-error { position: sticky; top: 0; z-index: 2; padding: .8rem 1rem; background: var(--error-container); color: var(--on-error-container); }
+@media (max-width: 660px) {
+  .admin-modal[data-record-dialog] > div { padding: 1rem; }
+  .admin-modal[data-record-dialog] :is(input:not([type="checkbox"],[type="file"]),textarea,select) { font-size: 16px; min-height: 44px; }
+}
+
+.admin-workspace .record-list { container: records / inline-size; }
+.admin-workspace .admin-record-table :is(th, td) { overflow-wrap: anywhere; }
+.admin-workspace .admin-record-table td:first-child img { flex-shrink: 0; }
+.admin-workspace .admin-record-table td:first-child > div { min-width: 0; }
+
+/* Account for the space used by the desktop sidebar on tablets. */
+@container records (max-width: 50rem) {
+  .admin-workspace .admin-record-table, .admin-workspace .admin-record-table tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .admin-workspace .admin-record-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .admin-workspace .admin-record-table tbody tr {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6rem .9rem;
+    padding: 1rem;
+  }
+  .admin-workspace .admin-record-table td {
+    padding: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .admin-workspace .admin-record-table td:first-child, .admin-workspace .admin-record-table td:last-child {
+    flex: 0 0 100%;
+  }
+  .admin-workspace .admin-record-table td[data-label]::before {
+    content: attr(data-label);
+    margin-inline-end: .35rem;
+    font-weight: 400;
+    color: var(--on-surface-variant);
+  }
+  .admin-workspace .admin-record-table td:last-child:not([colspan]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .4rem;
+    text-align: start;
+  }
+  .admin-workspace .admin-record-table td:last-child > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .admin-workspace .admin-record-table select { font-size: 16px; }
+  .admin-workspace .admin-record-table td button {
+    min-height: 44px;
+    padding: .45rem .9rem;
+    margin: 0;
+    background: var(--surface-container);
+    border-radius: var(--shape-corner-m, 14px);
+  }
+}
+
+/* Keep primary actions together. The caption can use the full width on phones. */
+.admin-workspace .record-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  align-items: center;
+}
+.admin-workspace .record-heading > div { display: contents; }
+.admin-workspace .record-heading h1 { grid-column: 1; text-wrap: balance; }
+.admin-workspace .record-heading p { grid-column: 1; line-height: 1.6; text-wrap: pretty; }
+.admin-workspace .record-heading > button { grid-column: 2; grid-row: 1 / 3; }
+.admin-workspace :is(.profile-heading, .album-labels, .album-actions) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.admin-workspace :is(.record-heading, .profile-heading) > button {
+  min-height: 44px;
+  white-space: nowrap;
+  justify-content: center;
+}
+.admin-workspace .friend-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.admin-workspace .friend-profile p { line-height: 1.6; }
+.admin-workspace .friend-profile input { font-size: .875rem; min-height: 40px; min-width: 0; }
+.admin-workspace .album-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  overflow-wrap: anywhere;
+}
+.admin-workspace .album-labels {
+  position: absolute;
+  inset: .5rem .5rem auto;
+  pointer-events: none;
+}
+.admin-workspace .album-actions > div { margin-inline-start: auto; align-items: center; }
+.admin-workspace .album-actions :is(a, button) { display: inline-flex; align-items: center; min-height: 32px; }
+.admin-workspace .record-empty {
+  padding: 1.5rem 1rem;
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--on-surface-variant);
+  font-size: .875rem;
+}
+.admin-workspace .page-name,
+.admin-modal[data-record-dialog] .page-icon-heading > label {
+  min-width: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.admin-workspace .page-name .page-icon,
+.admin-modal[data-record-dialog] .page-icon {
+  max-width: min(100%, 22rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-modal[data-record-dialog] .record-footer { flex-wrap: wrap; }
+.admin-modal[data-record-dialog] .record-footer > div:last-child { margin-inline-start: auto; }
+.admin-modal[data-record-dialog] .record-footer > div:not(:has(a, button)) { display: none; }
+
+@media (max-width: 767px) {
+  .admin-workspace .record-heading {
+    column-gap: .625rem;
+    row-gap: .5rem;
+  }
+  .admin-workspace .record-heading h1 { font-size: clamp(1.125rem, 5.5vw, 1.5rem); }
+  .admin-workspace .record-heading p {
+    margin: 0;
+    grid-column: 1 / -1;
+    font-size: .8125rem;
+  }
+  .admin-workspace .record-heading > button { grid-row: 1; padding-inline: 1rem; }
+  .admin-workspace .friend-profile { padding: 1rem; }
+  .admin-workspace .friend-profile input,
+  .admin-workspace .member-search input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .admin-workspace .member-search button { min-height: 44px; }
+  .admin-workspace .album-grid { gap: 1rem; }
+  .admin-workspace .album-actions :is(a, button) {
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .admin-modal[data-record-dialog] .record-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .admin-modal[data-record-dialog] .album-cover-fields > input { flex-basis: 100%; }
+  .admin-modal[data-record-dialog] .record-footer { gap: .25rem; }
+  .admin-modal[data-record-dialog] .page-icon-choices { max-height: 9.5rem; }
+  .admin-modal[data-record-dialog] :is(.page-icon-field, .page-icon-choices) button,
+  .admin-modal[data-record-dialog] label:has(> input[type="file"]) { min-height: 44px; }
+  .admin-modal[data-record-dialog] .record-footer button {
+    min-height: 44px;
+    padding-inline: .875rem;
+  }
+}
+@media (max-width: 359px) {
+  .admin-workspace .record-heading > button {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: start;
+  }
+  .admin-workspace .member-search { flex-wrap: wrap; }
+  .admin-workspace .member-search:has(button[type="button"]) input { flex-basis: 100%; }
+}

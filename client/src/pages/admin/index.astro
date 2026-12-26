@@ -9,7 +9,7 @@ import portrait from "../../assets/images/shirine-admin-welcome.webp";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
 import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
-import { getAdminText, SUPPORTED_LANGUAGES } from "@i18n/adminI18n";
+import { getAdminEntryText, SUPPORTED_LANGUAGES } from "@i18n/admin-entry";
 import I18nKey from "@i18n/i18nKey";
 import { cursorLabels } from "@i18n/cursor";
 import { i18n } from "@i18n/translation";
@@ -20,6 +20,7 @@ import Live2DControl from "@components/features/pio/Live2DControl.svelte";
 import { url } from "@utils/url-utils";
 import { ownerImage } from "@utils/profile-image";
 import "@/styles/main.css";
+import "@/styles/font-faces.css";
 
 const welcome = /^\/admin\/?$/.test(Astro.originPathname);
 const queryLang = Astro.url.searchParams.get("lang");
@@ -63,7 +64,7 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
     </script>}
 		<Live2DConnection config={publicSystemConfig} mode="admin" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
-		<title>Shirine {getAdminText(currentAdminLang).adminConsole}</title>
+		<title>Shirine {getAdminEntryText(currentAdminLang).adminConsole}</title>
 		{loginModules.map(file => <link rel="modulepreload" href={url("/" + file)} />)}
 		<link rel="icon" href={ownerImage("loading").src} />
 		<script is:inline>

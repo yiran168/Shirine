@@ -17,7 +17,9 @@ import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost 
 import { canEdit, canManage } from "../../../shared/workspace-access";
 import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
-import { postRequiresPassword, readPostGrants, resolvePostAccess, extractPostGrant } from "../core/content-access";
+import { purchasedIds, readPostGrants, resolvePostAccess, extractPostGrant } from "../core/content-access";
+import { requiresPassword } from "../core/content-policy";
+import { purchaseContent, changedPurchase, insufficientPoints } from "../core/content-purchase";
 import { signPostGrant } from "../core/auth";
 import type { PostListDto, PostDetailDto } from "../types/dto";
 
@@ -89,21 +91,13 @@ postsRouter.get("/", async (c) => {
     const total = countRes[0]?.count ?? 0;
 
     // Keep purchases and draft comparisons scoped to this window, even for long-lived accounts.
-    const pageIds = JSON.stringify(allPosts.map(post => post.id));
-    let unlockedPostIds = new Set<number>();
-    if (user && allPosts.some(post => post.permissionType === "points_required")) {
-      const userUnlocks = await db.query.postUnlocks.findMany({
-        columns: { postId: true },
-        where: and(eq(schema.postUnlocks.userId, user.id),
-          sql`${schema.postUnlocks.postId} IN (SELECT value FROM json_each(${pageIds}))`),
-      });
-      unlockedPostIds = new Set(userUnlocks.map((u) => u.postId));
-    }
+    const unlockedPostIds = await purchasedIds(db, "post", user, allPosts);
 
     // Only the current editor's changed working copies belong in the dashboard.
     // Compare inside D1, so listing never downloads another copy of any body.
     const pending = new Set<number>();
     if (metadata && dashboard && user && canEdit(user) && allPosts.length) {
+      const pageIds = JSON.stringify(allPosts.map(post => post.id));
       const rows = await c.env.DB.prepare(`SELECT p.id FROM editor_drafts d
         JOIN posts p ON p.id = d.post_id
         WHERE d.user_id = ? AND p.draft = 0 AND p.id IN (SELECT value FROM json_each(?))
@@ -123,11 +117,10 @@ postsRouter.get("/", async (c) => {
     // Map posts with permission flags
     const grants = readPostGrants(c.req.header("Cookie") || "");
     const postsWithPerms: PostListDto[] = await Promise.all(allPosts.map(async (post) => {
-      const hasPassword = postRequiresPassword(post);
+      const hasPassword = requiresPassword(post);
       const grant = hasPassword ? extractPostGrant(c, post.id, grants) : undefined;
       const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET, unlockedPostIds);
-      const { allGatesSatisfied: isUnlocked, lockReason } = access;
-      const isPurchased = post.permissionType === "points_required" && unlockedPostIds.has(post.id);
+      const { allGatesSatisfied: isUnlocked, lockReason, isPurchased } = access;
 
       const parsedTags = storedTags(post.tags);
       const content = "content" in post ? post.content : "";
@@ -146,7 +139,7 @@ postsRouter.get("/", async (c) => {
         tags: parsedTags,
         pinned: post.pinned === 1,
         draft: post.draft === 1,
-        permissionType: post.permissionType as any,
+        permissionType: post.permissionType,
         requiredPoints: post.requiredPoints,
         isUnlocked,
         requiresPassword: hasPassword,
@@ -269,11 +262,8 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       isUnlocked && post.commentEnabled ? contentInteraction(c, "post:" + post.id) : undefined,
     ]);
     const userPoints = viewer?.points ?? 0;
-    const isPurchased = Boolean(user && !isAdmin && user.id !== post.uid &&
-      post.permissionType === "points_required" && access.purchasePassed);
-
+    const { isPurchased, hasPassword } = access;
     const parsedTags = storedTags(post.tags);
-    const hasPassword = postRequiresPassword(post);
 
     const postDetail: PostDetailDto = {
       interaction,
@@ -290,7 +280,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       pinned: post.pinned === 1,
       draft: post.draft === 1,
       commentEnabled: post.commentEnabled === 1,
-      permissionType: post.permissionType as any,
+      permissionType: post.permissionType,
       requiredPoints: post.requiredPoints,
       content: isUnlocked ? post.content : null,
       isUnlocked,
@@ -352,7 +342,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
       return c.json({ success: false, error: "Post not published" }, 404);
     }
 
-    const hasPassword = postRequiresPassword(post);
+    const hasPassword = requiresPassword(post);
     if (!hasPassword) {
       const access = await resolvePostAccess(post, user, undefined, db, c.env.JWT_SECRET);
       return c.json({
@@ -424,7 +414,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
   }
 });
 
-// Unlock Post with points (Zero TOCTOU Atomic batch transaction: V8-P0-01, V8-P0-02, V10-P0-21)
+// A post purchase persists even if the separate password grant expires.
 postsRouter.post("/:id/unlock", requireAuth, async (c) => {
   try {
     const user = c.get("user")!;
@@ -440,6 +430,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
     }
 
     if (post.permissionType !== "points_required") {
+      if (c.req.query("cost") !== undefined) return c.json(changedPurchase, 409);
       return c.json({
         success: false,
         error: "This post does not require points to unlock",
@@ -448,7 +439,7 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
 
     const grant = extractPostGrant(c, post.id);
 
-    // 1. Privileged bypass for admin or author
+    // Staff and authors never pay for their own access.
     if (isAdmin || user.id === post.uid) {
       const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET);
       return c.json({
@@ -458,110 +449,21 @@ postsRouter.post("/:id/unlock", requireAuth, async (c) => {
       });
     }
 
-    // 2. Check if already unlocked
-    const existingUnlock = await db.query.postUnlocks.findFirst({
-      where: and(
-        eq(schema.postUnlocks.userId, user.id),
-        eq(schema.postUnlocks.postId, post.id)
-      ),
-    });
-    if (existingUnlock) {
-      const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET);
-      return c.json({
-        success: true,
-        message: "Post already unlocked",
-        ...postGrant(post, access, Boolean(user)),
-      });
+    const purchase = await purchaseContent(c.env.DB, "post", post, user, c.req.query("cost"));
+    if (purchase.state === "changed") return c.json(changedPurchase, 409);
+    if (purchase.state === "insufficient") {
+      return c.json(insufficientPoints(post.requiredPoints, purchase.balance), 400);
     }
-
-    // 3. Free post unlock
-    if (post.requiredPoints <= 0) {
-      await db.insert(schema.postUnlocks).values({
-        userId: user.id,
-        postId: post.id,
-        pointsSpent: 0,
-      }).onConflictDoNothing();
-
-      const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET);
-      return c.json({
-        success: true,
-        message: "Post unlocked",
-        ...postGrant(post, access, Boolean(user)),
-      });
-    }
-
-    // 4. Atomic transaction using D1 batch (V8-P0-01 fix: unlock stmt executes first, deduct stmt checks points >= ?, ledger records purchase)
-    const idempotencyKey = `post_unlock_${user.id}_${post.id}`;
-    const stmtUnlock = c.env.DB.prepare(
-      "INSERT INTO post_unlocks (user_id, post_id, points_spent, created_at) SELECT ?, ?, ?, unixepoch() FROM users WHERE id = ? AND points >= ?"
-    ).bind(user.id, post.id, post.requiredPoints, user.id, post.requiredPoints);
-
-    const stmtDeduct = c.env.DB.prepare(
-      "UPDATE users SET points = points - ?, updated_at = unixepoch() WHERE id = ? AND points >= ? AND EXISTS (SELECT 1 FROM post_unlocks WHERE user_id = ? AND post_id = ?)"
-    ).bind(post.requiredPoints, user.id, post.requiredPoints, user.id, post.id);
-
-    const stmtLedger = c.env.DB.prepare(
-      "INSERT INTO point_transactions (user_id, type, amount, balance_after, target_id, idempotency_key, description, created_at) SELECT ?, 'post_unlock', -?, points, ?, ?, ?, unixepoch() FROM users WHERE id = ? AND EXISTS (SELECT 1 FROM post_unlocks WHERE user_id = ? AND post_id = ?)"
-    ).bind(user.id, post.requiredPoints, post.id, idempotencyKey, `Unlock post: ${post.title}`, user.id, user.id, post.id);
-
-    let batchResults;
-    try {
-      batchResults = await c.env.DB.batch([stmtUnlock, stmtDeduct, stmtLedger]);
-    } catch (err: any) {
-      // V10-P0-21: Re-query postUnlocks to confirm whether it was actually already unlocked
-      const existingUnlockAfterError = await db.query.postUnlocks.findFirst({
-        where: and(
-          eq(schema.postUnlocks.userId, user.id),
-          eq(schema.postUnlocks.postId, post.id)
-        ),
-      });
-      if (existingUnlockAfterError) {
-        const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET);
-        return c.json({
-          success: true,
-          message: "Post already unlocked",
-          ...postGrant(post, access, Boolean(user)),
-        });
-      }
-      throw err;
-    }
-
-    const unlockChanges = batchResults[0]?.meta?.changes ?? 0;
-    const deductChanges = batchResults[1]?.meta?.changes ?? 0;
-
-    if (unlockChanges === 0 || deductChanges === 0) {
-      if (unlockChanges > 0 && deductChanges === 0) {
-        await c.env.DB.prepare("DELETE FROM post_unlocks WHERE user_id = ? AND post_id = ?").bind(user.id, post.id).run();
-      }
-      await c.env.DB.prepare("DELETE FROM point_transactions WHERE idempotency_key = ?").bind(idempotencyKey).run();
-      const currentUser = await db.query.users.findFirst({
-        where: eq(schema.users.id, user.id),
-      });
-      const currentPoints = currentUser?.points ?? 0;
-      return c.json(
-        {
-          success: false,
-          error: `Insufficient points. You need ${post.requiredPoints} points, but have ${currentPoints}. Check in daily to earn more!`,
-          requiredPoints: post.requiredPoints,
-          userPoints: currentPoints,
-        },
-        400
-      );
-    }
-
-    const updatedUser = await db.query.users.findFirst({
-      where: eq(schema.users.id, user.id),
-    });
-
-    const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET);
-
+    const access = await resolvePostAccess(post, user, grant, db, c.env.JWT_SECRET, new Set([post.id]));
+    const spent = purchase.state === "bought" && post.requiredPoints > 0;
+    const message = purchase.state === "existing" ? "Post already unlocked"
+      : !spent ? "Post unlocked"
+      : access.allGatesSatisfied ? `Successfully unlocked post! Spent ${post.requiredPoints} points.`
+      : `Spent ${post.requiredPoints} points to purchase access. Additional password verification required to view content.`;
     return c.json({
-      success: true,
-      message: access.allGatesSatisfied
-        ? `Successfully unlocked post! Spent ${post.requiredPoints} points.`
-        : `Spent ${post.requiredPoints} points to purchase access. Additional password verification required to view content.`,
-      remainingPoints: updatedUser?.points ?? 0,
-      ...postGrant(post, access, Boolean(user)),
+      success: true, message,
+      ...(spent ? { remainingPoints: purchase.balance } : {}),
+      ...postGrant(post, access, true),
     });
   } catch (err: any) {
     console.error("Unlock error:", err instanceof Error ? err.name : "Unexpected error");

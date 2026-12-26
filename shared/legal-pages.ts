@@ -1,3 +1,5 @@
+import { isPageSlug, pagePath } from "./page-path";
+
 export const legalLanguages = ["default", "zh_CN", "zh_TW", "en", "ja"] as const;
 export const legalKinds = ["terms", "privacy"] as const;
 export type LegalLanguage = typeof legalLanguages[number];
@@ -30,15 +32,15 @@ export function legalIds(settings: LegalSettings) {
   return [...new Set(Object.values(settings.pages).flatMap(v => [v.terms,v.privacy]).filter(Boolean))];
 }
 export function legalSlug(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length < 512 && !/[\x00-\x20\x7f\\/%?#]/.test(value)
-    && ![".", "..", "skills", "devices", "projects"].includes(value);
+  return typeof value === "string" && value.length < 512 && !value.includes(" ") && isPageSlug(value)
+    && !["skills", "devices", "projects"].includes(value);
 }
 
 export function legalHrefs(links: LegalLinks | undefined, lang: Exclude<LegalLanguage,"default">) {
   return legalKinds.flatMap(kind => {
     const slug = links?.[lang]?.[kind] || links?.default?.[kind];
     if (!legalSlug(slug)) return [];
-    const path = slug === "about" ? "/about/" : "/pages/" + encodeURIComponent(slug) + "/";
+    const path = pagePath(slug);
     return [{ kind, href: path + "?lang=" + encodeURIComponent(lang) }];
   });
 }

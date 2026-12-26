@@ -885,7 +885,7 @@
     {/if}
   </div>
   <div class="meta">
-    <StoragePicker bind:value={mediaStorage} onchange={changeMediaStorage} label={tr.destination} uploadOnly />
+    <StoragePicker {lang} bind:value={mediaStorage} onchange={changeMediaStorage} label={tr.destination} uploadOnly />
     <span>
       {#if sending}{cp.inserting} · {/if}
       {#if selectionLength}{cp.selection} {selectionLength} · {/if}

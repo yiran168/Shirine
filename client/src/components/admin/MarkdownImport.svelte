@@ -174,7 +174,7 @@
               <small>{t.mdPrivacy}</small>
             {/if}
             {#if needsStorage}
-              <StoragePicker bind:value={storage} bind:canUpload onchange={switchBucket} label={t.mdDestination} uploadOnly/>
+              <StoragePicker {lang} bind:value={storage} bind:canUpload onchange={switchBucket} label={t.mdDestination} uploadOnly/>
             {/if}
           {/if}
         </fieldset>

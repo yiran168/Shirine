@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { checkAdminBundles, checkAdminStyles } from "./check-admin-bundles.mjs";
 import { lockedScenes } from "../client/moment-previews.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -15,6 +16,7 @@ const dist = join(client, "dist");
 const config = unstable_readConfig({ config: join(client, "wrangler.toml") });
 const worker = readFileSync(join(dist, "_worker.js", "index.js"), "utf8");
 const publicScenes = new Set(await lockedScenes());
+let checkedAdminBundles = false;
 function verifyLockedPreview(html, kind, locked) {
   const preview = html.match(new RegExp('<span[^>]*data-locked-preview="' + kind + '"[^>]*>'))?.[0];
   assert.equal(Boolean(preview), locked, kind + " preview must follow the access decision");
@@ -209,6 +211,7 @@ try {
         const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)]
           .map(match => [match[1], readFileSync(join(dist, match[1]), "utf8").trim()]);
         assert.equal(styles.length, 1, "The homepage drawer and cursor styles should not delay first paint");
+        assert.ok(!styles[0][0].includes("/admin-shell."), "The public homepage needs the public stylesheet");
         const styled = styles[0][1]+html;
         assert.ok(styled.includes(".site-drawer__panel") && styled.includes(".cursor-layer"), "Missing drawer or cursor styles");
         for (const [i, [file, css]] of styles.entries()) {
@@ -294,7 +297,7 @@ try {
         assert.doesNotMatch(html, /<link\b[^>]*href="\/_astro\/(dynamic-formula|mermaid|CursorEffects)\..*?\.css"/, "Wait for the actual editor or cursor settings");
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
-        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
+        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
           "No editor scripts or styles before authentication");
         const entry = html.match(/component-url="(\/_astro\/AdminEntry\.[\w-]+\.js)"/)?.[1];
         const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
@@ -309,12 +312,13 @@ try {
         assert.match(loginScript, /_astro\/AdminDashboard\.[\w-]+\.css/);
         assert.ok(!loginScript.includes("config-system-ai-enabled"), "Settings are part of the private workspace");
         const dashboard = readFileSync(join(dist, "_astro", workspace), "utf8");
-        assert.ok(Buffer.byteLength(dashboard) < 215 * 1024, "Keep the overview bundle below 215 KiB");
+        assert.ok(Buffer.byteLength(dashboard) < 135 * 1024, "Keep the overview bundle below 135 KiB");
         const settings = dashboard.match(/import\(["'`]\.\/(SystemSettings\.[\w-]+\.js)["'`]\)/)?.[1];
         assert.ok(settings && !dashboard.includes("config-system-ai-enabled"), "Defer system settings until selected");
         const settingsScript = readFileSync(join(dist, "_astro", settings), "utf8");
         for (const [script, sections] of [
-          [dashboard, ["MediaLibrary", "writing-tools", "MarkdownImport", "DiscussionModeration", "WritingGuide",
+          [dashboard, ["AlbumWorkspace", "PageWorkspace", "MemberWorkspace", "FriendWorkspace", "TaxonomyManager",
+            "MediaLibrary", "writing-tools", "MarkdownImport", "DiscussionModeration", "WritingGuide",
             "Projects", "Devices", "Skills", "Compass", "Anime", "Timeline"]],
           [settingsScript, ["account-settings", "StorageSettings", "NavigationSettings"]],
         ]) {
@@ -322,11 +326,19 @@ try {
             assert.ok(["'", '"', "`"].some(q => script.includes("import(" + q + "./" + section + ".")), section + " must be loaded on demand");
           }
         }
+        for (const marker of ["config-adjust-points-delta","album-editor-title","page-editor-title","config-friend-form-url","data-taxonomy-review"]) {
+          assert.ok(!dashboard.includes(marker), marker + " should only exist in its own workspace");
+        }
         assert.ok(!dashboard.includes("/admin/editor/draft/"), "Writing tools must not be part of the overview");
         for (const path of hints) {
           assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
-          assert.doesNotMatch(path, /AdminDashboard|Workbench|editor-markdown|video-directive|translation\.|Icon\./);
+          assert.doesNotMatch(path, /AdminDashboard|Workbench|admin-(?:en|ja|zh_CN|zh_TW)\.|editor-markdown|video-directive|translation\.|Icon\./);
           readFileSync(join(dist, path));
+        }
+        checkAdminStyles(join(dist, "_astro"), html, !checkedAdminBundles);
+        if (!checkedAdminBundles) {
+          checkAdminBundles(join(dist, "_astro"), hints);
+          checkedAdminBundles = true;
         }
       }
       const marker = 'data-mascot-mode="' + mode + '"';

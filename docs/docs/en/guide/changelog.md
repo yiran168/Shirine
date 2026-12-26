@@ -2,6 +2,13 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-23 Dashboard loading and points purchases
+
+- Sign-in and the AI workspace use a small set of labels. The dashboard loads the selected language and opens albums, pages, members, friend links and bulk taxonomy tools on demand.
+- Albums, pages, friend links, members and the storage picker support all four dashboard languages. Narrow lists keep actions in view. You can clear a page icon and open the last saved version while editing.
+- When you change lists or search for members, only the latest request updates the results. If a language download fails, your form stays open with your unsaved changes.
+- [Posts and albums](./permissions) share access rules. The unlock button checks the price you saw and asks you to refresh if it changed. Existing purchases remain valid. This update needs no database migration.
+
 ## 2026-12-21 Private previews and music buffering
 
 - The server withholds covers, first photos and thumbnails for [restricted albums and posts](./permissions) until the reader meets the access requirements. Going back after signing out triggers another access check.
