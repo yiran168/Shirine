@@ -221,6 +221,7 @@ export default {
   overviewPanel: {
     performance: "內容表現", deployment: "部署狀態",
     reviewStatus: { pending: "待複核", returned: "已退回" },
+    reviewTasks: { assigned: "待我審核", returned: "退回給我", submitted: "我提交的" },
     reviewTitle: "共用修訂", reviewPublished: "共用修訂已發布。",
     database: "D1 資料庫用量",
     freeReference: "免費版單一資料庫參考上限",

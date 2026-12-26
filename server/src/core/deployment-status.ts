@@ -9,8 +9,8 @@ async function check(action: () => Promise<unknown>): Promise<Health> {
 
 export async function deploymentStatus(env: Env): Promise<SiteDeployment> {
   // Resolve both old and newly added columns without returning application rows.
-  const database = check(() => env.DB.prepare(`SELECT u.workspace_access, p.post_id, w.expires_at,
-    n.channel, r.day, s.post_id, m.category FROM users u, post_reviews p, workbench_undo w,
+  const database = check(() => env.DB.prepare(`SELECT u.workspace_access, p.post_id, p.reviewer_id, w.expires_at, j.prepared_at, j.effect,
+    n.channel, r.day, s.post_id, m.category FROM users u, post_reviews p, workbench_undo w, workbench_jobs j,
     notification_deliveries n, content_reads r, post_public_text s, moments m LIMIT 0`).all());
   const r2 = env.STORAGE ? check(() => env.STORAGE!.list({limit:1, prefix:"_shirine_check/"})) : "missing";
   let enabled: number | null = null;

@@ -221,6 +221,7 @@ export default {
   overviewPanel: {
     performance: "Content performance", deployment: "Deployment status",
     reviewStatus: { pending: "Pending review", returned: "Returned" },
+    reviewTasks: { assigned: "Awaiting my review", returned: "Returned to me", submitted: "My submissions" },
     reviewTitle: "Shared revision", reviewPublished: "Shared revision published.",
     database: "D1 storage used",
     freeReference: "Free plan reference per database",

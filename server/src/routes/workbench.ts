@@ -9,7 +9,7 @@ import { undo } from "../core/workbench-undo";
 import { approve, cancel, restore } from "../core/workbench-actions";
 import { expireJobs, overview, setRules, WorkError } from "../core/workbench-data";
 import { candidates, detail, jobs } from "../core/workbench-records";
-import { requestJob, reviewPending } from "../core/workbench";
+import { progress, requestJob, reviewPending } from "../core/workbench";
 
 export const workbenchRouter=new Hono<{Bindings:Env;Variables:Variables}>();
 workbenchRouter.use("*",requireAdmin);
@@ -54,11 +54,16 @@ workbenchRouter.get("/targets",async c=>{
   const page=await candidates(c.env.DB,kind,c.req.query("q")?.trim() || "",input?idOf(input):Number.MAX_SAFE_INTEGER);
   return c.json({success:true,data:page});
 });
+workbenchRouter.get("/progress/:requestId",async c=>{
+  return c.json({success:true,data:await progress(c.env.DB,c.get("user")!,c.req.param("requestId"))});
+});
 workbenchRouter.get("/jobs",async c=>{
   const before=c.req.query("before");
   const view=c.req.query("view") || "all";
-  if (!["all","trash","ready","failed","undo"].includes(view)) throw new WorkError("invalid");
-  return c.json({success:true,data:await jobs(c.env.DB,view,before?idOf(before):Number.MAX_SAFE_INTEGER)});
+  if (!["all","trash","ready","failed","undo","running"].includes(view)) throw new WorkError("invalid");
+  const kind=c.req.query("kind");
+  if (kind!==undefined && !isWorkKind(kind)) throw new WorkError("invalid");
+  return c.json({success:true,data:await jobs(c.env.DB,view,before?idOf(before):Number.MAX_SAFE_INTEGER,kind)});
 });
 workbenchRouter.get("/jobs/:id",async c=>{
   return c.json({success:true,data:await detail(c.env.DB,idOf(c.req.param("id")))});

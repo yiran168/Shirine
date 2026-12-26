@@ -3,7 +3,8 @@ import { audioLength, streamAudio } from "../core/audio-stream";
 import { rasterTypes, imageName, imageType, imageLimit, validateImageMagicBytes } from "../../../shared/image-type";
 import { storageAdapter, storageObjectKey, parseStorageObjectKey, StorageError } from "../core/storage";
 import { Hono, type Context } from "hono";
-import { planReplacement, replacementTargets, validImageKey } from "../core/media-replacement";
+import type { Replacement, ReplacementResult } from "../../../shared/media-references";
+import { planReplacement, replacementBatch, replacementTargets, validImageKey } from "../core/media-replacement";
 import type { Env, Variables } from "../types";
 import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { stripExifFromBuffer } from "../utils/exif";
@@ -168,14 +169,23 @@ async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:b
     if (file.size > (isAudio ? audioSizeLimit : imageLimit))
       return c.json({success:false,code:"UPLOAD_SIZE",error:isAudio?"音频不能超过 50 MiB":"图片不能超过 10 MiB"},400);
 
-    let plan:Awaited<ReturnType<typeof planReplacement>>;
+    let plan: Awaited<ReturnType<typeof planReplacement>>;
+    let batch: Replacement[] | undefined;
     if (replace) {
-      if (isAudio || typeof body.reference!=="string" || body.reference.length>1024 || !validImageKey(body.original))
+      const multiple = body.references !== undefined;
+      const payload = multiple ? body.references : body.reference;
+      if (isAudio || !validImageKey(body.original) || typeof payload !== "string" || payload.length > 1024
+        || (multiple && (body.reference !== undefined || typeof body.storage !== "string" || !body.storage)))
         return c.json({success:false,error:"请选择图片和待更新的位置"},400);
-      let ref:unknown;
-      try {ref=JSON.parse(body.reference);} catch {return c.json({success:false,error:"无效的引用"},400);}
-      plan=await planReplacement(c.env,c.req.url,body.original,ref);
-      if (!plan) return c.json({success:false,code:"MEDIA_CHANGED",error:"引用已变化，请重新检查"},409);
+      let ref: unknown;
+      try { ref = JSON.parse(payload); } catch { return c.json({success:false,error:"无效的引用"},400); }
+      if (multiple) {
+        batch = replacementBatch(ref);
+        if (!batch) return c.json({success:false,error:"请检查引用、数量及重复项"},400);
+      } else {
+        plan = await planReplacement(c.env,c.req.url,body.original,ref);
+        if (!plan) return c.json({success:false,code:"MEDIA_CHANGED",error:"引用已变化，请重新检查"},409);
+      }
     }
     if (isAudio && file.size >= streamAudioAt) {
       if (body.thumbnail !== undefined) return c.json({success:false,error:"音频不支持缩略图"},400);
@@ -204,27 +214,49 @@ async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:b
 
     const hashBuffer = await crypto.subtle.digest("SHA-1", fileBuffer);
     const hash = buf2hex(hashBuffer);
-    const entropy = crypto.randomUUID().slice(0, 8);
     const prefix = isAudio ? "audio" : "uploads";
     const adapter = await storageAdapter(c.env,typeof body.storage === "string" ? body.storage : undefined);
-    const rawKey = `${prefix}/${hash}-${entropy}.${safeExt}`;
-    const key = storageObjectKey(adapter.id,rawKey);
 
     const filename = file.name.split(/[\\/]/).pop() || `file.${safeExt}`;
     const originalName = actual ? imageName(filename,actual) : filename.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200);
-    const stored = await adapter.bucket.put(rawKey, fileBuffer, {
-      httpMetadata: { contentType: mime },
-      customMetadata: { originalName },
-    });
-    if (!stored) return c.json({ success: false, error: "文件未能写入存储桶，请重试" }, 503);
-
-    if (plan && !(await plan.commit(c.get("user")!,key))) {
-      // No content was updated and the unguessable upload was never returned.
-      await adapter.bucket.delete(rawKey);
-      return c.json({success:false,code:"MEDIA_CHANGED",error:"内容已变化，请重新检查"},409);
+    async function store(target: typeof plan) {
+      const rawKey = `${prefix}/${hash}-${crypto.randomUUID()}.${safeExt}`;
+      const key = storageObjectKey(adapter.id, rawKey);
+      const stored = await adapter.bucket.put(rawKey, batch ? fileBuffer.slice(0) : fileBuffer, {
+        httpMetadata: { contentType: mime },
+        customMetadata: { originalName },
+      });
+      if (!stored) return { status: "failed" } as const;
+      if (target && !(await target.commit(c.get("user")!,key))) {
+        // Only delete after a definite compare-and-swap failure. If the DB
+        // response was lost, a published reference may already use this file.
+        await adapter.bucket.delete(rawKey);
+        return { status: "changed" } as const;
+      }
+      const thumbnail = preview ? await savePreview(c.env, adapter, key, batch ? preview.slice(0) : preview) : undefined;
+      return { status: "updated", key, stored, thumbnail } as const;
     }
+
+    if (batch) {
+      const results: ReplacementResult[] = [];
+      for (const ref of batch) {
+        const {kind,id} = ref;
+        try {
+          const target = await planReplacement(c.env, c.req.url, body.original as string, ref);
+          const status = target ? (await store(target)).status : "changed";
+          results.push({kind,id,status});
+        } catch {
+          results.push({kind,id,status:"failed"});
+        }
+      }
+      return c.json({success:true,results},200,{"Cache-Control":"private, no-store"});
+    }
+
+    const saved = await store(plan);
+    if (saved.status==="failed") return c.json({ success: false, error: "文件未能写入存储桶，请重试" }, 503);
+    if (saved.status==="changed") return c.json({success:false,code:"MEDIA_CHANGED",error:"内容已变化，请重新检查"},409);
+    const {stored, key, thumbnail} = saved;
     const publicUrl = `/api/blob/${key}`;
-    const thumbnail = preview ? await savePreview(c.env, adapter, key, preview) : undefined;
 
     return c.json({
       success: true,

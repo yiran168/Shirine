@@ -4,7 +4,7 @@ import { eq, desc, sql, or } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
-import { canManage, validWorkspaceAccess, workspaceAccess } from "../../../shared/workspace-access";
+import { canEdit, canManage, validWorkspaceAccess, workspaceAccess } from "../../../shared/workspace-access";
 import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { editorRouter } from "./editor";
 import { pendingPublicText } from "../core/post-search";
@@ -97,11 +97,15 @@ adminRouter.get("/stats", async (c) => {
     // Align day boundaries with check-ins in Shanghai. Return aggregate counts only.
     const last = siteDay();
     const start = dayStart(last - 29);
+    const viewer = c.get("user")!;
     const queries = [counts];
     if (detailed) queries.push(
       db.prepare(`SELECT inbox.*, (SELECT count(*) FROM posts WHERE draft=1) AS drafts,
         (${pendingPublicText}) AS searchPending,
-        (SELECT count(*) FROM friends WHERE accepted=0 AND return_reason='') AS friends FROM (${inboxStats}) inbox`),
+        (SELECT count(*) FROM post_reviews WHERE state='pending' AND (reviewer_id IS NULL OR reviewer_id=?) AND ?=1) AS assigned,
+        (SELECT count(*) FROM post_reviews WHERE state='returned' AND user_id=? AND ?=1) AS returned,
+        (SELECT count(*) FROM friends WHERE accepted=0 AND return_reason='') AS friends FROM (${inboxStats}) inbox`)
+        .bind(viewer.id,Number(canManage(viewer)),viewer.id,Number(canEdit(viewer))),
       db.prepare(`SELECT slot,updated_at AS updatedAt,
         substr(coalesce(nullif(json_extract(document,'$.title'),''),json_extract(document,'$.content'),''),1,70) AS title
         FROM editor_drafts WHERE user_id=? AND updated_at>unixepoch()-2592000

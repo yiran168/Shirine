@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { schema, type getDb } from "../db";
 import { digest } from "./crypto";
+import { activeManager } from "./review-access";
 import { indexPublicText } from "./post-search";
 
 type Post = typeof schema.posts.$inferSelect;
@@ -20,10 +21,12 @@ export function samePost(before: Post) {
 }
 
 export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof getDb>, before: Post, changes: Update,
-  reviewVersion?: string) {
+  reviewVersion?: string, reviewer?: number) {
   const id = before.id;
   const unchanged = and(samePost(before), reviewVersion
-    ? sql`EXISTS (SELECT 1 FROM post_reviews WHERE post_id=${id} AND version=${reviewVersion} AND state='pending')`
+    ? sql`EXISTS (SELECT 1 FROM post_reviews WHERE post_id=${id} AND version=${reviewVersion} AND state='pending'
+        AND (reviewer_id IS NULL OR reviewer_id=${reviewer ?? null})
+        AND EXISTS (SELECT 1 FROM users WHERE id=${reviewer ?? null} AND ${sql.raw(activeManager)}))`
     : undefined);
   const matches = db.select({ id: schema.posts.id }).from(schema.posts).where(unchanged).toSQL();
   const statements: D1PreparedStatement[] = [];

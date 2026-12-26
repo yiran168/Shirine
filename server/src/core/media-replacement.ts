@@ -1,5 +1,5 @@
 import type { MediaReference, MediaTarget, Replacement } from "../../../shared/media-references";
-import { MEDIA_LINKS } from "../../../shared/media-references";
+import { MEDIA_LINKS, replacementBatchSize } from "../../../shared/media-references";
 import type { Env, UserPayload } from "../types";
 import { mediaOrigins } from "./r2-config";
 import { mediaKeyFromUrl, mediaProxyOrigins, encodeMediaKey } from "./media-access";
@@ -45,7 +45,8 @@ async function inspect(db:D1Database,key:string,ref:Pick<MediaReference,"kind"|"
   const cols=[...fields,...flags];
   // A matching second-resolution timestamp alone is insufficient. Use the
   // identical projection in the write, including the ordered album photos.
-  const version=`json_array(${cols.join(",")}${kind==="album"?","+photos:""})`;
+  const passwordFlag = kind==="post" || kind==="album" ? ",coalesce(password,'')<>''" : "";
+  const version=`json_array(${cols.join(",")}${kind==="album"?","+photos:""}${passwordFlag})`;
   const original=await db.prepare(`SELECT ${version} snapshot FROM ${table} WHERE ${pk}=?`)
     .bind(id).first<string>("snapshot");
   if (!original) return;
@@ -54,7 +55,8 @@ async function inspect(db:D1Database,key:string,ref:Pick<MediaReference,"kind"|"
   const rawPhotos=values[cols.length];
   const links:[number,string][]=kind==="album"?(typeof rawPhotos==="string"?JSON.parse(rawPhotos):rawPhotos):[];
   const restricted=Boolean(data.draft || data.hidden || data.encrypted || (data.permission_type && data.permission_type!=="public")
-    || (kind==="post" && /:::\s*login\b/i.test(data.content)));
+    || (passwordFlag && values.at(-1)) || (kind==="friend" && !data.accepted)
+    || /:::\s*login\b/i.test(data.content || "") || /:::\s*login\b/i.test(data.description || ""));
   const revision=await digest(JSON.stringify([key,kind,id,original]));
   function change(url:string) {
     let occurrences=0;
@@ -110,7 +112,7 @@ export async function replacementTargets(env:Env,url:string,key:string,page:numb
     const {revision,restricted,occurrences}=plan;
     targets.push({...ref,revision,restricted,occurrences});
   }
-  return {targets,total:report.count,more:page*8<report.count};
+  return {targets,total:report.count,more:page*8<report.count,snapshot:report.revision};
 }
 export async function planReplacement(env:Env,url:string,key:string,value:unknown) {
   if (!validImageKey(key) || !value || typeof value!=="object") return;
@@ -118,4 +120,25 @@ export async function planReplacement(env:Env,url:string,key:string,value:unknow
   if (typeof ref.kind!=="string" || typeof ref.revision!=="string") return;
   const plan=await inspect(env.DB,key,ref,await matcher(env,url));
   return plan && plan.revision===ref.revision ? plan : undefined;
+}
+
+
+// Validate the whole envelope before the first write. A well-formed target
+// whose content has since changed is reported individually at commit time.
+export function replacementBatch(value: unknown): Replacement[] | undefined {
+  if (!Array.isArray(value) || !value.length || value.length > replacementBatchSize) return;
+  const seen = new Set<string>();
+  const rows: Replacement[] = [];
+  for (const ref of value) {
+    if (!ref || typeof ref.kind !== "string" || !Object.hasOwn(definition,ref.kind)
+        || typeof ref.id !== "string" || typeof ref.revision !== "string"
+        || !/^[a-zA-Z0-9_-]{43}$/.test(ref.revision)) return;
+    const { kind, id, revision } = ref;
+    if (kind === "site" ? !settings.has(id) : !/^[1-9]\d{0,14}$/.test(id)) return;
+    const identity = kind + ":" + id;
+    if (seen.has(identity)) return;
+    seen.add(identity);
+    rows.push({ kind, id, revision });
+  }
+  return rows;
 }

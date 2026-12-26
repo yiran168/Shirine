@@ -7,11 +7,10 @@
  *
  * 配套约定（PostPage 样式，两处需同步改）：
  * - grid 模式 `grid-auto-rows: 8px`、`row-gap: 0`（行距烘焙进 span）；
- * - 行距 = ROW_GAP px（与 column-gap 同值，均对应 --m3e-space-4）。
+ * - 行距使用容器实际的 column-gap，与 PostPage 首帧内联脚本保持一致。
  */
 
 const ROW_UNIT = 8; // px，对应 PostPage grid-auto-rows
-const ROW_GAP = 16; // px，烘焙进 span 的视觉行距（--m3e-space-4）
 
 /** 最短列打包：给每张卡片设置列定位与行跨度；单列时清空内联定位 */
 export function packMasonry(container: HTMLElement): void {
@@ -24,7 +23,9 @@ export function packMasonry(container: HTMLElement): void {
 		card.style.gridRowEnd = "";
 	}
 
-	const colCount = getComputedStyle(container)
+	const style = getComputedStyle(container);
+	const gap = Number.parseFloat(style.columnGap) || 16;
+	const colCount = style
 		.gridTemplateColumns.split(" ")
 		.filter(Boolean).length;
 
@@ -66,10 +67,10 @@ export function packMasonry(container: HTMLElement): void {
 			card,
 			colStart: String(shortest + 1),
 			colEnd: `span ${span}`,
-			rowEnd: `span ${Math.ceil((height + ROW_GAP) / ROW_UNIT)}`,
+			rowEnd: `span ${Math.ceil((height + gap) / ROW_UNIT)}`,
 		});
 		for (let col = shortest; col < shortest + span; col++) {
-			columnHeights[col] = shortestHeight + height + ROW_GAP;
+			columnHeights[col] = shortestHeight + height + gap;
 		}
 	}
 

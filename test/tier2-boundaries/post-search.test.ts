@@ -165,3 +165,43 @@ test("searching a description never counts a private media address or exposes a 
   expect(await search("only-members",reader)).toEqual(["visible-summary"]);
   expect(await search("signed-path",reader)).toEqual([]);
 });
+
+
+test("filtered search counts the entire published result set, not just the current page", async () => {
+  for (let i=0;i<19;i++) await create("filter-"+i, {
+    title:i===0?"needle":"Entry "+i, category:i%2 ? "Odd" : "Even", tags:["shared",i%3?"Travel":"Photo"],
+    pinned:i===4,content:"needle",
+  });
+  await create("reject-draft",{draft:1, category:"Not public",tags:["hidden"],content:"needle"});
+  await create("reject-locked",{permissionType:"login_required",category:"Not public",tags:["hidden"],content:"needle"});
+  await create("reject-fragment",{category:"Not public",tags:["hidden"],content:"Hello\n::: login\nneedle\n:::"});
+  const listing=async(extra:string)=>(await env.requestJson(
+    "/api/posts?public=1&view=metadata&snippets=1&filters=1&search=needle&pageSize=4"+extra,{headers})).data;
+  const a=await listing("");
+  expect(a.success).toBe(true);
+  expect(a.searchFilters.categories).toEqual([{label:"Even",count:10},{label:"Odd",count:9}]);
+  expect(a.searchFilters.tags).toEqual([{label:"shared",count:19},{label:"Travel",count:12},{label:"Photo",count:7}]);
+  expect(a.data[0].slug).toBe("filter-0");
+  expect(a.data[1].slug).toBe("filter-4");
+  const b=await listing("&sort=newest&tag=Travel&category=Even");
+  expect(b.searchFilters).toEqual(a.searchFilters);
+  expect(b.pagination.total).toBe(6);
+  expect(b.data.map((r:any)=>r.slug)).toEqual(["filter-16","filter-14","filter-10","filter-8"]);
+  const c=await listing("&sort=oldest&tag=Travel&category=Even&page=2");
+  expect(c.data.map((r:any)=>r.slug)).toEqual(["filter-14","filter-16"]);
+  const empty=await listing("&category=Travel");
+  expect(empty.data).toEqual([]);
+  expect(empty.searchFilters).toEqual(a.searchFilters);
+  expect((await env.requestJson("/api/posts?view=metadata&sort=newest&filters=1")).data.searchFilters).toBeUndefined();
+  expect((await env.requestJson("/api/posts?view=metadata&search=needle&filters=1",{headers})).data.searchFilters).toBeUndefined();
+});
+
+test("malformed imported tags do not break menus and plain article matches have context before backfill",async()=>{
+  await env.createPost({slug:"before-index",title:"Old import",content:"a".repeat(450)+"Visible-Needle"});
+  env.d1.sqlite.exec("UPDATE posts SET tags='bad-import' WHERE slug='before-index'");
+  const result=await env.requestJson("/api/posts?public=1&view=metadata&snippets=1&filters=1&search=visible-needle");
+  expect(result.status).toBe(200);
+  expect(result.data.searchFilters.tags).toEqual([]);
+  expect(result.data.data[0].searchExcerpt).toContain("Visible-Needle");
+  expect(result.data.data[0].searchExcerpt.length).toBeLessThan(200);
+});

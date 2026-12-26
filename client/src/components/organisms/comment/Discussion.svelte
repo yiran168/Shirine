@@ -9,6 +9,7 @@
   import type { Interaction } from "../../../../../shared/discussion";
   import { getUserMenuText } from "@i18n/userMenu";
   import { innerWidth } from "svelte/reactivity/window";
+  import { momentLink } from "@utils/moment-link";
   import { prefersReducedMotion } from "@utils/motion";
   import { request } from "@/services/api";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
@@ -445,7 +446,8 @@
   }
 
   async function copyLink(id: number) {
-    const link = new URL(location.pathname, location.origin);
+    const moment = /^moment:([1-9]\d*)$/.exec(target);
+    const link = new URL(moment ? momentLink(Number(moment[1])) : location.pathname, location.origin);
     link.hash = "discussion-" + target + "-comment-" + id;
     try {
       await navigator.clipboard.writeText(link.href);

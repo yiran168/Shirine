@@ -1,3 +1,4 @@
+import type { ReadingLayout } from "../../../shared/reading-layout";
 import { siteConfig } from "@/config/siteConfig";
 import { readGlass } from "../../../shared/appearance";
 import { readCursorEffect } from "../../../shared/cursor-effect";
@@ -16,7 +17,7 @@ function deepMerge<T extends object>(target: T, value: unknown): T {
 }
 
 export interface DynamicSiteConfigResult {
-  site: typeof siteConfig;
+  site: typeof siteConfig & {readingLayout?:ReadingLayout};
   profile: typeof profileConfig;
   music: typeof musicConfig & { tracks?: readonly TrackDescriptor[] | TrackDescriptor[] };
   announcement: typeof announcementConfig;

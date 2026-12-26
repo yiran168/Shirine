@@ -1,4 +1,5 @@
 import { coverSource, postCover, postGrant } from "../core/post-visibility";
+import { reviewMarkers } from "../core/review-access";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { validFocus } from "../../../shared/cover-focus";
@@ -11,7 +12,7 @@ import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { editToken, updateWithRevision } from "../core/editor";
-import { indexPublicText, searchExcerpt, searchPosts } from "../core/post-search";
+import { hasTag, indexPublicText, searchExcerpt, searchFilters, searchPosts } from "../core/post-search";
 import { readerSummary } from "../../../shared/content-summary";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
@@ -51,8 +52,7 @@ postsRouter.get("/", async (c) => {
       conditions.push(eq(schema.posts.category, category));
     }
     if (tag) {
-      // Tags stored as JSON array string, e.g. ["Astro", "Cloudflare"]
-      conditions.push(sql`instr(${schema.posts.tags}, ${JSON.stringify(tag)}) > 0`);
+      conditions.push(hasTag(tag));
     }
     const term = search?.trim() ?? "";
     if (term && (search?.length ?? 0) > 120) return c.json({ success: false, error: "搜索关键词请限制在 120 个字符以内" }, 400);
@@ -62,8 +62,11 @@ postsRouter.get("/", async (c) => {
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const metadata = c.req.query("view") === "metadata";
-    const orderBy=[desc(schema.posts.pinned),desc(schema.posts.createdAt),desc(schema.posts.id)];
-    if (relevance) orderBy.unshift(relevance.order);
+    const sorting = relevance && !dashboard ? c.req.query("sort") : null;
+    const orderBy = sorting === "oldest" ? [asc(schema.posts.createdAt),asc(schema.posts.id)]
+      : sorting === "newest" ? [desc(schema.posts.createdAt),desc(schema.posts.id)]
+      : [desc(schema.posts.pinned),desc(schema.posts.createdAt),desc(schema.posts.id)];
+    if (relevance && sorting !== "oldest" && sorting !== "newest") orderBy.unshift(relevance.order);
     const window = c.req.query("window")==="1"
       ? await contentWindow(db,schema.posts,whereClause,orderBy,c.req.query("offset"),metadata ? 500 : 100,metadata)
       : undefined;
@@ -75,8 +78,6 @@ postsRouter.get("/", async (c) => {
           columns: { content: false },
           extras: {
             ...(relevance && c.req.query("snippets") === "1" ? { searchExcerpt: searchExcerpt(term) } : {}),
-            ...(dashboard && canEdit(user) ? { reviewState: sql<"pending" | "returned" | null>`(SELECT state
-              FROM post_reviews WHERE post_id = "posts"."id")`.as("review_state") } : {}),
             ...(dashboard ? { commentCount: sql<number>`(SELECT count(*) FROM discussion_comments AS dc
               WHERE dc.thread_key = 'post:' || "posts"."id" AND dc.deleted = 0)`.as("comment_count") } : {}),
             coverSource: user ? sql<string>`''`.as("cover_source") : coverSource(options.limit),
@@ -94,6 +95,8 @@ postsRouter.get("/", async (c) => {
       .from(schema.posts)
       .where(whereClause);
     const total = countRes[0]?.count ?? 0;
+    const filters = !window && !dashboard && metadata && relevance?.matches && c.req.query("filters")==="1"
+      ? await searchFilters(db,relevance.matches) : undefined;
 
     // Keep purchases and draft comparisons scoped to this window, even for long-lived accounts.
     const unlockedPostIds = await purchasedIds(db, "post", user, allPosts);
@@ -101,9 +104,10 @@ postsRouter.get("/", async (c) => {
     // Only the current editor's changed working copies belong in the dashboard.
     // Compare inside D1, so listing never downloads another copy of any body.
     const pending = new Set<number>();
+    let reviews:Awaited<ReturnType<typeof reviewMarkers>> | undefined;
     if (metadata && dashboard && user && canEdit(user) && allPosts.length) {
       const pageIds = JSON.stringify(allPosts.map(post => post.id));
-      const rows = await c.env.DB.prepare(`SELECT p.id FROM editor_drafts d
+      const drafts = c.env.DB.prepare(`SELECT p.id FROM editor_drafts d
         JOIN posts p ON p.id = d.post_id
         WHERE d.user_id = ? AND p.draft = 0 AND p.id IN (SELECT value FROM json_each(?))
           AND d.updated_at > unixepoch()-2592000 AND (
@@ -116,6 +120,8 @@ postsRouter.get("/", async (c) => {
           (json_extract(d.document, '$.tags') IS NOT NULL AND json_extract(d.document, '$.tags') IS NOT
             coalesce((SELECT group_concat(value, ', ') FROM json_each(CASE WHEN json_valid(p.tags) THEN p.tags ELSE '[]' END)), ''))
         )`).bind(user.id,pageIds).all<{id: number}>();
+      const [rows, markers] = await Promise.all([drafts,reviewMarkers(c.env.DB,user,pageIds)]);
+      reviews = markers;
       for (const { id } of rows.results) pending.add(id);
     }
 
@@ -156,8 +162,7 @@ postsRouter.get("/", async (c) => {
         words,
         ...(metadata && dashboard && !post.draft ? { publishedAt: post.publishedAt ?? post.createdAt } : {}),
         ...("commentCount" in post && typeof post.commentCount === "number" ? { commentCount: post.commentCount } : {}),
-        ...("reviewState" in post && (post.reviewState === "pending" || post.reviewState === "returned")
-          ? { reviewState: post.reviewState } : {}),
+        ...reviews?.get(post.id),
         ...(pending.has(post.id) ? { unpublishedChanges: true } : {}),
         ...("memberBlock" in post && post.memberBlock ? { hasMemberContent: true } : {}),
         ...("searchExcerpt" in post && typeof post.searchExcerpt === "string"
@@ -176,6 +181,7 @@ postsRouter.get("/", async (c) => {
     return c.json({
       success: true,
       data: postsWithPerms,
+      ...(filters ? { searchFilters: filters } : {}),
       ...(window ? {nextOffset:window.nextOffset} : {pagination: {
         page: p,
         pageSize: limit,
@@ -278,8 +284,8 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
     const postDetail: PostDetailDto = {
       interaction,
       editToken: isAdmin ? await editToken(post) : undefined,
-      ...(canEdit(user) ? { reviewState: await c.env.DB.prepare("SELECT state FROM post_reviews WHERE post_id=?")
-        .bind(post.id).first("state") ?? undefined } : {}),
+      ...(canEdit(user) && c.req.query("public")!=="1"
+        ? (await reviewMarkers(c.env.DB,user,JSON.stringify([post.id]))).get(post.id) : {}),
       id: post.id,
       slug: post.slug,
       alias: post.alias,

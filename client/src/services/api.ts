@@ -6,6 +6,7 @@
 import { collectWindows } from "../utils/content-window";
 import { audioSizeLimit, streamAudioAt } from "../../../shared/audio-format";
 
+import type { Replacement, ReplacementResult } from "../../../shared/media-references";
 import { normalizeApiUrl } from "./api-url";
 import { trackUpload } from "./session-uploads";
 export { normalizeApiUrl };
@@ -281,6 +282,9 @@ export const friendsApi = {
 export const configApi = {
   getSite: (view: "settings" | "friends" | "navigation", signal?: AbortSignal) =>
     request("/config/site?view=" + view, { signal }),
+  appearance: (signal?: AbortSignal) => request("/config/appearance", {signal,cache:"no-store"}),
+  saveAppearance: (body: {action:"save";name:string;settings:import("../../../shared/appearance-presets").Appearance} | {action:"remove";id:string}) =>
+    request("/config/appearance", {method:"PUT",body:JSON.stringify(body)}),
   updateSite: (body: any) => request("/config/site", { method: "PUT", body: JSON.stringify(body) }),
   getSystem: () => request("/config/system"),
   getAdminSystem: (signal?: AbortSignal) => request("/config/system/admin", { signal }),
@@ -350,7 +354,8 @@ export const aiApi = {
 // Upload API (R2 and S3)
 // -------------------------------------------------------------
 export async function uploadFile(file: File, storage?: string,
-  replacement?:{ original:string; reference:import("../../../shared/media-references").Replacement }): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; thumbnail?: string; thumbnailBytes?: number; uploaded?: string; originalName?: string; error?: string }> {
+  replacement?: { original:string } & ({ reference:Replacement } | { references:Replacement[]; preview?:Blob })
+): Promise<{ success:boolean; results?:ReplacementResult[]; url?: string; key?: string; size?: number; type?: string; thumbnail?: string; thumbnailBytes?: number; uploaded?: string; originalName?: string; error?: string }> {
   const recordUpload=trackUpload();
   const audio = file.type.startsWith("audio/");
   if (audio && file.size > audioSizeLimit) return {success:false,error:"音频不能超过 50 MiB"};
@@ -358,13 +363,15 @@ export async function uploadFile(file: File, storage?: string,
   const formData = new FormData();
   if (!stream) formData.append("file", file);
   if (file.type.startsWith("image/")) {
-    const preview = await import("@utils/image-thumbnail").then(module => module.imageThumbnail(file)).catch(() => undefined);
+    const preview = replacement && "references" in replacement ? replacement.preview :
+      await import("@utils/image-thumbnail").then(module => module.imageThumbnail(file)).catch(() => undefined);
     if (preview) formData.append("thumbnail", preview, "preview.webp");
   }
   if (storage) formData.append("storage", storage);
   if (replacement) {
     formData.append("original",replacement.original);
-    formData.append("reference",JSON.stringify(replacement.reference));
+    if ("references" in replacement) formData.append("references",JSON.stringify(replacement.references));
+    else formData.append("reference",JSON.stringify(replacement.reference));
   }
 
   const base = getApiBase().replace(/\/$/, "");
@@ -382,6 +389,7 @@ export async function uploadFile(file: File, storage?: string,
           ...(storage ? {"X-Shirine-Storage": storage} : {}),
         },
       } : { body: formData }),
+      ...(replacement && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(180_000) } : {}),
       credentials: "include",
     });
 

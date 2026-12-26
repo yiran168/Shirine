@@ -261,3 +261,21 @@ html.dark .wb-wrap select { color-scheme:dark; }
   .wb-steps li::before { inset:.36rem auto auto -.32rem; }
   .wb-steps small { display:inline; margin-inline-start:.5rem; }
 }
+
+.wb-kind { min-height:2.75rem; max-width:100%; padding:.45rem .65rem; border-radius:1rem; border:1px solid var(--wb-edge); background:var(--surface-container-low); color:var(--on-surface); }
+.wb-watch { gap:.65rem; }
+.wb-watch > div { flex:1 1 11rem; min-width:0; }
+.wb-watch progress,.wb-action-progress { width:100%; flex-basis:100%; height:.3rem; accent-color:var(--primary); }
+.wb-delta { min-width:0; padding:.9rem 1rem; border-radius:1rem; background:var(--wb-wash); }
+.wb-delta h3 { font-size:.86rem; color:var(--on-surface-variant); }
+.wb-delta dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; gap:2rem; margin:.6rem 0; }
+.wb-delta dl > div+div { position:relative; }
+.wb-delta dl > div+div::before { content:"→"; position:absolute; top:50%; translate:0 -50%; left:-1.55rem; color:var(--primary); }
+.wb-delta dt,.wb-current-label { color:var(--on-surface-variant); font-size:.78rem; }
+.wb-delta dd { margin:0; font-variant-numeric:tabular-nums; font-size:1rem; font-weight:650; }
+.wb-delta dl > :last-child dd,.wb-steps li[aria-current=step] { color:var(--primary); }
+.wb-current-label { margin-bottom:-.65rem; font-weight:650; }
+@media (max-width:30rem) {
+  .wb-delta dd { font-size:.92rem; }
+  .wb-kind { font-size:1rem; }
+}

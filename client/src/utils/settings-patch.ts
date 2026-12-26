@@ -6,7 +6,7 @@ import { stableEditorMedia } from "./media-library";
 // friend submissions and provider credentials have independent editors.
 const siteKeys = [
   "cursorEffect", "bannerFocus", "title", "subtitle", "lang", "githubUrl", "liquidGlassMode",
-  "themeHue", "themeStyle", "topAppBarAlign", "wallpaperMode", "texturePreset", "textureOpacity",
+  "readingLayout", "themeHue", "themeStyle", "topAppBarAlign", "wallpaperMode", "texturePreset", "textureOpacity",
   "avatar", "authorName", "bio", "profileLinks", "announcementEnable",
   "announcementTitle", "announcementContent", "announcementLinks", "musicEnable", "musicAutoplay", "musicReturnMode",
   "musicProvider", "musicVolume", "musicMetingServer", "musicMetingId", "musicTracks",

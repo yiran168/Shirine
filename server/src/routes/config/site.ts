@@ -4,6 +4,9 @@ import type { Env, Variables } from "../../types";
 import { getDb, schema } from "../../db";
 import { requireAdmin } from "../../core/middleware";
 import { sanitizeR2Url } from "../../utils/url";
+import { validAppearance, sameAppearance, type Appearance } from "../../../../shared/appearance-presets";
+import { writeAppearance, siteAppearance, AppearanceConflict } from "../../core/config/appearance";
+import { validLayout } from "../../../../shared/reading-layout";
 import { validGlass } from "../../../../shared/appearance";
 import { validBannerFocus } from "../../../../shared/cover-focus";
 import { musicTrackError, trackId, validMusicReturnMode } from "../../../../shared/music";
@@ -66,7 +69,9 @@ function patchSiteDomain(
   key: ObjectKey,
   patch: Record<string, unknown>,
   previousCursor?: CursorEffect,
+  previousAppearance?: Appearance,
 ) {
+  let before: Appearance, after: Appearance;
   return updateConfigRow(db, schema.siteConfigs, key, stored => {
     if (previousCursor && validCursorEffect(patch.cursorEffect)) {
       const latest = readCursorEffect(stored.cursorEffect);
@@ -76,8 +81,15 @@ function patchSiteDomain(
     }
     const merged = deepMerge(deepMerge(defaultSiteConfig[key], stored), patch);
     if (!fitsContentRow({ key, merged })) throw new SiteConfigTooLarge();
+    if (key==="site") {
+      before=siteAppearance(stored);
+      after=siteAppearance(merged);
+      if (previousAppearance && !sameAppearance(before,previousAppearance) && !sameAppearance(before,after)) {
+        throw new AppearanceConflict(before);
+      }
+    }
     return merged;
-  });
+  }, key==="site" ? (raw,value)=>writeAppearance(db,raw,value,before,after) : undefined);
 }
 
 async function writeDomain(db: ConfigDb, key: string, data: unknown) {
@@ -118,6 +130,8 @@ siteConfig.put("/site", requireAdmin, async (c) => {
       }
     }
     for (const site of [body, body.site, body.domain === "site" ? body.config : undefined]) {
+      if (site?.readingLayout !== undefined && !validLayout(site.readingLayout))
+        return c.json({ success: false, code: "INVALID_LAYOUT", error: "卡片或侧栏设置无效" }, 400);
       if (site?.liquidGlassMode !== undefined && !validGlass(site.liquidGlassMode))
         return c.json({ success: false, error: "Invalid liquid glass style" }, 400);
       if (site?.bannerFocus !== undefined && !validBannerFocus(site.bannerFocus))
@@ -126,6 +140,9 @@ siteConfig.put("/site", requireAdmin, async (c) => {
       if (site && site.cursorEffect !== undefined && !validCursorEffect(site.cursorEffect)) {
         return c.json({ success: false, code: "INVALID_CURSOR_EFFECT", error: "Invalid cursor effect" }, 400);
       }
+    }
+    if (body.previousAppearance !== undefined && !validAppearance(body.previousAppearance)) {
+      return c.json({success:false,code:"INVALID_APPEARANCE",error:"外观配置格式无效"},400);
     }
     if (body.previousCursorEffect !== undefined &&
         (!validCursorEffect(body.previousCursorEffect) || !validCursorEffect(body.cursorEffect))) {
@@ -156,7 +173,7 @@ siteConfig.put("/site", requireAdmin, async (c) => {
       "subtitle" in body ||
       "lang" in body ||
       "defaultLang" in body ||
-      "themeHue" in body ||
+      "readingLayout" in body || "themeHue" in body ||
       "themeStyle" in body ||
       "topAppBarAlign" in body ||
       "wallpaperMode" in body ||
@@ -183,6 +200,7 @@ siteConfig.put("/site", requireAdmin, async (c) => {
       if (body.bannerFocus !== undefined) siteUpdates.bannerFocus = body.bannerFocus;
       if (body.cursorEffect !== undefined) siteUpdates.cursorEffect = readCursorEffect(body.cursorEffect);
       if (body.liquidGlassMode !== undefined) siteUpdates.liquidGlassMode = body.liquidGlassMode;
+      if (body.readingLayout !== undefined) siteUpdates.readingLayout = body.readingLayout;
       if (body.githubUrl !== undefined) {
         try {
           const link = new URL(String(body.githubUrl));
@@ -231,7 +249,7 @@ siteConfig.put("/site", requireAdmin, async (c) => {
         siteUpdates.publicR2Url = sanitizeR2Url(body.publicR2Url);
       }
 
-      await patchSiteDomain(db, "site", siteUpdates, body.previousCursorEffect);
+      await patchSiteDomain(db, "site", siteUpdates, body.previousCursorEffect, body.previousAppearance);
     }
 
     // 1.5 publicR2Url standalone update (persisted directly to D1 site_configs and system_configs)
@@ -364,7 +382,7 @@ siteConfig.put("/site", requireAdmin, async (c) => {
     // the flat form. A concurrent navigation or profile edit must survive.
     if (body.friendApplyInfo) await patchSiteDomain(db, "friendApplyInfo", body.friendApplyInfo);
     if (domain !== undefined) {
-      if (isObjectKey(domain)) await patchSiteDomain(db, domain, body.config);
+      if (isObjectKey(domain)) await patchSiteDomain(db, domain, body.config, undefined, body.previousAppearance);
       else if (isCollectionKey(domain) || !isSettingsObject(body.config)) {
         await writeDomain(db, domain, body.config);
       } else {
@@ -376,13 +394,16 @@ siteConfig.put("/site", requireAdmin, async (c) => {
       }
     } else {
       for (const key of objectKeys) {
-        if (key !== "friendApplyInfo" && body[key]) await patchSiteDomain(db, key, body[key]);
+        if (key !== "friendApplyInfo" && body[key]) await patchSiteDomain(db, key, body[key], undefined, body.previousAppearance);
       }
     }
 
     return c.json({ success: true, message: "Site configuration saved successfully" });
   } catch (err: any) {
     if (err instanceof SiteConfigTooLarge) return c.json(tooLarge, 413);
+    if (err instanceof AppearanceConflict) {
+      return c.json({ success:false,code:"APPEARANCE_CONFLICT",current:err.current,error:err.message },409);
+    }
     if (err instanceof CursorConflict) {
       return c.json({ success: false, code: "CURSOR_CONFLICT", current: err.current, error: err.message }, 409);
     }

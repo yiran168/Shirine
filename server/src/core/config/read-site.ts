@@ -3,6 +3,7 @@ import type { Env } from "../../types";
 import { schema } from "../../db";
 import { sanitizeR2Url } from "../../utils/url";
 import { defaultR2Origin } from "../r2-config";
+import { readLayout } from "../../../../shared/reading-layout";
 import { readGlass } from "../../../../shared/appearance";
 import { safeNavigation } from "../../../../shared/navigation";
 import { readCursorEffect } from "../../../../shared/cursor-effect";
@@ -66,6 +67,7 @@ export function sitePayload(rows: ConfigRow[], keys: SiteSelection, url: string,
     const requestUrl = new URL(url);
     flatSite.site = requestUrl.hostname === "shirine-internal" ? "" : requestUrl.origin;
   }
+  if (flatSite.readingLayout !== undefined) flatSite.readingLayout = readLayout(flatSite.readingLayout);
   flatSite.liquidGlassMode = readGlass(flatSite.liquidGlassMode);
   flatSite.cursorEffect = readCursorEffect(flatSite.cursorEffect);
   flatSite.navigation = safeNavigation(flatSite.navigation);

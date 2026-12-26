@@ -16,6 +16,7 @@ export async function updateConfigRow(
   table: typeof schema.siteConfigs | typeof schema.systemConfigs,
   key: string,
   merge: (current: Record<string, unknown>) => object | Promise<object>,
+  write?: (previous:string|undefined, value:string) => Promise<boolean>,
 ) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const [row] = await db.select({ value: table.value }).from(table).where(eq(table.key, key)).limit(1);
@@ -24,7 +25,8 @@ export async function updateConfigRow(
     if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("Invalid settings");
     const value = JSON.stringify(await merge(current));
     if (row?.value === value) return;
-    if (await compareAndWrite(db, table, key, row?.value, value)) return;
+    const saved = write ? await write(row?.value,value) : await compareAndWrite(db, table, key, row?.value, value);
+    if (saved) return;
   }
   throw new Error("Settings changed while saving");
 }

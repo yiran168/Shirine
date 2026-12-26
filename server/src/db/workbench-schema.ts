@@ -21,6 +21,7 @@ export const workbenchSchema = [
   action TEXT NOT NULL DEFAULT 'none', amount INTEGER NOT NULL DEFAULT 0,
   reason TEXT NOT NULL DEFAULT 'none', confidence INTEGER,
   state TEXT NOT NULL DEFAULT 'running', stamp TEXT, receipt TEXT, payload TEXT NOT NULL DEFAULT '',
+  prepared_at INTEGER, effect TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()), finished_at INTEGER
 )`,
   `CREATE INDEX IF NOT EXISTS workbench_date_idx ON workbench_jobs(created_at)`,

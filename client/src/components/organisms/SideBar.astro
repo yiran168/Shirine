@@ -22,6 +22,7 @@ import { isWidgetVisibleOnPage, pagesToAttribute } from "@utils/sidebar-page";
 import { musicConfig, resolveMusicOptions } from "@/config/musicConfig";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import { sidebarConfig } from "@/config/sidebarConfig";
+import { orderWidgets, readLayout } from "../../../../shared/reading-layout";
 import type {
 	SidebarColumn,
 	SidebarPage,
@@ -55,7 +56,7 @@ const ariaLabel =
 		? i18n(I18nKey.sidebarSecondary)
 		: i18n(I18nKey.sidebar);
 
-const { music: dynamicMusic } = await getDynamicSiteConfig(Astro.request);
+const { music: dynamicMusic, site, announcement } = await getDynamicSiteConfig(Astro.request);
 const activeMusicConfig = dynamicMusic ?? musicConfig;
 const musicOptions = resolveMusicOptions(activeMusicConfig);
 const hasEnabledMusicWidget =
@@ -84,14 +85,17 @@ type WidgetRenderer = (props: Record<string, unknown>) => unknown;
 
 // 按列取整：SSR 不做页面过滤（全量渲染，swup 导航后客户端才能恢复
 // 被隐藏的 widget），页面可见性仅体现在包装层的 hidden 标记上
-const widgets = sidebarConfig.enable
+const available = sidebarConfig.enable
 	? sidebarConfig.components.filter(
 			(widget) =>
 				widget.enable &&
 				(widget.column ?? "primary") === column &&
+				(widget.type !== "announcement" || (announcement.enable !== false &&
+					!!(announcement.content || announcement.text))) &&
 				(widget.type !== "music" || MusicSidebar !== null),
 		)
 	: [];
+const widgets = orderWidgets(available, readLayout(site.readingLayout)[column]);
 const topWidgets = widgets.filter((widget) => widget.slot === "top");
 const stickyWidgets = widgets.filter((widget) => widget.slot === "sticky");
 
@@ -112,6 +116,7 @@ const hasVisibleSticky = stickyWidgets.some(isVisible);
 				const Component = componentMap[widget.type] as WidgetRenderer;
 				return (
 					<div
+						data-sidebar-widget={widget.type}
 						data-sidebar-pages={pagesToAttribute(widget.pages)}
 						class:list={["sidebar-widget", { hidden: !isVisible(widget) }]}
 					>
@@ -139,6 +144,7 @@ const hasVisibleSticky = stickyWidgets.some(isVisible);
 				const Component = componentMap[widget.type] as WidgetRenderer;
 				return (
 					<div
+						data-sidebar-widget={widget.type}
 						data-sidebar-pages={pagesToAttribute(widget.pages)}
 						class:list={["sidebar-widget", { hidden: !isVisible(widget) }]}
 					>

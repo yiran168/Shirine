@@ -40,7 +40,9 @@ When another manager changes the settings while you edit them, compare the lates
 
 ## Review, recover and pause
 
-Open **Activity** to see who initiated and applied a task. Previews last 24 hours and records last 90 days. If a request times out, refresh Activity before submitting again. Generate a new preview if another administrator has changed the target.
+Filter **Activity** by task type and state together. Open a record to see who started the task, when the model responded, who applied the change and who reversed it. New records include the original balance, mute deadline or publishing details where applicable. Compare them with the current values after later edits. Older records may lack these details.
+
+Check progress after submitting. Once the server confirms cancellation, it will reject later writes from the task. The provider may already have received and billed the request. After a disconnection, check running tasks before resubmitting. Refreshing progress never calls the model. Jobs still running after three minutes expire. Previews last 24 hours and records last 90 days.
 
 Filter eligible actions, inspect the impact and confirm a reversal. It remains available for up to 24 hours. Later edits, account changes or an expired mute can end the window earlier. Each action can be reversed once.
 

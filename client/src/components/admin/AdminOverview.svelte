@@ -3,10 +3,10 @@
   import overviewIcons from "@/generated/overview-icons.json";
   addCollection(overviewIcons);
 
-  export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published";
+  export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published" | "assigned" | "returned";
   type Series = "posts" | "moments" | "comments" | "likes" | "users";
   type Draft = { slot: string; updatedAt: number; title: string };
-  type Activity = { databaseBytes?: number; last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending"|"unread", number>;
+  type Activity = { databaseBytes?: number; last: number; inbox: Record<"pending"|"unanswered"|"drafts"|"friends"|"searchPending"|"unread"|"assigned"|"returned", number>;
     drafts: Draft[]; activity: { kind: Series; day: number; total: number }[] };
 </script>
 
@@ -47,6 +47,8 @@
     { link: "unanswered", label: ui.inbox.unanswered, icon: "material-symbols:forum-outline-rounded" },
     { link: "friends", label: ui.friends, icon: "material-symbols:group-add-outline-rounded" },
     { link: "drafts", label: tr.drafts, icon: "material-symbols:edit-note-rounded" },
+    { link: "assigned", label: tr.reviewTasks.assigned, icon: "material-symbols:rate-review-outline-rounded" },
+    { link: "returned", label: tr.reviewTasks.returned, icon: "material-symbols:undo-rounded" },
   ] as const);
   const totals = $derived([
     { key: "posts", label: tr.posts, link: "posts" },
@@ -125,7 +127,8 @@
   </section>
   {#if details}
     <section class="tasks" aria-label={tr.tasks}>
-      {#each tasks.filter(task => manager || task.link !== "friends") as task}
+      {#each tasks.filter(task => task.link === "assigned" || task.link === "returned"
+        ? editor && !!details?.inbox[task.link] : manager || task.link !== "friends") as task}
         <button type="button" class="m3-state-layer" onclick={() => navigate(task.link)}>
           <Icon icon={task.icon} width="22" /><span>{task.label}</span>
           <b class:accent={details.inbox[task.link] > 0}>{details.inbox[task.link]}</b>
@@ -251,11 +254,16 @@
   strong, .copy b, .copy small { display: block; }
   strong { font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; color: var(--primary); }
   .totals button:disabled { pointer-events: none; }
-  .tasks:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  @container (min-width: 816px) {
+    .tasks:has(> :nth-child(3):last-child), .tasks:has(> :nth-child(5)) { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .tasks:has(> :nth-child(5):last-child) { grid-template-columns: repeat(5,minmax(0,1fr)); }
+  }
   .panels:has(> :only-child) { grid-template-columns: 1fr; }
   .tasks { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .choices { grid-template-columns: repeat(5,minmax(0,1fr)); }
   .tasks button { padding: 1rem; color: var(--on-surface-variant); font-weight: 600; background: var(--surface-container); }
+  .tasks button span { min-width:0; overflow-wrap:anywhere; }
+  .tasks button :global(svg), .tasks b { flex-shrink:0; }
   .tasks b { display: inline-flex; align-items: center; justify-content: center; padding-inline: .45rem; min-width: 1.6rem; min-height: 1.6rem; margin-left: auto; border-radius: 1rem; }
   .accent { background: var(--primary-container); color: var(--on-primary-container); }
   .panels { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); }
@@ -290,6 +298,7 @@
   @container (max-width: 815px) {
     .totals { grid-template-columns: repeat(3,minmax(0,1fr)); padding: .5rem; gap: .5rem; }
     .tasks { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+    .tasks button:last-child:nth-child(odd) { grid-column:1 / -1; }
     .panels { grid-template-columns: minmax(0,1fr); }
     .panel { padding: 1rem; }
   }

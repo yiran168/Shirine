@@ -6,7 +6,12 @@ export type ReviewDocument = {
   image: string; coverFocus: string; tags: string;
 };
 
+export type Reviewer = { id:number; name:string; owner:boolean };
+export type ReviewTask = "assigned" | "returned" | "submitted";
+
 export type PostReview = {
+  reviewerId: number|null;
+  canDecide: boolean; canAssign: boolean; canReplace: boolean;
   version: string; state: "pending" | "returned"; author: string;
   mine: boolean; note: string; updatedAt: number; stale: boolean; document: ReviewDocument;
 };

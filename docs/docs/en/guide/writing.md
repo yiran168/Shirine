@@ -68,7 +68,9 @@ Add up to six Bilibili or YouTube video cards to a moment. Set their titles and 
 
 Use the lock in the moment editor to make selected text visible to signed-in readers. Only the public text appears in previews, discussion titles and feeds. Keep private images inline within the protected paragraph. Separately attached photos and videos are public by default. Avoid reusing previously published URLs for private content.
 
-Each moment has a permalink such as `/moments/42/`. Cards, comment links and the feed at `/moments/rss.xml` take readers straight to that entry.
+Each moment has a permalink such as `/moments/42/`. Select its timestamp, open a notification or follow the feed at `/moments/rss.xml` to reach the entry. A copied comment link opens the specific reply.
+
+After opening a moment from the list in the same tab, use the page’s back link or the browser’s Back button to restore the query, category, tag, number of visible entries and reading position. Scroll or tap to stop automatic positioning. Following a shared link directly takes you back to the main list.
 
 ## Working copies, drafts and revisions
 
@@ -84,7 +86,17 @@ If another tab already saved a change, download your Markdown before reopening t
 
 ## Review a change together
 
-Open a published post and submit your changes under **Shared revision**. Personal working copies stay private. A manager can review the proposed title, summary, body, cover, category and tags, return it with a note or approve publication. The previous version stays online until approval. The link, pinned state and access rules stay in place.
+1. Edit a published post and open **Shared revision**. Choose a reviewer and submit the changes. Each post has one shared revision at a time. Personal working copies stay private.
+2. In the overview, open **Awaiting my review** and select the status next to a title. Compare the proposed title, summary, body, cover, category and tags against the live article. To request changes, add a note and return it.
+3. The author opens **Returned to me**, reads the note and loads the proposed text into the editor. Save any other local changes first. Make the edits and resubmit the revised text.
+4. The reviewer checks the differences and confirms publication. The previous version stays online until approval. The link, pinned state and access rules stay in place.
+
+| Assignment | Who can see the proposal | Who can approve or return it |
+| --- | --- | --- |
+| Unassigned, including previous revisions awaiting review | Editors, managers and the owner | Managers and the owner |
+| Assigned | Author, designated reviewer and owner | Designated reviewer |
+
+The author or site owner can select another reviewer and choose **Update assignment**. This preserves the text, author, feedback and status. Older tabs must reload before making decisions. If a reviewer loses manager access or their account is disabled or removed, the revision stays assigned until the author or owner chooses another active manager or explicitly clears the assignment.
 
 If the live post or another revision changed, reopen it and merge the changes. Discarding the shared revision leaves the live post and private working copy intact. This optional process preserves existing direct publishing permissions.
 

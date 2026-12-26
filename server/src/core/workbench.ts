@@ -5,7 +5,7 @@ import type { Env, UserPayload } from "../types";
 import { resolveAI } from "./ai-config";
 import { approve } from "./workbench-actions";
 import { activeCheck, actorArgs, actorCheck, changed, context, ensureActive, expireJobs,
-  priorJob, readRules, reserve, WorkError, type Actor, type WorkContext } from "./workbench-data";
+  priorJob, readRules, reserve, stalledAfter, WorkError, type Actor, type WorkContext } from "./workbench-data";
 import { InvalidAnswer, propose } from "./workbench-model";
 import { subject } from "./workbench-records";
 import { reviewCandidates } from "./queue-review";
@@ -54,12 +54,14 @@ async function run(env: Env, actor: Actor, info: WorkContext, input: WorkInput, 
     // A score below the configured threshold is always a human decision.
     const automatic=direct && !ignore && (!isReview(input.kind) || (result.confidence ?? 0)>=info.policy.threshold);
     const updated=await env.DB.prepare(`UPDATE workbench_jobs SET action=?,reason=?,amount=?,confidence=?,payload=?,
-        state=?,automatic=?,finished_at=CASE WHEN ?=1 THEN unixepoch() END,stamp=CASE WHEN ?=1 THEN NULL ELSE stamp END
-      WHERE id=? AND state='running' AND ${actorCheck} AND ${activeCheck}`)
+        state=?,automatic=?,prepared_at=unixepoch(),finished_at=CASE WHEN ?=1 THEN unixepoch() END,stamp=CASE WHEN ?=1 THEN NULL ELSE stamp END
+      WHERE id=? AND state='running' AND created_at>unixepoch()-${stalledAfter} AND ${actorCheck} AND ${activeCheck}`)
       .bind(result.action,result.reason,result.amount,result.confidence,result.article || result.moment ? JSON.stringify(result.article ?? result.moment) : "",
         ignore ? "skipped" : "ready",Number(automatic || (ignore && direct)),Number(ignore),Number(ignore),id,...actorArgs(actor),
         info.policy.version).run();
     if (!updated.meta.changes) {
+      await env.DB.prepare(`UPDATE workbench_jobs SET state='expired',reason='timeout',finished_at=unixepoch(),payload='',stamp=NULL
+        WHERE id=? AND state='running' AND created_at<=unixepoch()-${stalledAfter}`).bind(id).run();
       await settle(env,id,"paused");
       return id;
     }
@@ -72,11 +74,24 @@ async function run(env: Env, actor: Actor, info: WorkContext, input: WorkInput, 
   return id;
 }
 
+function requestKey(user:UserPayload, requestId:unknown) {
+  if (typeof requestId!=="string" || !/^[\w-]{16,80}$/.test(requestId)) throw new WorkError("invalid");
+  return "manual-"+user.id+"-"+requestId;
+}
+
+// A status read never runs a task, charges the quota, or returns proposal text.
+export async function progress(db:D1Database,user:UserPayload,requestId:string) {
+  const task=await db.prepare(`SELECT id,state,created_at AS createdAt,prepared_at AS preparedAt,automatic AS auto
+    FROM workbench_jobs WHERE request_key=? AND author_id=?`).bind(requestKey(user,requestId),user.id)
+    .first<{id:number;state:WorkState;createdAt:number;preparedAt:number|null;auto:number}>();
+  if (task?.state==="running" && task.createdAt<=Math.floor(Date.now()/1000)-stalledAfter) task.state="expired";
+  return {task:task && {...task,auto:!!task.auto}};
+}
+
 export async function requestJob(env: Env,user: UserPayload,body: Record<string,unknown>) {
-  if (typeof body.requestId!=="string" || !/^[\w-]{16,80}$/.test(body.requestId) || typeof body.direct!=="boolean")
-    throw new WorkError("invalid");
+  if (typeof body.direct!=="boolean") throw new WorkError("invalid");
   const input=parseTask(body);
-  const key="manual-"+user.id+"-"+body.requestId;
+  const key=requestKey(user,body.requestId);
   const prior=await priorJob(env.DB,key);
   if (prior) return prior;
   const info=await context(env);

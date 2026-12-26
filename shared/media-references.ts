@@ -25,3 +25,17 @@ export type MediaTarget = MediaReference & {
   restricted?:boolean;
   occurrences?:number;
 };
+
+
+// Share one validated upload across a small, bounded set of independent writes.
+// Each write rechecks its own version and receives a distinct object key.
+export const replacementBatchSize = 4;
+export type ReplacementResult = Pick<Replacement, "kind" | "id"> & {
+  status: "updated" | "changed" | "failed";
+};
+export type ReplacementPage = {
+  targets: MediaTarget[];
+  total: number;
+  more: boolean;
+  snapshot: string;
+};

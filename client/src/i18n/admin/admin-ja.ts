@@ -221,6 +221,7 @@ export default {
   overviewPanel: {
     performance: "コンテンツの反応", deployment: "デプロイ状況",
     reviewStatus: { pending: "確認待ち", returned: "差し戻し" },
+    reviewTasks: { assigned: "自分の確認待ち", returned: "自分への差し戻し", submitted: "自分の提出分" },
     reviewTitle: "共有の修正案", reviewPublished: "共有の修正案を公開しました。",
     database: "D1 使用量",
     freeReference: "無料プランのデータベース上限目安",

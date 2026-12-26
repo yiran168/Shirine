@@ -2,16 +2,19 @@
   import { tick } from "svelte";
   import { selectionMotion } from "@utils/selection-motion";
   import { reviewDraft, writingDraft } from "@utils/workbench-draft";
+  import { undoText } from "@i18n/adminUndo";
   import { workText } from "@i18n/workbench";
   import { getAdminEntryText } from "@i18n/admin-entry";
   import { workbench, type Target } from "@utils/workbench";
   import { isWriting, canRunDirect, memberActions, validAmount, memberApplicable, type WorkInput, type WorkKind,
-    type MemberAction, type WorkStats } from "../../../../../shared/workbench";
+    type MemberAction, type WorkProgress, type WorkStats } from "../../../../../shared/workbench";
   import Mark from "./Mark.svelte";
-  let { lang,stats,running,active,blocked,submit }:{
+  let { lang,stats,running,active,blocked,submit,inFlight,canceling,cancelPending }:{
+    inFlight:WorkProgress["task"];canceling:boolean;cancelPending:()=>void;
     lang:string;stats:WorkStats;running:boolean;active:boolean;blocked:boolean;submit:(task:WorkInput,direct:boolean)=>Promise<boolean>;
   }=$props();
   const t=$derived(workText(lang));
+  const u=$derived(undoText(lang));
   const sections=["article","moment","comment","member"] as const;
   let kind=$state<WorkKind>("article");
   const briefs=$state({article:writingDraft(),moment:writingDraft()});
@@ -205,7 +208,19 @@
       {/if}
     </fieldset>
     {#if active && !available}<p role="status" class="wb-warning">{t.quota}</p>{/if}
-    {#if running}<small role="status">{t.waiting}</small>{/if}
+    {#if running}
+      <div class="wb-selected wb-row wb-watch" data-work-progress>
+        <div role="status">
+          <b>{#if inFlight}#{inFlight.id} · {/if}{canceling ? u.cancelWait : !inFlight ? u.preparing :
+            inFlight.state==="running" ? u.working : inFlight.state==="ready" && inFlight.auto ? u.deciding : t[inFlight.state]}</b>
+          <small>{u.waitingResult}</small>
+        </div>
+        {#if inFlight?.state==="running"}
+          <button type="button" class="wb-soft m3-state-layer" disabled={canceling || blocked} onclick={cancelPending}>{t.cancel}</button>
+        {/if}
+        <progress aria-label={u.stages}></progress>
+      </div>
+    {/if}
     <div class="wb-end">
       <button type="submit" class="wb-primary m3-state-layer" disabled={!ready} aria-busy={running}>
         {running?t.inProgress:direct?isWriting(kind)?(draft.publish?t.runPublish:t.runDraft):t.directRun:isWriting(kind)?t.preview:t.decide}

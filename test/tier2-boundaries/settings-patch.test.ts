@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createTestEnv } from "../helpers/test-env";
+import { defaultLayout } from "../../shared/reading-layout";
 import { defaultCursorEffect, type CursorEffect } from "../../shared/cursor-effect";
 import { defaultMascotLibrary, defaultMascotModel } from "../../shared/mascot-models";
 import { accountSettings, changedSettings, settingsSnapshot } from "../../client/src/utils/settings-patch";
@@ -23,7 +24,7 @@ async function setup() {
 test("a snapshot is detached from mutable form lists, expiring links and unrelated settings", () => {
   const site = {
     title: "Shirine", subtitle: "", lang: "zh_CN", githubUrl: "", liquidGlassMode: "none",
-    cursorEffect: defaultCursorEffect(), themeHue: 240, themeStyle: "tonalSpot", topAppBarAlign: "center",
+    readingLayout: defaultLayout(), cursorEffect: defaultCursorEffect(), themeHue: 240, themeStyle: "tonalSpot", topAppBarAlign: "center",
     wallpaperMode: "banner", texturePreset: "none", textureOpacity: 0.1, bannerDesktop: "", bannerMobile: "",
     bannerSubtitles: " One \n\nTwo", authorName: "Shirine", bio: "", profileLinks: [{ name: "GitHub", url: "" }],
     avatar: "/api/blob/avatar.webp?expires=125&signature=" + "a".repeat(64),

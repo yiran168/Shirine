@@ -135,14 +135,16 @@
   }
   let overview = $state<AdminOverview>();
   let resumeSlot = $state("");
+  let openReview = $state(false);
 
   function visitOverviewItem(item: OverviewLink) {
     if (item === "pending" || item === "unanswered" || item === "published") {
       commentStart = item;
       switchTab("comments");
-    } else if (item === "drafts" || item === "posts") {
+    } else if (item === "drafts" || item === "posts" || item === "assigned" || item === "returned") {
       resetPostFilters();
       if (item === "drafts") postFilter = "draft";
+      if (item === "assigned" || item === "returned") postFilter = item;
       switchTab("posts");
     } else {
       if (item === "moments") resetMomentFilters();
@@ -509,16 +511,18 @@
     beginEditor("moment");
   }
 
-  async function loadWriting(page: WritingPage, remember = true, row?: MomentRow) {
+  async function loadWriting(page: WritingPage, remember = true, row?: MomentRow, review = false) {
     if (!editor) return;
     if (activeEditor || signingOut || deletingContent) return;
+    openReview = review;
     showWriting(page, remember);
     writerBundleFailed = false;
     const signal = writerLoad.open();
     const request = ++editorRequest;
     const { kind, id } = page;
     if (kind === "post") {
-      if (id && posts.some(p => p.id === id && p.unpublishedChanges)) resumeSlot = String(id);
+      if (review) resumeSlot = "";
+      else if (id && posts.some(p => p.id === id && p.unpublishedChanges)) resumeSlot = String(id);
       if (!id) startPost();
       else await readPost(id, request, signal);
     } else if (!id || row?.id === id) {
@@ -1196,7 +1200,11 @@
             <select class="content-filter" bind:value={postFilter} aria-label={at.composer.status} onchange={() => postPage = 1}>
               <option value="all">{at.overviewPanel.allPosts}</option>
               {#if editor}<option value="changed">{at.composer.changed}</option>
-                <option value="review">{at.overviewPanel.reviewTitle} · {posts.filter(p => p.reviewState).length}</option>{/if}
+                <option value="review">{at.overviewPanel.reviewTitle} · {posts.filter(p => p.reviewState).length}</option>
+                {#if manager}<option value="assigned">{at.overviewPanel.reviewTasks.assigned} · {posts.filter(p=>p.reviewTask==="assigned").length}</option>{/if}
+                <option value="returned">{at.overviewPanel.reviewTasks.returned} · {posts.filter(p=>p.reviewTask==="returned").length}</option>
+                <option value="submitted">{at.overviewPanel.reviewTasks.submitted} · {posts.filter(p=>p.reviewMine).length}</option>
+              {/if}
               <option value="draft">{at.draft}</option><option value="published">{at.inbox.published}</option>
               <option value="pinned">{at.inbox.pinned}</option><option value="restricted">{at.overviewPanel.restricted}</option>
             </select>
@@ -1238,7 +1246,14 @@
                       <div class="font-semibold text-[var(--on-surface)] flex items-center gap-2">
                         {#if post.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">{at.inbox.pinned}</span>{/if}
                         {#if post.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">{at.draft}</span>{/if}
-                        {#if editor && post.reviewState}<span class="text-xs rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-2 py-1">{at.overviewPanel.reviewStatus[post.reviewState]}</span>{/if}
+                        {#if editor && post.reviewState}
+                          <button type="button" disabled={rowsLocked} data-open-post-review={post.id}
+                            class="m3-state-layer shrink-0 text-xs rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-3 py-2"
+                            aria-label={at.overviewPanel.reviewTitle+" · "+post.title}
+                            onclick={() => loadWriting({kind:"post",id:post.id},true,undefined,true)}>
+                            {post.reviewTask ? at.overviewPanel.reviewTasks[post.reviewTask] : at.overviewPanel.reviewStatus[post.reviewState]}
+                          </button>
+                        {/if}
                         {#if editor && post.unpublishedChanges}<span class="text-[10px] rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-2 py-1">{at.composer.changed}</span>{/if}
                         <span class="break-all">{post.title}</span>
                       </div>
@@ -1513,12 +1528,12 @@
           retryLabel={writerBundleFailed ? assetLabels.reload : getUserMenuText(adminLang).retry}
           retry={() => {
             if (writerBundleFailed) location.reload();
-            else if (writing) void loadWriting(writing, false);
+            else if (writing) void loadWriting(writing, false, undefined, openReview);
           }}/>
       {:else}
         {@const { PostStudio, MomentComposer } = writingTools}
         {#if activeEditor === "post"}
-          <PostStudio live={editingPost} {manager} onreview={reviewStatus} onapprove={publishedReview}
+          <PostStudio live={editingPost} {manager} {openReview} onreview={reviewStatus} onapprove={publishedReview}
             onreviewbusy={value => reviewingPost=value} liveToken={editingPost && !editingPost.draft ? editingPost.editToken ?? "" : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
             bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
             busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}

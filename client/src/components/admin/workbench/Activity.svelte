@@ -1,6 +1,6 @@
 <script lang="ts">
   import { undoText } from "@i18n/adminUndo";
-  import { isReview } from "../../../../../shared/workbench";
+  import { isReview, workKinds, type WorkKind } from "../../../../../shared/workbench";
   import { workText } from "@i18n/workbench";
   import { localTime, workbench, type RecordView } from "@utils/workbench";
   import type { WorkJob } from "../../../../../shared/workbench";
@@ -15,16 +15,18 @@
   const t=$derived(workText(lang));
   let loading=$state(true), failed=$state(false), more=$state(false);
   let rows=$state<WorkJob[]>([]);
-  const filters=["all","ready","undo","trash","failed"] as const;
+  let kind=$state<WorkKind|"">("");
+  const filters=["all","running","ready","undo","trash","failed"] as const;
   let view=$state<RecordView>("all");
   let controller:AbortController|undefined;
+  let previousFilter="";
   async function load(type:RecordView,before?:number) {
     controller?.abort();
     const request=controller=new AbortController();
     loading=true;
     failed=false;
     try {
-      const result=await workbench.jobs(type,before,request.signal);
+      const result=await workbench.jobs(type,before,request.signal,kind || undefined);
       if (request.signal.aborted) return;
       rows=before?[...rows,...result.items]:result.items;
       more=result.more;
@@ -36,6 +38,12 @@
   }
   $effect(()=>{
     void revision;
+    const filter=view+":"+kind;
+    if (previousFilter!==filter) {
+      rows=[];
+      more=false;
+      previousFilter=filter;
+    }
     void load(view);
     return ()=>controller?.abort();
   });
@@ -44,12 +52,18 @@
 <section class="wb-log wb-stack" aria-labelledby="wb-log-title" aria-busy={loading}>
   <div class="wb-row">
     <h2 id="wb-log-title"><Mark name="activity"/>{t.feed}</h2>
+    <div class="wb-line">
+      <select class="wb-kind" aria-label={u.filter} bind:value={kind}>
+        <option value="">{t.all}</option>
+        {#each workKinds as entry}<option value={entry}>{t[entry]}</option>{/each}
+      </select>
     <button class="m3-state-layer wb-icon" type="button" aria-label={t.refresh} disabled={loading} onclick={()=>load(view)}><Mark name="refresh"/></button>
+    </div>
   </div>
   <div role="group" class="wb-filter" aria-label={t.feed}>
     {#each filters as filter}
       <button type="button" class="m3-state-layer" aria-pressed={view===filter}
-        onclick={()=>{if (view!==filter) {rows=[];view=filter;}}}>{filter==="undo"?u.undo:t[filter]}</button>
+        onclick={()=>view=filter}>{filter==="undo"?u.undo:t[filter]}</button>
     {/each}
   </div>
   {#if failed}
@@ -64,7 +78,8 @@
             <span class="wb-badge"><Mark name={row.kind==="queue"?"comment":row.kind}/></span>
             <span class="wb-info">
               <b>{row.title || t[row.kind]}{#if row.targetId} · #{row.targetId}{/if}</b>
-              <small>{t[row.action]} {row.amount?row.amount:""} · {localTime(row.createdAt,lang)}</small>
+              <small>{row.state==="running" ? u.working : t[row.action]} {row.amount?row.amount:""} · {localTime(row.createdAt,lang)}</small>
+              {#if row.operator || row.author}<small>{row.operator ? t.executor : t.by} · {row.operator || row.author}</small>{/if}
             </span>
             {#if reading===row.id}
               <AdminProgress compact label={t.loading}/>

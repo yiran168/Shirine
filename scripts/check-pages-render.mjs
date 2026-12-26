@@ -74,7 +74,12 @@ async function api(request) {
   if (snapshot && path === "/api/config/site") {
     return Response.json({ success: true, data: {
       profile: { links: snapshot === "a" ? profileLinks : profileLinks.slice(0, 1) },
-      site: { liquidGlassMode: snapshot === "a" ? "liquid" : "none" },
+      site: {
+        liquidGlassMode: snapshot === "a" ? "liquid" : "none",
+        readingLayout: snapshot === "a"
+          ? { gap:24, radius:0, opacity:72, primary:["tags","profile","music","categories","announcement"], secondary:["calendar","toc","stats"] }
+          : { gap:"8px;background:malformed-style", radius:0, opacity:72, primary:null, secondary:null },
+      },
       cursorEffect: { enabled: snapshot === "a", style: snapshot === "a" ? "stars" : "ripple", intensity: 37 },
     } });
   }
@@ -82,10 +87,11 @@ async function api(request) {
     assert.equal(searchParams.get("public"),"1");
     assert.equal(searchParams.get("snippets"),"1");
     assert.equal(searchParams.get("search"),"Signal");
+    assert.equal(searchParams.get("filters"),"1");
     return Response.json({ success:true, data:[
       {id:73,title:"Signal notes",slug:"qa-hit",tags:[],description:"Signal [guide](https://private.example/not-for-index)"},
       {id:74,draft:true,title:"Nonpublic-signal",slug:"qa-draft"},
-    ],pagination:{page:1,pageSize:15,total:16,totalPages:2} });
+    ],searchFilters:{categories:[{label:"Travel",count:16}],tags:[{label:"Lake",count:12}]},pagination:{page:1,pageSize:15,total:16,totalPages:2} });
   }
   if (path === "/api/moments/91" || (path === "/api/moments" && searchParams.has("feed"))) {
     const row={id:91,createdAt:"2026-01-12T00:00:00Z",content:"A quiet morning",images:[
@@ -504,6 +510,7 @@ try {
         assert.ok(rendered.includes("data-search-results") && rendered.includes('rel="next"'));
         assert.match(rendered,/<mark\b[^>]*>Signal<\/mark>/);
         assert.doesNotMatch(rendered,/Nonpublic-signal|not-for-index/);
+        assert.ok(rendered.includes('name="sort"') && rendered.includes('Travel (16)') && rendered.includes('Lake (12)'));
       }
       if (route === "/music/") assert.ok(rendered.includes("data-music-stage"),"Missing shared music stage");
     }
@@ -612,6 +619,16 @@ try {
     assert.equal(calls.get("/api/config/system"), 1, "the registration menu must share the existing system read");
     assert.equal(html.includes('data-registration-enabled="false"'), snapshot === "b", "registration state must stay current across requests");
     assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "liquid" : "none") + '"'));
+    // Style values and sidebar order are request-scoped. Never interpolate invalid CSS from a legacy setting.
+    const grid = html.match(/<div\b[^>]*id="main-grid"[^>]*>/)?.[0];
+    assert.ok(grid && !grid.includes("malformed-style"));
+    for (const attr of ['data-card-gap="24"', 'data-card-radius="0"', 'data-card-opacity="72"']) {
+      assert.equal(grid.includes(attr), snapshot === "a", attr);
+    }
+    const widgets = [...html.matchAll(/data-sidebar-widget="(\w+)"/g)].map(match=>match[1]);
+    assert.equal(widgets.length, new Set(widgets).size, "widgets cannot be duplicated");
+    assert.equal(widgets[0], snapshot === "a" ? "tags" : "profile");
+    assert.deepEqual(widgets.slice(-3), snapshot === "a" ? ["calendar","toc","stats"] : ["stats","calendar","toc"]);
     const pointer = html.match(/\bdata-cursor-effect="([^"]+)"/)?.[1];
     assert.ok(pointer, "the palette must receive a site preference");
     assert.deepEqual(JSON.parse(pointer.replace(/&quot;|&#34;/g, '"')), {

@@ -15,7 +15,7 @@ import PageHeader from "@components/molecules/PageHeader.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
-import { legacyMoment, momentLink } from "@utils/moment-link";
+import { detailOrigin, linkedDetail, openLinkedDetail, listPosition, rememberTimeline, replaceTimeline, restorePosition, returnToList } from "@utils/moment-navigation";
 import { momentItem, type MomentItem, type MomentFilters } from "@utils/moment-data";
 import type { Interaction } from "../../../../shared/discussion";
 import { request } from "@/services/api";
@@ -145,7 +145,12 @@ const categories = $derived([...new Set([
 	...(filters?.categories ?? []), ...moments.flatMap(m => m.category ? [m.category] : []),
 ])].sort((a,b)=>a.localeCompare(b)));
 let shownCount = $state(MOMENTS_PAGE_SIZE);
-let initialized = false;
+let initialized = $state(false);
+let backUrl = $state(url("/moments/"));
+let returning = $state(false);
+let restore: ReturnType<typeof listPosition>;
+let alignment: AbortController | undefined;
+let filtersAtMount: string | undefined;
 const tagItems = $derived(
 	Array.from(new Set([...(filters?.tags ?? []), ...moments.flatMap((moment) => moment.tags)]))
 		.sort((a, b) => a.localeCompare(b))
@@ -186,15 +191,46 @@ function countLabel(count: number) {
 	return `${value} ${i18n(I18nKey.momentsCounts)}`;
 }
 
-// 筛选变化时重置已加载数（读依赖注册在前，避免首次 return 后失联）
+// Restore only as far as the reader had actually loaded. No list HTML,
+// member-only fragments or signed media are stored in browser history.
+async function resumeList(position: NonNullable<typeof restore>) {
+	const attempt = new AbortController();
+	alignment = attempt;
+	const cancel = () => attempt.abort();
+	for (const event of ["pointerdown","touchstart","wheel","keydown"]) {
+		window.addEventListener(event,cancel,{once:true,passive:true,signal:attempt.signal});
+	}
+	while (!disposed && !attempt.signal.aborted && cursor !== null && !loadFailed &&
+		moments.length < position.loaded && (filtered.length < position.count || !filtered.some(m=>m.dbId===position.id))) {
+		if (!await nextBatch()) break;
+	}
+	if (disposed || attempt.signal.aborted || location.hash) return;
+	const current = filtered.findIndex(m=>m.dbId===position.id);
+	// If the entry was withdrawn, use the nearest surviving row.
+	const row = current < 0 ? Math.min(position.row, filtered.length-1) : current;
+	if (row < 0) return;
+	shownCount = Math.max(position.count, Math.ceil((row+1)/MOMENTS_PAGE_SIZE)*MOMENTS_PAGE_SIZE);
+	await tick();
+	if (disposed || attempt.signal.aborted || location.hash) return;
+	const anchor = document.getElementById("moment-"+filtered[row]?.id)?.querySelector<HTMLAnchorElement>("a.moment-permalink");
+	if (anchor) restorePosition(anchor,position.top,attempt.signal);
+}
+
 $effect(() => {
-	const q = query;
-	const t = selectedTag;
-	const category = selectedCategory;
+	const snapshot = JSON.stringify([query,selectedTag,selectedCategory]);
 	if (!initialized) return;
-	shownCount = MOMENTS_PAGE_SIZE;
-	untrack(() => { void fillMatches(); });
+	const position = filtersAtMount === snapshot ? restore : undefined;
+	filtersAtMount = undefined;
+	restore = undefined;
+	alignment?.abort();
+	shownCount = position?.count ?? MOMENTS_PAGE_SIZE;
+	untrack(() => { if (position) void resumeList(position); else void fillMatches(); });
 });
+
+function rememberPosition(event: MouseEvent, id:number|undefined, row:number) {
+	if (detail || !id) return;
+	rememberTimeline(event,id,row,visibleMoments.length,moments.length);
+}
 
 function filterLink(kind: "category" | "tag", value: string) {
 	const params = new URLSearchParams({ [kind]: value });
@@ -216,23 +252,29 @@ $effect(() => {
 	if (category) params.set("category", category);
 	if (q) params.set("q", q);
 	if (t) params.set("tag", t);
-	const qs = params.toString();
-	history.replaceState(
-		history.state,
-		"",
-		(qs ? `?${qs}` : window.location.pathname) + window.location.hash,
-	);
+	replaceTimeline(params.toString());
 });
 
 onMount(() => {
 	if (detail) {
+		const origin = detailOrigin(moments[0]?.dbId);
+		backUrl = origin?.path ?? url("/moments/");
+		returning = !!origin;
 		void initFancyboxRuntime();
 		return () => { disposed = true; aborter.abort(); };
 	}
 	const params = new URLSearchParams(window.location.search);
+	const target = linkedDetail(location.hash,params,moments);
+	if (target) {
+		// Skip list filtering, paging and gallery setup while replacing an old link.
+		openLinkedDetail(target,aborter.signal);
+		return () => { disposed = true; aborter.abort(); };
+	}
 	query = params.get("q") || "";
 	selectedTag = params.get("tag") || "";
 	selectedCategory = params.get("category") || "";
+	restore = listPosition();
+	filtersAtMount = JSON.stringify([query,selectedTag,selectedCategory]);
 	initialized = true;
 	// An individual share or a moderation link can point beyond page one.
 	revealLinkedMoment = async () => {
@@ -244,13 +286,9 @@ onMount(() => {
 		}
 		if (!id && !thread) return;
 		const matches = (moment: MomentItem) => thread ? moment.dbId === Number(thread) : moment.id === id;
-		const linked = legacyMoment(hash);
-		if (linked && !moments.some(matches) && !disposed && location.hash === hash) {
-			const target = new URL(momentLink(linked.id), location.origin);
-			const lang = params.get("lang");
-			if (lang) target.searchParams.set("lang",lang);
-			target.hash = linked.fragment;
-			location.replace(target.href);
+		const linked=linkedDetail(hash,new URLSearchParams(location.search),moments);
+		if (linked && !disposed && location.hash===hash) {
+			openLinkedDetail(linked,aborter.signal);
 			return;
 		}
 		if (disposed || location.hash !== hash || !moments.some(matches)) return;
@@ -268,13 +306,14 @@ onMount(() => {
 	window.addEventListener("hashchange", revealLinkedMoment);
 	// Retry an unavailable first render, or read a second batch only for
 	// compatibility with servers that don't return the lightweight filters.
-	if (cursor !== null && !active && !filters) void nextBatch().then(() => fillMatches());
-	else if (!active) void fillMatches();
+	if (!restore && cursor !== null && !active && !filters) void nextBatch().then(() => fillMatches());
+	// The reactive filter effect owns normal loads and history restores.
 	// 图片灯箱：client:only 岛挂载晚于全局 init，此处确保 [data-fancybox] 已绑定
 	void initFancyboxRuntime();
 	return () => {
 		disposed = true;
 		aborter.abort();
+		alignment?.abort();
 		window.removeEventListener("hashchange", revealLinkedMoment);
 	};
 });
@@ -282,7 +321,7 @@ onMount(() => {
 
 <Card color="var(--card-bg)" radius="l" class="moment-section block px-3 py-4 sm:px-8 sm:py-6">
 	{#if detail}
-		<a href={url("/moments/")} class="moment-section__back m3-state-layer">
+		<a href={backUrl} data-no-swup={returning || undefined} onclick={returnToList} class="moment-section__back m3-state-layer">
 			<Icon icon="material-symbols:arrow-back-rounded" aria-hidden="true" />{i18n(I18nKey.moments)}
 		</a>
 	{:else}
@@ -355,7 +394,7 @@ onMount(() => {
 		<div class="moment-section__list">
 			{#each visibleMoments as moment, i (moment.id)}
 				{#if moment.dbId && moment.interaction?.policy !== "off"}
-					<MomentCard {moment} {author} {filterLink} delay={Math.min(i, 4) * 18}>
+					<MomentCard {moment} {author} {filterLink} onpermalink={event=>rememberPosition(event,moment.dbId,i)} delay={Math.min(i, 4) * 18}>
 						{#snippet interactions(share)}
 							{@const key = "moment:" + moment.dbId}
 							<Discussion target={key} initial={currentSummary(key, moment.interaction)} {share}
@@ -363,7 +402,7 @@ onMount(() => {
 						{/snippet}
 					</MomentCard>
 				{:else}
-					<MomentCard {moment} {author} {filterLink} delay={Math.min(i, 4) * 18} />
+					<MomentCard {moment} {author} {filterLink} onpermalink={event=>rememberPosition(event,moment.dbId,i)} delay={Math.min(i, 4) * 18} />
 				{/if}
 			{/each}
 		</div>
@@ -473,7 +512,7 @@ onMount(() => {
 		display: grid
 		// A long, single-line discussion title must not widen the whole feed.
 		grid-template-columns: minmax(0, 1fr)
-		gap: 1rem
+		gap: var(--reading-gap, 1rem)
 		padding-top: 1.5rem
 
 	&__more

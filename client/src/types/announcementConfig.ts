@@ -14,6 +14,8 @@ export interface AnnouncementLinkConfig {
 }
 
 export interface AnnouncementConfig {
+	/** 后台公告开关，未设置时根据内容显示 */
+	enable?: boolean;
 	/** 公告栏标题，留空则自动使用 i18n Key.announcement ("公告") */
 	title?: string;
 	/** 公告正文内容 */

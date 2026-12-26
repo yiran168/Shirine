@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { TestEnvironment, type CreatedUser } from "../helpers/test-env";
+import { ensureD1Schema } from "../../server/src/db/migrate";
 import { initialPolicy } from "../../shared/workbench";
 
 let env: TestEnvironment;
@@ -11,7 +12,7 @@ const sample={title:"A reading list",description:"Summer notes",content:"## Book
 const article={kind:"article",prompt:"Write a short reading journal",publish:true};
 const blocked={reason:"spam",confidence:99};
 let reply:unknown;
-let beforeReply:(()=>void)|null;
+let beforeReply:(()=>void|Promise<void>)|null;
 let requests:string[];
 let restoreFetch:()=>void;
 beforeEach(async()=>{
@@ -25,7 +26,7 @@ beforeEach(async()=>{
   const mock=spyOn(globalThis,"fetch").mockImplementation(async(url,init)=>{
     expect(String(url)).toBe("https://ai.example/v1/chat/completions");
     requests.push(String(init?.body));
-    beforeReply?.();
+    await beforeReply?.();
     return reply instanceof Response ? reply : Response.json({
       choices:[{message:{content:JSON.stringify(reply)},finish_reason:"stop"}],
     });
@@ -56,7 +57,7 @@ test("only management can access the workbench, including under the legacy admin
   const set=(role:string,access:string)=>env.d1.sqlite.query("UPDATE users SET role=?,workspace_access=? WHERE id=?").run(role,access,user.id);
   for(const [role,access] of [["user","manage"],["admin","read"],["admin","edit"]]){
     set(role,access);
-    for(const [route,method] of [["/status","GET"],["/rules","PUT"],["/targets?kind=member","GET"],["/jobs","POST"],["/review-pending","POST"],["/jobs/1/approve","POST"]])
+    for(const [route,method] of [["/status","GET"],["/progress/test-request-000000","GET"],["/rules","PUT"],["/targets?kind=member","GET"],["/jobs","POST"],["/review-pending","POST"],["/jobs/1/approve","POST"]])
       expect((await api(route,method==="GET"?undefined:{},method,user.cookie)).status).toBe(403);
   }
   set("admin","manage");
@@ -141,7 +142,14 @@ test("automatic removal redacts public text, preserves the reply and restores th
   expect(job).toMatchObject({state:"done",recoverable:true,kind:"comment",action:"remove",auto:true});
   expect((await api("/jobs/"+job.id)).data.data.comment.content).toContain("literal@");
   await rules({enabled:false,version:1});
-  expect((await confirm(job.id,"restore")).status).toBe(200);
+  const other=await env.createUser("second-manager");
+  env.d1.sqlite.exec("UPDATE users SET role='admin',workspace_access='manage' WHERE username='second-manager'");
+  const restored=await api("/jobs/"+job.id+"/restore",{},"POST",other.cookie);
+  expect(restored.status).toBe(200);
+  expect(restored.data.data.job).toMatchObject({operator:job.operator,finishedAt:job.finishedAt,state:"restored"});
+  expect(restored.data.data.reversal.operator).toBe("User second-manager");
+  expect(restored.data.data.effect).toEqual({field:"moderation",before:"comment",after:"trash"});
+  expect(JSON.stringify(restored.data.data)).not.toContain("literal@");
   expect((await confirm(job.id,"restore")).status).toBe(409);
   expect((await listing()).data[0].content).toContain("literal@");
   expect(one("SELECT count(*) n FROM workbench_trash").n).toBe(0);
@@ -534,4 +542,149 @@ test("reversals never revive old sessions, extend a mute or touch a promoted mem
   const final=await act("ban");
   env.d1.sqlite.exec("UPDATE users SET role='admin' WHERE id="+user.id);
   expect((await undo(final.id)).status).toBe(409);
+});
+
+test("live status is author-scoped and cancellation while the model is responding cannot publish or run twice",async()=>{
+  await setup({articles:true});
+  const other=await env.createSuperadmin("other-manager");
+  const key=crypto.randomUUID();
+  const poll=async(cookie=manager.cookie)=>(await api("/progress/"+key,undefined,"GET",cookie)).data.data.task;
+  expect(await poll()).toBeNull();
+  expect((await api("/progress/short")).status).toBe(400);
+  let finish!:()=>void,started!:()=>void;
+  const hold=new Promise<void>(resolve=>finish=resolve);
+  const contacted=new Promise<void>(resolve=>started=resolve);
+  beforeReply=async()=>{started();await hold;};
+  const pending=submit(article,true,key);
+  await contacted;
+  try {
+    const during=await poll();
+    expect(during).toMatchObject({state:"running",preparedAt:null,auto:true});
+    expect(Object.keys(during).sort()).toEqual(["auto","createdAt","id","preparedAt","state"]);
+    expect(await poll(other.cookie)).toBeNull();
+    expect((await api("/jobs?view=running&kind=article")).data.data.items[0].id).toBe(during.id);
+    expect((await api("/jobs?view=running&kind=member")).data.data.items).toHaveLength(0);
+    expect((await api("/jobs?kind=unknown")).status).toBe(400);
+    expect((await confirm(during.id,"cancel")).status).toBe(200);
+    expect((await poll()).state).toBe("canceled");
+    expect((await api("/jobs?view=running")).data.data.items).toHaveLength(0);
+  } finally {finish();}
+  const output=(await pending).data.data;
+  expect(output.job.state).toBe("canceled");
+  expect(output.effect).toBeUndefined();
+  expect((await submit(article,true,key)).data.data.job.state).toBe("canceled");
+  expect((await api("/status")).data.data.used).toBe(1);
+  expect(requests).toHaveLength(1);
+  expect(one("SELECT count(*) n FROM posts").n).toBe(0);
+});
+
+test("past effects keep only the executed changes after later edits, without storing instructions or writing bodies",async()=>{
+  await setup({members:true,articles:true});
+  const first=(await submit(article,true)).data.data;
+  expect(first.job.preparedAt).toBeGreaterThanOrEqual(first.job.createdAt);
+  expect(first.job.finishedAt).toBeGreaterThanOrEqual(first.job.preparedAt);
+  expect(first.effect).toEqual({field:"publication",title:sample.title,category:sample.category,tags:["memo"],after:"publish"});
+  env.d1.sqlite.exec("UPDATE posts SET title='New title',category='Changed',tags='[]'");
+  const detail=(await api("/jobs/"+first.job.id)).data.data;
+  expect(detail.job).toMatchObject({title:"New title",undoUntil:null});
+  expect(detail.effect).toEqual(first.effect);
+  expect(detail.taxonomy.category).toBe("Changed");
+  reply=sampleUpdate;
+  const second=(await submit(update,false)).data.data;
+  const draft=(await confirm(second.job.id,"draft")).data.data;
+  expect(draft.effect).toEqual({field:"publication",category:"街拍",tags:["摄影","夜色"],after:"draft"});
+  reply={action:"points",amount:23};
+  const points=(await submit(member("points",23),true)).data.data;
+  expect(points.effect).toEqual({field:"points",before:0,after:23});
+  const other=await env.createUser("admin-with-access");
+  env.d1.sqlite.exec("UPDATE users SET role='admin',workspace_access='manage' WHERE username='admin-with-access'");
+  const reversal=await api("/jobs/"+points.job.id+"/undo",{confirm:true},"POST",other.cookie);
+  expect(reversal.data.data).toMatchObject({effect:points.effect,member:{points:0},reversal:{operator:"User admin-with-access"}});
+  const history=JSON.stringify(env.d1.sqlite.query("SELECT payload,stamp,effect FROM workbench_jobs").all());
+  for (const text of [article.prompt,sample.content,sample.description,sampleUpdate.content,"moderator instruction","sample-private-test"])
+    expect(history).not.toContain(text);
+  expect((await api("/jobs?kind=member")).data.data.items[0].effect).toBeUndefined();
+  expect((await api("/jobs?kind=article&before="+points.job.id)).data.data.items.map((r:any)=>r.id)).toEqual([first.job.id]);
+  env.d1.sqlite.exec("UPDATE users SET role='admin' WHERE username='reader'");
+  expect((await api("/jobs/"+points.job.id)).data.data.effect).toBeUndefined();
+});
+
+test("actual mute and account transitions retain only their original values",async()=>{
+  await setup({members:true});
+  const act=async(action:string,amount=0)=>{
+    reply={action,amount};
+    return (await submit(member(action,amount),true)).data.data.effect;
+  };
+  expect(await act("ban")).toEqual({field:"status",before:"active",after:"banned"});
+  expect(await act("unban")).toEqual({field:"status",before:"banned",after:"active"});
+  const mute=await act("mute",1);
+  expect(mute).toEqual({field:"mute",before:0,after:one("SELECT until_at FROM discussion_mutes").until_at});
+  expect(await act("unmute")).toEqual({field:"mute",before:mute.after,after:0});
+});
+
+test("a changed model, removed key or revoked authorizer no longer counts as a pending decision",async()=>{
+  await setup();
+  const {id}=(await submit(article)).data.data.job;
+  const waiting=async(expected:number)=>{
+    expect((await api("/status")).data.data.pending).toBe(expected);
+    expect((await api("/jobs?view=ready&kind=article")).data.data.items).toHaveLength(expected);
+    expect((await api("/jobs/"+id)).data.data.job.stale).toBe(!expected);
+  };
+  await waiting(1);
+  env.d1.sqlite.exec("UPDATE system_configs SET value=json_set(value,'$.model','other') WHERE key='ai_config'");
+  await waiting(0);
+  env.d1.sqlite.exec("UPDATE system_configs SET value=json_set(value,'$.model','qa-model') WHERE key='ai_config'");
+  await waiting(1);
+  env.d1.sqlite.exec("UPDATE workbench_rules SET owner_id=NULL");
+  await waiting(0);
+  env.d1.sqlite.exec("UPDATE workbench_rules SET owner_id="+manager.id+"; UPDATE system_configs SET value=json_remove(value,'$.apiKey','$.encryptedKey') WHERE key='ai_config'");
+  await waiting(0);
+  expect((await confirm(id)).status).toBe(409);
+  expect(one("SELECT count(*) n FROM posts").n).toBe(0);
+});
+
+test("interrupted jobs expire in the progress, detail and filtered log before periodic cleanup",async()=>{
+  await setup({articles:true});
+  const requestId=crypto.randomUUID();
+  beforeReply=async()=>{
+    env.d1.sqlite.exec("UPDATE workbench_jobs SET created_at=unixepoch()-181");
+    const task=(await api("/progress/"+requestId)).data.data.task;
+    expect(task.state).toBe("expired");
+    expect((await api("/jobs/"+task.id)).data.data.job).toMatchObject({state:"expired",reason:"timeout"});
+    expect((await api("/jobs?view=running")).data.data.items).toHaveLength(0);
+    expect((await api("/jobs?view=failed")).data.data.items[0].id).toBe(task.id);
+  };
+  const result=await submit(article,true,requestId);
+  expect(result.data.data.job).toMatchObject({state:"expired",reason:"timeout"});
+  expect(one("SELECT count(*) n FROM posts").n).toBe(0);
+  expect(one("SELECT state FROM workbench_jobs").state).toBe("expired");
+});
+
+test("history does not expose publication data after the target was removed",async()=>{
+  await setup({articles:true});
+  const job=(await submit(article,true)).data.data.job;
+  env.d1.sqlite.query("DELETE FROM posts WHERE id=?").run(job.targetId);
+  const history=(await api("/jobs/"+job.id)).data.data;
+  expect(history.effect).toBeUndefined();
+  expect(history.job.title).toBe("");
+});
+
+test("a repeated upgrade keeps legacy previews, execution records and reversal rights intact",async()=>{
+  await setup({articles:true,members:true});
+  const written=(await submit(article,true)).data.data.job;
+  reply={action:"points",amount:7};
+  const waiting=(await submit(member("points",7),false)).data.data.job;
+  env.d1.sqlite.exec("ALTER TABLE workbench_jobs DROP COLUMN prepared_at; ALTER TABLE workbench_jobs DROP COLUMN effect;");
+  await ensureD1Schema(env.env.DB);
+  await ensureD1Schema(env.env.DB);
+  const old=(await api("/jobs/"+written.id)).data.data;
+  expect(old.job).toMatchObject({state:"done",preparedAt:null,title:sample.title});
+  expect(old.effect).toBeUndefined();
+  expect(old.job.undoUntil).toBe(written.undoUntil);
+  expect((await undo(written.id)).data.data.job.state).toBe("restored");
+  expect(one("SELECT draft FROM posts").draft).toBe(1);
+  expect((await api("/jobs/"+waiting.id)).data.data.job).toMatchObject({state:"ready",preparedAt:null});
+  expect((await confirm(waiting.id)).data.data.effect).toEqual({field:"points",before:0,after:7});
+  expect((await undo(waiting.id)).data.data.member.points).toBe(0);
+  expect(requests).toHaveLength(2);
 });

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
 import { legacyMoment, momentLink, momentShareImage, momentSummary } from "../../client/src/utils/moment-link";
-import { highlighted, searchPage } from "../../client/src/utils/search-results";
+import { highlighted, searchItem, searchOptions, searchPage } from "../../client/src/utils/search-results";
 
 test("Share metadata is text only and never publishes a signed object link",()=>{
   expect(momentShareImage("/images/moments/photo-1.webp")).toBe("/images/moments/photo-1.webp");
@@ -22,6 +22,17 @@ test("search highlighting keeps regex punctuation, case and markup literal",()=>
   expect(highlighted("ＡBC. <a> abc. AbC.","abc.")).toEqual(["ＡBC. <a> ","abc."," ","AbC.",""]);
   for(const q of ["$"+"{…}","*+","[a]","?","()","(.*)+","\\", "🙂"])expect(highlighted(q,q)).toEqual(["",q,""]);
   expect(searchPage("a+b&language=#",3)).toBe("/search/?q=a%2Bb%26language%3D%23&page=3");
+});
+
+test("result links keep selected filters and show distant matches without splitting emoji",()=>{
+  const opts=searchOptions(new URLSearchParams({category:"行走 + 照片",tag:"夏&风",sort:"oldest",skip:"1"}));
+  const page=new URL(searchPage("红茶",2,{...opts,lang:"zh_CN"}),"https://example.org/");
+  expect(Object.fromEntries(page.searchParams)).toEqual({q:"红茶",tag:"夏&风",category:"行走 + 照片",sort:"oldest",page:"2",lang:"zh_CN"});
+  expect(searchPage("红茶",1,searchOptions(new URLSearchParams("sort=other&tag=%2Fapi%2Fblob%2Flink&lang=invalid")))).toBe("/search/?q=%E7%BA%A2%E8%8C%B6");
+  const result=searchItem({title:"Intro",slug:"intro",description:"🙂".repeat(230)+"红茶"+"树".repeat(350)} as any,"红茶");
+  expect(result.excerpt).toContain("红茶");
+  expect(result.excerpt.length).toBeLessThan(214);
+  expect(result.excerpt).not.toMatch(/[\uD800-\uDFFF]/u);
 });
 
 test("individual moments fetch only published content even for management sessions",async()=>{

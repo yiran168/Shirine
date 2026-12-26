@@ -3,7 +3,7 @@ import IconButton from "@components/atoms/action/IconButton.svelte";
 import SearchPanel from "@components/atoms/blog/SearchPanel.svelte";
 import SearchBar from "@components/molecules/SearchBar.svelte";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { i18n, normalizeUiLanguage } from "@i18n/translation";
 import { searchItem, searchPage } from "@utils/search-results";
 import type { PostListDto } from "@/types/dto";
 import { onMount, tick } from "svelte";
@@ -58,6 +58,12 @@ function togglePanel() {
 	});
 }
 
+function resultsUrl(term:string) {
+	const lang = typeof location === "undefined" ? undefined :
+		normalizeUiLanguage(new URLSearchParams(location.search).get("lang"));
+	return searchPage(term,1,{lang});
+}
+
 function schedule(value: string) {
 	if (typeof document === "undefined" || composing) return;
 	const term = value.trim();
@@ -99,6 +105,31 @@ function schedule(value: string) {
 onMount(() => {
 	const events = new AbortController();
 	const options = { signal: events.signal };
+	// The header survives page changes. Keep filtering on the same navigation
+	// path as pagination so the floating music player keeps its position.
+	document.addEventListener("change", (event) => {
+		const field = event.target;
+		if (field instanceof HTMLSelectElement && field.form?.matches("[data-site-search]")) {
+			field.form.requestSubmit();
+		}
+	}, options);
+	document.addEventListener("submit", (event) => {
+		const form = event.target;
+		if (event.defaultPrevented || !(form instanceof HTMLFormElement) || !form.matches("[data-site-search]") || !window.swup) return;
+		const data = new FormData(form);
+		const term = String(data.get("q") || "").trim();
+		if (!term) return;
+		const params = new URLSearchParams({ q:term });
+		for (const key of ["category","tag","sort","lang"]) {
+			const value = data.get(key);
+			if (typeof value === "string" && value) params.set(key,value);
+		}
+		const target = new URL(form.action);
+		if (target.origin !== location.origin) return;
+		event.preventDefault();
+		target.search = params.toString();
+		if (target.href !== location.href) window.swup.navigate(target.href);
+	}, options);
 	const outside = (event: Event) => {
 		if ((expanded || panelVisible) && !event.composedPath().includes(root)) close();
 	};
@@ -144,16 +175,22 @@ onMount(() => {
 			return;
 		}
 		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-			!panelVisible || !(event.target instanceof HTMLElement) || !root.contains(event.target)) return;
+			!(event.target instanceof HTMLElement) || !root.contains(event.target)) return;
 		const key = event.key;
 		const typing = event.target instanceof HTMLInputElement;
-		if (typing && key === "Enter" && keyword.trim() && keyword.trim().length <= 120) {
+		// Enter can arrive before either the debounce or the first visible panel.
+		// Read the live input so a prior result can never submit a stale query.
+		if (typing && key === "Enter") {
+			const term = event.target.value.trim();
+			if (!term || term.length > 120) return;
 			event.preventDefault();
-			const more = root.querySelector<HTMLAnchorElement>("#search-panel [data-search-all]");
-			if (more) more.click();
-			else window.location.assign(searchPage(keyword.trim()));
+			const target = resultsUrl(term);
+			close();
+			if (window.swup) window.swup.navigate(target);
+			else window.location.assign(target);
 			return;
 		}
+		if (!panelVisible) return;
 		if (key !== "ArrowUp" && key !== "ArrowDown" && (typing || (key !== "Home" && key !== "End"))) return;
 		const items = Array.from(root.querySelectorAll<HTMLAnchorElement>("#search-panel a"));
 		if (!items.length) return;
@@ -208,7 +245,7 @@ $: if (!expanded && panelVisible && !composing) schedule(keyword);
         class="float-panel absolute right-4 z-[100] shadow-2xl backdrop-blur-2xl"
         bind:query={keyword}
         results={panelResults}
-        allUrl={total > panelResults.length ? searchPage(lastQuery) : ""}
+        allUrl={panelResults.length > 0 ? resultsUrl(lastQuery) : ""}
         allLabel={i18n(I18nKey.searchAll).replace("{count}", String(total))}
         status={pending ? i18n(I18nKey.searching) : status}
         {pending}

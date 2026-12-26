@@ -131,6 +131,18 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 ---
 
+### 外观方案
+
+管理账号可用 `GET /api/config/appearance` 读取个人方案 `presets` 和站点上一次已发布外观 `previous`。向同一路径发送 `PUT`，用 `action: "save"`、`name` 和 `settings` 新建方案，或用 `action: "remove"` 和 `id` 删除自己的方案。每个账号最多保存 10 个方案。
+
+用于保存方案的 `settings` 只允许 `themeHue`、`topAppBarAlign`、`liquidGlassMode`、`cursorEffect` 和 `readingLayout`。旧方案省略布局时沿用主题默认值。发布时向 `PUT /api/config/site` 提交修改的字段，使用 `previousAppearance` 携带编辑开始时的外观。收到 `409 APPEARANCE_CONFLICT` 时先比较 `current` 再决定如何合并。
+
+`readingLayout` 需完整提供下列五个字段。每项都允许 `null`，表示跟随主题。间距 `gap` 是 8–24 的整数，圆角 `radius` 是 0–32 的整数，背景不透明度 `opacity` 是 50–100 的整数。两个侧栏的数组须分别包含该栏所有组件，每个只出现一次。
+
+```json
+{"gap":16,"radius":20,"opacity":85,"primary":["profile","music","announcement","categories","tags"],"secondary":["stats","calendar","toc"]}
+```
+
 ## 七、媒体库与存储桶
 
 | 路径 | 方法 | 权限要求 | 描述 |
@@ -141,6 +153,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/upload` | `POST` | 编辑及以上 | 以 multipart 表单上传图片或音频，字段为 `file` 和可选的 `storage` 桶标识 |
 | `/api/upload` | `GET` | 只读及以上 | 用 `storage` 指定存储桶，使用 `cursor` 读取下一页 |
 | `/api/upload/references?key=…` | `GET` | 管理员 | 传入完整对象键，返回引用总数 `report.count`、前 25 条 `report.examples` 和当前引用版本 `report.revision` |
+| `/api/upload/replacement` | `GET` | 管理员 | 传 `key`、`page`，返回 `targets`、`total`、`more` 和 `snapshot`。只有带 `revision` 的位置可以改写。跨页全选时检查快照是否一致 |
+| `/api/upload/replacement` | `POST` | 管理员 | multipart 表单传 `file`、`original`、`storage` 和 JSON 字符串 `references`。每批 1 至 4 个不同位置，每项含 `kind`、`id`、`revision`。逐项检查 `results[].status` 的 `updated`、`changed` 或 `failed`。旧版仅传单项 `reference` 仍可用 |
 | `/api/upload/:key` | `DELETE` | 管理员 | 对完整对象键使用 `encodeURIComponent`。如果有引用，需要在管理员确认后传入 `?confirmedReferences=当前版本`。未确认或引用记录发生变化会返回 `409 MEDIA_IN_USE` 及更新后的清单 |
 | `/api/blob/:key` | `GET` | 按引用内容授权 | 读取媒体，支持单段 Range 请求，访客需要有效短期签名 |
 
@@ -194,6 +208,16 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 修改文章、动态时带上编辑时读取的 `editToken`。内容或暂存稿发生版本冲突会返回 `409`，保留当前输入并重新读取后合并。`GET /api/posts` 的 `search` 最长 120 个字符，可配合 `view=metadata` 搜索公开正文、标题、可见摘要、分类和标签。
 
+公开搜索时传 `public=1&view=metadata&snippets=1&filters=1` 和 `search`，按需指定 `category`、`tag`、`page` 和 `pageSize`。默认按相关度排序，可用 `sort=newest` 或 `sort=oldest` 切换时间顺序。`searchFilters.categories` 和 `searchFilters.tags` 按关键词统计，`pagination.total` 反映筛选后的条数。
+
+### 共享修订
+
+以 `/api/admin/editor/reviews/:id` 为路径，`id` 是博文编号。
+
+- `GET` 返回可访问的修订和审核人选。提交时用 `PUT` 发送 `document`、`editToken`、`version` 和可选的 `reviewerId`。首次提交的版本是空字符串。
+- 提交人或站长可向 `/assign` 发送 `POST`，传当前 `version` 和新 `reviewerId`，传 `null` 可取消指派。改派后使用响应中的新版本。
+- 指定审核人可向 `/return` 发送 `version` 和 `note` 退回，或向 `/approve` 发送 `version` 和 `editToken` 发布，均使用 `POST`。未指派时由有管理权限的账号处理。收到 `409 PRIVACY_CHECK` 后，先核对登录可见段落，再决定是否加上 `confirmPrivacy: true`。
+
 ## 批量读取和整理内容
 
 `GET /api/posts?window=1&public=1&offset=0` 读取首批已发布博文。增加 `view=metadata` 可跳过正文。每批最多 100 篇正文或 500 条元数据，大文稿会提前分批。省略 `window=1` 时使用 `page` 和 `pageSize`，含正文时每页最多 10 条。
@@ -228,7 +252,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `GET /targets?kind=comment` | 搜索任务对象，可传 `q` 与 `before` |
 | `POST /review-pending` | 一次审查一条待审文字评论。传策略 `version`、队列最新编号 `through`，可限定原文 `target`。返回 `more` 时将 `targetId` 作为下一次的 `before` |
 | `POST /jobs` | 新建 `article`、`moment`、`member`、`comment` 或 `queue` 任务 |
-| `GET /jobs`、`GET /jobs/:id` | 读取记录和详情，列表可按 `view` 和 `before` 筛选 |
-| `POST /jobs/:id/:action` | `approve` 确认、`draft` 改存草稿、`cancel` 取消、`restore` 恢复评论 |
+| `GET /progress/:requestId` | 只读取当前发起人的任务进度，不返回提示词或正文。查无记录时 `data.task` 为 `null` |
+| `GET /jobs`、`GET /jobs/:id` | 列表支持 `kind`、`view`、`before`。详情可含实际变更 `effect` 和撤销信息 `reversal` |
+| `POST /jobs/:id/:action` | `approve` 确认、`draft` 改存草稿、`cancel` 取消、`restore` 恢复评论、`undo` 撤销符合条件的写作或账号操作，撤销时传 `{"confirm":true}` |
 
 新任务需要当前策略的 `version`、布尔值 `direct` 和 16 至 80 位的 `requestId`，由字母、数字、下划线或短横线组成。同一任务重试时复用该编号。写作另传 `prompt` 和 `publish`。审核传 `targetId`。账号操作还需 `prompt`、`action` 和 `amount`。收到响应后检查任务的 `state`，只有 `done` 表示已执行。

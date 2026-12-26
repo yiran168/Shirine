@@ -7,8 +7,12 @@
   import { mascotConfigKey } from "@utils/mascot-visibility";
   import { browserStorage } from "@utils/browser-storage";
   import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../../../shared/cursor-effect";
+  import AppearancePresets from "./AppearancePresets.svelte";
+  import { appearanceText } from "@i18n/adminAppearance";
+  import { appearanceFields, sameAppearance, validAppearance, type Appearance } from "../../../../../shared/appearance-presets";
   import GlassSettings from "../GlassSettings.svelte";
   import { publishGlass, onGlassCommit } from "@utils/glass";
+  import { defaultLayout, readLayout } from "../../../../../shared/reading-layout";
   import { readGlass } from "../../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
@@ -49,6 +53,7 @@
     githubUrl: "https://github.com/yiran168/Shirine",
     liquidGlassMode: readGlass("none"),
     themeHue: 240,
+    readingLayout: defaultLayout(),
     themeStyle: "tonalSpot",
     topAppBarAlign: "center",
     wallpaperMode: "banner",
@@ -119,6 +124,27 @@
   const currentSettings = () => settingsSnapshot(siteConfigState, systemConfigState, clearAiApiKey);
   let savedSettings: ReturnType<typeof currentSettings> | undefined;
   let cursorConflict = $state<CursorEffect | null>(null);
+  let appearanceConflict = $state<Appearance|null>(null);
+  let appearanceRevision = $state(0);
+
+  function applyAppearance(value:Appearance) {
+    Object.assign(siteConfigState,appearanceFields(value));
+    document.body.dataset.liquidGlass=value.liquidGlassMode;
+  }
+
+  function resolveAppearance(latest:boolean) {
+    if (!savedSettings || !appearanceConflict) return;
+    const changes = changedSettings(appearanceFields(savedSettings.site),appearanceFields(siteConfigState));
+    if (changes.readingLayout) {
+      changes.readingLayout={...readLayout(appearanceConflict.readingLayout),
+        ...changedSettings(readLayout(savedSettings.site.readingLayout),changes.readingLayout)};
+    }
+    Object.assign(savedSettings.site,appearanceFields(appearanceConflict));
+    applyAppearance(latest ? appearanceConflict : {...appearanceConflict,...changes});
+    appearanceConflict=null;
+    cursorConflict=null;
+    appearanceRevision++;
+  }
 
   function receiveCursorChange(event: StorageEvent) {
     if (!settingsReady || !savedSettings) return;
@@ -187,6 +213,7 @@
           lang: s.lang ?? siteConfigState.lang,
           githubUrl: s.githubUrl ?? siteConfigState.githubUrl,
           liquidGlassMode: readGlass(s.liquidGlassMode),
+          readingLayout: readLayout(s.readingLayout),
           cursorEffect: readCursorEffect(s.cursorEffect ?? siteRes.data.cursorEffect),
           themeHue: s.themeColor?.hue ?? siteConfigState.themeHue,
           themeStyle: s.themeColor?.style ?? siteConfigState.themeStyle,
@@ -255,6 +282,7 @@
         }
       }
       savedSettings = currentSettings();
+      appearanceConflict = null;
       document.body.dataset.liquidGlass = siteConfigState.liquidGlassMode;
       cursorConflict = null;
       settingsReady = true;
@@ -438,21 +466,34 @@
 
   // The two APIs save independently. Advance each baseline only after its
   // own request succeeds, and never replace edits made while awaiting it.
-  async function saveSettings(scope: "all" | "domain" | "accounts" = "all") {
+  async function saveSettings(scope: "all" | "domain" | "accounts" | "appearance" = "all") {
     if (isSavingAllSettings || seeding) return;
     if (!settingsReady || !savedSettings) return showMessage("请先成功加载设置，再保存修改", true);
     if (isSavingAllSettings) return;
     const baseline = savedSettings;
     const snapshot = currentSettings();
     const domainOnly = scope === "domain";
+    const appearanceOnly = scope==="appearance";
+    if (appearanceOnly) {
+      snapshot.site={...baseline.site,...appearanceFields(snapshot.site)};
+      snapshot.system=baseline.system;
+    }
     if (scope === "accounts") {
       snapshot.system = accountSettings(baseline.system, snapshot.system);
     }
     const sitePatch = changedSettings(baseline.site, snapshot.site);
     const systemPatch = changedSettings(baseline.system, snapshot.system);
     const request = settingsRequest;
-    if (scope === "all") {
+    const changingAppearance=(appearanceOnly || scope==="all") &&
+      !sameAppearance(appearanceFields(baseline.site),appearanceFields(snapshot.site));
+    if (scope==="all" || appearanceOnly) {
       if (cursorConflict) return showCursorConflict();
+      if (appearanceConflict && changingAppearance) {
+        document.querySelector<HTMLElement>("[data-appearance-conflict]")?.focus();
+        return;
+      }
+    }
+    if (scope === "all") {
       const mascotError = mascotSettings?.check();
       if (mascotError) return showMessage(mascotError, true);
       if (sitePatch.musicTracks) {
@@ -470,7 +511,7 @@
       if (systemPatch.aiApiKey) systemPatch.aiApiUrl = snapshot.system.aiApiUrl;
       if (systemPatch.turnstileSecretKey) systemPatch.turnstileSiteKey = snapshot.system.turnstileSiteKey;
     }
-    const saveSite = domainOnly ? sitePatch.publicR2Url !== undefined : scope === "all" && Object.keys(sitePatch).length > 0;
+    const saveSite = domainOnly ? sitePatch.publicR2Url !== undefined : (scope === "all" || appearanceOnly) && Object.keys(sitePatch).length > 0;
     const saveSystem = !domainOnly && Object.keys(systemPatch).length > 0;
     if (!saveSite && !saveSystem) return showMessage(copy.settingsSame);
     isSavingAllSettings = true;
@@ -478,10 +519,19 @@
       if (saveSite) {
         // The site endpoint also updates the historical domain in system_configs.
         const fields = domainOnly ? { publicR2Url: sitePatch.publicR2Url } : sitePatch;
-        const result = await configApi.updateSite(!domainOnly && sitePatch.cursorEffect
-          ? { ...fields, previousCursorEffect: baseline.site.cursorEffect } : fields);
+        const result = await configApi.updateSite({
+          ...fields,
+          ...(!domainOnly && sitePatch.cursorEffect && {previousCursorEffect:baseline.site.cursorEffect}),
+          ...(changingAppearance && {previousAppearance:appearanceFields(baseline.site)}),
+        });
         if (!result.success) {
           if (request !== settingsRequest) return;
+          if (result.code==="APPEARANCE_CONFLICT" && validAppearance(result.current)) {
+            appearanceConflict=appearanceFields(result.current);
+            await tick();
+            document.querySelector<HTMLElement>("[data-appearance-conflict]")?.focus();
+            return;
+          }
           if (result.code === "CURSOR_CONFLICT" && validCursorEffect(result.current)) {
             cursorConflict = readCursorEffect(result.current);
             return showCursorConflict();
@@ -489,6 +539,7 @@
           return showMessage(result.error || "保存失败", true);
         }
         Object.assign(baseline.site, fields);
+        if (changingAppearance && request===settingsRequest) appearanceRevision++;
         if (!domainOnly && sitePatch.liquidGlassMode) publishGlass(sitePatch.liquidGlassMode);
         if (!domainOnly && sitePatch.cursorEffect) {
           publishCursorPreference(sitePatch.cursorEffect);
@@ -535,7 +586,7 @@
         baseline.system = sent;
       }
       if (request === settingsRequest) {
-        showMessage(scope === "accounts" ? at.accountSettingsSaved :
+        showMessage(appearanceOnly ? appearanceText(adminLang).published : scope === "accounts" ? at.accountSettingsSaved :
           domainOnly ? "R2 存储桶自定义域名已保存并即刻生效！" : "全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
       }
     } catch (err: any) {
@@ -574,7 +625,14 @@
 </div>
 
 <div class="space-y-6 max-w-3xl">
-  <section class="rounded-3xl bg-[var(--surface)] p-4 sm:p-6 border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="cursor-settings-title">
+  {#if settingsReady}
+    <AppearancePresets lang={adminLang} current={appearanceFields(siteConfigState)} cursor={assetLabels.cursor}
+      disabled={isSavingAllSettings || seeding} revision={appearanceRevision} conflict={appearanceConflict}
+      apply={applyAppearance} publish={()=>saveSettings("appearance")} resolve={resolveAppearance} />
+  {/if}
+  <GlassSettings lang={adminLang} disabled={!settingsReady || isSavingAllSettings}
+    bind:mode={siteConfigState.liquidGlassMode} />
+  <section id="cursor-settings" class="rounded-3xl bg-[var(--surface)] p-4 sm:p-6 border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="cursor-settings-title">
     <h2 id="cursor-settings-title" class="text-lg font-bold mb-3">{assetLabels.cursor.title}</h2>
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="min-w-0 rounded-2xl p-3 sm:p-4 bg-[var(--surface-container-low)]">
@@ -899,7 +957,7 @@
     <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
       <span>🎨 博客基础设定</span>
     </h2>
-    <p class="text-xs text-[var(--on-surface-variant)] mb-4">博客品牌、标题及 Material 3 调色盘主色相</p>
+    <p class="text-xs text-[var(--on-surface-variant)] mb-4">博客品牌、标题和站点默认语言</p>
 
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
       <div>
@@ -917,29 +975,6 @@
           bind:value={siteConfigState.subtitle}
           class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
         />
-      </div>
-      <div>
-        <label for="config-site-theme-hue" class="text-xs font-semibold block mb-1.5">主色相色调 (Hue 0–360)</label>
-        <div class="flex items-center gap-3">
-          <input id="config-site-theme-hue"
-            type="range"
-            min="0"
-            max="360"
-            bind:value={siteConfigState.themeHue}
-            class="flex-1 accent-primary"
-          />
-          <span class="text-xs font-bold w-8">{siteConfigState.themeHue}°</span>
-        </div>
-      </div>
-      <div>
-        <label for="config-site-top-app-bar-align" class="text-xs font-semibold block mb-1.5">顶栏对齐布局</label>
-        <select id="config-site-top-app-bar-align"
-          bind:value={siteConfigState.topAppBarAlign}
-          class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
-        >
-          <option value="center">居中对齐 (Center)</option>
-          <option value="left">靠左对齐 (Left)</option>
-        </select>
       </div>
       <div>
         <label for="config-site-lang" class="text-xs font-semibold block mb-1.5">{at.defaultLang}</label>
@@ -1058,9 +1093,6 @@
       </div>
     </div>
   </div>
-
-  <GlassSettings lang={adminLang} disabled={!settingsReady || isSavingAllSettings}
-    bind:mode={siteConfigState.liquidGlassMode} />
 
   <!-- Profile & Bio Settings -->
   <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">

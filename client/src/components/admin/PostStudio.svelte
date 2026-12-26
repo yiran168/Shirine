@@ -27,12 +27,12 @@
     if (liveToken) reviewing = true;
     else onsave();
   }
-  let { lang, liveToken, resume = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
+  let { lang, liveToken, resume = false, openReview = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
     busy, saving, savedPassword, categories, tags, onclose, onsave, error, message, live, manager, onreview, onapprove, onreviewbusy }: {
     live: PostDetailDto | null; manager:boolean;
     onreview:(status?:"pending"|"returned",saved?:boolean)=>void;
     onapprove:()=>void; onreviewbusy:(value:boolean)=>void;
-    lang: string; liveToken: string; resume?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;
+    lang: string; liveToken: string; resume?: boolean; openReview?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;
     upload: (files: File[], destination: string) => Promise<string[]>;
     busy: boolean; saving: boolean; savedPassword: boolean; categories: string[]; tags: {name: string}[];
     onclose: () => void; onsave: () => void; error: string; message: string;
@@ -87,7 +87,10 @@
       });
     }
   }
-  onMount(() => { root.focus({ preventScroll: true }); });
+  onMount(() => {
+    root.focus({ preventScroll: true });
+    if (openReview && live) sharing = true;
+  });
   function hotkey(e: KeyboardEvent) {
     if (sharing || e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
     if (e.key === "Escape") {

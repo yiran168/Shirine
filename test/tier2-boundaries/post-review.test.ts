@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, test, expect } from "bun:test";
+import { ensureD1Schema } from "../../server/src/db/migrate";
 import { TestEnvironment } from "../helpers/test-env";
 import { mediaReferences } from "../../server/src/core/media-references";
 import { updateWithRevision } from "../../server/src/core/editor";
@@ -98,4 +99,145 @@ test("access is preserved on approval, member text changes require a separate co
   expect((await call("posts?search=sharedword","")).data.data).toHaveLength(0);
   expect((await submit("",{...doc,content:""})).status).toBe(400);
   expect((await submit("",{...doc,content:"文".repeat(340000)})).status).toBe(413);
+});
+
+async function managerAccount(username:string) {
+  const person=await env.createUser(username);
+  await env.env.DB.prepare("UPDATE users SET role='admin',workspace_access='manage' WHERE id=?").bind(person.id).run();
+  return person;
+}
+const deliveredDoc={...doc,image:expect.stringMatching(/^\/api\/blob\/review\.webp\?expires=\d+&signature=[a-f0-9]+$/)};
+const savedDoc=async()=>JSON.parse((await env.env.DB.prepare("SELECT document FROM post_reviews WHERE post_id=1").first<string>("document"))!);
+const offer=(reviewerId:unknown, version="", author=editor)=>
+  call(path,author,"PUT",{version,document:doc,editToken,reviewerId});
+const reassign=(version:string,reviewerId:unknown,who=editor)=>call(path+"/assign",who,"POST",{version,reviewerId});
+const inbox=async(who:string)=>(await call("admin/stats?activity=1",who)).data.overview.inbox;
+const marker=async(who:string)=>(await call("posts?view=metadata",who)).data.data[0];
+function filtered(row:any,status:string) {
+  return filterWriting([{...row,kind:"post"}],{status,search:"",category:"",tag:"",order:"",day:null});
+}
+
+test("directed review markers, details, inbox and decisions agree for each role",async()=>{
+  const a=await managerAccount("chosen");
+  const b=await managerAccount("outside");
+  const v=(await offer(a.id)).data.version;
+  expect(v).toBeTruthy();
+  for(const who of [b.cookie,reader,member,""]) {
+    expect([401,403]).toContain((await call(path,who)).status);
+    expect((await marker(who)).reviewState).toBeUndefined();
+    expect((await call(live,who)).data.data.reviewState).toBeUndefined();
+  }
+  for(const who of [admin,editor,a.cookie]) {
+    const review=(await call(path,who)).data.review;
+    expect(review).toMatchObject({reviewerId:a.id,canAssign:who!==a.cookie,canDecide:who===a.cookie,canReplace:who!==a.cookie});
+    expect((await call(live+"?public=1",who)).data.data.reviewState).toBeUndefined();
+    expect((await call("posts?view=metadata&public=1",who)).data.data[0].reviewTask).toBeUndefined();
+  }
+  expect((await call(path,b.cookie)).data.code).toBe("REVIEW_ASSIGNED");
+  expect((await offer(b.id,v,a.cookie)).status).toBe(403);
+  expect((await reassign(v,b.id,a.cookie)).status).toBe(403);
+  expect((await reassign(v,null,b.cookie)).status).toBe(403);
+  expect((await call(path+"?version="+v,a.cookie,"DELETE")).status).toBe(409);
+  expect((await call(path+"/return",admin,"POST",{version:v,note:"blocked"})).status).toBe(403);
+  expect((await accept(v)).status).toBe(403);
+  expect((await accept(v,b.cookie)).status).toBe(403);
+  const before=await env.db.query.posts.findFirst();
+  expect(await updateWithRevision(env.env.DB,env.db,before!,{content:"must stay hidden"},v,b.id)).toBeNull();
+  expect((await call("admin/editor/history/1")).data.versions).toHaveLength(0);
+  expect((await call(live,"")).data.data.content).toBe("liveword");
+  for(const who of [admin,editor,a.cookie,b.cookie,reader]) {
+    expect(await inbox(who)).toMatchObject({assigned:who===a.cookie?1:0,returned:0});
+    const row=await marker(who);
+    expect(filtered(row,"assigned")).toHaveLength(who===a.cookie?1:0);
+    expect(filtered(row,"submitted")).toHaveLength(who===editor?1:0);
+    expect(filtered(row,"review")).toHaveLength([admin,editor,a.cookie].includes(who)?1:0);
+    expect(JSON.stringify(row)).not.toMatch(/reviewerId|sharedword/);
+  }
+  expect((await call(path+"/return",a.cookie,"POST",{version:v,note:"补充来源"})).status).toBe(200);
+  expect((await inbox(a.cookie)).assigned).toBe(0);
+  expect((await inbox(editor)).returned).toBe(1);
+  expect(filtered(await marker(editor),"returned")).toHaveLength(1);
+  expect(filtered(await marker(a.cookie),"returned")).toHaveLength(0);
+  const returned=(await call(path,editor)).data.review;
+  const w=await reassign(returned.version,b.id,admin);
+  expect(w.status).toBe(200);
+  expect((await call(path,a.cookie)).status).toBe(403);
+  expect((await call(path,b.cookie)).data.review).toMatchObject({state:"returned",reviewerId:b.id,note:"补充来源",document:deliveredDoc,author:returned.author});
+  expect(await savedDoc()).toEqual(doc);
+  expect((await inbox(editor)).returned).toBe(1);
+  expect((await submit(returned.version)).status).toBe(409);
+  const amended=await submit(w.data.version,{...doc,title:"修订 2"});
+  expect(amended.status).toBe(200);
+  expect((await call(path,editor)).data.review).toMatchObject({reviewerId:b.id,note:"",state:"pending"});
+  expect((await inbox(editor)).returned).toBe(0);
+  expect((await inbox(b.cookie)).assigned).toBe(1);
+  expect((await accept(amended.data.version,b.cookie)).status).toBe(200);
+  expect((await inbox(b.cookie)).assigned).toBe(0);
+  expect((await call(live,"")).data.data.title).toBe("修订 2");
+});
+
+test("reassignment invalidates open tabs, preserves authorship and leaves no unassigned interval",async()=>{
+  const a=await managerAccount("oldReviewer");
+  const b=await managerAccount("newReviewer");
+  const v=(await offer(a.id)).data.version;
+  const t=await reassign(v,b.id);
+  expect(t.status).toBe(200);
+  expect((await reassign(v,null)).status).toBe(409);
+  expect((await accept(v,a.cookie)).status).toBe(409);
+  expect((await call(path+"/return",a.cookie,"POST",{version:v,note:"outdated"})).status).toBe(409);
+  expect((await submit(v)).status).toBe(409);
+  expect((await call(path,editor)).data.review).toMatchObject({mine:true,note:"",state:"pending",reviewerId:b.id});
+  expect((await call(live,"")).data.data.content).toBe("liveword");
+  const open=await reassign(t.data.version,null);
+  expect(open.status).toBe(200);
+  for(const who of [a.cookie,b.cookie,admin]) {
+    expect((await inbox(who)).assigned).toBe(1);
+    expect(filtered(await marker(who),"assigned")).toHaveLength(1);
+  }
+  expect((await accept(open.data.version)).status).toBe(200);
+});
+
+test("disabled, downgraded or removed reviewers never silently release a directed review",async()=>{
+  const a=await managerAccount("reviewer");
+  const b=await managerAccount("standby");
+  const denied=env.d1.sqlite.query("SELECT id FROM users WHERE username IN ('reader','member','editor')").all() as {id:number}[];
+  env.d1.sqlite.exec("UPDATE users SET nickname='contact@invalid.test' WHERE username IN ('editor','reviewer')");
+  const roster=(await call(path,editor)).data.reviewers;
+  expect(roster).toHaveLength(3);
+  expect(roster.find((p:{id:number})=>p.id===a.id)).toEqual({id:a.id,name:"#"+a.id,owner:false});
+  for(const value of [...denied.map(row=>row.id),-1,0,1.5,"1",{},[],999]) {
+    expect((await offer(value)).data.code).toBe("REVIEWER_UNAVAILABLE");
+  }
+  const v=(await offer(a.id)).data.version;
+  expect((await call(path,editor)).data.review.author).not.toContain("@");
+  expect((await reassign(v,a.id)).status).toBe(400);
+  env.d1.sqlite.exec("UPDATE users SET status='banned' WHERE username='reviewer'");
+  expect((await reassign(v,a.id)).status).toBe(400);
+  expect((await submit(v)).status).toBe(400);
+  expect((await call(path,admin)).data.reviewers.some((p:{id:number})=>p.id===a.id)).toBe(false);
+  expect((await call(path,b.cookie)).status).toBe(403);
+  env.d1.sqlite.exec("UPDATE users SET status='active',workspace_access='edit' WHERE username='reviewer'");
+  expect((await call(path,a.cookie)).status).toBe(403);
+  expect((await accept(v,a.cookie)).status).toBe(403);
+  expect((await marker(a.cookie)).reviewState).toBeUndefined();
+  const before=await env.db.query.posts.findFirst();
+  expect(await updateWithRevision(env.env.DB,env.db,before!,{content:"no"},v,a.id)).toBeNull();
+  env.d1.sqlite.exec("DELETE FROM users WHERE username='reviewer'");
+  expect((await call(path,editor)).data.review.reviewerId).toBe(a.id);
+  expect((await call(path,b.cookie)).status).toBe(403);
+  expect((await accept(v)).status).toBe(403);
+  const transfer=await reassign(v,b.id);
+  expect(transfer.status).toBe(200);
+  expect((await accept(transfer.data.version,b.cookie)).status).toBe(200);
+});
+
+test("old reviews survive repeat schema upgrade and preserve open review behavior",async()=>{
+  const v=(await submit()).data.version;
+  env.d1.sqlite.exec("ALTER TABLE post_reviews DROP COLUMN reviewer_id");
+  await ensureD1Schema(env.env.DB);
+  await ensureD1Schema(env.env.DB);
+  expect((await call(path,editor)).data.review).toMatchObject({reviewerId:null,version:v,mine:true,document:deliveredDoc});
+  expect(await savedDoc()).toEqual(doc);
+  expect((await inbox(admin)).assigned).toBe(1);
+  expect((await accept(v)).status).toBe(200);
 });

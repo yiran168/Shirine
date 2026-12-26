@@ -87,8 +87,10 @@ Expand the discussion on a post, moment or album. Managers can pin, mark as hand
 
 ## Replace, import or clean up images
 
-1. In the media library, choose image replacement and inspect where the image appears. Pick the references to update, a destination and the new image. Confirm the selections.
-2. Each selected reference gets a separate copy. Unselected references, original files and previous revisions are preserved. Read-only references are listed for context. If another editor made changes, reload the references and review any skipped items.
+1. In the media library, open **Replace image**, select a writable R2 or S3 destination and choose the new image. Select individual records, a page or **Select all eligible**. Selections stay checked across pages. History, shared submissions and comments are read-only.
+2. For multiple records, **Review selection** shows restricted locations and estimated space. Confirm after checking the list. Each record gets an independent file. A cover and photo in the same album share a copy. Original files, previous revisions and unselected locations stay intact.
+   - Up to four locations are processed per batch. **Stop after batch** keeps completed changes. Retry pending items in this window. After a reload, select the file and locations again.
+   - Concurrent edits or access changes cause the affected records to be skipped. Choose **Check again** and reselect them. If the connection drops, inspect the result first. Retrying against an older revision cannot overwrite later edits.
 3. Import only HTTPS images you may use. The browser needs permission to read the source across origins. Upload an authorized local file if the source disallows this.
 4. When leaving an editor, managers can check uploads made during the session. Keeping them is the default. Deletion requires a selection and another usage check.
 

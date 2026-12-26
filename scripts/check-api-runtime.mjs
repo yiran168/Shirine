@@ -104,10 +104,13 @@ try {
   });
   const postCount = () => db.prepare("SELECT count(*) AS n FROM posts").first("n");
   const initialCount = await postCount();
+  const requestId = randomUUID();
   const job = (await api(ai + "/jobs",{
-    kind:"article",prompt:"Write reading notes",publish:true,version:1,requestId:randomUUID(),direct:false,
+    kind:"article",prompt:"Write reading notes",publish:true,version:1,requestId,direct:false,
   })).data.data.job;
   assert.equal(job.state,"ready");
+  assert.ok(job.preparedAt>=job.createdAt);
+  assert.equal((await read(ai+"/progress/"+requestId)).data.task.id,job.id);
   const draft = (await read(ai + "/jobs/" + job.id)).data;
   assert.equal(draft.article.category,sample.category);
   assert.deepEqual(draft.article.tags,sample.tags);
@@ -271,11 +274,19 @@ try {
   assert.ok(editToken);
   const review = "admin/editor/reviews/901";
   const document = { ...sample, tags:"Memo",image:"",coverFocus:"50% 50%",content:"Reviewed body" };
-  const version = (await save(review,{editToken,version:"",document})).data.version;
+  const firstVersion = (await save(review,{editToken,version:"",document})).data.version;
+  const owner = (await read(review)).reviewers.find(candidate=>candidate.owner);
+  assert.ok(owner);
+  const version = (await api(review+"/assign",{version:firstVersion,reviewerId:owner.id})).data.version;
+  assert.notEqual(version,firstVersion);
+  assert.equal((await read("admin/stats?activity=1")).overview.inbox.assigned,1);
+  assert.equal((await read("posts/901")).data.reviewTask,"assigned");
+  await api(review+"/approve",{editToken,version:firstVersion},"POST",409);
   assert.ok(version);
   assert.equal((await read("posts/901")).data.content,"body");
   await api(review+"/approve",{editToken,version});
   assert.equal((await read("posts/901")).data.content,document.content);
+  assert.equal((await read("admin/stats?activity=1")).overview.inbox.assigned,0);
   await api(review+"/approve",{editToken,version},"POST",409);
   assert.equal(await db.prepare("SELECT COUNT(*) n FROM post_revisions WHERE post_id=901").first("n"),1);
 
@@ -290,11 +301,58 @@ try {
 
   const applied = (await api(ai + "/jobs/" + job.id + "/approve",{})).data.data.job;
   assert.equal(applied.published,true);
+  const history = (await read(ai+"/jobs/"+job.id)).data;
+  assert.deepEqual(history.effect,{field:"publication",title:sample.title,category:sample.category,tags:sample.tags,after:"publish"});
+  assert.deepEqual((await read(ai + "/jobs?view=undo&kind=article")).data.items.map(item=>item.id),[job.id]);
   const reversal = ai + "/jobs/" + job.id + "/undo";
   await api(reversal,{confirm:true});
   await api(reversal,{confirm:true},"POST",409);
   assert.equal(await db.prepare("SELECT draft FROM posts WHERE id=?").bind(applied.targetId).first("draft"),1);
   assert.equal(await db.prepare("SELECT count(*) n FROM post_public_text WHERE post_id=?").bind(applied.targetId).first("n"),0);
+
+  const preset={themeHue:285,liquidGlassMode:"liquid",topAppBarAlign:"left",
+    readingLayout:{gap:20,radius:24,opacity:85,primary:["music","profile","announcement","categories","tags"],secondary:null},
+    cursorEffect:{enabled:true,style:"stars",intensity:35}};
+  await save("config/appearance",{action:"save",name:"Dusk",settings:preset});
+  await save("config/site",preset);
+  const snapshots=await read("config/appearance");
+  assert.equal(snapshots.previous.themeHue,240);
+  assert.deepEqual(snapshots.presets[0].settings,preset);
+  await save("config/site",{...snapshots.previous,previousAppearance:preset});
+  assert.deepEqual((await read("config/appearance")).previous,preset);
+  await api("config/appearance",undefined,"GET",403,account);
+
+  // A multipart upload feeds several R2 writes, each guarded by its own
+  // content revision. The stale post must not receive a file or a revision.
+  const original="uploads/replace.png";
+  const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6wS8AAAAASUVORK5CYII=","base64");
+  const bucket=await runtime.getR2Bucket("STORAGE");
+  await bucket.put(original,png);
+  await execute([1,2,3,4].map(n=>"INSERT INTO posts(title,slug,content,image) VALUES('Image','photo-"+n+"','body','/api/blob/uploads/replace.png')"));
+  const refs=(await read("upload/replacement?key="+encodeURIComponent(original))).targets;
+  assert.equal(refs.length,4);
+  await db.prepare("UPDATE posts SET title='Edited' WHERE id=?").bind(refs[1].id).run();
+  const form=new FormData();
+  form.set("storage","r2");
+  form.set("file",new Blob([png],{type:"image/png"}),"demo.png");
+  form.set("original",original);
+  form.set("references",JSON.stringify(refs.map(({kind,id,revision})=>({kind,id,revision}))));
+  // Serialize through the host Request. Miniflare may use a different
+  // implementation of FormData than the Node process running this check.
+  const multipart=new Request(site,{method:"POST",body:form});
+  const batch=await runtime.dispatchFetch(site+"/api/upload/replacement",{
+    method:"POST",headers:{cookie,origin:site,"content-type":multipart.headers.get("content-type")},body:await multipart.arrayBuffer(),
+  });
+  const replaced=await batch.json();
+  assert.equal(batch.status,200,replaced.error);
+  assert.deepEqual(replaced.results.map(item=>item.status),["updated","changed","updated","updated"]);
+  const images=await db.prepare("SELECT image FROM posts WHERE slug LIKE 'photo-%'").all();
+  assert.equal(new Set(images.results.map(item=>item.image)).size,4);
+  assert.equal((await bucket.list()).objects.filter(item=>item.key.startsWith("uploads/")).length,4);
+  for (const {image} of images.results) {
+    const copy=await bucket.get(image.slice("/api/blob/".length));
+    assert.deepEqual(Buffer.from(await copy.arrayBuffer()),png);
+  }
 
   // A redirect from a provider must never forward an access key or verification form.
   redirect = true;

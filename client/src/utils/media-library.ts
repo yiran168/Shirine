@@ -94,7 +94,7 @@ export function missingPresets(presets: PresetFile[], bucket: MediaFile[]) {
   const known = new Set<string>();
   for (const file of bucket) {
     if (file.isPreset) continue;
-    const hash = file.key.match(/(?:^|\/)([a-f0-9]{40})-[a-f0-9]{8}\.[a-z0-9]+$/i)?.[1];
+    const hash = file.key.match(/(?:^|\/)([a-f0-9]{40})-[a-f0-9]{8}(?:-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?\.[a-z0-9]+$/i)?.[1];
     if (hash) known.add(hash.toLowerCase() + ":" + file.size);
   }
   return presets.filter(file => !known.has(file.fingerprint + ":" + file.size));

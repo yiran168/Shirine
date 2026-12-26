@@ -3,10 +3,9 @@
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { reviewText } from "@i18n/adminReview";
-  import { documentFields } from "@utils/editor-tools";
   import { editorDocument } from "@utils/media-library";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
-  import { reviewDocument, type PostReview, type ReviewDocument } from "../../../../shared/post-review";
+  import { reviewDocument, type PostReview, type Reviewer, type ReviewDocument } from "../../../../shared/post-review";
   import type { PostForm } from "@utils/post-review";
   import PublishReview from "./PublishReview.svelte";
 
@@ -20,6 +19,15 @@
   const ui = $derived(getAdminText(lang));
   const path = $derived("/admin/editor/reviews/" + form.id);
   let review = $state.raw<PostReview | null>(null);
+  let reviewers = $state.raw<Reviewer[]>([]);
+  let selected = $state(0);
+  const unavailable = $derived(!!selected && !reviewers.some(p=>p.id===selected));
+  const reassigned = $derived(!!review && selected!==(review.reviewerId ?? 0));
+  const canAssign = $derived(!review || review.canAssign);
+  function reviewerName(person:Reviewer) {
+    const key = "#" + person.id;
+    return (person.name===key ? key : person.name+" · "+key) + (person.owner ? " · "+t.owner : "");
+  }
   let loading = $state(true);
   let sending = $state(false);
   let failed = $state(false);
@@ -29,13 +37,16 @@
   let comparing = $state(false);
   let reviewing = $state(false);
   const dirty = $derived.by(() => Object.keys(live).some(k=>form[k as keyof PostForm]!==live[k as keyof PostForm]));
-  const matches = $derived(!!review && JSON.stringify(reviewDocument(form))===JSON.stringify(review.document)
-    && Object.keys(live).every(k => (k in review!.document || form[k as keyof PostForm]===live[k as keyof PostForm])));
+  const draftText = $derived(reviewDocument(form));
+  const written = $derived(JSON.stringify(draftText));
+  const changed = $derived(!!draftText && written!==JSON.stringify(reviewDocument(live)));
+  const sameText = $derived(!!review && written===JSON.stringify(review.document));
+  const matches = $derived(sameText && Object.keys(live).every(k => k in review!.document || form[k as keyof PostForm]===live[k as keyof PostForm]));
   const proposal = $derived(review ? {...live, ...review.document} : live);
-  const canReview = $derived(manager && review?.state==="pending" && !review.stale && !!token);
-  const canReplace = $derived(!review || review.mine || manager);
-  const canSubmit = $derived(!!token && canReplace && !form.draft && (review?.state==="returned" ||
-    JSON.stringify(documentFields(form))!==JSON.stringify(documentFields(live))) && (!matches || review?.stale || review?.state==="returned"));
+  const canDecide = $derived(manager && review?.state==="pending" && (review.canDecide ?? true));
+  const canReview = $derived(canDecide && !review?.stale && !!token && !reassigned && !unavailable);
+  const canReplace = $derived(!review || (review.canReplace ?? (review.mine || manager)));
+  const canSubmit = $derived(!!token && canReplace && !form.draft && changed && !unavailable && (!sameText || review?.stale));
   const abort = new AbortController();
   onMount(() => { void load(); return () => abort.abort(); });
   async function load() {
@@ -45,7 +56,13 @@
     if (abort.signal.aborted) return;
     loading=false;
     failed=!res.success;
-    if (!res.success) { issue=res.error || ui.writing.error; return; }
+    if (!res.success) {
+      issue=res.code==="REVIEW_ASSIGNED" ? t.forbidden : res.error || ui.writing.error;
+      if (res.code==="REVIEW_ASSIGNED") onstatus();
+      return;
+    }
+    reviewers=res.reviewers ?? [];
+    selected=res.review?.reviewerId ?? 0;
     review=res.review ? {...res.review, document:editorDocument(res.review.document)} : null;
     onstatus(review?.state);
   }
@@ -54,17 +71,21 @@
     onload(review.document);
     onclose();
   }
-  async function change(action:"submit"|"discard"|"return"|"approve") {
+  async function change(action:"submit"|"discard"|"return"|"approve"|"assign") {
     if (sending || loading || failed) return;
     const version=review?.version || "";
     let url=path, method="POST";
     let body:Record<string,unknown> | undefined = {version};
     if (action==="submit") {
-      const doc=reviewDocument(form);
-      if (!doc) {issue=t.invalid;return;}
+      if (!draftText) {issue=t.invalid;return;}
+      if (!canSubmit) return;
       if (review && !confirm(t.replace)) return;
       method="PUT";
-      body={version,editToken:token,document:doc};
+      body={version,editToken:token,document:draftText,reviewerId:selected || null};
+    } else if (action==="assign") {
+      if (!canAssign || !reassigned || unavailable || !confirm(t.confirmAssign)) return;
+      url+="/assign";
+      body={version,reviewerId:selected || null};
     } else if (action==="discard") {
       if (!confirm(t.confirm)) return;
       url+="?version="+encodeURIComponent(version);
@@ -74,6 +95,7 @@
       url+="/approve";
       body={version,editToken:token,confirmPrivacy:true};
     } else {
+      if (!canDecide || reassigned || unavailable || !note.trim()) return;
       url+="/return";
       body={version,note};
     }
@@ -84,13 +106,15 @@
       const res=await request(url,{method,body:body ? JSON.stringify(body) : undefined});
       if (abort.signal.aborted) return;
       if (!res.success) {
-        failed=res.code==="REVIEW_CHANGED";
-        issue=failed?t.reload:res.error || ui.writing.error;
+        failed=["REVIEW_CHANGED","REVIEW_ASSIGNED","REVIEWER_UNAVAILABLE"].includes(res.code);
+        issue=res.code==="REVIEW_ASSIGNED" ? t.forbidden : res.code==="REVIEWER_UNAVAILABLE" ? t.unavailable
+          : failed ? t.reload : res.error || ui.writing.error;
         return;
       }
       if (action==="approve") { onpublish(); return; }
       if (action==="discard") { onstatus(); onclose(); return; }
       if (action==="submit") {onstatus("pending",true);notice=t.saved;}
+      else if (action==="assign") notice=t.assigned;
       else note="";
       await load();
     } finally {sending=false; onbusy(false);}
@@ -104,12 +128,30 @@
     <button type="button" class="m3-state-layer" data-dialog-close disabled={sending} onclick={onclose}>{ui.writing.close}</button>
   </header>
   <section aria-busy={loading || sending}>
-    <p>{t.scope}</p><p>{t.note}</p>
     {#if issue}<p role="alert">{issue}</p>{/if}
     {#if notice}<p class="message" role="status">{notice}</p>{/if}
     {#if loading}<progress aria-label={ui.overviewPanel.reviewTitle}></progress>
     {:else if failed}<button type="button" onclick={load}>{ui.writing.retry}</button>
     {:else}
+      <div class="assignment">
+        <label>
+          <strong>{t.reviewer}</strong>
+          <select data-reviewer bind:value={selected} disabled={sending || !canAssign}>
+            <option value={0}>{t.open}</option>
+            {#if review?.reviewerId && !reviewers.some(p=>p.id===review?.reviewerId)}
+              <option value={review.reviewerId} disabled>{t.missing} · #{review.reviewerId}</option>
+            {/if}
+            {#each reviewers as person (person.id)}
+              <option value={person.id}>{reviewerName(person)}</option>
+            {/each}
+          </select>
+        </label>
+        <p>{selected ? t.limited : t.scope}</p>
+        {#if unavailable && canAssign}<p role="alert">{t.unavailable}</p>{/if}
+        {#if reassigned && canAssign}
+          <button class="m3-state-layer primary" type="button" disabled={sending || unavailable} onclick={()=>change("assign")}>{t.assign}</button>
+        {/if}
+      </div>
       {#if review}
         <article>
           <small>{ui.overviewPanel.reviewStatus[review.state]} · {review.author} · {new Date(review.updatedAt*1000).toLocaleString(lang.replace("_","-"))}</small>
@@ -124,7 +166,7 @@
             {#if canReplace}<button type="button" class="m3-state-layer danger" disabled={sending} onclick={()=>change("discard")}>{t.discard}</button>{/if}
           </div>
         </article>
-        {#if manager && review.state==="pending"}
+        {#if canDecide && !reassigned && !unavailable}
           <label>{t.answer}<textarea rows="2" bind:value={note} maxlength="360"></textarea></label>
           <div class="actions">
             <button type="button" class="m3-state-layer" disabled={sending || !note.trim()} onclick={()=>change("return")}>{t.giveBack}</button>
@@ -137,6 +179,8 @@
         {/if}
       {/if}
       {#if canReplace && token}
+        <p class="help">{t.note}</p>
+        {#if review?.state==="returned" && !canSubmit && !unavailable}<p class="message">{t.returnedHelp}</p>{/if}
         <button type="button" class="submit m3-state-layer" disabled={!canSubmit || sending} onclick={()=>change("submit")}>
           {review?t.resubmit:t.send}
         </button>
@@ -155,6 +199,11 @@
   header,.actions { display:flex; gap:.55rem; align-items:center; flex-wrap:wrap; justify-content:space-between; }
   header { background:var(--surface-container-low); padding:.7rem 1rem; }
   section { display:grid; gap:.8rem; grid-template-columns:minmax(0,1fr); padding:1rem 1.25rem 1.25rem; font-size:.88rem; line-height:1.65; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; }
+  .assignment { display:grid; gap:.45rem; grid-template-columns:minmax(0,1fr); }
+  .assignment label { display:flex; flex-wrap:wrap; gap:.65rem; align-items:center; }
+  select { min-height:44px; padding:.5rem .8rem; border-radius:.9rem; min-width:0; flex:1 0 10rem; max-width:100%; font-size:1rem; color:var(--on-surface); background:var(--surface-container-low); border:1px solid var(--outline-variant); }
+  .assignment p,.help { color:var(--on-surface-variant); font-size:.82rem; }
+  .assignment button { justify-self:end; }
   article { display:grid; gap:.5rem; grid-template-columns:minmax(0,1fr); background:var(--surface-container); padding:1rem; border-radius:1.1rem; }
   h2,h3 { font-size:1.05rem; font-weight:650; }
   small,pre { color:var(--on-surface-variant); }

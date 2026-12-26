@@ -2,6 +2,18 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-26 Workbench, appearance presets and image replacement
+
+- Check [AI workbench](./workbench) progress, cancel a task, filter by state and type, and compare applied changes with later reversals.
+- Adjust card spacing, corners and opacity, and reorder each sidebar. Save [personal appearance presets](./admin) across devices, publish appearance separately and restore the previous site settings.
+- [Replace images](./comments-storage) across pages, exclude individual records and retry unfinished batches. Concurrent edits are skipped.
+
+## 2026-12-26 Search, moments and assigned reviews
+
+- [Search results](./admin) support category and tag filters, chronological sorting and shareable pages.
+- Return from a moment to the same filters and reading position. Share a direct link to an individual reply.
+- [Shared revisions](./writing) support assignments and transfers. Open pending reviews or returned submissions from the overview. Previous revisions [stay unassigned](./migration).
+
 ## 2026-12-26 Publishing and collaboration
 
 - Search prioritizes exact titles. Moments have individual links, a feed and support for mixing multiple videos with photos.

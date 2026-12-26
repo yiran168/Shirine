@@ -1,0 +1,35 @@
+/* Layout overrides only apply to public reading surfaces. Leave all original
+   theme tokens, nested controls, Markdown and dialog surfaces untouched. */
+#main-grid[data-card-gap],
+#main-grid[data-card-gap] [data-sidebar-group] {
+    gap: var(--reading-gap);
+}
+#main-grid[data-card-gap] :is([data-sidebar-group].mb-4, #category-bar, #post-list) {
+    margin-bottom: var(--reading-gap);
+}
+#main-grid[data-card-radius] :is(.m3-card, .card-base, .m3-blog-postcard, .moment-card):not(:where(
+    .custom-md *, .prose *, .m3-card .m3-card, .card-base .m3-card, dialog *, .float-panel *
+)) {
+    border-radius: var(--reading-radius);
+}
+/* Affect only the backing paint. Text, images, menus and focus indicators
+   retain their opacity. Long-form text keeps its higher contrast floor. */
+#main-grid[data-card-opacity] :is(.m3-card, .card-base):has(.custom-md),
+#main-grid[data-card-opacity] .moment-card {
+    --reading-min: 92%;
+}
+body:is([data-liquid-glass="none"], :not([data-liquid-glass])) #main-grid[data-card-opacity]
+:is(.m3-card, .card-base, .m3-blog-postcard):not(:where(
+    .custom-md *, .prose *, .m3-card .m3-card, .card-base .m3-card, dialog *, .float-panel *
+)),
+#main-grid[data-card-opacity] .moment-card {
+    background-color: color-mix(in srgb, var(--m3-card-bg, var(--card-bg)) max(var(--reading-min, 0%), var(--reading-opacity)), transparent);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    #main-grid[data-card-opacity] :is(.m3-card, .card-base, .m3-blog-postcard) {
+        --glass-opacity: var(--reading-opacity);
+    }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+    #main-grid[data-card-opacity] { --reading-opacity: 100% !important; }
+}

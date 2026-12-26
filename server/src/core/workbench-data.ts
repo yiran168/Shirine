@@ -47,13 +47,15 @@ export const actorCheck = "EXISTS (SELECT 1 FROM users WHERE id=? AND (? IS NULL
 export function actorArgs(actor: Actor) {
   return [actor.id, actor.sessionVersion ?? null, actor.sessionVersion ?? null];
 }
-export const activeCheck = `EXISTS (SELECT 1 FROM workbench_rules r
-  WHERE r.id=1 AND r.version=? AND r.enabled=1 AND ${ruleCheck} AND EXISTS (
+const policyCheck = (version:"?"|"j.version") => `EXISTS (SELECT 1 FROM workbench_rules r
+  WHERE r.id=1 AND r.version=${version} AND r.enabled=1 AND ${ruleCheck} AND EXISTS (
     SELECT 1 FROM system_configs WHERE key='ai_config' AND json_valid(value)
       AND COALESCE(json_extract(value,'$.enabled'),1)=1
       AND COALESCE(NULLIF(json_extract(value,'$.encryptedKey'),''),NULLIF(json_extract(value,'$.apiKey'),'')) IS NOT NULL
       AND COALESCE(NULLIF(json_extract(value,'$.apiUrl'),''),'https://api.openai.com/v1')=r.endpoint
       AND COALESCE(NULLIF(json_extract(value,'$.model'),''),'gpt-4o-mini')=r.model))`;
+
+export const activeCheck = policyCheck("?");
 
 export async function setRules(env: Env, actor: Actor, data: Record<string, unknown>) {
   const keys = ["enabled","articles","members","comments"];
@@ -96,7 +98,7 @@ export async function expireJobs(db: D1Database) {
 }
 // Expired or superseded previews remain in history. Count only jobs that
 // still belong to the enabled policy, even before the cleanup pass runs.
-export const currentPolicy = "EXISTS(SELECT 1 FROM workbench_rules r WHERE r.id=1 AND r.enabled=1 AND r.version=j.version)";
+export const currentPolicy = policyCheck("j.version");
 export const awaitingConfirmation = `j.state='ready' AND j.created_at>unixepoch()-${workLifetime} AND ${currentPolicy}`;
 
 export async function overview(env: Env): Promise<WorkStats> {

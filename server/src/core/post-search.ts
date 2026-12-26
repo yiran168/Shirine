@@ -2,8 +2,14 @@ import { and, eq, or, sql, type SQLWrapper } from "drizzle-orm";
 import { schema, type getDb } from "../db";
 import { memberContent } from "../../../shared/member-content";
 import { readerSummary } from "../../../shared/content-summary";
+import type { SearchBucket, SearchFilters } from "../../../shared/dto";
 
 const posts = schema.posts;
+// Importers can leave malformed or non-array JSON. Only text tags participate.
+const tagArray = sql`CASE WHEN json_valid(${posts.tags}) THEN CASE WHEN json_type(${posts.tags})='array'
+  THEN ${posts.tags} ELSE '[]' END ELSE '[]' END`;
+export const hasTag = (tag:string) => sql`EXISTS
+  (SELECT 1 FROM json_each(${tagArray}) j WHERE j.type='text' AND trim(j.value)=${tag})`;
 const publicBody = and(eq(posts.draft, 0), eq(posts.permissionType, "public"),
   eq(posts.encrypted, 0), sql`coalesce(${posts.password}, '') = ''`);
 const missing = sql`NOT EXISTS (SELECT 1 FROM post_public_text WHERE post_id = ${posts.id})`;
@@ -48,13 +54,50 @@ export async function backfillPublicText(d1: D1Database) {
 // that was matched. Never cut a slice out of raw Markdown around a hit.
 export function searchExcerpt(term: string) {
   const q = term.trim().toLowerCase();
-  const start = sql`max(1, instr(body,${q}) - 44)`;
+  // Imported plain text can be searched before the background index catches up.
+  // A complex legacy document is only returned after scrubbing the visible lines.
+  const fragment = (source: SQLWrapper, normalized: SQLWrapper) => {
+    const start = sql`max(1, instr(${normalized},${q}) - 44)`;
+    return sql`(CASE WHEN ${start} > 1 THEN '…' ELSE '' END)
+       || substr(${source},${start},180)
+       || (CASE WHEN length(${source}) >= ${start} + 180 THEN '…' ELSE '' END)`;
+  };
   return sql<string | null>`CASE WHEN ${publicBody} THEN
-    (SELECT (CASE WHEN ${start} > 1 THEN '…' ELSE '' END)
-       || substr(body,${start},180)
-       || (CASE WHEN length(body) >= ${start} + 180 THEN '…' ELSE '' END)
+    CASE WHEN ${missing} AND NOT ${complex} AND instr(lower(${posts.content}),${q}) > 0
+    THEN ${fragment(posts.content,sql`lower(${posts.content})`)}
+    ELSE (SELECT ${fragment(sql`body`,sql`body`)}
      FROM post_public_text WHERE post_id = ${posts.id} AND instr(body,${q}) > 0)
-    END`.as("search_excerpt");
+    END END`.as("search_excerpt");
+}
+
+const complex = sql`(instr(${posts.content},':::') OR instr(${posts.content},'//')
+  OR instr(lower(${posts.content}),'/api/') OR instr(${posts.content},'<')
+  OR instr(${posts.content},'](') OR instr(lower(${posts.content}),'data:'))`;
+
+// Aggregate only public keyword matches, before applying either selection.
+// Keep one query for both menus, independent of the number of result pages.
+export async function searchFilters(db: ReturnType<typeof getDb>, matches: SQLWrapper): Promise<SearchFilters> {
+  const rows = await db.all<SearchBucket & { kind: string }>(sql`
+    WITH hits AS (
+      SELECT id,category,${tagArray} AS tag_list FROM posts WHERE draft=0 AND (${matches})
+    ), categories AS (
+      SELECT category AS label, count(*) AS count FROM hits
+       WHERE length(category) BETWEEN 1 AND 100 AND trim(category) <> ''
+       GROUP BY category ORDER BY count DESC, label LIMIT 100
+    ), tags AS (
+      SELECT trim(j.value) AS label,count(distinct h.id) AS count FROM hits h,
+        json_each(h.tag_list) j
+       WHERE j.type='text' AND length(trim(j.value)) BETWEEN 1 AND 100
+       GROUP BY trim(j.value) ORDER BY count DESC, label LIMIT 100
+    )
+    SELECT 'categories' AS kind, label, count FROM categories
+    UNION ALL SELECT 'tags', label, count FROM tags`);
+  const filters: SearchFilters = {categories:[],tags:[]};
+  for (const {kind,label,count} of rows) {
+    if (/\/\/|\/api\/|data:|[\u0000-\u001f]/i.test(label)) continue;
+    filters[kind === "categories" ? "categories" : "tags"].push({label,count});
+  }
+  return filters;
 }
 
 export async function searchPosts(db: ReturnType<typeof getDb>, term: string, admin: boolean, signedIn: boolean) {
@@ -87,9 +130,6 @@ export async function searchPosts(db: ReturnType<typeof getDb>, term: string, ad
   // Read-only fallback for sites that have not opened the admin overview yet.
   // Plain text matches in SQL. For complex articles verify a bounded set in
   // memory, never using a raw Markdown hit as proof of a public match.
-  const complex = sql`(instr(${posts.content},':::') OR instr(${posts.content},'//')
-    OR instr(lower(${posts.content}),'/api/') OR instr(${posts.content},'<')
-    OR instr(${posts.content},'](') OR instr(lower(${posts.content}),'data:'))`;
   const verified: number[] = [];
   let bytes = 0;
   let before: number | undefined;
@@ -107,7 +147,8 @@ export async function searchPosts(db: ReturnType<typeof getDb>, term: string, ad
   }
 
   const title = hit(posts.title);
-  const taxonomy = or(hit(posts.category), hit(posts.tags));
+  const taxonomy = or(hit(posts.category), sql`EXISTS (SELECT 1 FROM json_each(${tagArray}) j
+    WHERE j.type='text' AND instr(lower(j.value), ${q})>0)`);
   const description = admin ? hit(posts.description) : and(summaryVisible, hit(posts.description), or(
     sql`NOT ${richSummary}`,
     matchingSummaries.length ? sql`${posts.id} IN (SELECT value FROM json_each(${JSON.stringify(matchingSummaries)}))` : undefined,

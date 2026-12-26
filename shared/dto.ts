@@ -11,8 +11,12 @@ export interface ApiResponse<T = unknown> {
   error?: string;
   message?: string;
   pagination?: PaginationInfo;
+  searchFilters?: SearchFilters;
   [key: string]: any; // Allows backward compatibility (e.g. post, album, stats, config)
 }
+
+export type SearchBucket = { label: string; count: number };
+export type SearchFilters = { categories: SearchBucket[]; tags: SearchBucket[] };
 
 export interface PaginationInfo {
   page: number;
@@ -47,6 +51,8 @@ export interface PostListDto {
   commentCount?: number;
   unpublishedChanges?: boolean;
   reviewState?: "pending" | "returned";
+  reviewTask?: import("./post-review").ReviewTask;
+  reviewMine?: boolean;
   hasMemberContent?: boolean;
   encrypted?: boolean;
   password?: string;

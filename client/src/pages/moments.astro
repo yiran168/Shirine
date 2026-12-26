@@ -16,5 +16,7 @@ const [{ moments, nextOffset, filters }, author] = await Promise.all([
 
 <MainGridLayout title={i18n(I18nKey.moments)} description={i18n(I18nKey.momentsBanner)} page="moments">
     <link slot="head" rel="alternate" type="application/rss+xml" href={url("/moments/rss.xml")} title={i18n(I18nKey.moments)} />
-    <MomentSection {moments} {nextOffset} {filters} {author} client:visible></MomentSection>
+    <!-- History can restore a scroll offset below the first ten server-rendered cards.
+         Mount immediately so the timeline can recover its place even off screen. -->
+    <MomentSection {moments} {nextOffset} {filters} {author} client:load />
 </MainGridLayout>

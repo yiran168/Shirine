@@ -67,6 +67,7 @@ export interface WorkJob {
   confidence: number | null;
   amount: number;
   createdAt: number;
+  preparedAt?: number | null;
   finishedAt: number | null;
   author: string;
   operator: string;
@@ -100,7 +101,18 @@ export interface WorkComment {
   content: string;
   createdAt: number;
 }
+// Only persist the field that changed. No prompts, comment text, credentials
+// or original article bodies are part of the audit trail.
+export type WorkEffect =
+  | { field:"points"|"mute"; before:number; after:number }
+  | { field:"status"; before:"banned"|"active"; after:"banned"|"active" }
+  | { field:"publication"; title?:string; category:string; tags:string[]; after:"publish"|"draft" }
+  | { field:"moderation"; before:"comment"|"queue"; after:"trash" };
+export interface WorkProgress {
+  task: { id:number; state:WorkState; createdAt:number; preparedAt:number|null; auto:boolean } | null;
+}
 export interface WorkDetail {
+  effect?: WorkEffect;
   job: WorkJob;
   taxonomy?: {category:string; tags:string[]};
   previousMuteUntil?: number;

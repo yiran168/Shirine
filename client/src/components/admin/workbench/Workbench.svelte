@@ -8,7 +8,7 @@
   import { panelChange } from "@utils/motion";
   import { sameWorkAuthorization } from "@utils/workbench-draft";
   import { workbench, type Command } from "@utils/workbench";
-  import type { WorkInput,WorkDetail,WorkPolicy,WorkStats } from "../../../../../shared/workbench";
+  import type { WorkInput,WorkDetail,WorkPolicy,WorkStats,WorkProgress } from "../../../../../shared/workbench";
   import Activity from "./Activity.svelte";
   import AdminProgress from "../AdminProgress.svelte";
   import Compose from "./Compose.svelte";
@@ -48,7 +48,11 @@
   let pane=$state<HTMLDivElement>();
   let scroller:HTMLElement;
   let loadId=0,detailId=0;
-  let retryKey="",signature="";
+  let retryKey="",signature="",retryJob=0;
+  let inFlight=$state<WorkProgress["task"]>(null);
+  let canceling=$state(false);
+  let sending:AbortController|undefined;
+  let decision=$state<Command>();
   const hideComposer=$derived(settings || !!info || (!active && !composer?.hasChanges()));
   const display=$derived(settings ? "rules" : info ? "detail-"+info.job.id : active ? "create" : "intro");
 
@@ -136,7 +140,7 @@
   }
 
   async function open(id:number,focus=true) {
-    if (actionRunning || saving || (focus && !leaveRules())) return;
+    if (running || actionRunning || saving || (focus && !leaveRules())) return;
     if (focus) {status="";error="";}
     stopReading();
     const version=detailId;
@@ -145,6 +149,10 @@
     try {
       const selected=await workbench.job(id,request.signal);
       if (version!==detailId) return;
+      if (retryJob===id && selected.job.state!=="running") {
+        retryKey=signature="";
+        retryJob=0;
+      }
       info=selected;
       settings=false;
       if(focus) moveFocus();
@@ -152,24 +160,105 @@
     finally {if (version===detailId) reading=undefined;}
   }
 
+  // Query only the original request. A slow or disconnected POST must not
+  // cause another model call. Skip polling while the tab is hidden.
+  function follow(key:string, signal:AbortSignal) {
+    let delay=550;
+    let timer=window.setTimeout(poll,delay);
+    signal.addEventListener("abort",()=>clearTimeout(timer),{once:true});
+    async function poll() {
+      if (signal.aborted) return;
+      if (!document.hidden) {
+        try {
+          const {task}=await workbench.progress(key,signal);
+          if (signal.aborted) return;
+          if (task && !inFlight) revision++;
+          inFlight=task;
+          if (task && task.state!=="running") return;
+        } catch { /* The original POST is still authoritative. */ }
+      }
+      delay=Math.min(5000,Math.round(delay*1.6));
+      if (!signal.aborted) timer=window.setTimeout(poll,delay);
+    }
+  }
+  async function cancelPending() {
+    const task=inFlight, request=sending, version=detailId;
+    if (!request || !task || task.state!=="running" || canceling || saving) return;
+    canceling=true;
+    try {
+      const result=await workbench.decide(task.id,"cancel");
+      if (sending!==request || request.signal.aborted) return;
+      retryKey=signature="";
+      retryJob=0;
+      request.abort();
+      if (version===detailId) {info=result;moveFocus();}
+    } catch (err) {
+      if (sending===request && !request.signal.aborted) notice(err);
+    } finally {canceling=false;}
+  }
+  // An administrator may reopen a running task from the activity log.
+  $effect(()=>{
+    const id=info?.job.state==="running" ? info.job.id : 0;
+    if (!id || reading || actionRunning || running || saving || loading) return;
+    let timer=window.setTimeout(check,2200);
+    const watcher=new AbortController();
+    let errors=0;
+    async function check() {
+      if (!document.hidden) {
+        try {
+          const next=await workbench.job(id,watcher.signal);
+          if (watcher.signal.aborted) return;
+          errors=0;
+          if (next.job.state!=="running") {
+            if (retryJob===id) {retryKey=signature="";retryJob=0;}
+            info=next;
+            void reload(false);
+            return;
+          }
+        } catch (err) {
+          if (watcher.signal.aborted) return;
+          if (++errors>=3) {notice(err);return;}
+        }
+      }
+      if (!watcher.signal.aborted) timer=window.setTimeout(check,4500);
+    }
+    return ()=>{clearTimeout(timer); watcher.abort();};
+  });
   async function submit(input:WorkInput,direct:boolean) {
-    if (!stats || running || actionRunning || saving || loading || reading || !active) return false;
+    if (!stats || running || actionRunning || saving || canceling || loading || reading || !active) return false;
     status="";error="";
     running=true;
     stopReading();
     const version=detailId;
     const key=JSON.stringify([input,direct,stats.policy.version]);
-    if (!retryKey || signature!==key) retryKey=crypto.randomUUID();
+    if (!retryKey || signature!==key) {retryKey=crypto.randomUUID();retryJob=0;}
     signature=key;
+    const request=sending=new AbortController();
+    const signal=AbortSignal.any([request.signal,lifetime.signal]);
+    const requestId=retryKey;
+    follow(requestId,signal);
     try {
-      const result=await workbench.run(input,stats.policy.version,direct,retryKey);
-      retryKey=signature="";
+      let result:WorkDetail;
+      try {
+        result=await workbench.run(input,stats.policy.version,direct,requestId,signal);
+      } catch (err) {
+        if (signal.aborted) return false;
+        const receipt=await workbench.progress(requestId,signal).catch(()=>null);
+        if (!receipt?.task) throw err;
+        result=await workbench.job(receipt.task.id,signal);
+      }
+      if (signal.aborted) return false;
+      if (result.job.state!=="running") {retryKey=signature="";retryJob=0;}
+      else retryJob=result.job.id;
       if (version===detailId) {info=result;moveFocus();}
-      return result.job.state!=="failed" && result.job.reason!=="conflict" && result.job.reason!=="declined";
+      return ["ready","done","skipped"].includes(result.job.state) && result.job.reason!=="conflict" && result.job.reason!=="declined";
     } catch(err) {
-      notice(err);
+      if (!signal.aborted) notice(err);
       return false;
     } finally {
+      request.abort();
+      sending=undefined;
+      inFlight=null;
       running=false;
       void reload(false);
     }
@@ -178,14 +267,16 @@
     if (actionRunning || !info || saving || reading) return;
     status="";error="";
     actionRunning=true;
+    decision=command;
     const id=info.job.id;
     stopReading();
     const version=detailId;
     try {
       const updated=await workbench.decide(id,command);
+      if (retryJob===id) {retryKey=signature="";retryJob=0;}
       if(version===detailId) {info=updated;moveFocus();}
     } catch(err){notice(err);}
-    finally {actionRunning=false; void reload(false);}
+    finally {decision=undefined; actionRunning=false; void reload(false);}
   }
   onMount(()=>{
     void reload();
@@ -262,7 +353,7 @@
           {#if settings}
             <Rules bind:this={rules} {stats} {lang} {save} saving={saving || !!reading || loading} close={()=>showRules(false)}/>
           {:else if info}
-            <Details {info} {lang} {active} {decide} running={actionRunning || !!reading} close={()=>showRules(false)}/>
+            <Details {info} {lang} {active} {decide} {decision} running={actionRunning || !!reading} close={()=>showRules(false)}/>
           {:else if !active}
             <div class="wb-start wb-stack" class:wb-retained={composer?.hasChanges()}>
               <span class="wb-badge"><Mark name="controls" size={28}/></span>
@@ -278,7 +369,7 @@
             </div>
           {/if}
           <div hidden={hideComposer} inert={hideComposer}>
-            <Compose bind:this={composer} {stats} {lang} {running} {active} {submit} blocked={loading || saving || !!reading || actionRunning}/>
+            <Compose bind:this={composer} {stats} {lang} {running} {active} {submit} {inFlight} {canceling} {cancelPending} blocked={loading || saving || !!reading || actionRunning || canceling}/>
           </div>
         </div>
         {:else}

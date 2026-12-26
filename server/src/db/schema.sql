@@ -449,6 +449,7 @@ CREATE INDEX IF NOT EXISTS editor_drafts_age_idx ON editor_drafts(updated_at);
 CREATE TABLE IF NOT EXISTS post_reviews (
     post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
     user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reviewer_id INTEGER,
     document TEXT NOT NULL, base_token TEXT NOT NULL, version TEXT NOT NULL,
     state TEXT NOT NULL CHECK(state IN ('pending','returned')),
     note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT (unixepoch())
@@ -475,6 +476,7 @@ CREATE TABLE IF NOT EXISTS workbench_jobs (
   action TEXT NOT NULL DEFAULT 'none', amount INTEGER NOT NULL DEFAULT 0,
   reason TEXT NOT NULL DEFAULT 'none', confidence INTEGER,
   state TEXT NOT NULL DEFAULT 'running', stamp TEXT, receipt TEXT, payload TEXT NOT NULL DEFAULT '',
+  prepared_at INTEGER, effect TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()), finished_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS workbench_date_idx ON workbench_jobs(created_at);

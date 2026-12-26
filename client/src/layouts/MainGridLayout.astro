@@ -23,6 +23,8 @@ import {
 import type { MarkdownHeading } from "astro";
 import { contextMenuConfig } from "@/config";
 import type { SidebarPage } from "@/types/sidebarConfig";
+import { readLayout } from "../../../shared/reading-layout";
+import "../styles/reading-layout.css";
 import Layout from "./Layout.astro";
 
 interface Props {
@@ -67,6 +69,12 @@ const [{ site }, navigationPages] = await Promise.all([
 ]);
 
 // 响应式侧栏配置（数据驱动布局）
+const layout = readLayout(site.readingLayout);
+const layoutStyle = [
+	layout.gap === null ? "" : `--reading-gap:${layout.gap}px`,
+	layout.radius === null ? "" : `--reading-radius:${layout.radius}px`,
+	layout.opacity === null ? "" : `--reading-opacity:${layout.opacity}%`,
+].filter(Boolean).join(";");
 const sidebarResponsive = getResponsiveSidebarConfig();
 const gridClasses = generateGridClasses(sidebarResponsive);
 const sidebarClasses = generatePrimarySidebarClasses(sidebarResponsive);
@@ -94,7 +102,12 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 <div id="main-layout" class="absolute w-full z-40 pointer-events-none">
     <!-- The pointer-events-none here prevent blocking the click event of the TOC -->
     <div class="relative max-w-[var(--page-width)] mx-auto pointer-events-auto">
-		<div id="main-grid" class:list={["transition duration-[var(--m3e-duration-long)] w-full left-0 right-0 grid grid-rows-[auto_1fr_auto] lg:grid-rows-[auto] mx-auto gap-4 px-2 md:px-4", gridClasses]}>
+		<div id="main-grid"
+			style={layoutStyle || undefined}
+			data-card-radius={layout.radius ?? undefined}
+			data-card-gap={layout.gap ?? undefined}
+			data-card-opacity={layout.opacity ?? undefined}
+			class:list={["transition duration-[var(--m3e-duration-long)] w-full left-0 right-0 grid grid-rows-[auto_1fr_auto] lg:grid-rows-[auto] mx-auto gap-4 px-2 md:px-4", gridClasses]}>
 			{isVisit ? (
 				<SidebarTOC headings={headings} />
 			) : (

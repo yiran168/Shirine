@@ -24,6 +24,8 @@ test("the preset catalog matches all real public audio and image files and skips
   expect(missingPresets(files, files)).toEqual(files);
   expect(missingPresets(files, [{ ...copy, size: 1 }])).toEqual(files);
   expect(missingPresets(files, [copy])).toEqual(files.filter(f => f !== music[0]));
+  const fullId = { ...copy, key:copy.key.replace("00000001.mp3",crypto.randomUUID()+".mp3") };
+  expect(missingPresets(files,[fullId])).toEqual(files.filter(f => f !== music[0]));
   expect(ownerPreviews(false).manifest).toEqual([]);
   const variants = ownerPreviews(true).manifest;
   expect(variants.map(v => v.width)).toEqual([64, 96, 192, 256, 384]);

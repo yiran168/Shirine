@@ -221,6 +221,7 @@ export default {
   overviewPanel: {
     performance: "内容表现", deployment: "部署状态",
     reviewStatus: { pending: "待复核", returned: "已退回" },
+    reviewTasks: { assigned: "待我审核", returned: "退回给我", submitted: "我提交的" },
     reviewTitle: "共享修订", reviewPublished: "共享修订已发布。",
     database: "D1 数据库占用",
     freeReference: "免费版单库参考上限",

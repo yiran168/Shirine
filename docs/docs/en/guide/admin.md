@@ -28,7 +28,9 @@ Posts and moments have dedicated writing pages. Use the back arrow to return to 
 
 ## Overview
 
-Choose 7 or 30 days to inspect recent activity. **Content likes** counts active likes on posts, moments and albums by the day they were given (UTC+8). It excludes withdrawn likes and likes on comments. Open a task to see comments awaiting review, unanswered comments, friend requests or post drafts. **Continue writing** opens a recent working copy. After an upgrade, opening the overview also indexes older public posts in batches. It resumes on your next visit if interrupted.
+Choose 7 or 30 days to inspect recent activity. **Content likes** counts active likes on posts, moments and albums by the day they were given (UTC+8). It excludes withdrawn likes and likes on comments. Open a task to see comments awaiting review, unanswered comments, friend requests or post drafts. **Continue writing** opens a recent working copy. When [shared revisions](./writing) need attention, **Awaiting my review** opens pending submissions assigned to you or left unassigned. **Returned to me** lists your submissions with feedback. In post management, choose **My submissions** and select a status to open the revision.
+
+After an upgrade, opening the overview also indexes older public posts in batches. It resumes on your next visit if interrupted.
 
 ## Manage readers and discussions
 
@@ -59,6 +61,22 @@ The built-in MP3 and WAV tracks support seeking. If your custom domain uses extr
 - Configure [Turnstile](./turnstile), [OAuth](./oauth), [email verification](./email) and [optional phone signup](./sms). Use the save control in the corresponding settings section.
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
 - The optional [writing assistant](./writing) requires a provider key. Set the endpoint, key and model, then save the settings. Review the material before sending a request and decide which suggestions to use.
+
+### Save and restore appearance presets
+
+In **Settings → Appearance presets**, set the hue, header alignment, cards, sidebars, glass and public cursor effect. Enter a name and choose **Save preset**. Each manager can keep ten private presets and access them on other devices with the same account.
+
+**Load** fills in the form. **Publish appearance only** applies just the appearance changes and leaves other unsaved changes in the form. Readers keep their personal palette preferences, and each administrator keeps their own cursor settings.
+
+After publishing a change, choose **Load previous**, check the values and publish again to restore them. The site keeps one shared restore point. Editing the title, music or storage settings leaves it intact. If another manager publishes first, load their latest settings or keep your own edited fields and merge the rest. Review the result before publishing. Deleting a preset leaves the live site untouched.
+
+### Cards and sidebars
+
+Expand **Cards and sidebars** to set spacing (8–24 px), corner radius (0–32 px) and background opacity (50–100%). Text panels keep at least 92% opacity. Cards have solid backgrounds when visitors request higher contrast or reduced transparency.
+
+Drag a handle within its column, use the arrow buttons or focus a handle and press the up or down key. Slots below the dashed line stick on scroll. Disabled widgets are skipped. Announcements appear only on the home page, and the table of contents appears only on posts. Narrow screens retain their single-column layout.
+
+Choose **Reset** next to a slider to inherit that setting from the theme. **Reset layout** restores all three card controls and both sidebar orders. Publish the changes when ready.
 
 ### Navigation, glass and reading
 
@@ -108,7 +126,8 @@ The optional table contains only the target, day and total. Reports cover up to 
 
 ## Search, data saver and music room
 
-- Exact titles rank above partial title matches, categories and tags, summaries and public text. Open all results to browse additional pages. Private passages are excluded.
+- Exact titles rank above partial title matches, categories and tags, summaries and public text. Open all results to combine category and tag filters, then sort by relevance, newest or oldest. Pagination keeps those selections in the URL and shows up to 15 posts per page. Guest searches exclude restricted text and members-only passages.
+- Menu counts cover all matches for the keyword. Each menu includes up to 100 popular choices. The result total reflects the selected combination. Clear filters to keep just the keyword.
 - Choose automatic, reduced or regular loading in the palette. The reduced setting pauses banner rotation and skips speculative image loading. It leaves the mascot and manual playback available. Motion has its own setting.
 - Open `/music/` from the sidebar track name or the information in the expanded floating player. Search by track or artist, locate the current track and return without restarting playback during a site visit.
 - Tracks with lyrics attached by the site owner support full-screen reading. Select a timed line to seek. Choose **Follow playback** to resume automatic scrolling. Only share material you have permission to use.

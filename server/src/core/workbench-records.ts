@@ -1,7 +1,7 @@
 import { isReview, isWriting, workLifetime, workPage, type WorkComment, type WorkDetail, type WorkJob, type WorkKind, type WorkMember } from "../../../shared/workbench";
 import { momentSummary } from "../../../shared/content-summary";
 import { parseArticle, parseMoment } from "./workbench-model";
-import { awaitingConfirmation, currentPolicy, WorkError } from "./workbench-data";
+import { awaitingConfirmation, currentPolicy, stalledAfter, WorkError } from "./workbench-data";
 
 // No email address, password, avatar URL or account settings are read by
 // the model. The version stamp stays on the server for the next write.
@@ -59,10 +59,11 @@ export async function subject(db: D1Database, kind: WorkKind, id: number | null)
 export interface JobRecord extends WorkJob {
   stamp: string | null;
   payload: string;
+  effect: string|null;
   version: number;
 }
 const jobSelect = `SELECT j.id,j.kind,j.action,j.target_id targetId,j.automatic auto,j.state,j.reason,j.confidence,
-  j.amount,j.created_at createdAt,j.finished_at finishedAt,
+  j.amount,j.created_at createdAt,j.prepared_at preparedAt,j.finished_at finishedAt,
   COALESCE(NULLIF(a.nickname,''),a.username,'') author,COALESCE(NULLIF(b.nickname,''),b.username,'') operator,
   CASE WHEN j.kind='moment' THEN substr(coalesce(m.content,CASE WHEN json_valid(j.payload) THEN json_extract(j.payload,'$.content') END,''),1,90)
     WHEN j.kind='article' THEN COALESCE(p.title,CASE WHEN json_valid(j.payload) THEN json_extract(j.payload,'$.title') END,'')
@@ -77,25 +78,30 @@ const jobJoins = ` FROM workbench_jobs j
   LEFT JOIN posts p ON j.kind='article' AND j.target_id=p.id
   LEFT JOIN users u ON j.kind='member' AND j.target_id=u.id`;
 function jobView(row: WorkJob): WorkJob {
-  const expired = row.state==="ready" && row.createdAt<=Math.floor(Date.now()/1000)-workLifetime;
-  return { ...row, state:expired ? "expired" : row.state, title:expired ? "" : row.kind==="moment" ? momentSummary(row.title) : row.title, published: !!row.published, auto: !!row.auto, recoverable: !!row.recoverable, stale: !!row.stale };
+  const age=Math.floor(Date.now()/1000)-row.createdAt;
+  const expired=(row.state==="ready" && age>=workLifetime) || (row.state==="running" && age>=stalledAfter);
+  return { ...row, reason:expired ? "timeout" : row.reason, state:expired ? "expired" : row.state, title:expired ? "" : row.kind==="moment" ? momentSummary(row.title) : row.title, published: !!row.published, auto: !!row.auto, recoverable: !!row.recoverable, stale: !!row.stale };
 }
-export async function jobs(db: D1Database, view: string, before: number) {
-  const filter = view==="ready" ? " AND " + awaitingConfirmation :
+export async function jobs(db: D1Database, view: string, before: number, kind?:WorkKind) {
+  const filter = view==="running" ? ` AND j.state='running' AND j.created_at>unixepoch()-${stalledAfter}` :
+    view==="ready" ? " AND " + awaitingConfirmation :
     view==="undo" ? " AND j.id IN (SELECT job_id FROM workbench_undo WHERE expires_at>unixepoch())" :
     view==="trash" ? " AND j.id IN (SELECT job_id FROM workbench_trash WHERE expires_at>unixepoch())" :
-    view==="failed" ? " AND j.state IN ('failed','expired')" : "";
-  const rows=await db.prepare(jobSelect + jobJoins + " WHERE j.id<?"+filter+" ORDER BY j.id DESC LIMIT ?")
-    .bind(before,workPage+1).all<WorkJob>();
+    view==="failed" ? ` AND (j.state IN ('failed','expired')
+      OR (j.state='running' AND j.created_at<=unixepoch()-${stalledAfter})
+      OR (j.state='ready' AND j.created_at<=unixepoch()-${workLifetime}))` : "";
+  const scope=kind ? " AND j.kind=?" : "";
+  const rows=await db.prepare(jobSelect + jobJoins + " WHERE j.id<?"+filter+scope+" ORDER BY j.id DESC LIMIT ?")
+    .bind(before,...(kind ? [kind] : []),workPage+1).all<WorkJob>();
   return { items:rows.results.slice(0,workPage).map(jobView), more:rows.results.length>workPage };
 }
 export async function record(db: D1Database,id: number) {
-  const row=await db.prepare(jobSelect + ",j.payload,j.stamp,j.version"+jobJoins+" WHERE j.id=?").bind(id).first<JobRecord>();
+  const row=await db.prepare(jobSelect + ",j.payload,j.stamp,j.version,j.effect"+jobJoins+" WHERE j.id=?").bind(id).first<JobRecord>();
   if (!row) throw new WorkError("missing",404);
   return row;
 }
 export async function detail(db: D1Database,id: number): Promise<WorkDetail> {
-  const {stamp,payload,version:_,...row}=await record(db,id);
+  const {stamp,payload,version:_,effect,...row}=await record(db,id);
   const result: WorkDetail={job:jobView(row)};
   if (result.job.state==="expired") return result;
   if (row.kind==="moment" && row.state==="ready") result.moment=parseMoment(JSON.parse(payload));
@@ -114,7 +120,7 @@ export async function detail(db: D1Database,id: number): Promise<WorkDetail> {
     result.previousMuteUntil=await db.prepare("SELECT previous_value FROM workbench_undo WHERE job_id=?")
       .bind(id).first<number>("previous_value") ?? undefined;
   }
-  if (row.state==="restored" && !isReview(row.kind)) {
+  if (row.state==="restored") {
     result.reversal=await db.prepare(`SELECT coalesce(nullif(u.nickname,''),u.username,'') operator,r.created_at createdAt
       FROM workbench_reversals r LEFT JOIN users u ON u.id=r.operator_id WHERE r.job_id=?`)
       .bind(id).first<NonNullable<WorkDetail["reversal"]>>() ?? undefined;
@@ -129,6 +135,10 @@ export async function detail(db: D1Database,id: number): Promise<WorkDetail> {
     if (row.state==="ready" && (!target || target.stamp!==stamp)) result.job.stale=true;
     result.member=target?.member;
     result.comment=target?.comment;
+  }
+  if (effect && (row.state==="done" || row.state==="restored") &&
+      (row.kind!=="member" || result.member) && (!isWriting(row.kind) || result.taxonomy)) {
+    result.effect=JSON.parse(effect);
   }
   return result;
 }

@@ -53,7 +53,7 @@ const { mode, cover, cardWidth } = postListConfig.layout;
 .m3e-post-list
 	display: flex
 	flex-direction: column
-	gap: var(--m3e-space-4)
+	gap: var(--reading-gap, var(--m3e-space-4))
 
 	/* 网格（瀑布流）模式：仅在内容容器至少能容纳两张所选宽度的卡片时生效。
 	   这让单/双侧栏压窄内容列时自动回退 list，而不是留下单列 GridUI。
@@ -61,16 +61,16 @@ const { mode, cover, cardWidth } = postListConfig.layout;
 	   colCount ≤ 1，自动清空 span，无需 JS 分支。
 	   卡片高度天然混合（有/无封面），由 utils/masonry.ts 做最短列打包：
 	   JS 给每张卡片设置 grid-column-start + grid-row-end: span N。
-	   行轨道 8px、row-gap 0（16px 行距烘焙进 span）——与 masonry.ts 的
-	   ROW_UNIT / ROW_GAP 常量约定，两处需同步改。 */
+	   行轨道 8px、row-gap 0，按实际列间距计算行跨度。 */
 
 activate-post-grid()
 	display: grid
-	grid-template-columns: repeat(auto-fill, minmax(var(--post-card-min, 20rem), 1fr))
+	/* 调大间距后，临界宽度下仍要能放下两列，避免掉进 8px 的单列网格。 */
+	grid-template-columns: unquote("repeat(auto-fill, minmax(min(var(--post-card-min, 20rem), (100% - var(--reading-gap, var(--m3e-space-4))) / 2), 1fr))")
 	align-items: start
 	grid-auto-rows: 8px
 	row-gap: 0
-	column-gap: var(--m3e-space-4)
+	column-gap: var(--reading-gap, var(--m3e-space-4))
 
 /* 阈值 = 2 × POST_CARD_MIN_WIDTH + --m3e-space-4（列间距）。 */
 @media (min-width: bp-md)
@@ -98,14 +98,16 @@ activate-post-grid()
 	if (!el) return;
 	var m = null;
 	try { const fallback = window[Symbol.for('shirine.browser.preferences')]; m = fallback?.has('post-list-mode') ? fallback.get('post-list-mode') : localStorage.getItem("post-list-mode"); } catch {}
-	if (m !== "list" && m !== "grid") return;
+	if (m !== "list" && m !== "grid") m = el.getAttribute("data-layout-mode");
 	if (m !== el.getAttribute("data-layout-mode")) {
 		el.classList.remove("m3e-post-list--list", "m3e-post-list--grid");
 		el.classList.add("m3e-post-list--" + m);
 		el.setAttribute("data-layout-mode", m);
 	}
 	if (m !== "grid") return;
-	var cols = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length;
+	var layout = getComputedStyle(el);
+	var cols = layout.gridTemplateColumns.split(" ").filter(Boolean).length;
+	var gap = parseFloat(layout.columnGap) || 16;
 	if (cols <= 1) return;
 	var heights = new Array(cols).fill(0);
 	var cards = el.children;
@@ -113,7 +115,7 @@ activate-post-grid()
 		var card = cards[i];
 		var shortest = 0;
 		for (var c = 1; c < cols; c++) if (heights[c] < heights[shortest]) shortest = c;
-		var h = card.offsetHeight + 16; /* 行距 16px，与 masonry.ts ROW_GAP 同步 */
+		var h = card.offsetHeight + gap;
 		card.style.gridColumnStart = String(shortest + 1);
 		card.style.gridRowEnd = "span " + Math.ceil(h / 8); /* 8px 与 grid-auto-rows 同步 */
 		heights[shortest] += h;

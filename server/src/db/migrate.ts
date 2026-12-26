@@ -78,6 +78,9 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     `ALTER TABLE moments ADD COLUMN video TEXT NOT NULL DEFAULT '';`,
     `ALTER TABLE posts ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';`,
     `ALTER TABLE albums ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';`,
+    `ALTER TABLE post_reviews ADD COLUMN reviewer_id INTEGER;`,
+    `ALTER TABLE workbench_jobs ADD COLUMN prepared_at INTEGER;`,
+    `ALTER TABLE workbench_jobs ADD COLUMN effect TEXT;`,
     `ALTER TABLE post_revisions ADD COLUMN cover_focus TEXT NOT NULL DEFAULT '';`,
     // albums
     `ALTER TABLE albums ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;`,

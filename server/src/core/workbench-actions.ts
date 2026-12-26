@@ -85,6 +85,37 @@ function momentWrite(db: D1Database, row: JobRecord, actor: Actor, receipt: stri
   ];
 }
 
+// Record the executed delta in the same transaction, after the target write.
+// Keep only the changed field. A later edit must not change this receipt.
+function recordEffect(db:D1Database, row:JobRecord, receipt:string) {
+  let snapshot:string;
+  switch (row.kind) {
+    case "member":
+      if (row.action==="points") {
+        snapshot=`(SELECT json_object('field','points','before',points-workbench_jobs.amount,'after',points)
+          FROM users WHERE id=workbench_jobs.target_id)`;
+      } else if (row.action==="ban" || row.action==="unban") {
+        snapshot=`json_object('field','status','before',CASE WHEN action='ban' THEN 'active' ELSE 'banned' END,
+          'after',CASE WHEN action='ban' THEN 'banned' ELSE 'active' END)`;
+      } else {
+        snapshot=`json_object('field','mute','before',?,
+          'after',coalesce((SELECT until_at FROM discussion_mutes WHERE user_id=workbench_jobs.target_id),0))`;
+      }
+      break;
+    case "article":
+    case "moment":
+      snapshot=`(SELECT json_object('field','publication',${row.kind==="article" ? "'title',title," : ""}
+        'category',category,'tags',json(tags),'after',workbench_jobs.action)
+        FROM ${row.kind==="article" ? "posts":"moments"} WHERE id=workbench_jobs.target_id)`;
+      break;
+    default: snapshot="json_object('field','moderation','before',kind,'after','trash')";
+  }
+  const args=row.kind==="member" && (row.action==="mute" || row.action==="unmute")
+    ? [Number(JSON.parse(row.stamp!)[4])] : [];
+  return db.prepare(`UPDATE workbench_jobs SET effect=${snapshot} WHERE id=? AND receipt=? AND state='done'`)
+    .bind(...args,row.id,receipt);
+}
+
 export async function approve(db: D1Database, actor: Actor, id: number, asDraft=false) {
   const row=await record(db,id);
   if (row.state!=="ready" || (asDraft && !isWriting(row.kind))) return changed();
@@ -119,6 +150,7 @@ export async function approve(db: D1Database, actor: Actor, id: number, asDraft=
       WHERE id=? AND state='ready' AND created_at>unixepoch()-${workLifetime}
       AND ${actorCheck} AND ${activeCheck}${condition}`).bind(row.action,actor.id,receipt,id,...actorArgs(actor),row.version,...extra),
     ...writes,
+    recordEffect(db,row,receipt),
     ...keepUndo(db,row,receipt),
   ]);
   if (!result.meta.changes) changed();
@@ -135,16 +167,17 @@ export async function restore(db: D1Database, actor: Actor, id: number) {
     ? "EXISTS(SELECT 1 FROM discussion_comments WHERE id=? AND deleted=1 AND thread_key=t.thread_key)"
     : "NOT EXISTS(SELECT 1 FROM discussion_queue WHERE id=?)";
   const [result]=await db.batch([
-    db.prepare(`UPDATE workbench_jobs SET state='restored',receipt=?,operator_id=?,finished_at=unixepoch()
+    db.prepare(`UPDATE workbench_jobs SET state='restored',receipt=?
       WHERE id=? AND state='done' AND ${actorCheck} AND EXISTS (
         SELECT 1 FROM workbench_trash t WHERE t.job_id=? AND t.expires_at>unixepoch() AND ${allowed})`)
-      .bind(receipt,actor.id,id,...actorArgs(actor),id,row.targetId),
+      .bind(receipt,id,...actorArgs(actor),id,row.targetId),
     live ? db.prepare(`UPDATE discussion_comments
           SET (user_id,guest_name,content,images)=(SELECT user_id,guest_name,content,images FROM workbench_trash WHERE job_id=?),deleted=0
           WHERE id=? AND ${claim}`).bind(id,row.targetId,id,receipt)
       : db.prepare(`INSERT INTO discussion_queue(id,thread_key,user_id,guest_name,parent_id,content,images,created_at)
           SELECT ?,thread_key,user_id,guest_name,parent_id,content,images,created_at FROM workbench_trash
           WHERE job_id=? AND ${claim}`).bind(row.targetId,id,id,receipt),
+    db.prepare(`INSERT INTO workbench_reversals(job_id,operator_id) SELECT ?,? WHERE ${claim}`).bind(id,actor.id,id,receipt),
     db.prepare(`DELETE FROM workbench_trash WHERE job_id=? AND ${claim}`).bind(id,id,receipt),
   ]);
   if (!result.meta.changes) changed();

@@ -2,55 +2,119 @@
 export const prerender = false;
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { i18n, normalizeUiLanguage } from "@i18n/translation";
 import { fetchApi } from "@/services/ssr-api";
-import { highlighted, searchItem, searchPage } from "@utils/search-results";
+import { highlighted, searchItem, searchOptions, searchPage } from "@utils/search-results";
+import { formatInstantDateInSiteTimeZone } from "@utils/content-date";
 import { url } from "@utils/url-utils";
 import type { ApiResponse, PostListDto } from "@/types/dto";
 
-const term = (Astro.url.searchParams.get("q") || "").trim().slice(0, 120);
-const raw = Astro.url.searchParams.get("page") || "";
+const params = Astro.url.searchParams;
+const term = (params.get("q") || "").trim().slice(0, 120);
+const raw = params.get("page") || "";
 const page = /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : 1;
-const params = new URLSearchParams({ search: term, view:"metadata", public:"1", snippets:"1", page: String(page), pageSize:"15" });
-const res = term ? await fetchApi("/posts?" + params, Astro.request) : null;
+const lang = normalizeUiLanguage(params.get("lang"));
+const options = { ...searchOptions(params), lang };
+const { category, tag, sort } = options;
+const filtered = Boolean(category || tag);
+const query = new URLSearchParams({ search:term, view:"metadata", public:"1", snippets:"1", filters:"1", page:String(page), pageSize:"15" });
+if (category) query.set("category", category);
+if (tag) query.set("tag", tag);
+if (sort) query.set("sort", sort);
+const res = term ? await fetchApi("/posts?" + query, Astro.request) : null;
 const result: ApiResponse<PostListDto[]> | null = res?.ok ? await res.json().catch(() => null) : null;
 const rows = result?.success && Array.isArray(result.data)
-	? result.data.filter(post => !post.draft).map(post => searchItem(post, term)) : [];
+	? result.data.filter(post => !post.draft).map(post => {
+		const date = new Date(post.createdAt);
+		return { ...searchItem(post,term), category:post.category,
+			date:Number.isNaN(date.getTime()) ? "" : formatInstantDateInSiteTimeZone(date) };
+	}) : [];
+const sensitive = result?.data?.some(post => post.isAuthenticated);
 const total = result?.pagination?.total ?? 0;
 const pages = result?.pagination?.totalPages ?? 0;
 const title = i18n(I18nKey.search);
 const count = i18n(I18nKey.searchCount).replace("{count}", String(total));
+const pageLabel = i18n(I18nKey.searchPageSummary).replace("{page}",String(page)).replace("{pages}",String(pages));
+const clearUrl = searchPage(term,1,{lang});
+const menus = [
+	{ key:"category", label:i18n(I18nKey.searchCategories), value:category, items:result?.searchFilters?.categories || [] },
+	{ key:"tag", label:i18n(I18nKey.searchTags), value:tag, items:result?.searchFilters?.tags || [] },
+].filter(menu => menu.items.length || menu.value);
 Astro.response.headers.set("X-Robots-Tag", "noindex, follow");
+Astro.response.headers.set("Cache-Control", "private, no-store");
 ---
 <MainGridLayout title={title} page="archive">
-	<section class="results card-base" data-search-results aria-label={title}>
-		<form role="search" action={url("/search/")} method="get">
-			<input type="search" name="q" value={term} maxlength="120" required aria-label={title} placeholder={title} />
-			<button class="m3-state-layer" type="submit">{title}</button>
+	<section class="results card-base" data-search-results aria-label={title} data-no-swup-cache
+		data-protected-content={sensitive ? "true" : undefined}>
+		<form role="search" action={url("/search/")} method="get" data-site-search>
+			{lang && <input type="hidden" name="lang" value={lang} />}
+			<div class="bar">
+				<input type="search" name="q" value={term} maxlength="120" required aria-label={title} placeholder={title} />
+				<button class="m3-state-layer" type="submit">{title}</button>
+			</div>
+			{term && result?.success &&
+				<fieldset>
+					<legend class="sr-only">{i18n(I18nKey.searchRefine)}</legend>
+					{menus.map(menu =>
+						<select name={menu.key} aria-label={menu.label}>
+							<option value="" selected={!menu.value}>{menu.label}</option>
+							{menu.value && !menu.items.some(item=>item.label===menu.value) &&
+								<option value={menu.value} selected>{menu.value} (0)</option>}
+							{menu.items.map(item =>
+								<option value={item.label} selected={item.label===menu.value}>{item.label} ({item.count})</option>)}
+						</select>)}
+					<select name="sort" aria-label={i18n(I18nKey.searchSort)}>
+						<option value="" selected={!sort}>{i18n(I18nKey.searchRelevance)}</option>
+						<option value="newest" selected={sort==="newest"}>{i18n(I18nKey.searchNewest)}</option>
+						<option value="oldest" selected={sort==="oldest"}>{i18n(I18nKey.searchOldest)}</option>
+					</select>
+				</fieldset>}
 		</form>
-		{term && <p role="status">{!result?.success ? i18n(I18nKey.searchFailed) : !rows.length ? i18n(I18nKey.searchNoResults) : count}</p>}
+		{term &&
+			<div class="summary">
+				<p role="status">{!result?.success ? i18n(I18nKey.searchFailed) : !rows.length ? i18n(I18nKey.searchNoResults) : count}</p>
+				{(filtered || sort || page>1) && <a class="reset m3-state-layer" href={clearUrl}>{i18n(I18nKey.searchClearFilters)}</a>}
+			</div>}
+		{filtered && !rows.length && result?.success && <p class="hint">{i18n(I18nKey.searchResetHint)}</p>}
 		{rows.map(row =>
 			<a class="hit m3-state-layer" href={row.url}>
+				{(row.date || row.category) && <div class="meta">
+					{row.date && <time datetime={row.date}>{row.date}</time>}
+					{row.category && <span>{row.category}</span>}
+				</div>}
 				<h2>{highlighted(row.title, term).map((part,i) => i % 2 ? <mark>{part}</mark> : part)}</h2>
 				{row.excerpt && <p>{highlighted(row.excerpt, term).map((part,i) => i % 2 ? <mark>{part}</mark> : part)}</p>}
 			</a>)}
 		{result?.success && (page > 1 || pages > 1) &&
 			<nav aria-label={title}>
-				{page > 1 && <a rel="prev" class="m3-state-layer" href={searchPage(term, Math.max(1, Math.min(pages, page-1)))}>{i18n(I18nKey.paginationPrev)}</a>}
-				<span>{i18n(I18nKey.paginationPage).replace("{page}", String(page))}</span>
-				{page < pages && <a rel="next" class="m3-state-layer" href={searchPage(term, page+1)}>{i18n(I18nKey.paginationNext)}</a>}
+				{page > 1 && <a rel="prev" class="m3-state-layer" href={searchPage(term, Math.max(1, Math.min(pages, page-1)),options)}>{i18n(I18nKey.paginationPrev)}</a>}
+				{page<=pages && <span>{pageLabel}</span>}
+				{page < pages && <a rel="next" class="m3-state-layer" href={searchPage(term, page+1, options)}>{i18n(I18nKey.paginationNext)}</a>}
 			</nav>}
 	</section>
 </MainGridLayout>
 <style>
-	.results { padding:clamp(1rem,3vw,2rem); color:var(--on-surface); background:var(--surface-container); border-radius:var(--shape-corner-l); }
-	form, nav { display:flex; gap:.65rem; align-items:center; }
-	input { background:var(--surface-container-highest); flex:1; min-width:0; border-radius:var(--shape-corner-full); padding:.7rem 1rem; font-size:1rem; color:inherit; }
-	button, nav a { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:.5rem 1rem; background:var(--primary-container); color:var(--on-primary-container); border-radius:var(--shape-corner-full); font:var(--m3e-type-label-large); }
-	.results>p { padding:1rem .6rem .5rem; font:var(--m3e-type-label-large); }
+	.results { min-width:0; padding:clamp(1rem,3vw,2rem); color:var(--on-surface); background:var(--surface-container); border-radius:var(--shape-corner-l); }
+	.bar, nav, .summary, .meta { display:flex; gap:.65rem; align-items:center; }
+	input, select { background:var(--surface-container-highest); min-height:44px; min-width:0; border-radius:var(--shape-corner-full); font-size:1rem; color:inherit; }
+	input { flex:1; padding:.7rem 1rem; }
+	fieldset { min-width:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr)); gap:.5rem; margin:.85rem 0 .3rem; }
+	select { width:100%; padding:.55rem .8rem; text-overflow:ellipsis; font:var(--m3e-type-label-large); cursor:pointer; background-color:var(--surface-container-high); border:1px solid var(--outline-variant); }
+	select:focus-visible, input:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+	button, nav a, .reset { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:.5rem 1rem; background:var(--primary-container); color:var(--on-primary-container); border-radius:var(--shape-corner-full); font:var(--m3e-type-label-large); }
+	.summary { flex-wrap:wrap; justify-content:space-between; padding:.5rem .6rem; font:var(--m3e-type-label-large); }
+	.reset { background:transparent; color:var(--primary); margin-inline-end:-.7rem; }
+	.hint { padding:.65rem .6rem; }
 	.hit { display:block; padding:1.05rem .6rem; border-radius:var(--shape-corner-m); overflow-wrap:anywhere; color:inherit; text-decoration:none; }
+	.meta { flex-wrap:wrap; gap:.3rem .75rem; margin-bottom:.28rem; font:var(--m3e-type-label-medium); color:var(--on-surface-variant); }
+	.meta span { color:var(--primary); }
 	.hit h2 { font:var(--m3e-type-title-large); font-size:1.17rem; font-weight:650; }
 	p, nav { color:var(--on-surface-variant); }
 	.hit p { font-size:.94rem; margin-top:.35rem; line-height:1.65; }
 	nav { flex-wrap:wrap; justify-content:center; margin-top:1rem; }
+	@media (max-width:580px) {
+		fieldset { grid-template-columns:repeat(2,minmax(0,1fr)); }
+		select:last-child:nth-of-type(odd) { grid-column:1/-1; }
+		select { font-size:1rem; padding-inline:.55rem; }
+	}
 </style>

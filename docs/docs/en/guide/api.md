@@ -45,7 +45,23 @@ Staff responses include `workspaceAccess` with `read`, `edit` or `manage`. Membe
 - Administrators can inspect a file with `GET /api/upload/references?key=…`. Supply the complete key from the listing. The report includes a count, up to 25 examples and a revision for the current set of references.
 - Use `DELETE /api/upload/:key` with the URL-encoded key. When references exist, review the report and pass `?confirmedReferences=` with its revision only after explicit confirmation. An unconfirmed or changed set of references returns `409 MEDIA_IN_USE` and an updated report.
 
+### Replace an image
+
+Managers can call `GET /api/upload/replacement` with `key` and `page`. The response includes `targets`, `total`, `more` and `snapshot`. Check the snapshot across pages and only select targets with a `revision`.
+
+Post multipart fields `file`, `original`, `storage` and `references` to the same path. Encode `references` as a JSON array of one to four distinct records with `kind`, `id` and `revision`. Check each `results[].status` for `updated`, `changed` or `failed`. Older clients may still send a single `reference` instead.
+
 ## Page configuration and collections
+
+Managers can read private `presets` and the site's `previous` appearance with `GET /api/config/appearance`. Use `PUT` on the same path with `action: "save"`, `name` and `settings` to create one of up to ten personal presets. Send `action: "remove"` and `id` to delete a preset.
+
+The allowed fields in `settings` are `themeHue`, `topAppBarAlign`, `liquidGlassMode`, `cursorEffect` and `readingLayout`. Older presets without a layout inherit theme defaults. Publish changed fields through `PUT /api/config/site` with the original settings in `previousAppearance`. On `409 APPEARANCE_CONFLICT`, compare `current` before merging.
+
+When sending `readingLayout`, provide all five fields. Each accepts `null` to inherit the theme. Use integers for `gap` (8–24 px), `radius` (0–32 px) and `opacity` (50–100%). Each array must list every widget in its column exactly once.
+
+```json
+{"gap":16,"radius":20,"opacity":85,"primary":["profile","music","announcement","categories","tags"],"secondary":["stats","calendar","toc"]}
+```
 
 Use `GET /api/config/site?view=layout` to read only public layout fields. Add one `section` for a page, such as `section=anime` or `section=friendApplyInfo`. The original unfiltered endpoint remains available. The `settings`, `navigation` and `friends` views require management access.
 
@@ -103,6 +119,16 @@ Read-only accounts can view the overview. Search indexing requires management. O
 
 Send the current `editToken` when updating a post or moment. A version conflict on content or a working copy returns `409`. Keep local changes and merge after reloading. `GET /api/posts` allows up to 120 characters for `search`. Combine with `view=metadata` to match public body text, titles, visible descriptions, categories and tags.
 
+For public search, send `public=1&view=metadata&snippets=1&filters=1` with `search` and optional `category`, `tag`, `page` and `pageSize`. To change the default relevance order, pass `sort=newest` or `sort=oldest`. The `searchFilters.categories` and `searchFilters.tags` counts cover keyword matches. The filtered count is `pagination.total`.
+
+### Shared revisions
+
+The base path is `/api/admin/editor/reviews/:id`, where `id` identifies the post.
+
+- Use `GET` for the accessible revision and reviewer choices. Submit a `PUT` with `document`, `editToken`, `version` and optional `reviewerId`. The initial version is an empty string.
+- The author or owner can `POST` to `/assign` with the current `version` and a new `reviewerId`. Pass `null` to clear the assignment. Use the returned version for future actions.
+- The assigned manager can `POST` to `/return` with `version` and `note` or to `/approve` with `version` and `editToken`. Any manager can decide an unassigned revision. On `409 PRIVACY_CHECK`, inspect the changed member-only sections before deciding whether to send `confirmPrivacy: true`.
+
 ## Read batches and organize content
 
 Start with `GET /api/posts?window=1&public=1&offset=0` for published posts. Add `view=metadata` to omit bodies. A window returns up to 100 full posts or 500 metadata entries. Large bodies reduce the batch size. Omitting `window=1` uses `page` and `pageSize`, with up to 10 full posts per page.
@@ -137,7 +163,8 @@ Only owners and managers may call routes under `/api/admin/workbench`. Send JSON
 | `GET /targets?kind=comment` | Search with optional `q` and `before` |
 | `POST /review-pending` | Review a single queued text comment. Send the policy `version`, queue ID ceiling `through` and optional source `target`. If `more` is true, pass the returned `targetId` as `before` for the next request. |
 | `POST /jobs` | Create an `article`, `moment`, `member`, `comment` or `queue` task |
-| `GET /jobs`, `GET /jobs/:id` | List activity or inspect a job. Filter the list by `view` and `before` |
-| `POST /jobs/:id/:action` | Use `approve`, `draft`, `cancel` or `restore` |
+| `GET /progress/:requestId` | Read the initiating manager's progress without prompts or article text. A missing task returns `data.task` set to `null` |
+| `GET /jobs`, `GET /jobs/:id` | Filter by `kind`, `view` and `before`. Details can include the applied `effect` and `reversal` |
+| `POST /jobs/:id/:action` | Use `approve`, `draft`, `cancel` or `restore`. To reverse eligible publication or account changes use `undo` with `{"confirm":true}` |
 
 New tasks take the current policy `version`, a `direct` boolean and a `requestId` of 16 to 80 letters, digits, underscores or hyphens. Reuse this ID for retries of the same task. Writing takes `prompt` and `publish`. Moderation takes `targetId`. Account actions take `targetId`, `prompt`, `action` and `amount`. Check the returned job's `state` for `done` before reporting that an action was applied.

@@ -44,12 +44,14 @@ let {
 	class: className = "",
 	interactions,
 	filterLink,
+	onpermalink,
 }: {
 	moment: MomentItem;
 	author: MomentAuthor;
 	delay?: number;
 	class?: string;
 	interactions?: Snippet<[Snippet]>;
+	onpermalink?: (event:MouseEvent) => void;
 	filterLink: (kind: "category" | "tag", value: string) => string;
 } = $props();
 
@@ -114,7 +116,7 @@ async function shareMoment() {
 
 		<div class="moment-card__time">
 			{#if moment.dbId}
-				<a class="moment-permalink m3-state-layer" href={momentLink(moment.dbId)}>
+				<a class="moment-permalink m3-state-layer" href={momentLink(moment.dbId)} onclick={onpermalink}>
 					<time datetime={moment.published}>{timeText}</time>
 				</a>
 			{:else}
