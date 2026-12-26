@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-b9b37442c0ed.211fdc7457.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-b9b37442c0ed.f2f2a7ecc0.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.06565bd19b.js"></script>
+<script defer src="/Shirine/static/js/index.4b9da56aa4.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/development.html">
@@ -39,7 +39,10 @@
 <ul>
 <li>前后台共用的接口字段和纯数据规则在 <code>shared/</code>。浏览器通过 <code>client/src/services/api.ts</code> 访问同域接口。服务端渲染使用 <code>client/src/services/ssr-api.ts</code>，每个请求单独传递站点绑定和登录状态。</li>
 <li>在 <code>server/src/routes/config/</code> 处理请求，在 <code>server/src/core/config/</code> 读取、合并和保存配置。后台从 <code>client/src/components/admin/admin-tabs.ts</code> 读取菜单和角色规则，首次打开栏目才加载对应编辑器。</li>
-<li>修改阅读权限时，同时检查 <code>content-access.ts</code>、<code>post-visibility.ts</code> 和 <code>media-permissions.ts</code>。在项目根目录运行 <code>bun test test/tier2-boundaries/private-covers.test.ts</code>，覆盖原图、缩略图、旧链接续期、购买和密码组合。</li>
+<li>后台登录和 AI 工作台使用 <code>admin-entry.ts</code> 的精简文案。进入概览或切换语言时，先调用 <code>loadAdminText</code> 加载所选语言，再更新界面。相册、独立页面、用户、友链及分类管理按需加载。列表请求通过 <code>latest-read.ts</code> 取消过时的读取，避免慢响应覆盖新选择。</li>
+<li><code>client/admin-styles.mjs</code> 通过服务端和浏览器的导入关系收集后台样式，保留原始顺序。如果构建工具改变了样式处理方式，生成器会保留完整样式表，页面渲染检查会暂停发布。新增 Tailwind 类名的来源目录时，同步更新 <code>client/src/styles/main.css</code> 的 <code>@source</code>。</li>
+<li>在 <code>server/src/core/content-policy.ts</code> 维护阅读条件。修改时同步检查 <code>content-access.ts</code>、<code>post-visibility.ts</code> 和 <code>media-permissions.ts</code>。积分购买由 <code>content-purchase.ts</code> 统一处理，在同一个 D1 批次内写入购买记录、更新余额并保存流水。</li>
+<li>在项目根目录运行 <code>bun test test/tier2-boundaries</code>，检查列表切换、封面与缩略图、旧链接续期、价格变化、并发购买和密码组合。</li>
 <li><code>bun scripts/audit-source.mjs</code> 检查导入方向。构建后执行 <code>node scripts/check-pages-render.mjs</code>，核对访客与已授权读者的页面输出、按需加载和后台脚本体积。</li>
 </ul>
 <h2 class="rp-toc-include" id="调试与构建"><a href="#调试与构建" class="rp-header-anchor rp-link" aria-hidden="true">#</a>调试与构建</h2>

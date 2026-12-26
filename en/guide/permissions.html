@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-4c01468026b8.88ede3db12.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-4c01468026b8.ab2c78105b.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.06565bd19b.js"></script>
+<script defer src="/Shirine/static/js/index.4b9da56aa4.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/permissions.html">
@@ -86,6 +86,7 @@
 <li><strong>Points required</strong> content can be unlocked by spending check-in points. The purchase belongs to the account and item. Reopening it on that account does not spend points again.</li>
 <li><strong>Passwords</strong> may apply alongside other requirements. Expired password access can require another verification even when the points purchase is still valid.</li>
 </ul>
+<p>If the price changes while the page is open, the unlock button asks you to refresh and review the new price. That attempt costs no points. Earlier purchases remain valid.</p>
 <h3 class="rp-toc-include" id="covers-photos-and-thumbnails"><a href="#covers-photos-and-thumbnails" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Covers, photos and thumbnails</h3>
 <p>A locked post or album uses the same soft-focus landscape on its card and detail page. The build blurs public landscapes bundled with the site. Existing posts and albums pick up this change automatically. Locked albums also show their title, public description, total photo count and access prompt. The API omits the actual cover, first photo and thumbnail URLs until the reader meets every requirement. Selecting the first photo as a cover does not make it public. An image used only inside a members-only article section also stays out of the public preview.</p>
 <p>The media library checks current access for originals, thumbnails and link renewal. When the same file is attached to both public and restricted content, the restriction still applies. Upload a separate public preview for public content.</p>

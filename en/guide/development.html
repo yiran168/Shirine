@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-c8fb917e5c51.28a699d6ce.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-c8fb917e5c51.5d8869c62a.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.06565bd19b.js"></script>
+<script defer src="/Shirine/static/js/index.4b9da56aa4.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/development.html">
@@ -39,7 +39,10 @@
 <ul>
 <li>Keep portable API contracts and pure data rules in <code>shared/</code>. Browser requests go through <code>client/src/services/api.ts</code>. Server rendering uses <code>client/src/services/ssr-api.ts</code> with a separate API binding and authentication context per request.</li>
 <li>Handle configuration requests in <code>server/src/routes/config/</code> and data access in <code>server/src/core/config/</code>. The dashboard reads menu and role definitions from <code>client/src/components/admin/admin-tabs.ts</code> and loads editors when first opened.</li>
-<li>Review <code>content-access.ts</code>, <code>post-visibility.ts</code> and <code>media-permissions.ts</code> together for access changes. Run <code>bun test test/tier2-boundaries/private-covers.test.ts</code> to check originals, thumbnails, link renewal, purchases and password combinations.</li>
+<li>Sign-in and the AI workspace use the small set of strings in <code>admin-entry.ts</code>. Call <code>loadAdminText</code> before rendering the dashboard or switching its language. Load albums, pages, members, friend links and taxonomy tools on demand. Use <code>latest-read.ts</code> for list requests so a slow response cannot overwrite a newer selection.</li>
+<li><code>client/admin-styles.mjs</code> collects dashboard styles from server and browser imports in their original order. If a build tool changes how styles are processed, the generator keeps the full sheet and the render check stops deployment. If you add a source directory containing Tailwind classes, update <code>@source</code> in <code>client/src/styles/main.css</code>.</li>
+<li>Keep reading rules in <code>server/src/core/content-policy.ts</code>. Review <code>content-access.ts</code>, <code>post-visibility.ts</code> and <code>media-permissions.ts</code> together when changing them. The shared purchase handler in <code>content-purchase.ts</code> writes the receipt, balance and ledger entry in one D1 batch.</li>
+<li>Run <code>bun test test/tier2-boundaries</code> from the repository root to check list navigation, originals, thumbnails, link renewal, price changes, concurrent purchases and password combinations.</li>
 <li>Run <code>bun scripts/audit-source.mjs</code> to verify module boundaries. After building, run <code>node scripts/check-pages-render.mjs</code> to compare guest and authorized HTML, check deferred imports and enforce the dashboard size budget.</li>
 </ul>
 <h2 class="rp-toc-include" id="troubleshooting-and-builds"><a href="#troubleshooting-and-builds" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Troubleshooting and builds</h2>
