@@ -347,7 +347,6 @@ $effect(() => {
 		height: 100%
 		object-fit: cover
 		opacity: 1
-		transition: opacity var(--m3e-duration-medium) var(--m3e-easing-standard)
 
 	/* 单图：固定 4:3 比例盒（限宽 30rem）。
 	   不用自然尺寸：lazy 图片加载前无内在尺寸，fit-content 会塌成 0×0，

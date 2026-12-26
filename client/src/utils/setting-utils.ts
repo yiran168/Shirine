@@ -142,10 +142,20 @@ export function setHue(hue: number): void {
 	applyCurrentScheme();
 }
 
+// A rapid sequence of changes must keep transitions suppressed until the
+// latest palette, including the code highlighting colors, has painted.
+let themeFrame: number | undefined;
+
 export function applyThemeToDocument(theme: LIGHT_DARK_MODE) {
 	const root = document.documentElement;
 	root.classList.add("theme-switching");
-	requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
+	if (themeFrame !== undefined) cancelAnimationFrame(themeFrame);
+	themeFrame = requestAnimationFrame(() => {
+		themeFrame = requestAnimationFrame(() => {
+			themeFrame = undefined;
+			root.classList.remove("theme-switching");
+		});
+	});
 	switch (theme) {
 		case LIGHT_MODE:
 			document.documentElement.classList.remove("dark");

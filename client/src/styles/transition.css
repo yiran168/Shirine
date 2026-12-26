@@ -22,9 +22,88 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
     outline: none;
     transition: opacity var(--m3e-duration-short) var(--m3e-easing-standard);
 }
-#swup-container[data-leaving] { opacity: .92; }
+#swup-container[data-leaving] { opacity: .95; }
+#furina-top-progress-bar {
+    transition: opacity 120ms var(--m3e-easing-standard);
+}
+#furina-top-progress-line {
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, var(--primary), var(--secondary), var(--primary));
+    box-shadow: 0 1px 8px color-mix(in srgb, var(--primary) 40%, transparent);
+    border-radius: 0 0 3px 0;
+}
+/* Keep the single/dual presets on the same track. No hidden animation
+   while idle, and no second island listening for the same visit. */
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-reduced) #furina-top-progress-bar:not(.opacity-0) #furina-top-progress-line::before,
+    html:not(.motion-reduced) #furina-top-progress-bar[data-progress-style="dual"]:not(.opacity-0) #furina-top-progress-line::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 24%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, transparent, #ffffff75, transparent);
+        animation: progress-shine 1.5s linear infinite;
+    }
+    html:not(.motion-reduced) #furina-top-progress-bar[data-progress-style="dual"]:not(.opacity-0) #furina-top-progress-line::after {
+        animation-direction: reverse;
+    }
+}
+@keyframes progress-shine {
+    from { transform: translateX(0); opacity: 0; }
+    12%, 82% { opacity: 1; }
+    to { transform: translateX(315%); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #furina-top-progress-line { transform: none !important; }
+    #furina-top-progress-line img { display: none; }
+}
+html.motion-reduced #furina-top-progress-line { transform: none !important; }
+html.motion-reduced #furina-top-progress-line img { display: none; }
 #swup-container[data-swapped] #content-wrapper {
     animation: shirine-arrive var(--m3e-duration-short) var(--m3e-easing-standard);
+}
+
+/* Search is available on every public page. Reuse the gallery spinner and
+   keep these keyframes in the shared CSS instead of repeating them in HTML. */
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-reduced) .m3-blog-searchpanel__wait { animation: gallery-wait 800ms linear infinite; }
+    html:not(.motion-reduced) .m3-blog-searchpanel__item {
+        animation: shirine-search-item 175ms var(--control-out) var(--result-delay) backwards;
+    }
+    html:not(.motion-reduced) .m3-blog-searchpanel__item:is(:hover, :focus-visible) .m3-blog-searchpanel__title > svg {
+        transform: translateX(3px);
+    }
+}
+@keyframes shirine-search-item {
+    from { opacity: .7; translate: 0 4px; }
+}
+
+/* Image motion is clipped by its own frame. A touch or a reduced-motion
+   preference never leaves a tile zoomed after viewing an image. */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+    html:not(.motion-reduced) :is(.album-card__cover, .moment-card__tile, .album-gallery__item) > img,
+    html:not(.motion-reduced) .m3-blog-postcard__cover > picture > img {
+        transition: scale 325ms var(--control-out), opacity 180ms var(--control-out);
+    }
+    html:not(.motion-reduced) .album-card__link:is(:hover, :focus-visible) .album-card__cover > img,
+    html:not(.motion-reduced) :is(.moment-card__tile, .album-gallery__item):is(:hover, :focus-visible) > img,
+    html:not(.motion-reduced) .m3-blog-postcard:is(:hover, :focus-within) .m3-blog-postcard__cover > picture > img {
+        scale: 1.03;
+    }
+    html:not(.motion-reduced) :is(.moment-card__tile, .album-gallery__item, .m3-blog-postcard__cover):active img {
+        scale: 1.01;
+        transition-duration: 80ms;
+    }
+    html:not(.motion-reduced) .m3-blog-postcard__enter > svg {
+        transition: transform 210ms var(--control-out);
+    }
+    html:not(.motion-reduced) .m3-blog-postcard:is(:hover, :focus-within) :is(.m3-blog-postcard__arrow, .m3-blog-postcard__enter > svg),
+    html:not(.motion-reduced) .album-card__link:is(:hover, :focus-visible) .album-card__title-row > svg {
+        transform: translateX(3px);
+    }
 }
 
 /* An opening panel must be focusable before the first animation frame.
@@ -43,29 +122,38 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
     from { opacity: 0; translate: 0 .3rem; }
     to { opacity: 1; translate: 0 0; }
 }
-dialog[data-shirine-dialog][open] {
-    animation: shirine-arrive var(--m3e-duration-short) var(--m3e-easing-standard);
+/* Native dialogs keep the backdrop and the hit area fixed. Move only the
+   card on full-screen overlays and the dialog itself on bounded forms. */
+@keyframes shirine-dialog-in {
+    from { opacity: .45; translate: 0 .5rem; scale: .986; }
+    to { opacity: 1; translate: 0 0; scale: 1; }
+}
+dialog[data-shirine-dialog][open]:not(.account-modal, .media-preview),
+dialog:is(.account-modal, .media-preview)[open] > :is(div, form):not([aria-hidden]) {
+    animation: shirine-dialog-in 205ms var(--m3e-easing-emphasized-decelerate);
 }
 dialog[data-shirine-dialog][open]::backdrop {
     opacity: var(--dialog-veil, 1);
-    animation: shirine-veil var(--m3e-duration-short) var(--m3e-easing-standard);
+    animation: shirine-veil 165ms var(--m3e-easing-standard);
 }
 @keyframes shirine-veil { from { opacity: 0; } to { opacity: 1; } }
-dialog.account-modal[open] > div, dialog.admin-modal[open] > div {
-    animation: shirine-panel var(--m3e-duration-short) var(--m3e-easing-emphasized-decelerate);
+/* The full-screen overlay owns its own tinted backdrop. */
+dialog:is(.account-modal, .media-preview)[open] {
+    animation: shirine-veil 130ms var(--m3e-easing-standard);
 }
 @keyframes shirine-side {
-    from { opacity: .55; translate: 1rem 0; }
-    to { opacity: 1; translate: 0 0; }
+    from { translate: 1.375rem 0; }
+    to { translate: 0 0; }
 }
 dialog.account-modal[open] > .account-drawer {
-    animation: shirine-side var(--m3e-duration-short) var(--m3e-easing-emphasized-decelerate);
+    animation: shirine-side 210ms var(--m3e-easing-emphasized-decelerate);
 }
 [data-writing-page] > [data-content-editor], .admin-access, .discussion[open] > .panel,
 [data-writing-page] .canvas > :is(.rich, .preview, textarea) {
     animation: shirine-arrive var(--m3e-duration-short) var(--m3e-easing-standard);
 }
-[data-writing-page] .canvas > .commands, .manual .open > nav, [data-writing-page] .canvas > nav {
+[data-writing-page] .canvas > .commands, .manual .open > nav, [data-writing-page] .canvas > nav,
+.discussion :is(.emojis, .attachments, .responding, [role="status"], [role="alert"]) {
     animation: shirine-panel var(--m3e-duration-short) var(--m3e-easing-standard);
 }
 @media (prefers-reduced-motion: reduce) {

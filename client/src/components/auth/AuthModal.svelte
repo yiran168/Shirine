@@ -197,13 +197,13 @@
           </svg>
         </button>
         {#if !recovery && authStore.registrationEnabled}
-        <div class="auth-tabs flex rounded-2xl bg-black/5 dark:bg-white/5 p-1 border border-black/10 dark:border-white/10">
+        <div class="auth-tabs" class:register={authStore.authModalTab === "register"}>
           <button
             type="button"
             onclick={() => selectTab("login")}
             disabled={busy}
             aria-pressed={authStore.authModalTab === "login"}
-            class="flex-1 min-h-[44px] py-2 text-xs font-bold rounded-xl transition-all {authStore.authModalTab === 'login' ? 'bg-white dark:bg-zinc-800 text-[var(--on-surface)] shadow-md' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
+            class="m3-state-layer"
           >
             {t.signIn}
           </button>
@@ -212,7 +212,7 @@
             onclick={() => selectTab("register")}
             disabled={busy}
             aria-pressed={authStore.authModalTab === "register"}
-            class="flex-1 min-h-[44px] py-2 text-xs font-bold rounded-xl transition-all {authStore.authModalTab === 'register' ? 'bg-white dark:bg-zinc-800 text-[var(--on-surface)] shadow-md' : 'text-[var(--on-surface-variant)] hover:text-[var(--on-surface)]'}"
+            class="m3-state-layer"
           >
             {t.signUp}
           </button>
@@ -389,7 +389,44 @@
     scroll-padding-block: 12px;
   }
   .compact-title { display: none; }
-  .auth-tabs { margin-top: var(--gap); }
+  .auth-tabs {
+    --tab-pad: 4px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    position: relative;
+    isolation: isolate;
+    margin-top: var(--gap);
+    background: color-mix(in srgb, var(--on-surface) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--outline) 22%, transparent);
+    padding: var(--tab-pad);
+    border-radius: 1rem;
+  }
+  .auth-tabs::before {
+    content: "";
+    position: absolute;
+    inset-block: var(--tab-pad);
+    left: var(--tab-pad);
+    width: calc(50% - var(--tab-pad));
+    background: var(--surface-container-lowest);
+    border: 1px solid color-mix(in srgb, var(--primary) 17%, transparent);
+    border-radius: .75rem;
+    box-shadow: 0 2px 5px #08193714, inset 0 1px #ffffff25;
+    pointer-events: none;
+    transition: transform 220ms var(--control-out);
+  }
+  .auth-tabs.register::before { transform: translateX(100%); }
+  .auth-tabs button {
+    min-height: 44px;
+    padding-block: .5rem;
+    font-size: .8125rem;
+    font-weight: 700;
+    color: var(--on-surface-variant);
+    border-radius: .75rem;
+  }
+  .auth-tabs button[aria-pressed="true"] { color: var(--primary); }
+  @media (forced-colors: active) {
+    .auth-tabs button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -3px; }
+  }
   form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); }
   [data-legal-links] { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; font-size: .82rem; line-height: 1.4; }
   [data-legal-links] a { display: inline-flex; gap: .25rem; align-items: center; padding: .5rem .7rem; min-height: 44px; color: var(--primary); border-radius: 2rem; }
@@ -418,7 +455,7 @@
     .auth-heading { padding: 8px 58px 1px 12px; }
     .auth-heading h2 { display: none; }
     .single .compact-title { display: grid; min-height: 48px; place-items: center; padding-left: 46px; font-weight: 700; }
-    .auth-tabs { margin-top: 0; padding: 2px; }
+    .auth-tabs { margin-top: 0; --tab-pad: 2px; }
     .auth-heading [data-dialog-close] { top: 11px; right: 8px; }
     .auth-scroll { padding-bottom: 10px; }
     form label { margin-bottom: 3px; }

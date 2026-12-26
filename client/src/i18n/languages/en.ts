@@ -12,6 +12,7 @@ export const en: Translation = {
 	[Key.archiveGroupTag]: "By Tag",
 	[Key.search]: "Search",
 	[Key.searchNoResults]: "No matching posts",
+	[Key.searching]: "Searching…",
 	[Key.searchFailed]: "Search is unavailable. Please try again.",
 	[Key.clear]: "Clear",
 

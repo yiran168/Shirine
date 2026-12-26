@@ -4,7 +4,8 @@ import { prefersReducedMotion } from "./motion";
  * form fields, credentials or uploaded images are cloned for animation. */
 export function dialogExit(node: HTMLDialogElement) {
   return {
-    duration: node.open && !prefersReducedMotion() ? 110 : 0,
+    duration: node.open && !prefersReducedMotion() ? 115 : 0,
+    easing: (t: number) => t * (2 - t),
     css: (t: number) => `opacity:${t};--dialog-veil:${t}`,
   };
 }

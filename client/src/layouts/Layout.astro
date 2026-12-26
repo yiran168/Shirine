@@ -236,18 +236,19 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 	>
 		{!isVisit && <>
 		<EntryLoader lang={uiLang} />
-		<!-- Route Navigation Progress Bar with Running Furina Mascot -->
+		<!-- One persistent indicator for all Swup visits. -->
 		<div
 			id="furina-top-progress-bar"
-			class="fixed top-0 left-0 right-0 h-1 z-[99998] pointer-events-none opacity-0 transition-opacity duration-300"
+			data-progress-style={siteConfig.progressIndicator.style}
+			class="fixed top-0 left-0 right-0 h-1 z-[99998] pointer-events-none opacity-0"
 			aria-hidden="true"
 		>
 			<div
 				id="furina-top-progress-line"
-				class="h-full bg-gradient-to-r from-sky-400 via-primary to-indigo-500 shadow-[0_0_12px_rgba(56,189,248,0.8)] relative w-0 transition-all duration-300 ease-out"
+				class="h-full relative"
 			>
-				<div class="absolute -right-3.5 -top-3 w-8 h-8 flex items-center justify-center filter drop-shadow-md">
-					<img src={ownerImage("loading").src} alt="Furina" width="28" height="28" class="w-7 h-7 rounded-full object-cover animate-bounce border border-white/60 shadow-sm" loading="eager" decoding="async" />
+				<div class="absolute right-0 top-0 w-7 h-7 flex items-center justify-center">
+					<img src={ownerImage("loading").src} alt="" width="24" height="24" class="rounded-full object-cover border border-white/60 shadow-sm" loading="eager" decoding="async" />
 				</div>
 			</div>
 		</div>

@@ -8,6 +8,7 @@
  * 多选：<SegmentedButton multiple options={...} bind:checkedValues={[]} />
  */
 import Icon from "@iconify/svelte";
+import { selectionMotion } from "@utils/selection-motion";
 
 let {
 	options = [],
@@ -29,10 +30,10 @@ let {
 } = $props();
 </script>
 
-<div class="m3-segmented" role="group" aria-label={label}>
+<div class="m3-segmented" use:selectionMotion={multiple ? undefined : value} role="group" aria-label={label}>
     {#each options as opt (opt.value)}
         <label
-            class="m3-segmented__segment"
+            class="m3-segmented__segment m3-state-layer"
             class:selected={multiple ? checkedValues.includes(opt.value) : value === opt.value}
         >
             {#if multiple}
@@ -63,6 +64,7 @@ let {
 
 <style lang="stylus">
 .m3-segmented
+    position: relative
     display: flex
     gap: 2px
     padding: 2px
@@ -97,8 +99,8 @@ let {
         line-height: 1.25
         transition: background-color var(--m3e-duration-short) var(--m3e-easing-standard), color var(--m3e-duration-short) var(--m3e-easing-standard), box-shadow var(--m3e-duration-short) var(--m3e-easing-standard)
 
-        &:hover
-            background: unquote("color-mix(in oklab, var(--on-surface) 8%, transparent)")
+        &:has(:disabled)
+            cursor: not-allowed
 
         &.selected
             background: var(--secondary-container)

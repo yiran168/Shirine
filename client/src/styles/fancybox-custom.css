@@ -37,12 +37,16 @@
 	border-radius: 0.5rem;
 	overflow: hidden;
 	border: 2px solid transparent;
-	transition: all 0.2s ease;
+	transition: border-color 150ms ease-out, scale 190ms var(--control-out);
 }
 
-.fancybox__container .f-thumbs__slide:hover {
-	border-color: rgba(255, 255, 255, 0.5);
-	transform: scale(1.05);
+@media (hover: hover) and (pointer: fine) {
+	.fancybox__container .f-thumbs__slide:hover {
+		border-color: rgba(255, 255, 255, 0.5);
+	}
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+	html:not(.motion-reduced) .fancybox__container .f-thumbs__slide:hover { scale: 1.035; }
 }
 
 .fancybox__container .f-thumbs__slide.is-selected {

@@ -427,6 +427,16 @@ try {
     }
     const nav = full.match(/<div\b[^>]*id="navbar"[\s\S]*?<\/nav>/)?.[0];
     assert.ok(nav?.includes('data-icon="material-symbols:home-outline-rounded"'), route + " missing inline home icon");
+    assert.equal(full.match(/id="furina-top-progress-line"/g)?.length, 1, route + " needs a single navigation indicator");
+    assert.match(full, /data-progress-style="(?:dual|single)"/, route + " missing progress style");
+    assert.doesNotMatch(full, /component-url="[^"]*\/RouteProgress\./, route + " duplicate route progress");
+    for (const [button] of nav.matchAll(/<button\b[^>]*aria-haspopup="menu"[^>]*>/g)) {
+      const id = button.match(/id="(nav-trigger-\d+)"/)?.[1];
+      const panel = button.match(/aria-controls="(nav-submenu-\d+)"/)?.[1];
+      assert.ok(id && panel && button.includes('aria-expanded="false"'), route + " missing menu trigger state");
+      const menu = nav.match(new RegExp('<div\\b[^>]*id="' + panel + '"[^>]*>'))?.[0];
+      assert.ok(menu?.includes('role="menu"') && menu.includes('aria-labelledby="' + id + '"'), route + " unlabelled navigation menu");
+    }
     assert.doesNotMatch(full, /component-url="[^"]*\/FAB\./, route + " native floating controls need no extra client runtime");
     assert.doesNotMatch(full, /@keyframes m3e-texture-/, route + " background rules belong in the shared stylesheet");
     const calendarBar = full.match(/<header\b[^>]*class="m3-calendar__bar\b[^>]*>([\s\S]*?)<\/header>/)?.[1];

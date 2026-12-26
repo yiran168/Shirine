@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { selectionMotion } from "@utils/selection-motion";
   import { onDestroy, untrack } from "svelte";
   import Icon from "@components/atoms/display/Icon.svelte";
   import { mediaApi } from "@/services/api";
@@ -120,9 +121,9 @@
       <Icon icon="material-symbols:close-rounded" width="21"/>
     </button>
   </header>
-  <div class="tabs">
+  <div class="tabs" use:selectionMotion={source}>
     {#if onaudio && !single}
-      <div class="media-kind">
+      <div class="media-kind" use:selectionMotion={audio}>
         <button type="button" class="m3-state-layer" aria-pressed={!audio} onclick={() => changeType(false)}>{tr.images}</button>
         <button type="button" class="m3-state-layer" aria-pressed={audio} onclick={() => changeType(true)}>{tr.audio}</button>
       </div>
@@ -207,6 +208,7 @@
   header, .filters, .tabs, footer, .chosen, form, button { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   header, footer { justify-content: space-between; }
   header div { flex: 1; }
+  .media-kind, .tabs { position: relative; }
   header p, small, .empty { color: var(--on-surface-variant); font-size: .82rem; }
   h2 { font-size: 1.25rem; font-weight: 700; }
   button, input, select { background: var(--surface-container); padding: .5rem .75rem; border-radius: 14px; min-height: 42px; }

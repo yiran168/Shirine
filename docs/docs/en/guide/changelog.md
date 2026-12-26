@@ -2,6 +2,13 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-26 Navigation and feedback
+
+- Fast visits skip the progress line. Slower visits show progress at the top of the page and hand it over when you pick a different destination.
+- The account, language, theme and More menus support the arrow keys, Home, End and Escape. Closed menus and collapsed groups stay out of the tab order.
+- Album tiles and lists move shorter distances. Hearts pulse when the server confirms a like. Dashboard charts and filters keep their labels in place.
+- System and palette settings for reduced motion apply to cards, menus, dialogs and selection indicators. The update preserves your glass and theme settings.
+
 ## 2026-12-26 Liquid glass
 
 - [System settings](./admin) now offer a fourth style, **Liquid**, with rounded edges and interactive highlights on navigation and floating controls. Upgrading preserves the current selection.

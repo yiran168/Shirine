@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from "@iconify/svelte";
+import { prefersReducedMotion } from "@utils/motion";
 
 /**
  * M3E Tabs — 标签页（官方 M3 Tabs 移植，对齐 material-web 实测）：
@@ -86,13 +87,8 @@ $effect(() => {
 	measureIndicator();
 	/* 延迟一拍再滚动：避开浏览器原生 focus 滚动（它会取消我们的 scrollTo） */
 	clearTimeout(scrollTimer);
-	scrollTimer = setTimeout(
-		() =>
-			scrollActiveIntoView(
-				scrolledOnce ? "smooth" : ("instant" as ScrollBehavior),
-			),
-		0,
-	);
+	const behavior = scrolledOnce && !prefersReducedMotion() ? "smooth" : "instant";
+	scrollTimer = setTimeout(() => scrollActiveIntoView(behavior), 0);
 	scrolledOnce = true;
 	const ro = new ResizeObserver(() => measureIndicator());
 	ro.observe(root);
@@ -134,7 +130,7 @@ function onKeydown(e: KeyboardEvent, idx: number) {
 	else if (e.key === "ArrowRight") next = (idx + 1) % items.length;
 	else next = (idx - 1 + items.length) % items.length;
 	select(items[next].value);
-	rootEl?.querySelectorAll<HTMLElement>(".m3-tabs__tab")[next]?.focus();
+	rootEl?.querySelectorAll<HTMLElement>(".m3-tabs__tab")[next]?.focus({ preventScroll: scrollable });
 }
 </script>
 
@@ -148,7 +144,7 @@ function onKeydown(e: KeyboardEvent, idx: number) {
 	<span
 		class="m3-tabs__indicator"
 		class:m3-tabs__indicator--ready={indicator.ready}
-		style={`left: ${indicator.left}px; width: ${indicator.width}px`}
+		style={`transform: translateX(${indicator.left}px) scaleX(${indicator.width / 32});`}
 		aria-hidden="true"
 	></span>
 	{#each items as tab, i (tab.value)}
@@ -246,6 +242,9 @@ function onKeydown(e: KeyboardEvent, idx: number) {
 
 	&__indicator
 		position: absolute
+		left: 0
+		width: 32px
+		transform-origin: left center
 		bottom: 1px /* 在 1dp divider 之上 */
 		height: 3px
 		border-radius: 3px 3px 0 0
@@ -257,8 +256,7 @@ function onKeydown(e: KeyboardEvent, idx: number) {
 			opacity: 1
 			transition:
 				opacity var(--m3e-duration-short) var(--m3e-easing-standard),
-				left var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-				width var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
+				transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
 
 	&--secondary
 		.m3-tabs__tab--active

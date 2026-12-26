@@ -85,6 +85,7 @@ $effect(() => {
 <div
     class="m3-menu m3-menu--{variant} {className}"
     class:closed={!open}
+    inert={!open}
     role="menu"
     tabindex="-1"
     aria-label={label}
@@ -106,26 +107,24 @@ $effect(() => {
     box-shadow: var(--m3e-elevation-2)
     max-height: 20rem
     overflow-y: auto
-    /* 展开动画（官方 DropdownMenu transition：scale 0.8→1 + fade，
-       FastSpatial/FastEffects spring 近似）。--menu-origin 按锚点缩放，
-       调用方可覆盖（默认 top center 下拉）。展开态 transition 控制进入 */
+    /* Keep the edge nearest to the trigger anchored as the menu opens. */
     transform-origin: var(--menu-origin, top center)
-    transform: scale(1)
+    transform: translateY(0) scale(1)
+    overscroll-behavior: contain
     transition:
-        opacity var(--m3e-duration-short) var(--m3e-easing-standard),
-        transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-        visibility var(--m3e-duration-medium)
+        opacity 130ms var(--m3e-easing-standard),
+        transform 195ms var(--control-out),
+        visibility 0s
 
-    /* 关闭时自隐藏（父级仅需控制 open 与定位）；收起更快 + 缩小淡出 */
     &.closed
         visibility: hidden
         opacity: 0
-        transform: scale(0.8)
+        transform: translateY(-4px) scale(.975)
         pointer-events: none
         transition:
-            opacity var(--m3e-duration-short) var(--m3e-easing-standard),
-            transform var(--m3e-duration-short) var(--m3e-easing-emphasized-accelerate),
-            visibility var(--m3e-duration-short)
+            opacity 105ms ease-out,
+            transform 135ms var(--m3e-easing-standard),
+            visibility 0s 135ms
 
     :global(.m3-menu-item)
         display: flex

@@ -14,6 +14,7 @@ let {
 	name = "search",
 	placeholder = "",
 	onfocus = () => {},
+	oncollapse,
 }: {
 	value?: string;
 	expanded?: boolean;
@@ -21,11 +22,13 @@ let {
 	name?: string;
 	placeholder?: string;
 	onfocus?: () => void;
+	oncollapse?: () => void;
 } = $props();
 
 let input: HTMLInputElement;
 
 function expand() {
+	if (expanded && oncollapse) return oncollapse();
 	expanded = true;
 	void tick().then(() => { if (expanded) input?.focus(); });
 }
@@ -43,11 +46,11 @@ $effect(() => {
 </script>
 
 <div
-    class="hidden lg:flex items-center h-10 rounded-full transition-all duration-300 top-app-bar__search-shell overflow-hidden relative z-30
+    class="hidden lg:flex items-center h-10 rounded-full top-app-bar__search-shell overflow-hidden relative z-30
            {expanded ? 'top-app-bar__search-shell--expanded w-60 md:w-72 bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/60 shadow-lg backdrop-blur-xl' : 'w-10 bg-transparent hover:bg-[var(--surface-container)]'}"
 >
     <button type="button"
-        class="w-10 h-10 flex items-center justify-center shrink-0 rounded-full cursor-pointer"
+        class="w-10 h-10 flex items-center justify-center shrink-0 rounded-full cursor-pointer m3-state-layer"
         aria-label={placeholder} aria-controls={id} aria-expanded={expanded}
         onclick={expand}>
         <Icon
@@ -62,9 +65,19 @@ $effect(() => {
         {placeholder}
         aria-label={placeholder}
         bind:value
+        inert={!expanded}
         tabindex={expanded ? 0 : -1}
         {onfocus}
-        class="h-full bg-transparent outline-0 text-[var(--on-surface)] caret-[var(--primary)] text-sm transition-all
+        class="min-w-0 h-full bg-transparent outline-0 text-[var(--on-surface)] caret-[var(--primary)] text-sm transition-opacity
                {expanded ? 'flex-1 pr-3 opacity-100' : 'w-0 opacity-0 pointer-events-none'}"
     />
 </div>
+
+<style>
+    .top-app-bar__search-shell {
+        transition: width 185ms var(--control-out), background-color 130ms, box-shadow 140ms;
+    }
+    .top-app-bar__search-shell:not(.top-app-bar__search-shell--expanded) {
+        transition-duration: 130ms;
+    }
+</style>

@@ -12,6 +12,7 @@ export const es: Translation = {
 	[Key.archiveGroupTag]: "Por etiqueta",
 	[Key.search]: "Buscar",
 	[Key.searchNoResults]: "No se encontraron artículos",
+	[Key.searching]: "Buscando…",
 	[Key.searchFailed]: "No se pudo buscar. Vuelve a intentarlo.",
 	[Key.clear]: "Borrar",
 

@@ -240,8 +240,6 @@ const titleLabel =
 		height: 1.5rem
 		color: var(--primary)
 		transition: transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
-		.m3-blog-postcard:hover &
-			transform: translateX(0.25rem)
 
 	&__pin
 		position: relative
@@ -365,8 +363,8 @@ const titleLabel =
 		/* 移动端不显示（触摸触发的瞬时 hover 也不出现，对齐原版） */
 		@media (max-width: bp-md - 1px)
 			display: none
-		.m3-blog-postcard:hover &
-			background: unquote("color-mix(in srgb, #000 30%, transparent)")
+		.m3-blog-postcard:hover &, .m3-blog-postcard__cover:focus-visible &
+			background: unquote("color-mix(in srgb, #000 23%, transparent)")
 
 	&__cover-arrow
 		position: absolute
@@ -375,7 +373,7 @@ const titleLabel =
 		align-items: center
 		justify-content: center
 		opacity: 0
-		transform: scale(0.5)
+		transform: scale(0.9)
 		@media (max-width: bp-md - 1px)
 			display: none
 		transition:
@@ -385,7 +383,7 @@ const titleLabel =
 			width: 3rem
 			height: 3rem
 			color: #fff
-		.m3-blog-postcard:hover &
+		.m3-blog-postcard:hover &, .m3-blog-postcard__cover:focus-visible &
 			opacity: 1
 			transform: scale(1)
 
@@ -402,13 +400,20 @@ const titleLabel =
 		background: linear-gradient(to right, transparent, var(--enter-btn-bg) 78%)
 		color: var(--primary)
 		text-decoration: none
-		transition: background-color var(--m3e-duration-short) var(--m3e-easing-standard)
+		&::before
+			content: ""
+			position: absolute
+			inset: 0
+			opacity: 0
+			pointer-events: none
+			background: linear-gradient(to right, transparent, var(--enter-btn-bg-hover) 78%)
+			transition: opacity 160ms var(--control-out)
 		> :global(svg)
+			position: relative
 			width: 2.25rem
 			height: 2.25rem
-		.m3-blog-postcard:hover &
-			background: linear-gradient(to right, transparent, var(--enter-btn-bg-hover) 78%)
-			color: var(--primary)
+		.m3-blog-postcard:hover &::before, &:focus-visible::before
+			opacity: 1
 		@media (max-width: bp-md - 1px)
 			display: none
 

@@ -12,6 +12,7 @@ export const zh_CN: Translation = {
 	[Key.archiveGroupTag]: "按标签",
 	[Key.search]: "搜索",
 	[Key.searchNoResults]: "没找到相关博文",
+	[Key.searching]: "正在搜索…",
 	[Key.searchFailed]: "搜索暂时不可用，请稍后重试",
 	[Key.clear]: "清除",
 

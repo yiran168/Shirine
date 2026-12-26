@@ -12,6 +12,7 @@ export const tr: Translation = {
 	[Key.archiveGroupTag]: "Etikete göre",
 	[Key.search]: "Ara",
 	[Key.searchNoResults]: "Eşleşen yazı bulunamadı",
+	[Key.searching]: "Aranıyor…",
 	[Key.searchFailed]: "Arama yapılamıyor. Lütfen tekrar deneyin.",
 	[Key.clear]: "Temizle",
 

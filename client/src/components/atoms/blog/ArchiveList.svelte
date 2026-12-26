@@ -109,6 +109,7 @@ function toggleGroup(id: string) {
 			</button>
 			<div
 				class="m3-blog-archive__body"
+				inert={!!collapsed[g.id]}
 				use:collapse={{
 					open: !collapsed[g.id],
 					animate: animatedGroupId === g.id,

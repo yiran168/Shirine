@@ -12,6 +12,7 @@ export const vi: Translation = {
 	[Key.archiveGroupTag]: "Theo thẻ",
 	[Key.search]: "Tìm kiếm",
 	[Key.searchNoResults]: "Không tìm thấy bài viết phù hợp",
+	[Key.searching]: "Đang tìm…",
 	[Key.searchFailed]: "Không thể tìm kiếm. Vui lòng thử lại.",
 	[Key.clear]: "Xóa",
 

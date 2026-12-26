@@ -13,7 +13,7 @@ import { browserStorage } from "@utils/browser-storage";
 import { postListConfig } from "@/config/postListConfig";
 import type { PostListMode } from "@/types/postListConfig";
 import { packMasonry, setupMasonry } from "./masonry";
-import { flipFromRect, prefersReducedMotion } from "./motion";
+import { captureCardLayout } from "./motion";
 
 const MODE_KEY = "post-list-mode";
 
@@ -55,22 +55,14 @@ export function applyStoredLayoutMode(container: HTMLElement | null): void {
 	setupMasonry(container);
 }
 
-/**
- * 切换布局模式并播放 FLIP 重排（400ms = --m3e-duration-long）。
- * grid 模式切换后重新做最短列打包（span/列定位），卡片从旧位置平滑
- * 平移到新位置（位移播放走 motion.ts 的 flipFromRect 共享原语）；
- * reduced-motion 时不播放动画直接切换。
- */
+/** Repack both modes immediately. Animate only the visible cards. */
 export function flipToMode(container: HTMLElement, mode: PostListMode): void {
 	const cards = Array.from(
 		container.querySelectorAll<HTMLElement>(".m3-blog-postcard"),
 	);
-	const before = cards.map((card) => card.getBoundingClientRect());
+	const play = captureCardLayout(cards);
 	setModeClasses(container, mode);
 	// grid：最短列打包；list：清掉 span/列定位内联样式（单列分支）
 	packMasonry(container);
-	if (prefersReducedMotion()) return;
-	for (const [index, card] of cards.entries()) {
-		flipFromRect(card, before[index], 400);
-	}
+	play();
 }

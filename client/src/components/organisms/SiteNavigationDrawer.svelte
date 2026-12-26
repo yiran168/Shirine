@@ -9,6 +9,7 @@ import Icon from "@iconify/svelte";
 import { navigationWithPages, resolvePageKey, type NavigationPage } from "@utils/nav-utils";
 import { url } from "@utils/url-utils";
 import { onMount, tick } from "svelte";
+import { collapse } from "@utils/motion";
 import { getDynamicNavBarConfig } from "@/config/navBarConfig";
 import { getCurrentLang } from "../../i18n/translation";
 
@@ -101,14 +102,14 @@ onMount(() => {
 		open = true;
 		trigger?.setAttribute("aria-expanded", "true");
 		tick().then(() => {
-			if (open) drawerEl?.querySelector<HTMLElement>("a, button")?.focus();
+			if (open) drawerEl?.querySelector<HTMLElement>("a:not([inert] *), button")?.focus({ preventScroll: true });
 		});
 	};
 	const onKey = (e: KeyboardEvent) => {
 		if (!open || e.defaultPrevented) return;
 		if (e.key === "Escape") return dismiss();
 		if (e.key !== "Tab" || !drawerEl) return;
-		const items = drawerEl.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)");
+		const items = drawerEl.querySelectorAll<HTMLElement>("a[href]:not([inert] *), button:not(:disabled)");
 		if (!items.length) return;
 		const first = items[0];
 		const last = items[items.length - 1];
@@ -159,27 +160,28 @@ onMount(() => {
 		</div>
 
 		<nav class="site-drawer__nav" aria-label="Navigation drawer">
-			{#each primaryItems as item (item.value)}
+			{#each primaryItems as item, index (item.value)}
 				{#if item.children}
 					<div class="site-drawer__group">
-						<button type="button" class="site-drawer__group-head" class:site-drawer__item--active={item.children.some((child) => activePrimary === child.value)} onclick={() => toggleGroup(item.value)} aria-expanded={openGroups[item.value] ?? false}>
+						<button type="button" class="site-drawer__group-head m3-state-layer" aria-controls={`drawer-group-${index}`} class:site-drawer__item--active={item.children.some((child) => activePrimary === child.value)} onclick={() => toggleGroup(item.value)} aria-expanded={openGroups[item.value] ?? false}>
 							{#if item.icon}<span class="site-drawer__group-icon" aria-hidden="true"><Icon icon={item.icon} /></span>{/if}
 							<span class="site-drawer__group-label">{item.label}</span>
 							<span class="site-drawer__group-arrow" class:site-drawer__group-arrow--open={openGroups[item.value]} aria-hidden="true"><Icon icon="material-symbols:keyboard-arrow-down" /></span>
 						</button>
-						{#if openGroups[item.value]}
+						<div id={`drawer-group-${index}`} inert={!openGroups[item.value]}
+							use:collapse={{ open: !!openGroups[item.value], animate: open }}>
 							<div class="site-drawer__group-body">
 								{#each item.children as child (child.value)}
-									<a href={child.href} class="site-drawer__item site-drawer__item--child" class:site-drawer__item--active={activePrimary === child.value} aria-current={activePrimary === child.value ? "page" : undefined} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
+									<a href={child.href} class="site-drawer__item site-drawer__item--child m3-state-layer" class:site-drawer__item--active={activePrimary === child.value} aria-current={activePrimary === child.value ? "page" : undefined} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
 										{#if child.icon}<span class="site-drawer__item-icon" aria-hidden="true"><Icon icon={child.icon} /></span>{/if}
 										<span class="site-drawer__item-label">{child.label}</span>
 									</a>
 								{/each}
 							</div>
-						{/if}
+						</div>
 					</div>
 				{:else if item.href}
-					<a href={item.href} class="site-drawer__item" class:site-drawer__item--active={activePrimary === item.value} aria-current={activePrimary === item.value ? "page" : undefined} target={item.external && item.newWindow !== false ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
+					<a href={item.href} class="site-drawer__item m3-state-layer" class:site-drawer__item--active={activePrimary === item.value} aria-current={activePrimary === item.value ? "page" : undefined} target={item.external && item.newWindow !== false ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
 						{#if item.icon}<span class="site-drawer__item-icon" aria-hidden="true"><Icon icon={item.icon} /></span>{/if}
 						<span class="site-drawer__item-label">{item.label}</span>
 					</a>
@@ -251,7 +253,8 @@ onMount(() => {
 	&__nav
 		flex: 1
 		overflow-y: auto
-		padding: 8px 12px 16px
+		padding: 8px 12px unquote("max(16px, env(safe-area-inset-bottom))")
+		overscroll-behavior: contain
 
 	/* 一级/子项：全宽 56dp，选中整项 secondary-container 全圆 pill */
 	&__item, &__group-head
@@ -271,9 +274,6 @@ onMount(() => {
 		transition:
 			background-color var(--m3e-duration-short) var(--m3e-easing-standard),
 			color var(--m3e-duration-short) var(--m3e-easing-standard)
-
-		&:hover
-			background: unquote("color-mix(in oklab, var(--on-surface) 8%, transparent)")
 
 		&:focus-visible
 			outline: 2px solid var(--secondary)

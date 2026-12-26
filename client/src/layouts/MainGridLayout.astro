@@ -5,7 +5,6 @@ import SidebarTOC from "@components/molecules/SidebarTOC.astro";
 import ContextMenu from "@components/organisms/ContextMenu.svelte";
 import FloatingControls from "@components/organisms/FloatingControls.astro";
 import Footer from "@components/organisms/Footer.astro";
-import RouteProgress from "@components/organisms/RouteProgress.svelte";
 import SideBar from "@components/organisms/SideBar.astro";
 import SiteNavigationDrawer from "@components/organisms/SiteNavigationDrawer.svelte";
 import TopAppBar from "@components/organisms/TopAppBar.astro";
@@ -136,7 +135,6 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
         </div>
 
         {!isVisit && <FloatingControls page={page} headings={headings} hasComments={hasComments} />}
-        {!isVisit && <RouteProgress client:only="svelte" />}
     </div>
 </div>
 

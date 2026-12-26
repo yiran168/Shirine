@@ -12,6 +12,7 @@ export const th: Translation = {
 	[Key.archiveGroupTag]: "ตามแท็ก",
 	[Key.search]: "ค้นหา",
 	[Key.searchNoResults]: "ไม่พบบทความที่ตรงกัน",
+	[Key.searching]: "กำลังค้นหา…",
 	[Key.searchFailed]: "ค้นหาไม่ได้ในขณะนี้ โปรดลองอีกครั้ง",
 	[Key.clear]: "ล้าง",
 

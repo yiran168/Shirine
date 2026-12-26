@@ -82,7 +82,7 @@ const coverId = $props.id();
 	border-radius: var(--shape-corner-l)
 	background: var(--card-bg)
 	transition: border-color var(--m3e-duration-medium) var(--m3e-easing-standard), box-shadow var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
-	&:hover
+	&:hover, &:focus-within
 		border-color: var(--outline)
 		box-shadow: var(--m3e-elevation-1)
 	&__link
@@ -133,9 +133,8 @@ const coverId = $props.id();
 			flex: 0 0 auto
 			color: var(--on-surface-variant)
 			transition: color var(--m3e-duration-short) var(--m3e-easing-standard), transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
-		.album-card:hover & > :global(svg)
+		.album-card:hover & > :global(svg), .album-card:focus-within & > :global(svg)
 			color: var(--primary)
-			transform: translateX(0.25rem)
 	&__description
 		display: -webkit-box
 		margin: 0.5rem 0 0

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { selectionMotion } from "@utils/selection-motion";
   import { workspaceText } from "@i18n/workspace";
   import { getAdminText } from "@i18n/adminI18n";
   import { adminTabs, type AdminTab } from "./admin-tabs";
@@ -17,7 +18,7 @@
   const reviewCount = $derived(at.inbox.unread + " · " + unreadComments);
 </script>
 
-<aside class="admin-navigation w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
+<aside use:selectionMotion={currentTab} class="admin-navigation w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
   {#each adminTabs as tab (tab.key)}
     {@const key = tab.key}
     {#if manager || !tab.management}
@@ -61,11 +62,6 @@
     background: var(--error-container);
     color: var(--on-error-container);
   }
-  .admin-navigation > button {
-    transition: background-color var(--m3e-duration-short) var(--m3e-easing-standard),
-      color var(--m3e-duration-short), box-shadow var(--m3e-duration-short), scale 100ms;
-  }
-  .admin-navigation > button:active { scale: .98; }
   @media (pointer: coarse), (max-width: 767px) {
     aside > :is(button, a) { min-height: 44px; min-width: 44px; }
   }

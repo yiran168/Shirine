@@ -63,8 +63,8 @@ function isActive(link: (typeof links)[number]): boolean {
 			<span class="h-5 w-1 rounded-full bg-[var(--primary)] transition-all group-hover:h-7"></span>
 			<span class="text-lg font-bold group-hover:text-[var(--primary)]">{siteConfig.title}</span>
 		</a>
-		<nav class:list={["top-app-bar__nav hidden h-full w-max items-center gap-1 xl:flex transition-opacity duration-200 overflow-visible", { "ml-4": siteConfig.topAppBar.contentAlign !== "center" }]} aria-label={i18n(Key.navigationMenu, currentLang)}>
-			{links.map((link) => {
+		<nav class:list={["top-app-bar__nav relative hidden h-full w-max items-center gap-1 xl:flex transition-opacity duration-200 overflow-visible", { "ml-4": siteConfig.topAppBar.contentAlign !== "center" }]} aria-label={i18n(Key.navigationMenu, currentLang)}>
+			{links.map((link, index) => {
 				const href = link.external ? link.url : hrefFor(link.url);
 				const active = isActive(link);
 				return (
@@ -73,7 +73,7 @@ function isActive(link: (typeof links)[number]): boolean {
 							<button class:list={[
 								"top-app-bar__nav-link m3-state-layer relative flex h-10 items-center gap-1 px-3 text-sm font-bold text-[var(--on-surface-variant)] transition-colors hover:text-[var(--on-surface)]",
 								active && "top-app-bar__nav-link--active",
-							]} aria-expanded="false" title={link.name} data-nav-key={link.pageKey || "more"}>
+							]} aria-expanded="false" aria-haspopup="menu" aria-controls={`nav-submenu-${index}`} id={`nav-trigger-${index}`} title={link.name} data-nav-key={link.pageKey || "more"}>
 								{link.icon && <Icon is:inline name={link.icon} class="text-[1.1rem]"></Icon>}
 								<span data-nav-label>{link.name}</span>
 								<Icon is:inline name="material-symbols:keyboard-arrow-down-rounded" class="text-[1rem]"></Icon>
@@ -86,7 +86,7 @@ function isActive(link: (typeof links)[number]): boolean {
 								{link.external && <Icon is:inline name="material-symbols:arrow-outward-rounded" class="ml-1 text-[0.875rem]"></Icon>}
 							</a>
 						)}
-						{link.children && <div class="top-app-bar__submenu" role="menu">
+						{link.children && <div class="top-app-bar__submenu" role="menu" id={`nav-submenu-${index}`} aria-labelledby={`nav-trigger-${index}`}>
 							{link.children.map((child) => {
 								const childHref = child.external ? child.url : hrefFor(child.url);
 							return <a href={childHref} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} role="menuitem" data-nav-key={child.pageKey ?? ""} class="top-app-bar__submenu-item">
@@ -152,6 +152,8 @@ function isActive(link: (typeof links)[number]): boolean {
 
 <script>
 	import { resolvePageKey } from "@utils/nav-utils";
+	import { bindNavigationGroups } from "@utils/navigation-menu";
+	import { selectionMotion } from "@utils/selection-motion";
 	import { getTranslation, getCurrentLang } from "@i18n/translation";
 	import I18nKey from "@i18n/i18nKey";
 
@@ -190,13 +192,15 @@ function isActive(link: (typeof links)[number]): boolean {
 		});
 	}
 
+	let indicator: ReturnType<typeof selectionMotion> | undefined;
 	function syncTopAppBarNavigation() {
 		setTopAppBarNavigation(resolvePageKey(new URL(window.location.href)));
+		indicator?.update();
 	}
 
 	function setTopAppBarNavigation(pageKey: string) {
-		document.querySelectorAll<HTMLElement>("[data-nav-key]").forEach((link) => {
-			const active = (link.dataset.navKey || "") === pageKey;
+		document.querySelectorAll<HTMLElement>("#navbar a[data-nav-key]").forEach((link) => {
+			const active = !!pageKey && link.dataset.navKey === pageKey;
 			link.classList.toggle("top-app-bar__nav-link--active", active);
 			if (active) link.setAttribute("aria-current", "page");
 			else link.removeAttribute("aria-current");
@@ -207,15 +211,12 @@ function isActive(link: (typeof links)[number]): boolean {
 			if (!trigger) return;
 			const active = Boolean(group.querySelector(".top-app-bar__submenu-item.top-app-bar__nav-link--active"));
 			trigger.classList.toggle("top-app-bar__nav-link--active", active);
+			if (active) trigger.setAttribute("aria-current", "true");
+			else trigger.removeAttribute("aria-current");
 		});
 	}
 
-	function closeTopAppBarMenus() {
-		document.querySelectorAll<HTMLElement>("[data-nav-group].top-app-bar__nav-group--open").forEach((group) => {
-			group.classList.remove("top-app-bar__nav-group--open");
-			group.querySelector(":scope > button")?.setAttribute("aria-expanded", "false");
-		});
-	}
+	let closeTopAppBarMenus: (() => void) | undefined;
 
 	let observer: ResizeObserver | undefined;
 	function fitNavigation() {
@@ -223,12 +224,16 @@ function isActive(link: (typeof links)[number]): boolean {
 		const menu = bar?.querySelector<HTMLElement>(".top-app-bar__nav");
 		if (!bar || !menu) return;
 		bar.classList.remove("nav-compact", "nav-collapsed");
+		if (!menu.getClientRects().length) closeTopAppBarMenus?.();
 		if (!matchMedia("(min-width: 80rem)").matches || !menu.offsetWidth) return;
 		const brand = bar.querySelector<HTMLElement>(".top-app-bar__brand");
 		const actions = bar.querySelector<HTMLElement>(".top-app-bar__actions");
 		const reserved = Math.max(104, Math.min(168, brand?.scrollWidth || 0)) + (actions?.offsetWidth || 0) + 70;
 		if (menu.offsetWidth + reserved > bar.clientWidth) bar.classList.add("nav-compact");
-		if (menu.offsetWidth + reserved > bar.clientWidth) bar.classList.add("nav-collapsed");
+		if (menu.offsetWidth + reserved > bar.clientWidth) {
+			bar.classList.add("nav-collapsed");
+			closeTopAppBarMenus?.();
+		}
 	}
 
 	function loadTopAppBar() {
@@ -243,36 +248,15 @@ function isActive(link: (typeof links)[number]): boolean {
 		}
 
 		syncTopAppBarNavigation();
-		document.querySelectorAll<HTMLElement>("[data-nav-key]").forEach((link) => {
-			link.onclick = () => {
-				setTopAppBarNavigation(link.dataset.navKey || "");
-				closeTopAppBarMenus();
-			};
-		});
-		document.querySelectorAll<HTMLElement>("[data-nav-group]").forEach((group) => {
-			const trigger = group.querySelector<HTMLButtonElement>(":scope > button");
-			if (!trigger) return;
-			trigger.onclick = () => {
-				const open = group.classList.toggle("top-app-bar__nav-group--open");
-				trigger.setAttribute("aria-expanded", String(open));
-			};
-		});
 		if (!document.documentElement.dataset.topAppBarNavBound) {
 			document.documentElement.dataset.topAppBarNavBound = "true";
-			document.addEventListener("swup:content:replace", syncTopAppBarNavigation);
+			const nav = bar?.querySelector<HTMLElement>(".top-app-bar__nav");
+			if (nav) {
+				closeTopAppBarMenus = bindNavigationGroups(nav);
+				indicator = selectionMotion(nav);
+			}
+			// Keep the current page selected while a visit is pending or cancelled.
 			document.addEventListener("swup:page:view", syncTopAppBarNavigation);
-			document.addEventListener("click", (event) => {
-				const insideNavigationGroup = event.composedPath().some(
-					(node) => node instanceof HTMLElement && node.hasAttribute("data-nav-group"),
-				);
-				if (!insideNavigationGroup) {
-					closeTopAppBarMenus();
-				}
-			});
-			document.addEventListener("keydown", (event) => {
-				if (event.key !== "Escape") return;
-				closeTopAppBarMenus();
-			});
 			window.addEventListener("popstate", syncTopAppBarNavigation);
 			window.addEventListener("shirine-lang-change", (event: any) => {
 				if (event.detail?.lang) {
@@ -510,7 +494,7 @@ function isActive(link: (typeof links)[number]): boolean {
 	.top-app-bar .nav-collapsed :global(#nav-drawer-switch) { display: inline-flex !important; }
 	.nav-collapsed .top-app-bar__nav { display: none; }
 	.top-app-bar .nav-collapsed .top-app-bar__spacer { display: block; }
-	.top-app-bar__nav-group:nth-last-child(-n+2) .top-app-bar__submenu { right: 0; left: auto; transform-origin: top right; }
+	.top-app-bar__nav-group:nth-last-of-type(-n+2) .top-app-bar__submenu { right: 0; left: auto; transform-origin: top right; }
 	.top-app-bar__nav-link :global(svg) { flex-shrink: 0; }
 	@media (min-width: 1280px) and (max-width: 1439px) {
 		.top-app-bar__nav-link { padding-inline: 0.375rem; gap: 0.2rem; }
@@ -532,21 +516,30 @@ function isActive(link: (typeof links)[number]): boolean {
 		box-shadow: var(--m3e-elevation-2);
 		opacity: 0;
 		visibility: hidden;
-		transform: translateY(-0.25rem) scale(0.98);
+		pointer-events: none;
+		transform: translateY(-5px) scale(.975);
 		transform-origin: top left;
-		transition: opacity var(--m3e-duration-short), transform var(--m3e-duration-short), visibility var(--m3e-duration-short);
+		transition: opacity 110ms, transform 130ms var(--m3e-easing-standard), visibility 0s 130ms;
 		z-index: 50;
 	}
 
-	.top-app-bar__nav-group:hover > .top-app-bar__submenu,
-	.top-app-bar__nav-group:focus-within > .top-app-bar__submenu,
+	.top-app-bar__nav-group:not([data-menu-ready]):is(:hover,:focus-within) > .top-app-bar__submenu,
 	.top-app-bar__nav-group--open > .top-app-bar__submenu {
 		opacity: 1;
+		pointer-events: auto;
+		transition: opacity 130ms, transform 205ms var(--control-return), visibility 0s;
 		visibility: visible;
 		transform: translateY(0) scale(1);
 	}
 
+	.top-app-bar__nav-link[aria-expanded] > :global(svg:last-child) {
+		transition: rotate 190ms var(--control-return);
+	}
+	.top-app-bar__nav-link[aria-expanded="true"] > :global(svg:last-child) {
+		rotate: .5turn;
+	}
 	.top-app-bar__submenu-item {
+		transition: background-color var(--m3e-duration-short), color var(--m3e-duration-short);
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;

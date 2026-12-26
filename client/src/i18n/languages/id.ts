@@ -12,6 +12,7 @@ export const id: Translation = {
 	[Key.archiveGroupTag]: "Berdasarkan tag",
 	[Key.search]: "Cari",
 	[Key.searchNoResults]: "Tidak ada tulisan yang cocok",
+	[Key.searching]: "Mencari…",
 	[Key.searchFailed]: "Pencarian tidak tersedia. Coba lagi nanti.",
 	[Key.clear]: "Hapus",
 

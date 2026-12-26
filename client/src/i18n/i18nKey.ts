@@ -13,6 +13,7 @@ enum I18nKey {
 	archiveGroupTag = "archiveGroupTag",
 	search = "search",
 	searchNoResults = "searchNoResults",
+	searching = "searching",
 	searchFailed = "searchFailed",
 	clear = "clear",
 

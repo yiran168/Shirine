@@ -82,37 +82,27 @@ let {
     &__thumb
         position: absolute
         top: 50%
-        left: 0.5rem
-        width: 1rem
-        height: 1rem
+        left: 50%
+        width: 1.5rem
+        height: 1.5rem
         border-radius: var(--shape-corner-full)
         background: var(--outline)
         box-shadow: var(--m3e-elevation-1)
-        transform: translateY(-50%)
+        transform: translate(calc(-50% - .625rem), -50%) scale(.6667)
         transition:
-            left var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-            width var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-            height var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
-            background-color var(--m3e-duration-medium) var(--m3e-easing-standard)
+            transform 215ms var(--control-return),
+            background-color 165ms var(--control-out)
+
+    &.m3-switch--icons &__thumb
+        transform: translate(calc(-50% - .625rem), -50%) scale(1)
 
     &__input:checked ~ &__track
         background: var(--primary)
         border-color: var(--primary)
 
     &__input:checked ~ &__track &__thumb
-        left: 1.5rem
-        width: 1.5rem
-        height: 1.5rem
+        transform: translate(calc(-50% + .625rem), -50%) scale(1)
         background: var(--on-primary)
-
-    /* M3E 图标变体：thumb 恒 24px，未选中略贴左（保留呼吸感，不撞 border） */
-    &.m3-switch--icons &__thumb
-        left: 0.125rem
-        width: 1.5rem
-        height: 1.5rem
-
-    &.m3-switch--icons &__input:checked ~ &__track &__thumb
-        left: 1.5rem
 
     &__icon
         position: absolute
@@ -121,7 +111,7 @@ let {
         width: 1rem
         height: 1rem
         transform: translate(-50%, -50%)
-        transition: opacity var(--m3e-duration-medium) var(--m3e-easing-standard)
+        transition: opacity 135ms var(--control-out)
 
     &__icon--check
         fill: var(--primary)

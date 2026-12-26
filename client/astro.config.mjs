@@ -141,11 +141,19 @@ function dedupeComponentStyles(manifest, dir) {
 		if (!sources.has(file)) sources.set(file, readFileSync(join(fileURLToPath(dir), file), "utf8").trim());
 		return sources.get(file);
 	};
+	// AccountDialogs loads the sign-in form on demand. Astro can also add
+	// that form's CSS to the documents that only render the closed host.
+	// Keep the link if the dynamic importer or its CSS dependency is missing.
+	const host = manifest.entryModules["@components/auth/AccountDialogs.svelte"];
+	const authStyles = host && lazyImports.get(host)?.some(file => /^_astro\/AuthModal\.[\w-]+\.js$/.test(file))
+		? new Set(read(host).match(/_astro\/AuthModal\.[\w-]+\.css/g) ?? [])
+		: new Set();
 	for (const page of manifest.routes) {
 		if (!page.styles?.length) continue;
 		let shared = "";
 		page.styles = page.styles.filter(style => {
 			if (style.type !== "external") return true;
+			if (authStyles.has(style.src)) return false;
 			if (/^_astro\/index\.[\w-]+\.css$/.test(style.src)) shared = read(style.src);
 			if (!shared || !/^_astro\/(fancybox-module|IconButton|ProgressIndicator)\.[\w-]+\.css$/.test(style.src)) {
 				return true;

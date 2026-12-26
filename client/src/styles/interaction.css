@@ -4,6 +4,27 @@
     --control-out: cubic-bezier(.2,.75,.22,1);
     --control-return: cubic-bezier(.22,1.18,.34,1);
 }
+/* Transient glint travels only on deliberate selection changes. */
+.selection-trace {
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    width: 1.45rem;
+    height: 3px;
+    translate: -50% -50%;
+    border-radius: var(--shape-corner-full);
+    background: var(--primary);
+    box-shadow: 0 0 7px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.admin-navigation .selection-trace, .media-kind .selection-trace {
+    background: var(--on-primary);
+}
+.selection-trace--vertical { width: 3px; height: 1.25rem; }
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+    .selection-trace { display: none; }
+}
+html.motion-reduced .selection-trace { display: none; }
+
 :where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .top-app-bar, .site-drawer__panel, .float-panel)
     :where(button, a[class], select, input, textarea, summary):focus-visible {
     outline: 2px solid var(--m3e-focus-outline, var(--primary));
@@ -23,21 +44,43 @@
 
 /* The press origin is measured once per gesture, with a centered fallback
    for keyboard activation. The original button keeps the same hit box. */
-:is(button, a, label).m3-state-layer:not(:disabled, [aria-busy="true"]):active::before {
-    background-image: radial-gradient(ellipse at var(--press-x, 50%) var(--press-y, 50%),
-        color-mix(in srgb, currentColor 15%, transparent), transparent 73%);
+@property --press-light {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
 }
-:is(button.m3-state-layer, a.m3-state-layer, .admin-navigation > button,
+:where(button, a, label, summary).m3-state-layer:not(:where(:disabled, [aria-disabled="true"], [aria-busy="true"], label:has(:disabled))):is(:active, [data-press])::before {
+    --press-light: 14%;
+    background-image: radial-gradient(ellipse at var(--press-x, 50%) var(--press-y, 50%),
+        color-mix(in srgb, currentColor var(--press-light), transparent), transparent 73%);
+    opacity: 1;
+}
+@keyframes shirine-release {
+    from { --press-light: 14%; }
+    to { --press-light: 0%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-reduced) .m3-state-layer[data-press="release"]::before {
+        --press-light: 0%;
+        animation: shirine-release 180ms ease-out forwards;
+        transition: opacity 160ms ease-out;
+    }
+    html:not(.motion-reduced) .m3-state-layer[data-press="release"]:not(:hover, :focus-visible, :has(:focus-visible))::before {
+        opacity: 0;
+    }
+}
+:is(button.m3-state-layer, a.m3-state-layer, summary.m3-state-layer, label.m3-state-layer, .admin-navigation > button,
     .admin-workspace button:is(.rounded-xl,.rounded-full), .account-modal button[type="submit"],
     .admin-access button[type="submit"], .shirine-dropdown button, .site-drawer__panel a):not([draggable], [role="slider"], [aria-grabbed]) {
     -webkit-tap-highlight-color: transparent;
     transition: color 145ms, background-color 155ms var(--control-out), border-color 155ms,
-        opacity 145ms, box-shadow 180ms var(--control-out), scale 210ms var(--control-return);
+        opacity 145ms, box-shadow 180ms var(--control-out), transform 180ms var(--control-out),
+        scale 205ms var(--control-return);
 }
 @media (prefers-reduced-motion: no-preference) {
-    html:not(.motion-reduced) :is(button.m3-state-layer, a.m3-state-layer, .admin-navigation > button,
+    html:not(.motion-reduced) :is(button.m3-state-layer, a.m3-state-layer, summary.m3-state-layer, label.m3-state-layer, .admin-navigation > button,
         .admin-workspace button:is(.rounded-xl,.rounded-full), .account-modal button[type="submit"],
-        .admin-access button[type="submit"], .shirine-dropdown button, .site-drawer__panel a):active:not(:disabled, [draggable],
+        .admin-access button[type="submit"], .shirine-dropdown button, .site-drawer__panel a):active:not(:disabled, label:has(:disabled), [draggable],
         [aria-disabled="true"], [aria-busy="true"], [role="slider"], [aria-grabbed], [draggable="true"] *, #shirine-mascot *) {
         scale: .974;
         transition-duration: 68ms;
@@ -67,13 +110,13 @@
     .admin-record-table tbody tr:hover { background: color-mix(in srgb, var(--primary) 5%, transparent); }
 }
 :where(button, [role="button"])[aria-busy="true"] { cursor: progress; }
-:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, [data-writing-page], [data-ai-workspace])
+:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .interaction .tools, [data-writing-page], [data-ai-workspace])
     button[aria-busy="true"]:not(.absolute, .fixed, .sticky) {
     position: relative;
     overflow: hidden;
     cursor: progress;
 }
-:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, [data-writing-page], [data-ai-workspace])
+:where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .interaction .tools, [data-writing-page], [data-ai-workspace])
     button[aria-busy="true"]::after, .workspace-progress::before {
     content: "";
     position: absolute;
@@ -82,7 +125,7 @@
     pointer-events: none;
     background: linear-gradient(90deg, transparent, currentColor, transparent);
     border-radius: 3px;
-    animation: shirine-progress 1.05s var(--control-out) infinite;
+    animation: shirine-progress 1.05s var(--control-out) 90ms infinite backwards;
 }
 .workspace-progress {
     position: sticky;
@@ -92,7 +135,7 @@
     pointer-events: none;
     color: var(--primary);
 }
-.workspace-progress::before { top: 0; bottom: auto; animation-delay: 90ms; animation-fill-mode: backwards; }
+.workspace-progress::before { top: 0; bottom: auto; }
 @media (min-width:40rem) { .workspace-progress { top: -1.5rem; } }
 @media (min-width:48rem) { .workspace-progress { top: -2rem; } }
 @keyframes shirine-progress {

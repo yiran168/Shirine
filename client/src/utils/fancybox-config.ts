@@ -4,6 +4,7 @@
  */
 
 import type { FancyboxOptions } from "@fancyapps/ui";
+import { prefersReducedMotion } from "./motion";
 import Key from "../i18n/i18nKey";
 import { getCurrentLang, getTranslation } from "../i18n/translation";
 
@@ -42,6 +43,18 @@ export function viewerLabels(lang = getCurrentLang()) {
 // 默认 Fancybox 配置
 export const getDefaultFancyboxConfig = (): FancyboxConfig => ({
 	l10n: viewerLabels(),
+	// Evaluate at open, including when a reader has changed the preference
+	// after the article and its image handlers were already mounted.
+	on: {
+		init(viewer) {
+			if (!prefersReducedMotion()) return;
+			const options = viewer.getOptions();
+			options.zoomEffect = false;
+			options.showClass = false;
+			options.hideClass = false;
+			if (options.Carousel) options.Carousel.transition = false;
+		},
+	},
 	Carousel: {
 		infinite: true,
 		// Captions come from album metadata and Markdown. Treat them as text

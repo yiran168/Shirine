@@ -197,7 +197,7 @@ function toggleDay(cell: DayCell) {
 		</div>
 	{/key}
 
-	<div class="m3-calendar__panel" use:collapse={{ open: listOpen }}>
+	<div class="m3-calendar__panel" inert={!listOpen} use:collapse={{ open: listOpen }}>
 		{#if selectedPosts.length > 0}
 			<ul class="m3-calendar__posts">
 				{#each selectedPosts as post}

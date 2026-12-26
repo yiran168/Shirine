@@ -23,11 +23,15 @@ export function prefersReducedMotion(): boolean {
 /** Refresh a long-lived panel without remounting its form, focus or scroll position. */
 export function panelChange(node: HTMLElement, key: string) {
 	let animation: Animation | undefined;
+	let current: string | undefined;
 	function enter(next: string) {
+		if (current === next) return;
+		current = next;
 		animation?.cancel();
+		animation = undefined;
 		if (!next || prefersReducedMotion() || !node.animate) return;
-		animation = node.animate([{ opacity: .8 }, { opacity: 1 }], {
-			duration: 165, easing: EASING_DECELERATE,
+		animation = node.animate([{ opacity: .84 }, { opacity: 1 }], {
+			duration: 180, easing: EASING_EMPHASIZED,
 		});
 	}
 	enter(key);
@@ -37,16 +41,16 @@ export function panelChange(node: HTMLElement, key: string) {
 /** Svelte reverses this transition in place when a menu is quickly reopened. */
 export function menuFade(_node: Element, { offset = -4 }: { offset?: number } = {}) {
 	return {
-		duration: prefersReducedMotion() ? 0 : 150,
+		duration: prefersReducedMotion() ? 0 : 160,
 		easing: (t: number) => 1 - (1 - t) ** 3,
-		css: (t: number) => `opacity:${t};transform:translateY(${offset * (1 - t)}px)`,
+		css: (t: number) => `opacity:${t};transform-origin:50% ${offset > 0 ? "100%" : "0%"};transform:translateY(${offset * (1 - t)}px) scale(${.985 + .015 * t})`,
 	};
 }
 
 /** Slide only the settings surface, leaving the reading column stationary. */
 export function sidePanel(_node: Element) {
 	return {
-		duration: prefersReducedMotion() ? 0 : 150,
+		duration: prefersReducedMotion() ? 0 : 180,
 		easing: (t: number) => 1 - (1 - t) ** 3,
 		css: (t: number) => `opacity:${t};transform:translateX(${16 * (1 - t)}px)`,
 	};
@@ -96,6 +100,7 @@ export function collapse(node: HTMLElement, params: CollapseParams) {
 	let currentParams = params;
 	let current = currentParams.open;
 	let resetKey = currentParams.resetKey;
+	const { height, overflow } = node.style;
 
 	node.style.overflow = "hidden";
 	node.style.height = current ? "auto" : "0px";
@@ -104,18 +109,22 @@ export function collapse(node: HTMLElement, params: CollapseParams) {
 		node.style.height = open ? "auto" : "0px";
 	}
 
+	function stop() {
+		if (!anim) return;
+		anim.oncancel = anim.onfinish = null;
+		anim.cancel();
+		anim = null;
+	}
+
 	function play(open: boolean, shouldAnimate = true) {
-		// Reverse from the currently visible height, including a rapid second tap.
-		const from = node.getBoundingClientRect().height;
-		if (anim) {
-			anim.oncancel = anim.onfinish = null;
-			anim.cancel();
-			anim = null;
-		}
 		if (!shouldAnimate || prefersReducedMotion() || !node.animate) {
+			stop();
 			settle(open);
 			return;
 		}
+		// Capture the current frame before cancelling a rapid reverse.
+		const from = node.getBoundingClientRect().height;
+		stop();
 		settle(open);
 		const to = open ? node.scrollHeight : 0;
 		if (Math.abs(from - to) < 1) return;
@@ -133,7 +142,7 @@ export function collapse(node: HTMLElement, params: CollapseParams) {
 			if (next.resetKey !== resetKey) {
 				resetKey = next.resetKey;
 				current = next.open;
-				anim?.cancel();
+				stop();
 				settle(current);
 				return;
 			}
@@ -142,9 +151,9 @@ export function collapse(node: HTMLElement, params: CollapseParams) {
 			play(current, next.animate !== false);
 		},
 		destroy() {
-			anim?.cancel();
-			node.style.height = "";
-			node.style.overflow = "";
+			stop();
+			node.style.height = height;
+			node.style.overflow = overflow;
 		},
 	};
 }
@@ -170,11 +179,8 @@ export function reveal(node: HTMLElement, params: RevealParams = {}) {
 
 	function play() {
 		anim?.cancel();
-		if (prefersReducedMotion() || !node.animate) {
-			node.style.opacity = "";
-			node.style.transform = "";
-			return;
-		}
+		anim = null;
+		if (prefersReducedMotion() || !node.animate) return;
 		anim = node.animate(
 			[
 				{ opacity: .67, translate: "0 5px" },
@@ -187,10 +193,8 @@ export function reveal(node: HTMLElement, params: RevealParams = {}) {
 				fill: "backwards",
 			},
 		);
-		anim.onfinish = () => {
-			node.style.opacity = "";
-			node.style.transform = "";
-		};
+		const current = anim;
+		anim.onfinish = () => { if (current === anim) anim = null; };
 	}
 
 	play();
@@ -226,15 +230,15 @@ export interface RevealInParams {
  * 淡入 + 上移 0.25rem 到位，emphasized-decelerate；reduced-motion 直接到位。
  */
 export function revealIn(el: HTMLElement, params: RevealInParams = {}): void {
-	if (prefersReducedMotion()) return;
+	if (prefersReducedMotion() || !el.animate) return;
 	el.animate(
 		[
-			{ opacity: 0, transform: "translateY(0.25rem)" },
+			{ opacity: .66, transform: "translateY(0.25rem)" },
 			{ opacity: 1, transform: "translateY(0)" },
 		],
 		{
 			duration: params.duration ?? 250,
-			delay: params.delay ?? 0,
+			delay: Math.min(params.delay ?? 0, 90),
 			easing: EASING_DECELERATE,
 			fill: "backwards",
 		},
@@ -250,7 +254,7 @@ export async function fadeOutThenHide(
 	el: HTMLElement,
 	duration = 150,
 ): Promise<void> {
-	if (prefersReducedMotion() || el.classList.contains("hidden")) {
+	if (prefersReducedMotion() || !el.animate || el.classList.contains("hidden")) {
 		el.classList.add("hidden");
 		return;
 	}
@@ -269,27 +273,55 @@ export async function fadeOutThenHide(
 	anim.cancel();
 }
 
-/**
- * 单元素 FLIP：从变更前记录的 getBoundingClientRect 平移回当前平面位置
- * （默认 250ms = --m3e-duration-medium，emphasized）。位移为零时跳过。
- * 与 layout-mode 的卡片重排共用；调用方负责在 DOM 变更前记录 rect。
- */
-export function flipFromRect(
-	el: HTMLElement,
-	rect: DOMRect,
-	duration = 250,
-): void {
-	if (prefersReducedMotion()) return;
-	const dx = rect.left - el.getBoundingClientRect().left;
-	const dy = rect.top - el.getBoundingClientRect().top;
-	if (!dx && !dy) return;
-	el.animate(
-		[
-			{ transform: `translate(${dx}px, ${dy}px)` },
-			{ transform: "translate(0, 0)" },
-		],
-		{ duration, easing: EASING_EMPHASIZED },
-	);
+// Own only our layout animations. A new toggle can interrupt a move without
+// cancelling an image fade, a hover state or an independent progress indicator.
+const moves = new WeakMap<HTMLElement, Animation>();
+function stopMove(node: HTMLElement) {
+	moves.get(node)?.cancel();
+	moves.delete(node);
+}
+
+function move(node: HTMLElement, first: DOMRect, last: DOMRect, duration: number, limit = Infinity) {
+	const dx = first.left - last.left;
+	const dy = first.top - last.top;
+	const distance = Math.hypot(dx, dy);
+	if (distance < .5 || !node.animate) return;
+	const ratio = Math.min(limit / distance, 1);
+	const animation = node.animate([
+		{ translate: `${dx * ratio}px ${dy * ratio}px` },
+		{ translate: "0 0" },
+	], { duration, easing: EASING_EMPHASIZED });
+	moves.set(node, animation);
+	animation.onfinish = animation.oncancel = () => {
+		if (moves.get(node) === animation) moves.delete(node);
+	};
+}
+
+/** Reposition a single floating control after its neighbors change. */
+export function flipFromRect(el: HTMLElement, rect: DOMRect, duration = 250): void {
+	stopMove(el);
+	if (!prefersReducedMotion()) move(el, rect, el.getBoundingClientRect(), duration);
+}
+
+/** Measure all cards before starting any animations. New rows must never fly
+ * up through an entire page of text or create temporary horizontal overflow. */
+export function captureCardLayout(cards: HTMLElement[], duration = 255) {
+	const first = prefersReducedMotion() ? [] : cards.map(card => card.getBoundingClientRect());
+	cards.forEach(stopMove);
+	return () => {
+		if (!first.length || prefersReducedMotion()) return;
+		const last = cards.map(card => card.getBoundingClientRect());
+		const viewport = document.documentElement.clientWidth;
+		cards.forEach((card, i) => {
+			const rect = last[i];
+			if (!rect.width || !first[i].width || rect.bottom < 0 || rect.top >= window.innerHeight) return;
+			// Keep the starting edge on screen when switching to wider rows.
+			const room = first[i].left > rect.left ? viewport - rect.right : rect.left;
+			const dx = Math.abs(first[i].left - rect.left);
+			const max = Math.min(84, dx > .5 ? Math.max(0, room) * Math.hypot(dx, first[i].top - rect.top) / dx : 84);
+			if (max > .5) move(card, first[i], rect, duration, max);
+		});
+	};
 }
 
 /**

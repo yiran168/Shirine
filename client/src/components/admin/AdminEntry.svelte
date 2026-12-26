@@ -8,6 +8,7 @@
   import type Workbench from "./workbench/Workbench.svelte";
   import { watchGlass } from "@utils/glass";
   import { bindPressFeedback } from "@utils/interaction-feedback";
+  import { navigationMenu } from "@utils/navigation-menu";
   import { menuFade } from "@utils/motion";
   import { showModalDialog } from "@utils/modal-dialog";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
@@ -394,16 +395,6 @@
         }
       }, { capture: true, signal: events.signal });
       document.addEventListener("swup:enable", ownHistory, { once: true, signal: events.signal });
-      const dismissLanguage = (e: Event) => {
-        if (adminLangOpen && e.target instanceof Element && !e.target.closest("#shirine-admin-lang-container")) adminLangOpen = false;
-      };
-      document.addEventListener("click", dismissLanguage, { signal: events.signal });
-      document.addEventListener("focusin", dismissLanguage, { signal: events.signal });
-      document.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape" || !adminLangOpen) return;
-        adminLangOpen = false;
-        languageButton.focus({ preventScroll: true });
-      }, { signal: events.signal });
     }
 
     // The initial user is null even with a valid cookie. Only mount the
@@ -457,15 +448,16 @@
 
     <div class="flex items-center gap-1 sm:gap-3 shrink-0">
       <!-- Admin Language Switcher -->
-      <div id="shirine-admin-lang-container" class="relative inline-block text-left">
+      <div use:navigationMenu={() => { adminLangOpen = false; }} id="shirine-admin-lang-container" class="relative inline-block text-left">
         <button
           bind:this={languageButton}
           aria-busy={loadingLanguage}
           type="button"
-          onclick={(e) => { e.stopPropagation(); adminLangOpen = !adminLangOpen; }}
+          onclick={() => { adminLangOpen = !adminLangOpen; }}
           class="text-xs font-medium min-w-11 min-h-11 sm:min-h-0 px-3 py-1.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] transition-all flex items-center justify-center gap-1.5"
           title={shared.switchLanguage}
           aria-label={`${shared.switchLanguage} · ${currentAdminLangOption.name}`}
+          aria-haspopup="menu"
           aria-expanded={adminLangOpen}
         >
           <svg class="w-3.5 h-3.5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -477,13 +469,13 @@
           </svg>
         </button>
         {#if adminLangOpen}
-          <div transition:menuFade class="absolute right-0 mt-2 w-36 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-xl py-1.5 z-50 backdrop-blur-lg">
+          <div transition:menuFade role="menu" aria-label={shared.switchLanguage} class="absolute right-0 mt-2 w-36 max-h-[calc(100dvh-5rem)] overflow-y-auto rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-xl py-1.5 z-50 backdrop-blur-lg">
             {#each SUPPORTED_LANGUAGES as lang}
               <button
                 type="button"
                 onclick={() => setAdminLanguage(lang.code)}
                 lang={lang.code.replace("_", "-")}
-                aria-pressed={adminLang === lang.code}
+                role="menuitemradio" aria-checked={adminLang === lang.code}
                 class="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-left transition-colors {adminLang === lang.code ? 'bg-primary/10 text-primary font-bold' : 'text-[var(--on-surface)] hover:bg-[var(--surface-container)]'}"
               >
                 <span>{lang.name}</span>

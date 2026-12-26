@@ -6,6 +6,7 @@
   import type { Interaction } from "../../../../../shared/discussion";
   import { getUserMenuText } from "@i18n/userMenu";
   import { innerWidth } from "svelte/reactivity/window";
+  import { prefersReducedMotion } from "@utils/motion";
   import { request } from "@/services/api";
   import TurnstileGate from "@components/auth/TurnstileGate.svelte";
   import { authStore } from "@/stores/auth";
@@ -55,6 +56,7 @@
   let liked = $state(untrack(() => initial?.liked ?? false));
   let interactive = $state(false);
   let reacting = $state(false);
+  let likeTarget = $state<number>();
   let refreshing = $state(false);
   let reactionError = $state("");
   let voteRevision = 0;
@@ -361,7 +363,17 @@
     input?.focus();
   }
 
-  async function react() {
+  // Only a confirmed reaction should pulse, never hydration or pagination.
+  function acknowledge(button: HTMLButtonElement) {
+    if (!button.isConnected || prefersReducedMotion()) return;
+    button.querySelector("svg")?.animate?.([
+      { transform: "scale(.91)" },
+      { transform: "scale(1.17)", offset: .42 },
+      { transform: "scale(1)" },
+    ], { duration: 245, easing: "ease-out" });
+  }
+
+  async function react(button: HTMLButtonElement) {
     if (busy || reacting || refreshing || readOnly) return;
     if (requiresLogin && !authStore.user) return signIn();
     const attempt = ++voteRevision;
@@ -381,6 +393,7 @@
     }
     likes = result.likes;
     liked = !!result.liked;
+    if (liked) acknowledge(button);
     if (commentsAtStart === revision) count = result.comments;
     remember();
   }
@@ -412,10 +425,11 @@
     } catch { window.prompt(t.copyFallback, link.href); }
   }
 
-  async function like(comment: Comment) {
+  async function like(comment: Comment, button: HTMLButtonElement) {
     if (busy || readOnly) return;
     if (requiresLogin) return signIn();
     const attempt = ++revision;
+    likeTarget = comment.id;
     operation = "like";
     error = "";
     const result = await request(`${endpoint}/likes/${comment.id}`, {
@@ -430,6 +444,7 @@
     }
     comment.likes = result.likes;
     comment.liked = result.liked;
+    if (comment.liked) acknowledge(button);
   }
 
   async function toggleConversation(id = 0) {
@@ -533,9 +548,9 @@
 
 <div class="interaction" class:with-share={!!share} hidden={policy === "off" && !open}>
   <div class="tools">
-    <button class="reaction m3-state-layer" type="button" aria-pressed={liked}
+    <button class="reaction m3-state-layer" type="button" aria-busy={reacting} aria-pressed={liked}
       aria-label={`${liked ? t.unlike : t.like} · ${likes}`} title={readOnly ? t.readOnly : liked ? t.unlike : t.like}
-      disabled={!interactive || reacting || refreshing || busy || readOnly || policy === "off"} onclick={react}>
+      disabled={!interactive || reacting || refreshing || busy || readOnly || policy === "off"} onclick={event => react(event.currentTarget)}>
       {@render heart(liked)} <span>{likes}</span>
     </button>
     {@render share?.()}
@@ -666,7 +681,8 @@
                     </div>
                   {/if}
                   <footer>
-                    <button type="button" class="m3-state-layer" disabled={busy || readOnly} aria-pressed={comment.liked} onclick={() => like(comment)}
+                    <button type="button" class="m3-state-layer" disabled={busy || readOnly} aria-pressed={comment.liked}
+                      aria-busy={operation === "like" && likeTarget === comment.id} onclick={event => like(comment, event.currentTarget)}
                       aria-label={`${comment.liked ? t.unlike : t.likeComment} · ${comment.likes}`} title={comment.liked ? t.unlike : t.likeComment}>
                       {@render heart(comment.liked)} {comment.likes}
                     </button>
@@ -740,8 +756,7 @@
   button:enabled:hover, .discussion[open] summary, summary:hover, button[aria-expanded="true"] { color: var(--primary); background: var(--soft); }
   button[aria-pressed="true"] { color: var(--like, var(--primary)); }
   svg { flex: 0 0 auto; }
-  button[aria-pressed="true"] svg { animation: beat .24s ease-out; }
-  @keyframes beat { 45% { transform: scale(1.17); } }
+  .compose-actions button[aria-expanded="true"] { color: var(--primary); background: var(--soft); }
   .tools { position: absolute; inset-inline-end: 0; top: .45rem; height: 44px; gap: .2rem; }
   summary { list-style: none; width: fit-content; max-width: calc(100% - 5rem); }
   .with-share summary { max-width: calc(100% - 8rem); }
@@ -827,7 +842,6 @@
     .with-share .hint { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    button[aria-pressed="true"] svg { animation: none; }
     .hint { transition: none; }
   }
 </style>

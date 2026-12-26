@@ -101,32 +101,48 @@ export function mountLens() {
   const events = new AbortController();
   const options = { passive: true, signal: events.signal };
   let active: HTMLElement | null = null;
+  let pending: Element | null = null;
   let frame = 0;
   let x = 0, y = 0;
-  const clear = () => {
-    if (frame) cancelAnimationFrame(frame);
-    frame = 0;
+  let lastX = NaN, lastY = NaN;
+
+  function resetLight() {
     active?.style.removeProperty("--lens-x");
     active?.style.removeProperty("--lens-y");
     active = null;
-  };
+    lastX = lastY = NaN;
+  }
+  function clear() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+    resetLight();
+  }
   function reflect() {
     frame = 0;
-    if (!active?.isConnected) return clear();
-    const box = active.getBoundingClientRect();
-    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return clear();
-    active.style.setProperty("--lens-x", Math.round(x - box.left) + "px");
-    active.style.setProperty("--lens-y", Math.round(y - box.top) + "px");
-  }
-  function light(event: PointerEvent) {
-    if (!event.isPrimary || !(event.target instanceof Element)) return;
-    const target = event.target.closest<HTMLElement>(
+    const receiver = pending;
+    pending = null;
+    if (!receiver?.isConnected) return resetLight();
+    const target = receiver.closest<HTMLElement>(
       "#navbar, [data-admin-header], [data-lens-sample], .music-info-pill, .floating-music-btn, .m3-fab-item .m3-fab, .admin-navigation > button[aria-current=page]"
     );
-    if (target !== active) clear();
+    if (target !== active) resetLight();
     if (!target) return;
-    if (target === bar && event.target.closest(".float-panel, .shirine-dropdown, .top-app-bar__submenu")) return clear();
+    if (target === bar && receiver.closest(".float-panel, .shirine-dropdown, .top-app-bar__submenu, [role=menu]")) return resetLight();
+    const box = target.getBoundingClientRect();
+    if (x < box.left || x > box.right || y < box.top || y > box.bottom) return resetLight();
     active = target;
+    const dx = Math.round(x - box.left);
+    const dy = Math.round(y - box.top);
+    if (dx !== lastX) target.style.setProperty("--lens-x", dx + "px");
+    if (dy !== lastY) target.style.setProperty("--lens-y", dy + "px");
+    lastX = dx;
+    lastY = dy;
+  }
+  // Resolve only the latest event in each frame, including its DOM queries.
+  function light(event: PointerEvent) {
+    if (!event.isPrimary || !(event.target instanceof Element)) return;
+    pending = event.target;
     x = event.clientX;
     y = event.clientY;
     if (!frame) frame = requestAnimationFrame(reflect);
@@ -136,6 +152,8 @@ export function mountLens() {
     if (event.pointerType === "mouse" && !event.buttons) light(event);
   }, options);
   document.documentElement.addEventListener("pointerleave", clear, options);
+  document.addEventListener("swup:visit:start", clear, options);
+  document.addEventListener("visibilitychange", clear, options);
   for (const name of ["pointercancel", "pointerup", "blur", "pagehide"]) window.addEventListener(name, clear, options);
   return () => { events.abort(); clear(); unmap?.(); };
 }

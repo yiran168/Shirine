@@ -12,6 +12,7 @@ export const ko: Translation = {
 	[Key.archiveGroupTag]: "태그별",
 	[Key.search]: "검색",
 	[Key.searchNoResults]: "일치하는 게시물이 없습니다",
+	[Key.searching]: "검색 중…",
 	[Key.searchFailed]: "검색할 수 없습니다. 잠시 후 다시 시도해 주세요.",
 	[Key.clear]: "지우기",
 

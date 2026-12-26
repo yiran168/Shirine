@@ -146,14 +146,9 @@ function ratio(photo: AlbumPhoto): string {
 			max-width: 100%
 			aspect-ratio: var(--album-photo-ratio)
 			object-fit: cover
-			transition: transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate), filter var(--m3e-duration-medium) var(--m3e-easing-standard)
 		.album-gallery--masonry & > img
 			aspect-ratio: auto
 			object-fit: cover
-
-	&__item:hover > img
-		transform: scale(1.025)
-		filter: brightness(0.92)
 
 	&__empty
 		display: grid
@@ -176,10 +171,4 @@ function ratio(photo: AlbumPhoto): string {
 	.album-gallery--grid
 		grid-template-columns: repeat(2, minmax(0, 1fr))
 
-:global(html.motion-reduced) .album-gallery__item > img
-	transition: none
-
-@media (prefers-reduced-motion: reduce)
-	.album-gallery__item > img
-		transition: none
 </style>

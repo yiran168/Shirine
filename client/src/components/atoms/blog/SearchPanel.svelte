@@ -16,6 +16,7 @@ export interface SearchResultItem {
 let {
 	results = [],
 	status = "",
+	pending = false,
 	query = $bindable(""),
 	placeholder = "",
 	hideInputOnDesktop = false,
@@ -25,6 +26,7 @@ let {
 }: {
 	results?: SearchResultItem[];
 	status?: string;
+	pending?: boolean;
 	query?: string;
 	placeholder?: string;
 	hideInputOnDesktop?: boolean;
@@ -43,9 +45,14 @@ let {
 			<input type="search" bind:value={query} {placeholder} aria-label={placeholder} />
 		</div>
 	{/if}
-	{#if status}<span class="p-3 text-sm" role="status">{status}</span>{/if}
-	{#each results as item, i (i)}
-		<a class="m3-blog-searchpanel__item" href={item.url}>
+	{#if status}
+		<span class="m3-blog-searchpanel__status p-3 text-sm" role="status">
+			{#if pending}<span class="m3-blog-searchpanel__wait" aria-hidden="true"></span>{/if}
+			{status}
+		</span>
+	{/if}
+	{#each results as item, i (item.url)}
+		<a class="m3-blog-searchpanel__item" href={item.url} style:--result-delay={`${Math.min(i, 3) * 16}ms`}>
 			<span class="m3-blog-searchpanel__title">
 				<span>{item.title}</span>
 				<Icon icon="fa6-solid:chevron-right" />
@@ -103,9 +110,22 @@ let {
 			font: var(--m3e-type-body-large)
 			font-size: unquote("max(1rem, 16px)")
 			outline: none
+			box-shadow: none
 			caret-color: var(--primary)
 			&::placeholder
 				color: var(--on-surface-variant)
+
+	&__status
+		display: flex
+		align-items: center
+		gap: .625rem
+		color: var(--on-surface-variant)
+	&__wait
+		width: .875rem
+		height: .875rem
+		border: 2px solid var(--primary-container)
+		border-top-color: var(--primary)
+		border-radius: 50%
 
 	/* 结果项 */
 	&__item
@@ -132,14 +152,14 @@ let {
 		> span
 			min-width: 0
 			overflow-wrap: anywhere
-		.m3-blog-searchpanel__item:hover &
+		.m3-blog-searchpanel__item:hover &, .m3-blog-searchpanel__item:focus-visible &
 			color: var(--primary)
 		> :global(svg)
 			width: 0.75rem
 			height: 0.75rem
 			flex: 0 0 auto
 			color: var(--primary)
-			transform: translateX(0.25rem)
+			transition: transform 175ms var(--control-out)
 
 	&__excerpt
 		display: block

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { selectionMotion } from "@utils/selection-motion";
   import { reviewDraft, writingDraft } from "@utils/workbench-draft";
   import { workText } from "@i18n/workbench";
   import { getAdminEntryText } from "@i18n/admin-entry";
@@ -110,7 +111,7 @@
 </script>
 <section class="wb-compose wb-stack" aria-label={t.tools}>
   <div class="wb-row"><h2>{t.tools}</h2><span class="wb-hint"><Mark name="shield" size={16}/>{!active ? t.off : direct ? t.directRun : t.reviewFirst}</span></div>
-  <div class="wb-tabs" role="group" aria-label={t.tools}>
+  <div class="wb-tabs relative" use:selectionMotion={kind} role="group" aria-label={t.tools}>
     {#each sections as type}
       <button type="button" class="m3-state-layer" aria-pressed={kind===type || (type==="comment" && kind==="queue")}
         disabled={running} onclick={()=>select(type)}><Mark name={type} size={19}/>{t[type]}</button>
@@ -118,7 +119,7 @@
   </div>
   {#if !isWriting(kind)}
     {#if kind!=="member"}
-      <div role="group" class="wb-filter" aria-label={t.comment}>
+      <div role="group" class="wb-filter relative" use:selectionMotion={kind} aria-label={t.comment}>
         {#each ["comment","queue"] as tab}
           <button type="button" class="m3-state-layer" disabled={running} aria-pressed={tab===kind}
             onclick={()=>select(tab==="queue"?"queue":"comment")}>{tab==="queue"?t.queue:t.live}</button>

@@ -17,11 +17,15 @@ let panelVisible = false;
 let panelResults: { url: string; title: string; excerpt: string }[] = [];
 let status = "";
 let timer: ReturnType<typeof setTimeout> | undefined;
+let waitHint: ReturnType<typeof setTimeout> | undefined;
+let pending = false;
 let controller: AbortController | undefined;
 let lastQuery = "";
 
 function cancel() {
 	clearTimeout(timer);
+	clearTimeout(waitHint);
+	pending = false;
 	controller?.abort();
 	controller = undefined;
 	status = "";
@@ -55,9 +59,20 @@ function schedule(keyword: string, desktop: boolean) {
 	lastQuery = term;
 	const abort = new AbortController();
 	controller = abort;
+	const hint = () => {
+		if (abort.signal.aborted) return;
+		pending = true;
+		if (desktop && expanded) panelVisible = true;
+	};
+	// Avoid an empty results card while typing a refinement, and avoid
+	// flashing a loading row for a fast first query.
+	if (desktop && panelVisible) hint();
+	else waitHint = setTimeout(hint, 300);
 	timer = setTimeout(async () => {
 		const response = await postsApi.list({ search: term, pageSize: 10, view: "metadata" }, abort.signal);
 		if (abort.signal.aborted) return;
+		clearTimeout(waitHint);
+		pending = false;
 		if (!response?.success || !Array.isArray(response.data)) {
 			status = i18n(I18nKey.searchFailed);
 			lastQuery = "";
@@ -87,16 +102,26 @@ onMount(() => {
 	document.addEventListener("keydown", (event) => {
 		if ((!expanded && !panelVisible) || event.defaultPrevented || event.isComposing) return;
 		if (event.key === "Escape") {
+			event.preventDefault();
 			const launcher = expanded ? ".top-app-bar__search-shell button" : "#search-switch";
 			close();
 			root.querySelector<HTMLButtonElement>(launcher)?.focus({ preventScroll: true });
-		} else if (event.key === "ArrowDown" && event.target instanceof HTMLInputElement && root.contains(event.target)) {
-			const first = root.querySelector<HTMLAnchorElement>("#search-panel a");
-			if (first) {
-				event.preventDefault();
-				first.focus();
-			}
+			return;
 		}
+		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+			!panelVisible || !(event.target instanceof HTMLElement) || !root.contains(event.target)) return;
+		const key = event.key;
+		const typing = event.target instanceof HTMLInputElement;
+		if (key !== "ArrowUp" && key !== "ArrowDown" && (typing || (key !== "Home" && key !== "End"))) return;
+		const items = Array.from(root.querySelectorAll<HTMLAnchorElement>("#search-panel a"));
+		if (!items.length) return;
+		const index = items.indexOf(event.target as HTMLAnchorElement);
+		if (!typing && index < 0) return;
+		event.preventDefault();
+		const input = root.querySelector<HTMLInputElement>(expanded ? "#search-input-desktop" : "#search-panel input");
+		if (key === "Home" || (typing && key === "ArrowDown")) items[0].focus();
+		else if (key === "End" || typing) items.at(-1)?.focus();
+		else (items[index + (key === "ArrowUp" ? -1 : 1)] ?? input)?.focus();
 	}, options);
 	let userId = authStore.user?.id;
 	const unsubscribe = authStore.subscribe(() => {
@@ -119,6 +144,7 @@ $: if (!expanded && panelVisible) schedule(keywordMobile, false);
         name="search-desktop"
         placeholder={i18n(I18nKey.search)}
         onfocus={() => schedule(keywordDesktop, true)}
+        oncollapse={close}
     />
 
     <IconButton
@@ -139,7 +165,8 @@ $: if (!expanded && panelVisible) schedule(keywordMobile, false);
         class="float-panel absolute top-20 right-4 z-[100] shadow-2xl backdrop-blur-2xl"
         bind:query={keywordMobile}
         results={panelResults}
-        {status}
+        status={pending ? i18n(I18nKey.searching) : status}
+        {pending}
         placeholder={i18n(I18nKey.search)}
         hideInputOnDesktop
     />

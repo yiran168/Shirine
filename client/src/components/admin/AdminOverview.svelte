@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { selectionMotion } from "@utils/selection-motion";
   import WritingCalendar from "./WritingCalendar.svelte";
   import type { WritingFilter, WritingKind } from "../../../../shared/writing-calendar";
   import { onMount } from "svelte";
@@ -133,14 +134,14 @@
       <section class="panel">
         <div class="row">
           <h2>{tr.activity}</h2>
-          <div class="period">
+          <div class="period" use:selectionMotion={range}>
             {#each [7,30] as n}
               <button type="button" class="m3-state-layer" aria-pressed={range === n}
                 onclick={() => { range = n; hover = undefined; }}>{n} {tr.days}</button>
             {/each}
           </div>
         </div>
-        <div class="choices">
+        <div class="choices" use:selectionMotion={series}>
           {#each kinds as item}
             <button type="button" class="m3-state-layer" aria-pressed={series === item} onclick={() => series = item}>
               <small>{labels[item]}</small>
@@ -155,7 +156,7 @@
               class:highlight={(hover ?? range-1) === i}
               onfocus={() => hover = i} onpointerenter={() => hover = i} onclick={() => hover = i}
               onpointerleave={() => hover = undefined} onblur={() => hover = undefined}>
-              <span style:height={Math.max(2,100*d[series]/max) + "%"} class:empty={!d[series]}></span>
+              <span style:transform={`scaleY(${Math.max(.02,d[series]/max)})`} class:empty={!d[series]}></span>
             </button>
           {/each}
         </div>
@@ -236,6 +237,7 @@
   .accent { background: var(--primary-container); color: var(--on-primary-container); }
   .panels { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); }
   .panel { padding: 1.25rem; border-radius: 24px; background: var(--surface); border: 1px solid var(--outline-variant); }
+  .period, .choices { position: relative; }
   .period { background: var(--surface-container); border-radius: 24px; padding: .2rem; flex-shrink: 0; }
   .period button { border-radius: 22px; padding: .5rem .8rem; font-size: .8rem; }
   .choices { margin-top: .8rem; gap: .35rem; }
@@ -245,7 +247,12 @@
   [aria-pressed="true"] small { color: inherit; }
   .chart { height: 6.5rem; display: flex; background: linear-gradient(to bottom, transparent calc(100% - 1px), var(--outline-variant) 1px) 0 0 / 100% 50%; margin-bottom: .5rem; }
   .chart button { display: flex; flex: 1; height: 100%; align-items: end; justify-content: center; padding-inline: 1px; }
-  .chart span { width: 72%; max-width: 2.65rem; background: color-mix(in srgb,var(--primary) 56%,transparent); border-radius: .7rem .7rem 0 0; }
+  .chart span { transform-origin: bottom; height: 100%; width: 72%; max-width: 2.65rem; background: color-mix(in srgb,var(--primary) 56%,transparent); border-radius: .7rem .7rem 0 0; }
+  .chart span {
+    transition: transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate),
+      background-color var(--m3e-duration-short) var(--control-out);
+  }
+  .chart button:focus-visible { outline-offset: -1px; }
   .chart .highlight span { background: var(--primary); }
   .chart span.empty { background: var(--outline-variant); }
   .chart.month span { width: 100%; }
@@ -266,7 +273,7 @@
   @container (max-width: 430px) {
     .choices { grid-template-columns: repeat(6,minmax(0,1fr)); gap: .4rem; }
     .choices button { grid-column: span 2; }
-    .choices button:nth-last-child(-n+2) { grid-column: span 3; }
+    .choices button:nth-last-of-type(-n+2) { grid-column: span 3; }
     .totals { gap: .1rem; }
     .totals button { padding: .4rem; }
     strong { font-size: 1.25rem; }

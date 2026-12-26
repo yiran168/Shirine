@@ -128,64 +128,49 @@ onMount(() => {
 		pointer-events: auto;
 	}
 	.floating-music-btn { min-width: 44px; min-height: 44px; }
-	.music-expanded { position: absolute; right: 100%; top: 50%; width: min(208px, calc(100vw - 6.5rem)); padding-right: 8px; box-sizing: border-box; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(10px, -50%); transition: opacity 220ms ease, transform 220ms ease, visibility 0s 220ms; }
-	.music-expanded--open { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(0, -50%); transition-delay: 0s; }
+	.music-expanded {
+		position: absolute;
+		right: 100%;
+		top: 50%;
+		width: min(208px, calc(100vw - 6.5rem));
+		padding-right: 8px;
+		box-sizing: border-box;
+		opacity: 0;
+		visibility: hidden;
+		pointer-events: none;
+		transform-origin: right center;
+		transform: translate(9px, -50%) scale(.97);
+		transition: opacity 110ms, transform 140ms var(--control-out), visibility 0s 140ms;
+	}
+	.music-expanded--open {
+		opacity: 1;
+		visibility: visible;
+		pointer-events: auto;
+		transform: translate(0, -50%);
+		transition: opacity 135ms, transform 230ms var(--control-return), visibility 0s;
+	}
 	.music-info-pill { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-container-high); color: var(--on-surface); border: 1px solid var(--outline-variant); box-shadow: var(--m3e-elevation-2); }
 	.music-skip { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--on-surface-variant); cursor: pointer; }
 	.music-track-info { flex: 1; min-width: 0; font-size: 11px; line-height: 1.5; }
 	.wave-bar {
 		display: inline-block;
 		width: 2.5px;
+		height: 16px;
 		background-color: currentColor;
 		border-radius: 9999px;
-		animation-duration: 0.8s;
-		animation-iteration-count: infinite;
-		animation-direction: alternate;
-		animation-timing-function: ease-in-out;
+		transform: scaleY(var(--crest));
 	}
-
-	.wave-1 {
-		height: 6px;
-		animation-name: wave-anim-1;
-		animation-delay: 0.1s;
+	.wave-1 { --crest: .86; --beat: -.45s; }
+	.wave-2 { --crest: 1; --beat: -.76s; }
+	.wave-3 { --crest: 1.12; --beat: -.08s; }
+	.wave-4 { --crest: .74; --beat: -.89s; }
+	@media (prefers-reduced-motion: no-preference) {
+		:global(html:not(.motion-reduced)) .wave-bar {
+			animation: music-beat .78s ease-in-out var(--beat) infinite alternate;
+		}
 	}
-
-	.wave-2 {
-		height: 16px;
-		animation-name: wave-anim-2;
-		animation-delay: 0.25s;
+	@keyframes music-beat {
+		from { transform: scaleY(.28); }
+		to { transform: scaleY(var(--crest)); }
 	}
-
-	.wave-3 {
-		height: 10px;
-		animation-name: wave-anim-3;
-		animation-delay: 0.4s;
-	}
-
-	.wave-4 {
-		height: 14px;
-		animation-name: wave-anim-4;
-		animation-delay: 0.2s;
-	}
-
-	@keyframes wave-anim-1 {
-		0% { height: 4px; }
-		100% { height: 14px; }
-	}
-
-	@keyframes wave-anim-2 {
-		0% { height: 16px; }
-		100% { height: 6px; }
-	}
-
-	@keyframes wave-anim-3 {
-		0% { height: 6px; }
-		100% { height: 18px; }
-	}
-
-	@keyframes wave-anim-4 {
-		0% { height: 14px; }
-		100% { height: 5px; }
-	}
-
 </style>

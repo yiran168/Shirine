@@ -17,8 +17,9 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
 import { ANIME_STATUS_META } from "@utils/anime/status";
-import { flipFromRect } from "@utils/motion";
-import { onMount } from "svelte";
+import { captureCardLayout } from "@utils/motion";
+import { selectionMotion } from "@utils/selection-motion";
+import { onMount, tick } from "svelte";
 import type { AnimeItem } from "../../data/anime";
 
 export type AnimeLayoutMode = "grid" | "list";
@@ -88,15 +89,15 @@ function switchLayoutMode(mode: AnimeLayoutMode) {
 	const cards = Array.from(
 		listEl?.querySelectorAll<HTMLElement>(".anime-card") ?? [],
 	);
-	const before = cards.map((card) => card.getBoundingClientRect());
+	const play = captureCardLayout(cards, 225);
 	listMode = mode;
 	try {
 		localStorage.setItem(ANIME_LAYOUT_KEY, mode);
 	} catch {
 		/* Ignore local storage access failure */
 	}
-	requestAnimationFrame(() => {
-		cards.forEach((card, index) => flipFromRect(card, before[index], 220));
+	void tick().then(() => {
+		if (listMode === mode && listEl?.isConnected) play();
 	});
 }
 
@@ -169,10 +170,10 @@ onMount(() => {
 					{/if}
 				</div>
 
-				<div class="anime-section__layout-switch" role="group" aria-label={i18n(I18nKey.layoutMode)}>
+				<div class="anime-section__layout-switch" use:selectionMotion={listMode} role="group" aria-label={i18n(I18nKey.layoutMode)}>
 					<button
 						type="button"
-						class="anime-section__layout-btn"
+						class="anime-section__layout-btn m3-state-layer"
 						class:anime-section__layout-btn--active={listMode === "grid"}
 						aria-label={i18n(I18nKey.layoutGrid)}
 						title={i18n(I18nKey.layoutGrid)}
@@ -183,7 +184,7 @@ onMount(() => {
 					</button>
 					<button
 						type="button"
-						class="anime-section__layout-btn"
+						class="anime-section__layout-btn m3-state-layer"
 						class:anime-section__layout-btn--active={listMode === "list"}
 						aria-label={i18n(I18nKey.layoutList)}
 						title={i18n(I18nKey.layoutList)}
@@ -314,6 +315,7 @@ onMount(() => {
 		white-space: nowrap
 
 	&__layout-switch
+		position: relative
 		display: inline-flex
 		flex-shrink: 0
 		align-items: center
