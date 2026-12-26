@@ -8,7 +8,7 @@
   import { browserStorage } from "@utils/browser-storage";
   import { defaultCursorEffect, readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../../../shared/cursor-effect";
   import GlassSettings from "../GlassSettings.svelte";
-  import { publishGlass, watchGlass } from "@utils/glass";
+  import { publishGlass, onGlassCommit } from "@utils/glass";
   import { readGlass } from "../../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
@@ -47,7 +47,7 @@
     subtitle: "A Material 3 anime blog",
     lang: "zh_CN",
     githubUrl: "https://github.com/yiran168/Shirine",
-    liquidGlassMode: "none" as "none" | "subtle" | "vibrant" | "crystal",
+    liquidGlassMode: readGlass("none"),
     themeHue: 240,
     themeStyle: "tonalSpot",
     topAppBarAlign: "center",
@@ -274,10 +274,14 @@
 
   onMount(() => {
     void reload();
-    const stopGlass = watchGlass(next => {
+    const stopGlass = onGlassCommit(next => {
       if (!savedSettings || !settingsReady) return;
-      if (siteConfigState.liquidGlassMode === savedSettings.site.liquidGlassMode)
+      if (siteConfigState.liquidGlassMode === savedSettings.site.liquidGlassMode) {
         siteConfigState.liquidGlassMode = next;
+      } else {
+        // Another tab saved while this tab was previewing a different style.
+        document.body.dataset.liquidGlass = siteConfigState.liquidGlassMode;
+      }
       savedSettings.site.liquidGlassMode = next;
     });
     window.addEventListener("storage", receiveCursorChange);
@@ -285,6 +289,7 @@
       controller?.abort();
       settingsRequest++;
       stopGlass();
+      if (savedSettings) document.body.dataset.liquidGlass = savedSettings.site.liquidGlassMode;
       window.removeEventListener("storage", receiveCursorChange);
     };
   });

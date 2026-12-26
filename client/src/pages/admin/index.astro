@@ -14,6 +14,7 @@ import I18nKey from "@i18n/i18nKey";
 import { cursorLabels } from "@i18n/cursor";
 import { i18n } from "@i18n/translation";
 import { normalizePermissionLang } from "@i18n/permission";
+import { readGlass } from "../../../../shared/appearance";
 import { getPublicSystemConfig } from "@utils/system-config";
 const publicSystemConfig = await getPublicSystemConfig(Astro.request);
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
@@ -83,7 +84,7 @@ const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 			if (readPreference('mc-motion') === 'reduced') document.documentElement.classList.add('motion-reduced');
 		</script>
 	</head>
-	<body data-no-swup data-admin-shell data-liquid-glass={publicSystemConfig?.liquidGlassMode || "none"} class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
+	<body data-no-swup data-admin-shell data-liquid-glass={readGlass(publicSystemConfig?.liquidGlassMode)} class="h-full antialiased bg-[var(--surface-container-lowest,#f8fafc)] text-[var(--on-surface,#0f172a)]">
 		{welcome && <AdminWelcome lang={currentAdminLang} />}
 		<AdminEntry client:only="svelte" {labels}>
 			<AdminPending slot="fallback" lang={currentAdminLang} />

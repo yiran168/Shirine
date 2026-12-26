@@ -2,6 +2,11 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-26 Liquid glass
+
+- [System settings](./admin) now offer a fourth style, **Liquid**, with rounded edges and interactive highlights on navigation and floating controls. Upgrading preserves the current selection.
+- Saving a style updates open blog, dashboard, editor and AI workspace tabs in the same browser. Other settings tabs keep their local previews.
+
 ## 2026-12-23 Dashboard loading and points purchases
 
 - Sign-in and the AI workspace use a small set of labels. The dashboard loads the selected language and opens albums, pages, members, friend links and bulk taxonomy tools on demand.

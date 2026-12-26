@@ -27,8 +27,18 @@ body[data-liquid-glass="crystal"] {
     --glass-ambient: 19%;
     --glass-depth: 10%;
 }
+body[data-liquid-glass="liquid"] {
+    --glass-blur: 18px;
+    --glass-saturation: 158%;
+    --glass-opacity: 62%;
+    --glass-gleam: 92%;
+    --glass-tint: 0%;
+    --glass-ambient: 26%;
+    --glass-depth: 10%;
+}
 
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) {
+/* Both entry points normalize the mode to a known style or "none". */
+body[data-liquid-glass]:not(:where([data-liquid-glass="none"])) {
     --glass-base: var(--surface-container-lowest);
     --glass-ground: var(--surface-container-lowest);
     --glass-haze: color-mix(in oklab, var(--primary) 64%, oklch(.70 .12 275));
@@ -51,7 +61,7 @@ body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liqui
 /* Neutral navy foundations for the dashboard, including opaque panels,
    forms and menus. Keep active controls on the user's chosen accent hue. */
 html.dark body[data-admin-shell],
-html.dark body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) {
+html.dark body[data-liquid-glass]:not(:where([data-liquid-glass="none"])) {
     --surface-container-lowest: oklch(.224 .022 263);
     --surface-dim: oklch(.224 .022 263);
     --surface: oklch(.254 .023 263);
@@ -77,7 +87,7 @@ html.dark body[data-liquid-glass="vibrant"] {
     --glass-tint: 9%;
     --glass-ambient: 16%;
 }
-html.dark body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]):not([data-admin-shell]) {
+html.dark body[data-liquid-glass]:not(:where([data-liquid-glass="none"])):not([data-admin-shell]) {
     background-color: var(--glass-ground);
 }
 body[data-liquid-glass="crystal"] {
@@ -85,12 +95,29 @@ body[data-liquid-glass="crystal"] {
         inset -1px -1px 1px var(--glass-border), inset 0 -2px 2px var(--glass-glint),
         inset 0 0 8px var(--glass-shade);
 }
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]):not([data-admin-shell]) {
+/* Content uses a quiet material. Optical effects belong to the controls. */
+body[data-liquid-glass="liquid"] {
+    --glass-haze: color-mix(in oklab, var(--primary) 30%, oklch(.79 .10 245));
+    --glass-sheen: oklch(.78 .085 294);
+    --glass-coat: linear-gradient(138deg, color-mix(in srgb, var(--glass-glint) 34%, transparent), transparent 35%),
+        linear-gradient(5deg, color-mix(in srgb, var(--glass-glint) 20%, transparent), transparent 45%);
+    --glass-border: color-mix(in srgb, var(--on-surface) 8%, transparent);
+    --glass-line: inset 0 1px 1px var(--glass-glint), inset 1px 0 1px var(--glass-glint),
+        inset -1px -1px 1px var(--glass-border), inset 0 -2px 4px color-mix(in srgb, var(--glass-glint) 50%, transparent);
+    --glass-lift: 0 2px 4px -2px var(--glass-weight), 0 10px 26px -12px var(--glass-weight);
+}
+html.dark body[data-liquid-glass="liquid"] {
+    --glass-haze: oklch(.63 .12 250);
+    --glass-sheen: oklch(.59 .085 285);
+    --glass-ambient: 22%;
+    --glass-border: color-mix(in srgb, white 10%, transparent);
+}
+body[data-liquid-glass]:not(:where([data-liquid-glass="none"])):not([data-admin-shell]) {
     background-image: var(--glass-sky);
     background-repeat: no-repeat;
     background-size: 100% max(95rem, 100vh);
 }
-body[data-admin-shell]:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"])
+body[data-admin-shell][data-liquid-glass]:not(:where([data-liquid-glass="none"]))
     :is([data-admin-root], [data-admin-pending], [data-writing-page] > [data-content-editor]) {
     background-image: var(--glass-sky);
     background-color: var(--glass-ground);
@@ -103,7 +130,7 @@ body[data-liquid-glass] :is(.float-panel, #display-setting, #search-panel, .nav-
     --glass-min: 88%;
 }
 body[data-liquid-glass] :is(.m3-card, .card-base):has(.custom-md) { --glass-min: 92%; }
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"])
+body[data-liquid-glass]:not(:where([data-liquid-glass="none"]))
 :is(.m3-card, .card-base, .m3-blog-postcard, #category-bar, #navbar, .nav-menu-panel,
     .float-panel, #display-setting, #search-panel, .shirine-dropdown, .top-app-bar__submenu,
     .site-drawer__panel, .music-info-pill, dialog.account-modal > div:not([aria-hidden]),
@@ -122,20 +149,20 @@ body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liqui
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation)) !important;
 }
 /* Preserve the white icon palette over banner imagery in both themes. */
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #navbar.top-app-bar--transparent {
+body[data-liquid-glass]:not(:where([data-liquid-glass="none"])) #navbar.top-app-bar--transparent {
     background-color: color-mix(in srgb, var(--mc-scrim, #000) 52%, transparent) !important;
     background-image: none !important;
     box-shadow: inset 0 -1px color-mix(in srgb, white 15%, transparent) !important;
 }
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #display-setting .m3-panel-stack {
+body[data-liquid-glass]:not(:where([data-liquid-glass="none"])) #display-setting .m3-panel-stack {
     background: transparent;
 }
-body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"]) #display-setting .m3-panel-stack > .p-4 {
+body[data-liquid-glass]:not(:where([data-liquid-glass="none"])) #display-setting .m3-panel-stack > .p-4 {
     background: color-mix(in srgb, var(--surface-container-high) 64%, transparent);
 }
 /* Browsers with prefixed support only. Keep separate to survive minification. */
 @supports (-webkit-backdrop-filter: blur(1px)) and (not (backdrop-filter: blur(1px))) {
-    body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liquid-glass="crystal"])
+    body[data-liquid-glass]:not(:where([data-liquid-glass="none"]))
     :is(.m3-card, .card-base, .m3-blog-postcard, #navbar, .nav-menu-panel, .float-panel,
         #display-setting, #search-panel, .site-drawer__panel, [data-admin-header], .admin-navigation,
         [data-glass-panel], .overview .panel, [data-writing-page] #post-settings) {
@@ -145,6 +172,7 @@ body:is([data-liquid-glass="subtle"], [data-liquid-glass="vibrant"], [data-liqui
 @media (max-width: 48rem), (pointer: coarse) {
     body[data-liquid-glass="vibrant"] { --glass-blur: 14px; }
     body[data-liquid-glass="crystal"] { --glass-opacity: 64%; }
+    body[data-liquid-glass="liquid"] { --glass-blur: 10px; --glass-opacity: 76%; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     body[data-liquid-glass] { --glass-opacity: 96%; }

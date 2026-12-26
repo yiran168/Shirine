@@ -54,7 +54,7 @@ The built-in MP3 and WAV tracks support seeking. If your custom domain uses extr
 
 ## System settings
 
-- Edit the blog title, color, profile links and the GitHub destination in the More menu. The color panel starts at hue 240. Choose one of three liquid glass styles or turn the effect off.
+- Edit the blog title, color, profile links and the GitHub destination in the More menu. The color panel starts at hue 240.
 - Configure [Live2D](./live2d) independently for readers and administrators. The music settings control autoplay for the sidebar and floating player.
 - Configure [Turnstile](./turnstile), [OAuth](./oauth), [email verification](./email) and [optional phone signup](./sms). Use the save control in the corresponding settings section.
 - Add [private storage destinations](./comments-storage), test access and choose a default. Changing the default leaves existing files in place.
@@ -64,7 +64,11 @@ The built-in MP3 and WAV tracks support seeking. If your custom domain uses extr
 
 Reorder navigation items with the drag handle or arrows. Changing an item's group moves it to the end of the new group. Publish terms and a privacy policy as pages, then associate a default and optional translations with registration, third-party authentication and the footer.
 
-Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Choose how music starts on return visits. Add plain or timestamped lyrics to a track for readers to open on demand.
+Under **Liquid glass**, select **Mist**, **Prism**, **Crystal**, **Liquid** or **Off**. Preview the change in the current tab, then save to apply it to both the blog and the dashboard. Discarding the change restores the saved style.
+
+**Liquid** adds rounded highlights to navigation and floating controls. Compatible desktop browsers refract the backdrop at the edges of the top bar. Touch devices use a lighter blur and press feedback. Reduced motion turns off pointer tracking. High contrast and reduced transparency preferences take priority.
+
+Choose how music starts on return visits. Add plain or timestamped lyrics to a track for readers to open on demand.
 
 ### Allow registration
 

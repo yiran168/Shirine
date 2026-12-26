@@ -26,7 +26,7 @@ Set the default bucket in the admin panel. You can change the destination at ind
 
 ## Customize the reading experience
 
-- The default hue is **240**. The color panel shows the current number and slider position. You can turn glass effects off or choose one of three styles.
+- The default hue is **240**. The color panel shows the current number and slider position. You can turn glass effects off or choose one of four styles.
 - Set [Live2D](./live2d) visibility independently on the blog and in the admin panel. Drag the character directly to move it.
 - Set autoplay in the global music player settings. The sidebar and floating controls share one track and playback position. Local audio, private media and online playlists are supported. Click play if the browser blocks autoplay. Third-party tracks depend on availability and licensing.
 

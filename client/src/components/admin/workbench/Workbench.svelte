@@ -5,7 +5,6 @@
   import { workspaceText } from "@i18n/workspace";
   import { authStore } from "../../../stores/auth";
   import { cursorSettings } from "@utils/cursor-settings.svelte";
-  import { watchGlass } from "@utils/glass";
   import { panelChange } from "@utils/motion";
   import { sameWorkAuthorization } from "@utils/workbench-draft";
   import { workbench, type Command } from "@utils/workbench";
@@ -190,8 +189,7 @@
   }
   onMount(()=>{
     void reload();
-    const stopGlass=watchGlass();
-    return ()=>{loadId++;stopReading();statusRequest?.abort();lifetime.abort();stopGlass();};
+    return ()=>{loadId++;stopReading();statusRequest?.abort();lifetime.abort();};
   });
 </script>
 

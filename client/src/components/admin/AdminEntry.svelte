@@ -6,6 +6,7 @@
   import { onMount, onDestroy, tick } from "svelte";
   import { createWorkspaceSwitch, isWorkbench, workspaceLink, workspaceModule } from "@utils/workspace-navigation";
   import type Workbench from "./workbench/Workbench.svelte";
+  import { watchGlass } from "@utils/glass";
   import { bindPressFeedback } from "@utils/interaction-feedback";
   import { menuFade } from "@utils/motion";
   import { showModalDialog } from "@utils/modal-dialog";
@@ -373,6 +374,7 @@
   });
 
   onMount(bindPressFeedback);
+  onMount(watchGlass);
   onMount(() => {
     const events = new AbortController();
     if (typeof window !== "undefined") {

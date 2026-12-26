@@ -52,7 +52,7 @@ export function checkAdminStyles(dir, html, inspect) {
   if (!inspect) return;
   const css = readFileSync(join(dir, styles[0]), "utf8");
   for (const marker of ["--m3e-font-sans:", "--on-surface:", ".m3-state-layer", ".mascot-body", ".m3-dialog",
-    ".turnstile-gate", "[data-admin-welcome]", ".admin-record-table"]) {
+    ".turnstile-gate", "[data-admin-welcome]", ".admin-record-table", "--lens-reflection:", "var(--lens-map,"]) {
     assert.ok(css.includes(marker), "Missing admin or shared style " + marker);
   }
   assert.doesNotMatch(css, /\.album-detail__hero|\.fancybox__container|\.top-app-bar__submenu-item|__VITE_/);

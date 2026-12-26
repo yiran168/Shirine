@@ -2,6 +2,7 @@ export type { PermalinkConfig } from "./permalinkConfig.ts";
 
 import type { AUTO_MODE, DARK_MODE, LIGHT_MODE } from "@constants/constants";
 import type { TextureConfig } from "./textureConfig";
+import type { GlassMode } from "../../../shared/appearance";
 import type { CursorEffect } from "../../../shared/cursor-effect";
 
 export type WallpaperMode = "banner" | "none";
@@ -42,8 +43,8 @@ export type SiteConfig = {
 	displaySettings?: DisplaySettingsConfig;
 
 	cursorEffect?: CursorEffect;
-	/** 液态毛玻璃特效模式："none"（默认关闭）| "subtle"（轻量微透液态毛玻璃）| "vibrant"（高透折射流体液态毛玻璃） */
-	liquidGlassMode?: "none" | "subtle" | "vibrant" | "crystal";
+	/** 前后台共用的液态玻璃效果，默认关闭。 */
+	liquidGlassMode?: GlassMode;
 
 	lang:
 		| "en"

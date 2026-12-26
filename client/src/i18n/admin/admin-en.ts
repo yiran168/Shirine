@@ -521,6 +521,8 @@ export default {
     glassColor: "Tinted with theme colors",
     glassCrystal: "Crystal",
     glassEdge: "Clear with bright edges",
+    glassLiquid: "Liquid",
+    glassLens: "Light and refraction",
     glassFallback: "Your device prefers higher contrast or less transparency. Solid surfaces take priority.",
     videoCard: "Video card",
     videoCardHint: "The original link stays in the text. The player loads only on a click.",

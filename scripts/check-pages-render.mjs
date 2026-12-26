@@ -74,7 +74,7 @@ async function api(request) {
   if (snapshot && path === "/api/config/site") {
     return Response.json({ success: true, data: {
       profile: { links: snapshot === "a" ? profileLinks : profileLinks.slice(0, 1) },
-      liquidGlassMode: snapshot === "a" ? "crystal" : "none",
+      site: { liquidGlassMode: snapshot === "a" ? "liquid" : "none" },
       cursorEffect: { enabled: snapshot === "a", style: snapshot === "a" ? "stars" : "ripple", intensity: 37 },
     } });
   }
@@ -130,6 +130,7 @@ async function api(request) {
   }
   if (path === "/api/config/system") {
     return Response.json({ success: true, data: {
+      liquidGlassMode: enabled ? "liquid" : "none",
       live2dGuestEnabled: enabled, live2dAdminEnabled: enabled, live2dModel, registrationEnabled: snapshot !== "b",
     } });
   }
@@ -295,6 +296,7 @@ try {
         assert.doesNotMatch(html, /data-shirine-entry=|class="shirine-tide"|furina-admin-loader|id="admin-(?:account|password)"/,
           route + " must not replay the site splash or render a sign-in form before the session check");
         assert.doesNotMatch(html, /<link\b[^>]*href="\/_astro\/(dynamic-formula|mermaid|CursorEffects)\..*?\.css"/, "Wait for the actual editor or cursor settings");
+        assert.ok(html.includes('data-liquid-glass="' + (visible ? "liquid" : "none") + '"'), route + " admin glass");
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
         assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
@@ -404,7 +406,8 @@ try {
       assert.ok(/[{;]\s*backdrop-filter:\s*blur\(var\(--glass-blur\)\)\s+saturate\(var\(--glass-saturation\)\)/.test(css),
         "Compiled glass needs the standard backdrop-filter declaration");
       assert.ok(css.includes("-webkit-backdrop-filter:blur(var(--glass-blur))"), "Missing glass fallback for older WebKit");
-      for (const [mode, blur] of [["subtle", 12], ["vibrant", 22], ["crystal", 8]]) {
+      assert.ok(css.includes("--lens-reflection:") && css.includes("var(--lens-map,"), "Missing liquid lens in public styles");
+      for (const [mode, blur] of [["subtle", 12], ["vibrant", 22], ["crystal", 8], ["liquid", 18]]) {
         const rule = css.match(new RegExp('body\\[data-liquid-glass="?'+ mode +'"?\\]\\s*\\{([^}]+)\\}'))?.[1];
         assert.ok(rule?.replaceAll(" ", "").includes("--glass-blur:" + blur + "px"), "Missing glass mode " + mode);
       }
@@ -550,7 +553,7 @@ try {
     assert.equal(calls.get("/api/config/site"), 1, "read configuration once per request");
     assert.equal(calls.get("/api/config/system"), 1, "the registration menu must share the existing system read");
     assert.equal(html.includes('data-registration-enabled="false"'), snapshot === "b", "registration state must stay current across requests");
-    assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "crystal" : "none") + '"'));
+    assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "liquid" : "none") + '"'));
     const pointer = html.match(/\bdata-cursor-effect="([^"]+)"/)?.[1];
     assert.ok(pointer, "the palette must receive a site preference");
     assert.deepEqual(JSON.parse(pointer.replace(/&quot;|&#34;/g, '"')), {

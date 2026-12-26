@@ -521,6 +521,8 @@ export default {
     glassColor: "テーマカラーの彩り",
     glassCrystal: "クリスタル",
     glassEdge: "光を映す縁",
+    glassLiquid: "リキッド",
+    glassLens: "動く光と屈折",
     glassFallback: "端末で透明度の低減または高コントラストが有効なため、単色の背景が優先されます。",
     videoCard: "動画カード",
     videoCardHint: "本文のリンクは残り、クリック時のみプレーヤーを読み込みます。",

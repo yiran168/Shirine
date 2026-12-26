@@ -521,6 +521,8 @@ export default {
     glassColor: "主題色暈染",
     glassCrystal: "水晶",
     glassEdge: "清透高光",
+    glassLiquid: "液態透鏡",
+    glassLens: "折射與流動高光",
     glassFallback: "裝置已啟用減少透明度或高對比度，將優先使用實色背景。",
     videoCard: "影片卡片",
     videoCardHint: "內文保留原連結。讀者點選封面後才載入播放器。",

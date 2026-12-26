@@ -1,0 +1,163 @@
+/* Keep the optical layer on top of the page, clear of the reading surface.
+   Rounded bars retain their original stacking contexts and never clip menus. */
+body[data-liquid-glass="liquid"] #navbar {
+    top: max(.375rem, env(safe-area-inset-top));
+    inset-inline: clamp(.3rem, 1.4vw, 1.25rem);
+    max-width: var(--page-width);
+    margin-inline: auto;
+    border-radius: 2rem;
+}
+body[data-liquid-glass="liquid"] #navbar .top-app-bar__inner {
+    height: 3.5rem;
+    padding-inline: clamp(.25rem, 1.75vw, 1.5rem);
+}
+@media (max-width: 30rem) {
+    body[data-liquid-glass="liquid"] #navbar .top-app-bar__inner {
+        --nav-button: clamp(32px, calc((100vw - 108px) / 6), 44px);
+    }
+}
+body[data-liquid-glass="liquid"] [data-admin-header] {
+    position: relative;
+    margin: .375rem .5rem .125rem;
+    height: 3.5rem;
+    border-radius: 2rem;
+    border: none;
+}
+body[data-liquid-glass="liquid"] .admin-navigation {
+    border-radius: 1.65rem;
+    margin: .5rem 0 .5rem .5rem;
+    border: none;
+    max-height: calc(100% - 1rem);
+}
+@media (max-width: 767px) {
+    body[data-liquid-glass="liquid"] .admin-navigation {
+        margin: .4rem .5rem 0;
+        width: auto;
+        border-radius: 2rem;
+    }
+}
+body[data-liquid-glass="liquid"] :is(.m3-fab-item .m3-fab, .admin-navigation > :is(a,button), .top-app-bar__nav-link) {
+    border-radius: var(--shape-corner-full, 999px);
+}
+body[data-liquid-glass="liquid"] .music-info-pill {
+    position: relative;
+}
+
+/* Some browsers do not know the transparency query. Apply the material
+   by default, then honor each supported accessibility preference below. */
+@media screen {
+    body[data-liquid-glass="liquid"] #navbar .top-app-bar__nav-link--active::after { content: none; }
+    /* Keep the backdrop static. Only the thin rim follows the pointer. */
+    body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+        .floating-music-btn, .m3-fab-item .m3-fab), [data-lens-sample] {
+        --lens-reflection: linear-gradient(156deg, #ffffff38, transparent 33%, transparent 69%, #ffffff18);
+        --lens-depth: inset 0 1px 1px #ffffff96, inset 0 -1px 1px #ffffff50,
+            inset 1px 1px 4px #ffffff40, inset -1px -2px 4px #3340591c,
+            0 1px 2px #111b2b1a, 0 6px 20px -6px #182b4f35;
+        background-image: var(--lens-reflection) !important;
+        box-shadow: var(--lens-depth) !important;
+        backdrop-filter: blur(var(--lens-blur, 12px)) saturate(160%) var(--lens-map, brightness(1)) !important;
+    }
+    body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+        .floating-music-btn:not(.bg-primary), .m3-fab-item .m3-fab) {
+        background-color: color-mix(in srgb, var(--glass-base) 68%, transparent) !important;
+    }
+    body[data-liquid-glass="liquid"] :is(.m3-fab-item .m3-fab, .floating-music-btn:not(.bg-primary)) {
+        color: var(--on-surface);
+        border: none;
+    }
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+            .floating-music-btn:not(.bg-primary), .m3-fab-item .m3-fab) {
+            background-color: var(--glass-base) !important;
+        }
+    }
+    body[data-liquid-glass="liquid"] #navbar.top-app-bar--transparent {
+        --lens-blur: 4px;
+        --lens-reflection: linear-gradient(165deg, #ffffff15, transparent 34%, transparent 74%, #ffffff0d);
+        background-color: color-mix(in srgb, var(--mc-scrim, #000) 57%, transparent) !important;
+        background-image: var(--lens-reflection) !important;
+        box-shadow: var(--lens-depth) !important;
+    }
+    body[data-liquid-glass="liquid"] #navbar.top-app-bar--transparent #shirine-user-nav-container > button > div {
+        color: white;
+    }
+    body[data-liquid-glass="liquid"] #navbar .top-app-bar__nav-link--active {
+        background-color: color-mix(in srgb, var(--primary) 15%, transparent);
+        box-shadow: inset 0 1px 1px #ffffff88, inset 0 -1px 1px #ffffff50, 0 1px 3px #12223d18;
+    }
+    body[data-liquid-glass="liquid"] #navbar.top-app-bar--transparent .top-app-bar__nav-link--active {
+        background-color: #0002;
+    }
+    body[data-liquid-glass="liquid"] .admin-navigation > button[aria-current="page"] {
+        background-image: linear-gradient(165deg,#fff4,transparent 56%,#fff2);
+        box-shadow: inset 0 1px 2px #ffffff9e, inset 0 -1px 1px #ffffff63, 0 4px 10px -4px var(--glass-weight);
+    }
+    body[data-liquid-glass="liquid"] .music-info-pill { border-color: transparent; }
+    body[data-liquid-glass="liquid"] :is(#display-setting, #search-panel, .shirine-dropdown, .top-app-bar__submenu) {
+        --glass-min: 95%;
+    }
+    body[data-liquid-glass="liquid"] #display-setting { margin-top: .45rem; }
+    [data-lens-sample] { position: relative; --lens-blur: 2px; }
+    @media (pointer: coarse), (max-width: 48rem) {
+        body[data-liquid-glass="liquid"] { --lens-blur: 8px; }
+    }
+    html.dark body[data-liquid-glass="liquid"] :is(#navbar:not(.top-app-bar--transparent), [data-admin-header], .music-info-pill,
+        .floating-music-btn, .m3-fab-item .m3-fab) {
+        --lens-reflection: linear-gradient(157deg, #ffffff14, transparent 34%, transparent 72%, #ffffff0c);
+        --lens-depth: inset 0 1px 1px #ffffff40, inset 0 -1px 1px #ffffff1a,
+            inset 1px 1px 4px #ffffff1a, 0 2px 4px #0002, 0 6px 22px -6px #0005;
+    }
+    /* A highlight and its dimmer counterpart follow opposite sides of
+       a thin curved rim. No extra hit target above the real controls. */
+    @supports (mask-composite: exclude) {
+        body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+            .floating-music-btn, .m3-fab-item .m3-fab, .admin-navigation > button[aria-current="page"])::after,
+        [data-lens-sample]::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            padding: 1.5px;
+            border-radius: inherit;
+            pointer-events: none;
+            background: radial-gradient(ellipse 11rem 5rem at var(--lens-x, 12%) var(--lens-y, 0%), #fff 2%, #ffffff42 63%, transparent),
+                radial-gradient(ellipse 9rem 4rem at calc(100% - var(--lens-x, 12%)) calc(100% - var(--lens-y, 0%)), #ffffffce, transparent),
+                linear-gradient(115deg, #ffffff91, transparent 21%, #ffffff24 76%, #ffffff8c);
+            mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+            mask-composite: exclude;
+        }
+        body[data-liquid-glass="liquid"] :is(.m3-fab-item .m3-fab,.floating-music-btn)::after,
+        [data-lens-sample]::after {
+            background: radial-gradient(ellipse 57% 75% at var(--lens-x,21%) var(--lens-y,8%), white, transparent),
+                linear-gradient(145deg,white 10%,transparent 42%,#ffffff20 72%,white);
+        }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        html:not(.motion-reduced) body[data-liquid-glass="liquid"]
+        :is(.top-app-bar__nav-link, .admin-navigation > button, .floating-music-btn, .m3-fab-item .m3-fab):active:not(:disabled, [aria-busy="true"], [aria-disabled="true"]) {
+            scale: .97 .93;
+            transition-duration: 75ms;
+        }
+    }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active), (prefers-contrast: more) {
+    body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+        .floating-music-btn, .m3-fab-item .m3-fab, .admin-navigation > button[aria-current="page"]),
+    [data-lens-sample] {
+        backdrop-filter: none !important;
+        background-image: none !important;
+        box-shadow: inset 0 0 0 1px var(--outline) !important;
+    }
+    body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+        .floating-music-btn:not(.bg-primary), .m3-fab-item .m3-fab) {
+        background-color: var(--glass-base) !important;
+    }
+    body[data-liquid-glass="liquid"] #navbar.top-app-bar--transparent {
+        background-color: var(--mc-scrim, #000) !important;
+    }
+    body[data-liquid-glass="liquid"] :is(#navbar.top-app-bar, [data-admin-header], .music-info-pill,
+        .floating-music-btn, .m3-fab-item .m3-fab, .admin-navigation > button[aria-current="page"])::after,
+    [data-lens-sample]::after { content: none; }
+    body[data-liquid-glass="liquid"] #navbar .top-app-bar__nav-link--active::after { content: ""; }
+}
