@@ -1,3 +1,4 @@
+import { readingChange } from "./data-saver";
 import { browserStorage } from "@utils/browser-storage";
 import {
 	AUTO_MODE,
@@ -208,7 +209,9 @@ export function getMotionPreference(): boolean {
 }
 
 export function applyMotionPreference(reduced: boolean): void {
+	if (document.documentElement.classList.contains("motion-reduced")===reduced)return;
 	document.documentElement.classList.toggle("motion-reduced", reduced);
+	window.dispatchEvent(new Event(readingChange));
 }
 
 export function setMotionPreference(reduced: boolean): void {

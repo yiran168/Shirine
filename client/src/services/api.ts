@@ -7,6 +7,7 @@ import { collectWindows } from "../utils/content-window";
 import { audioSizeLimit, streamAudioAt } from "../../../shared/audio-format";
 
 import { normalizeApiUrl } from "./api-url";
+import { trackUpload } from "./session-uploads";
 export { normalizeApiUrl };
 
 export function getAuthKey(request?: Request): string {
@@ -198,7 +199,7 @@ export const postsApi = {
     if (params?.pageSize) query.set("pageSize", String(params.pageSize));
     if (params?.category) query.set("category", params.category);
     if (params?.tag) query.set("tag", params.tag);
-    if (params?.search) query.set("search", params.search);
+    if (params?.search) { query.set("search", params.search); query.set("public", "1"); query.set("snippets", "1"); }
     return request(`/posts?${query.toString()}`, { signal });
   },
   get: (slugOrId: string | number, signal?: AbortSignal) => request(postEndpoint(slugOrId), { signal }),
@@ -325,6 +326,8 @@ export const mediaApi = {
   rename: (key: string, preset: boolean, name: string, previous: string) =>
     request("/upload/name", { method: "PUT", body: JSON.stringify({ key, preset, name, previous }) }),
   list: (cursor?: string, signal?: AbortSignal, storage?: string) => request(`/upload?${new URLSearchParams({...(cursor?{cursor}:{}),...(storage?{storage}:{})})}`, { signal }),
+  replacements: (key:string,page:number,signal:AbortSignal) =>
+    request("/upload/replacement?"+new URLSearchParams({key,page:String(page)}),{signal,cache:"no-store"}),
   references: (key: string, signal?: AbortSignal) =>
     request(`/upload/references?${new URLSearchParams({ key })}`, { signal, cache: "no-store" }),
   delete: (key: string, revision?: string) => {
@@ -346,7 +349,9 @@ export const aiApi = {
 // -------------------------------------------------------------
 // Upload API (R2 and S3)
 // -------------------------------------------------------------
-export async function uploadFile(file: File, storage?: string): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; thumbnail?: string; thumbnailBytes?: number; uploaded?: string; originalName?: string; error?: string }> {
+export async function uploadFile(file: File, storage?: string,
+  replacement?:{ original:string; reference:import("../../../shared/media-references").Replacement }): Promise<{ success: boolean; url?: string; key?: string; size?: number; type?: string; thumbnail?: string; thumbnailBytes?: number; uploaded?: string; originalName?: string; error?: string }> {
+  const recordUpload=trackUpload();
   const audio = file.type.startsWith("audio/");
   if (audio && file.size > audioSizeLimit) return {success:false,error:"音频不能超过 50 MiB"};
   const stream = audio && file.size >= streamAudioAt;
@@ -357,9 +362,13 @@ export async function uploadFile(file: File, storage?: string): Promise<{ succes
     if (preview) formData.append("thumbnail", preview, "preview.webp");
   }
   if (storage) formData.append("storage", storage);
+  if (replacement) {
+    formData.append("original",replacement.original);
+    formData.append("reference",JSON.stringify(replacement.reference));
+  }
 
   const base = getApiBase().replace(/\/$/, "");
-  const url = `${base}/upload`;
+  const url = `${base}/upload${replacement?"/replacement":""}`;
 
   try {
     const res = await fetch(url, {
@@ -378,7 +387,14 @@ export async function uploadFile(file: File, storage?: string): Promise<{ succes
 
     const text = await res.text();
     try {
-      return text ? JSON.parse(text) : { success: false, error: "Empty response" };
+      const result = text ? JSON.parse(text) : { success:false, error:"Empty response" };
+      if (result.success && result.key && !replacement && typeof window!=="undefined") {
+        const key:string=result.key;
+        const detail={key,name:result.originalName||file.name,
+          size:result.size??file.size,storage:key.startsWith("_storage/")?key.split("/")[1]:"r2"};
+        recordUpload(detail);
+      }
+      return result;
     } catch {
       return { success: false, error: `上传失败 (HTTP ${res.status})` };
     }

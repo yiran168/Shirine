@@ -36,7 +36,7 @@
   let { lang, manager, editor, sourceFilter = $bindable(), initial = "sources", drafts = $bindable({}), sending = $bindable(false), unread, onunread, navigate }: {
     lang: string; initial?: Listing; drafts?: Record<number,string>; sending?: boolean;
     manager: boolean; editor: boolean;
-    sourceFilter?: { target: string; title: string };
+    sourceFilter?: { target: string; title: string; locate?: number };
     navigate: (event: MouseEvent) => void;
     unread: number; onunread: (total: number) => void;
   } = $props();
@@ -147,6 +147,8 @@
     chosen = [];
     const queryString = new URLSearchParams({ view, kind, q: search, page: String(next) });
     if (sourceFilter) queryString.set("target", sourceFilter.target);
+    const locate=sourceFilter?.locate;
+    if (locate) queryString.set("locate",String(locate));
     if (focus) queryString.set("focus", focus);
     const [counts, response] = await Promise.all([
       request(base + "/summary" + (sourceFilter ? "?target=" + encodeURIComponent(sourceFilter.target) : "")),
@@ -166,7 +168,7 @@
     const data = response.success ? response.data ?? [] : [];
     if (!data.length && next > 1 && response.success && counts.success)
       return load(keep ? next - 1 : 1, false, result);
-    page = next;
+    page = locate && response.success ? response.page : next;
     hasMore = !!response.hasMore;
     groups = grouped ? data as Group[] : [];
     rows = sourceFilter ? data as Row[] : [];
@@ -178,6 +180,16 @@
       if (feed) feed.scrollTop = 0;
     }
     loading = false;
+    if (locate && sourceFilter) {
+      const requested=rows.find(row=>row.id===locate && row.target===sourceFilter?.target);
+      sourceFilter={target:sourceFilter.target,title:requested?.title || sourceFilter.title};
+      if (requested) {
+        select(requested);
+        await tick();
+        feed?.querySelector(".row-action[aria-pressed=true]")?.scrollIntoView({block:"nearest"});
+        panel?.scrollIntoView({block:"nearest"});
+      } else if (response.success) error=tr.deleted;
+    }
   }
 
   async function filter(to: Listing, group = kind, scope: Focus = to === view ? focus : "") {

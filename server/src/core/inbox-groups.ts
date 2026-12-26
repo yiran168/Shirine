@@ -1,4 +1,4 @@
-import { publicExcerpt } from "../../../shared/content-excerpt";
+import { momentSummary } from "../../../shared/content-summary";
 import { adviceJoin } from "./queue-review";
 import { replied, unanswered } from "./inbox";
 
@@ -158,7 +158,7 @@ export async function inboxGroups(db:D1Database,userId:number,view:string,kind:s
     ORDER BY g.unread>0 DESC,${showAdvice ? "g.flagged>0 DESC," : ""}g.latest DESC,g.target`;
   const {results}=await db.prepare(query).bind(...params,size+1,(page-1)*size).all<Group>();
   return {page, hasMore:results.length>size, data:results.slice(0,size).map(row=>({
-    ...row,title:row.target.startsWith("moment:")?publicExcerpt(row.title):row.title,
+    ...row,title:row.target.startsWith("moment:")?momentSummary(row.title):row.title,
   }))};
 }
 

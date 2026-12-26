@@ -73,6 +73,8 @@ export interface WorkJob {
   title: string;
   slug?: string | null;
   recoverable: boolean;
+  undoUntil?: number | null;
+  published?: boolean;
   stale: boolean;
 }
 export interface WorkArticle {
@@ -100,6 +102,9 @@ export interface WorkComment {
 }
 export interface WorkDetail {
   job: WorkJob;
+  taxonomy?: {category:string; tags:string[]};
+  previousMuteUntil?: number;
+  reversal?: { operator: string; createdAt: number };
   article?: WorkArticle;
   moment?: WorkMoment;
   member?: WorkMember;

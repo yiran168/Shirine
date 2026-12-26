@@ -219,6 +219,9 @@ export default {
     models: "可用模型，点击选择",
   },
   overviewPanel: {
+    performance: "内容表现", deployment: "部署状态",
+    reviewStatus: { pending: "待复核", returned: "已退回" },
+    reviewTitle: "共享修订", reviewPublished: "共享修订已发布。",
     database: "D1 数据库占用",
     freeReference: "免费版单库参考上限",
     nearLimit: "已达到免费版参考容量的 80%。请在 Cloudflare 控制台核对套餐和剩余容量，备份后再清理旧数据。",

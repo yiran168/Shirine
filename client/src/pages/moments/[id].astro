@@ -1,0 +1,39 @@
+---
+export const prerender = false;
+import MomentSection from "@components/organisms/MomentSection.svelte";
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import MainGridLayout from "@layouts/MainGridLayout.astro";
+import { fetchApi } from "@/services/ssr-api";
+import { momentItem } from "@utils/moment-data";
+import { momentAuthor } from "@utils/moment-author";
+import { momentSummary, momentShareImage } from "@utils/moment-link";
+import { renderDynamicMarkdown } from "@utils/dynamic-markdown";
+import { url } from "@utils/url-utils";
+import type { ApiResponse, MomentDto } from "@/types/dto";
+
+const id = Number(Astro.params.id);
+if (!Number.isSafeInteger(id) || id < 1 || String(id) !== Astro.params.id) return Astro.rewrite("/404/");
+const [response,author] = await Promise.all([
+	fetchApi("/moments/" + id + "?public=1", Astro.request), momentAuthor(Astro.request),
+]);
+if (response?.status === 404) {
+	Astro.response.status = 404;
+	return Astro.rewrite("/404/");
+}
+const result: ApiResponse<MomentDto> | null = response?.ok ? await response.json().catch(() => null) : null;
+const row = result?.success && result.data?.id === id && !result.data.draft ? result.data : undefined;
+if (!row) Astro.response.status = 503;
+const item = row && momentItem(row, renderDynamicMarkdown);
+const description = row ? row.publicSummary ?? momentSummary(row.content) : "";
+const title = Array.from(description).slice(0, 42).join("") || i18n(I18nKey.moments) + " · " + id;
+---
+<MainGridLayout {title} {description} ogImage={momentShareImage(item?.hasMemberContent ? undefined : item?.images[0]?.src)} page="moments"
+	hasComments={!!item && item.interaction?.policy !== "off"}>
+	<link slot="head" rel="alternate" type="application/rss+xml" href={url("/moments/rss.xml")} title={i18n(I18nKey.moments)} />
+	{item && <span hidden data-public-read={`moment:${id}`} />}
+	{item ? <MomentSection moments={[item]} detail {author} client:load /> :
+		<div class="card-base p-6" role="alert">{i18n(I18nKey.momentsLoadFailed)}
+			<a href={Astro.url.pathname} data-no-swup>{i18n(I18nKey.retry)}</a>
+		</div>}
+</MainGridLayout>

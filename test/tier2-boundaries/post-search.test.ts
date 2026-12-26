@@ -121,3 +121,47 @@ test("invalid post fields cannot erase the current document or throw server erro
   }
   expect(await search("original")).toEqual(["kept"]);
 });
+
+test("exact and partial titles outrank pinned mentions on every public results page",async()=>{
+  await create("first",{title:"海边日记",content:"旅行手记"});
+  await create("second",{title:"我的海边日记"});
+  await create("tag",{tags:["海边日记"]});
+  await create("summary",{description:"海边日记"});
+  for(let i=0;i<12;i++) await create("body"+i,{content:"序".repeat(380)+"海边日记\n::: login\n秘密片段\n:::\n![公开图](/api/blob/DO_NOT_SHARE.webp)",pinned:i===2});
+  await create("unpublished",{title:"海边日记",draft:1});
+  const listing=async(page:number)=>(await env.requestJson("/api/posts?view=metadata&public=1&snippets=1&pageSize=10&page="+page+"&search="+encodeURIComponent("海边日记"),{headers})).data;
+  const first=await listing(1);
+  const rest=await listing(2);
+  expect(first.pagination.total).toBe(16);
+  expect(first.data.slice(0,5).map((x:any)=>x.slug)).toEqual(["first","second","tag","summary","body2"]);
+  expect(first.data[4].searchExcerpt).toContain("海边日记");
+  expect(JSON.stringify([first,rest])).not.toMatch(/秘密片段|do_not_share/i);
+  expect(new Set([...first.data,...rest.data].map((x:any)=>x.id)).size).toBe(16);
+  const home=await env.requestJson("/api/posts?view=metadata");
+  expect(home.data.data[0].slug).toBe("body2");
+  expect(home.data.data[0].searchExcerpt).toBeUndefined();
+});
+
+test("a public endpoint cannot match a hidden summary or emit a stale hit after locking a post",async()=>{
+  const {data}=await create("topic",{title:"topic",content:"topic words for the public",description:"hidden-note"});
+  const find=async(search:string)=>(await env.requestJson("/api/posts?public=1&view=metadata&snippets=1&search="+search,{headers})).data.data;
+  expect((await find("topic"))[0].searchExcerpt).toContain("words");
+  await edit(data.data.id,{permissionType:"password",password:"private",hideHomeContent:1});
+  expect(await find("hidden-note")).toEqual([]);
+  expect((await find("topic"))[0].searchExcerpt).toBeUndefined();
+});
+
+
+test("searching a description never counts a private media address or exposes a signed link",async()=>{
+  const saved=await create("visible-summary",{title:"summary-test",description:
+    "The [guide](https://docs.example/signed-path?signature=opaque) · ![view](/api/blob/private-url.webp)\n::: login\nonly-members\n:::"});
+  expect(saved.status).toBe(201);
+  for(const q of ["signed-path","private-url","only-members","opaque"]) expect(await search(q)).toEqual([]);
+  const results=await env.requestJson("/api/posts?public=1&view=metadata&snippets=1&search=guide");
+  expect(results.data.pagination.total).toBe(1);
+  expect(results.data.data[0].description).toContain("guide");
+  expect(JSON.stringify(results.data.data)).not.toMatch(/signed-path|private-url|only-members|opaque|signature=/i);
+  const reader=(await env.createUser()).cookie;
+  expect(await search("only-members",reader)).toEqual(["visible-summary"]);
+  expect(await search("signed-path",reader)).toEqual([]);
+});

@@ -136,7 +136,7 @@ export function parseS3List(xml: string) {
   return { objects, truncated, cursor };
 }
 
-export async function storageAdapter(env: Env, id?: string) {
+export async function storageAdapter(env: Env, id?: string, listSignal?: AbortSignal) {
   // Historical R2 links never depend on S3 credentials or a default-bucket lookup.
   const config = id === "r2" ? { defaultId: "r2", channels: [] } : await storageConfig(env);
   const selected = id || config.defaultId;
@@ -180,7 +180,7 @@ export async function storageAdapter(env: Env, id?: string) {
       const timeout = stream ? setTimeout(() => controller.abort(), 30_000) : null;
       const response = await fetch(signed, {
         redirect: "manual",
-        signal: stream ? controller.signal : AbortSignal.timeout(body instanceof ReadableStream ? 165_000 : 30_000),
+        signal: stream ? controller.signal : query && listSignal ? listSignal : AbortSignal.timeout(body instanceof ReadableStream ? 165_000 : 30_000),
       }).finally(() => clearTimeout(timeout));
       if (response.status === 404 && (method === "GET" || method === "HEAD")) {
         await response.body?.cancel();

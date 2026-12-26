@@ -3,6 +3,10 @@ import IconButton from "@components/atoms/action/IconButton.svelte";
 import ProgressIndicator from "@components/atoms/feedback/ProgressIndicator.svelte";
 import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
 import Icon from "@iconify/svelte";
+import { rememberRoomSource, formatTime } from "@utils/music/stage";
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import { url } from "@utils/url-utils";
 import MusicLyrics from "./MusicLyrics.svelte";
 import { getUserMenuText } from "@i18n/userMenu";
 import { getCurrentLang } from "@i18n/current-language";
@@ -137,12 +141,6 @@ onMount(() => {
 	};
 });
 
-function formatTime(value: number): string {
-	if (!Number.isFinite(value) || value < 0) return "0:00";
-	const seconds = Math.floor(value);
-	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
 function cycleMode(): void {
 	const modes: PlaybackMode[] = ["sequence", "repeat-one", "shuffle"];
 	const index = modes.indexOf(snapshot.mode);
@@ -211,7 +209,8 @@ function setVolume(event: Event): void {
 				{/if}
 			</div>
 			<div class="music-player__metadata">
-				<strong title={currentTitle}>{currentTitle}</strong>
+				<strong><a class="room-link" href={url("/music/")} onclick={rememberRoomSource}
+					title={i18n(I18nKey.musicRoom)} aria-label={i18n(I18nKey.musicRoom) + " · " + currentTitle}>{currentTitle}</a></strong>
 				<span title={playHint ? currentArtist + " · " + playHint : currentArtist}>{playHint || currentArtist}</span>
 				<div class="music-player__submeta">
 					<div class="music-player__time-display" aria-hidden="true">
@@ -379,3 +378,9 @@ function setVolume(event: Event): void {
 	{/if}
 	<p class="sr-only" aria-live="polite" aria-atomic="true">{liveMessage}</p>
 </div>
+
+
+<style>
+  .room-link { color:inherit; display:block; text-overflow:ellipsis; overflow:hidden; }
+  .room-link:hover { color:var(--primary); text-decoration:underline; text-underline-offset:.18em; }
+</style>

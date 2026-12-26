@@ -1,4 +1,5 @@
-import { memberContent } from "../../../shared/member-content";
+import { safeContext } from "../../../shared/writing-sources";
+export { safeContext };
 
 export type Surface = "post" | "page" | "moment" | "comment";
 export type ApplyMode = "replace" | "replaceAll" | "append" | "insert" | "title" | "summary" | "tags" | "reply";
@@ -23,20 +24,6 @@ export type Task = keyof typeof tasks;
 // Keep source-only constructs intact when the rich-text schema cannot serialize them.
 export const specialSyntax = (text: string) =>
   /^(?:[ \t]*:{2,}|[ \t]*\$\$|[ \t]*\[\^[^\]\n]+\]:|---[ \t]*\r?\n[a-zA-Z_]+:)|<\/?[a-zA-Z][^>\n]*>|<!--|\$[^$\n]+\$|^ {0,3}\[[^\]\n]+\]:\s|\]\([^\n)]*\)[ \t]*\{|^ {0,3}[-*+] \[[ xX]\] |^ {0,3}(\*\*\*|---)[ \t]*\r?\n(?:title|date):|^[ \t]*\[\[.+?\]\]|^ {0,3}\|?.*?\|[ \t]*:?-{3,}:[ \t]*\|/m.test(text);
-
-const addresses = /(?:https?:\/\/|\/\/[A-Za-z0-9.-]+\.[a-z]+|\/api\/(?:upload\/)?blob\/|data:[a-z0-9.+-]+\/)[^\s)<>"']+/gi;
-const secrets = /\b(?:sk-[a-z0-9_-]{8,}|(?:gh[pousr]_|github_pat_)[a-z0-9_]{12,}|Bearer\s+\S+|(?:access[_-]?token|token|signature|api[_-]?key|password|secret[_-]?key)["']?\s*[=:]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+))/gi;
-
-export function safeContext(text: string) {
-  const visible = memberContent(text, false, false);
-  const refs: string[] = [];
-  const masked = visible.replace(secrets, "[…]");
-  const clean = masked.replace(addresses, url => "⟦URL" + refs.push(url) + "⟧");
-  return {
-    clean, refs, filtered: clean !== text,
-    hidden: visible !== text || masked !== visible || refs.some(url => /^data:/i.test(url)),
-  };
-}
 
 export function restoreLinks(answer: string, refs: string[]) {
   if (!refs.length) return answer;

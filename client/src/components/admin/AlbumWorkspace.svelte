@@ -6,6 +6,8 @@
   import { editorMediaPath } from "@utils/media-library";
   import { workspaceText } from "@i18n/workspace";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
+  import UploadReview from "./UploadReview.svelte";
+  import { editingUploads,type RecentUpload } from "@services/session-uploads";
   import CoverFocus from "./CoverFocus.svelte";
   import AdminProgress from "./AdminProgress.svelte";
   import { hasAccessPassword, validPointCost } from "../../../../shared/content-access";
@@ -63,16 +65,22 @@
   export function changed() { return albumModalOpen && original !== snapshot(); }
   export function busy() { return editorBusy; }
 
+  const uploads=editingUploads();
+  let review=$state.raw<RecentUpload[]>([]);
+  onDestroy(()=>{uploads.end();});
   function beginEditor() {
+    if(manager) uploads.start();
     original = snapshot();
     albumModalOpen = true;
   }
   function finishEditor(saved = false) {
+    const files=uploads.end();
+    if (!saved && manager) review=files;
     albumForm.password = "";
     editingAlbum = null;
     albumModalOpen = false;
     original = "";
-    quickClose?.(saved);
+    if(!review.length)quickClose?.(saved);
   }
   function closeEditor() {
     if (editorBusy) return showMessage(at.waitForTransfer, true);
@@ -331,6 +339,9 @@
 
 {/if}
 
+{#if review.length && manager}
+  <UploadReview files={review} lang={adminLang} onclose={()=>{review=[];quickClose?.(false);}}/>
+{/if}
 <!-- Album Modal -->
 {#if albumRead}
   {@render pendingDialog("album", at.opening.album, cancelAlbumRead)}

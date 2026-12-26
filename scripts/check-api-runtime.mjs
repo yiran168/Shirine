@@ -258,6 +258,44 @@ try {
   assert.equal(new Set(email).size,31);
   assert.equal(await db.prepare("SELECT sum(attempts) AS n FROM sms_rate_limits WHERE bucket LIKE 'notice-total:%'").first("n"),30);
 
+  // Exercise the deployed Worker and real D1 batch semantics, in addition
+  // to the database doubles used by the faster boundary tests.
+  const health = (await read("admin/deployment")).data;
+  assert.equal(health.database,"ok");
+  assert.equal(health.r2,"ok");
+  assert.equal(health.s3,"unchecked");
+  assert.equal(health.enabled,1);
+  await api("admin/deployment",undefined,"GET",403,account);
+
+  const editToken = (await read("posts/901")).data.editToken;
+  assert.ok(editToken);
+  const review = "admin/editor/reviews/901";
+  const document = { ...sample, tags:"Memo",image:"",coverFocus:"50% 50%",content:"Reviewed body" };
+  const version = (await save(review,{editToken,version:"",document})).data.version;
+  assert.ok(version);
+  assert.equal((await read("posts/901")).data.content,"body");
+  await api(review+"/approve",{editToken,version});
+  assert.equal((await read("posts/901")).data.content,document.content);
+  await api(review+"/approve",{editToken,version},"POST",409);
+  assert.equal(await db.prepare("SELECT COUNT(*) n FROM post_revisions WHERE post_id=901").first("n"),1);
+
+  await save("admin/performance",{enabled:true});
+  await api("discussions/post:901/read",{},"POST",200,"");
+  const performance = (await read("admin/performance?order=reads&range=7")).data;
+  assert.equal(performance.rows[0].target,"post:901");
+  assert.equal(performance.rows[0].reads,1);
+  assert.equal(performance.rows[0].comments,60);
+  await save("admin/performance",{enabled:false});
+  assert.equal(await db.prepare("SELECT COUNT(*) n FROM content_reads").first("n"),0);
+
+  const applied = (await api(ai + "/jobs/" + job.id + "/approve",{})).data.data.job;
+  assert.equal(applied.published,true);
+  const reversal = ai + "/jobs/" + job.id + "/undo";
+  await api(reversal,{confirm:true});
+  await api(reversal,{confirm:true},"POST",409);
+  assert.equal(await db.prepare("SELECT draft FROM posts WHERE id=?").bind(applied.targetId).first("draft"),1);
+  assert.equal(await db.prepare("SELECT count(*) n FROM post_public_text WHERE post_id=?").bind(applied.targetId).first("n"),0);
+
   // A redirect from a provider must never forward an access key or verification form.
   redirect = true;
   await api("admin/ai/models",{},"POST",502);

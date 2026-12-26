@@ -76,10 +76,11 @@ export function stableEditorMedia(value: string): string {
   return value.includes("?expires=") ? value.replace(MEDIA_LINKS, editorMediaPath) : value;
 }
 
-export function editorDocument<T extends { content: string; image?: string; videoCover?: string; description?: string; photos?: string[] }>(doc: T): T {
+export function editorDocument<T extends { content: string; image?: string; videoCover?: string; videos?: {cover:string}[]; description?: string; photos?: string[] }>(doc: T): T {
   const clean = { ...doc, content: stableEditorMedia(doc.content) };
   if (clean.description) clean.description = stableEditorMedia(clean.description);
   if (clean.videoCover) clean.videoCover = editorMediaPath(clean.videoCover);
+  if (clean.videos) clean.videos=clean.videos.map(v=>({...v,cover:editorMediaPath(v.cover)}));
   if (clean.image) clean.image = editorMediaPath(clean.image);
   if (clean.photos) clean.photos = clean.photos.map(editorMediaPath);
   return clean;

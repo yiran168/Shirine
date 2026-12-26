@@ -34,6 +34,7 @@ const sourceGroups = [
       UNION ALL SELECT 'comment', 'pending-' || id, '', 1, images || char(10) || content FROM discussion_queue
       UNION ALL SELECT 'comment', 'recovery-' || job_id, '', 1, images || char(10) || content
         FROM workbench_trash WHERE expires_at > unixepoch()
+      UNION ALL SELECT 'editorDraft', 'review-' || post_id, '', 1, document FROM post_reviews
       UNION ALL SELECT 'legacyComment', id, '', 0, content FROM comments
     )`,
 ];
@@ -62,7 +63,7 @@ async function* candidates(env: Env, keys: string[]) {
 // Scan once per inspection, never per library thumbnail. Use the same exact
 // key test as the media reader but include drafts, hidden albums and comments.
 // A reference here does not grant access to the object.
-export async function mediaReferences(env: Env, requestUrl: string, key: string): Promise<MediaReport> {
+export async function mediaReferences(env: Env, requestUrl: string, key: string, page?: number): Promise<MediaReport> {
   const matches = await mediaMatcher(env, requestUrl);
   const found = new Map<string, MediaReference>();
   for await (const row of candidates(env,[key])) {
@@ -75,7 +76,8 @@ export async function mediaReferences(env: Env, requestUrl: string, key: string)
   const ids = [...found.keys()].sort();
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([key, ids])));
   const revision = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
-  return { count: ids.length, examples: ids.slice(0, 25).map(id => found.get(id)!), revision };
+  const offset = page === undefined ? 0 : (page-1)*8;
+  return { count: ids.length, examples: ids.slice(offset, offset+(page === undefined ? 25 : 8)).map(id => found.get(id)!), revision };
 }
 
 /** Batch matching uses the same sources and same URL identity test as deletion.

@@ -113,7 +113,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 ---
 
 <!DOCTYPE html>
-<html lang={siteLang} data-ui-lang={uiLang} data-registration-enabled={publicSystemConfig?.registrationEnabled === false ? "false" : undefined} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
+<html lang={siteLang} data-ui-lang={uiLang} data-count-reads={publicSystemConfig?.readingCountsEnabled ? "true" : undefined} data-registration-enabled={publicSystemConfig?.registrationEnabled === false ? "false" : undefined} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
 		<meta charset="UTF-8" />
 		<AssetRecovery lang={uiLang} />
@@ -316,6 +316,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
   import { bindPressFeedback } from "@utils/interaction-feedback";
   watchGlass();
   bindPressFeedback();
+import { watchReading } from "@utils/reading-count";
 import { initLastUpdatedNotices } from "../utils/last-updated-notice";
 import {getHue, getStoredTheme, setHue, setTheme} from "../utils/setting-utils";
 import { WALLPAPER_MODE_CHANGE_EVENT, BANNER_HEIGHT, BANNER_HEIGHT_EXTEND } from "../constants/constants";
@@ -331,6 +332,7 @@ function init() {
 }
 init();
 initLastUpdatedNotices();
+watchReading();
 
 document.addEventListener("click", async (event) => {
 	const target = event.target;

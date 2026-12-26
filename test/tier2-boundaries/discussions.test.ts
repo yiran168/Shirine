@@ -173,3 +173,25 @@ test("invalid JSON, non-numeric parents, cross-site writes and unsafe media path
   }
   expect((await env.requestJson(path)).data.total).toBe(0);
 });
+
+test("inline moderation details stay private and inbox location respects the exact source",async()=>{
+  const owner=await env.createSuperadmin(),member=await env.createUser();
+  const post=await env.createPost();
+  const key="post:"+post.id;
+  const path="/api/discussions/"+key;
+  const id=(await env.requestJson(path,write(message,member.cookie))).data.id;
+  expect(id).toBeGreaterThan(0);
+  for(let i=0;i<35;i++) env.d1.sqlite.query("INSERT INTO discussion_comments(thread_key,parent_id,content,images) VALUES(?,?,?,'[]')")
+    .run(key,id,"followup "+i);
+  for(const cookie of ["",member.cookie,owner.cookie]){
+    const row=(await env.requestJson(path+"?focus="+id,{headers:{Cookie:cookie}})).data.data.find((r:any)=>r.id===id);
+    if(cookie===owner.cookie) expect(row).toMatchObject({replyCount:35,memberId:member.id,handled:0,answered:0});
+    else for(const k of ["replyCount","memberId","handled","mutedUntil","answered"]) expect(row).not.toHaveProperty(k);
+  }
+  const locate=(target:string,cookie:string)=>env.requestJson("/api/discussions/moderation?view=published&target="+target+"&locate="+id,{headers:{Cookie:cookie}});
+  expect((await locate(key,member.cookie)).status).toBe(403);
+  expect((await locate("moment:"+post.id,owner.cookie)).status).toBe(404);
+  const page=await locate(key,owner.cookie);
+  expect(page.data.page).toBe(2);
+  expect(page.data.data.at(-1).id).toBe(id);
+});

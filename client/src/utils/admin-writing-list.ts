@@ -92,6 +92,7 @@ export function filterWriting<T extends WritingRow>(items: T[], query: WritingQu
   const { day, order, status, category, tag } = query;
   return orderWriting(items.filter(item => {
     if (!writingDay(item, day)) return false;
+    if (status === "review" && (item.kind !== "post" || !item.reviewState)) return false;
     if (status === "changed" && (item.kind !== "post" || !item.unpublishedChanges)) return false;
     if (status === "pinned" && !item.pinned || status === "draft" && !item.draft ||
         status === "published" && item.draft) return false;

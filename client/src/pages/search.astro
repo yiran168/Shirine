@@ -1,0 +1,56 @@
+---
+export const prerender = false;
+import MainGridLayout from "@layouts/MainGridLayout.astro";
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import { fetchApi } from "@/services/ssr-api";
+import { highlighted, searchItem, searchPage } from "@utils/search-results";
+import { url } from "@utils/url-utils";
+import type { ApiResponse, PostListDto } from "@/types/dto";
+
+const term = (Astro.url.searchParams.get("q") || "").trim().slice(0, 120);
+const raw = Astro.url.searchParams.get("page") || "";
+const page = /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : 1;
+const params = new URLSearchParams({ search: term, view:"metadata", public:"1", snippets:"1", page: String(page), pageSize:"15" });
+const res = term ? await fetchApi("/posts?" + params, Astro.request) : null;
+const result: ApiResponse<PostListDto[]> | null = res?.ok ? await res.json().catch(() => null) : null;
+const rows = result?.success && Array.isArray(result.data)
+	? result.data.filter(post => !post.draft).map(post => searchItem(post, term)) : [];
+const total = result?.pagination?.total ?? 0;
+const pages = result?.pagination?.totalPages ?? 0;
+const title = i18n(I18nKey.search);
+const count = i18n(I18nKey.searchCount).replace("{count}", String(total));
+Astro.response.headers.set("X-Robots-Tag", "noindex, follow");
+---
+<MainGridLayout title={title} page="archive">
+	<section class="results card-base" data-search-results aria-label={title}>
+		<form role="search" action={url("/search/")} method="get">
+			<input type="search" name="q" value={term} maxlength="120" required aria-label={title} placeholder={title} />
+			<button class="m3-state-layer" type="submit">{title}</button>
+		</form>
+		{term && <p role="status">{!result?.success ? i18n(I18nKey.searchFailed) : !rows.length ? i18n(I18nKey.searchNoResults) : count}</p>}
+		{rows.map(row =>
+			<a class="hit m3-state-layer" href={row.url}>
+				<h2>{highlighted(row.title, term).map((part,i) => i % 2 ? <mark>{part}</mark> : part)}</h2>
+				{row.excerpt && <p>{highlighted(row.excerpt, term).map((part,i) => i % 2 ? <mark>{part}</mark> : part)}</p>}
+			</a>)}
+		{result?.success && (page > 1 || pages > 1) &&
+			<nav aria-label={title}>
+				{page > 1 && <a rel="prev" class="m3-state-layer" href={searchPage(term, Math.max(1, Math.min(pages, page-1)))}>{i18n(I18nKey.paginationPrev)}</a>}
+				<span>{i18n(I18nKey.paginationPage).replace("{page}", String(page))}</span>
+				{page < pages && <a rel="next" class="m3-state-layer" href={searchPage(term, page+1)}>{i18n(I18nKey.paginationNext)}</a>}
+			</nav>}
+	</section>
+</MainGridLayout>
+<style>
+	.results { padding:clamp(1rem,3vw,2rem); color:var(--on-surface); background:var(--surface-container); border-radius:var(--shape-corner-l); }
+	form, nav { display:flex; gap:.65rem; align-items:center; }
+	input { background:var(--surface-container-highest); flex:1; min-width:0; border-radius:var(--shape-corner-full); padding:.7rem 1rem; font-size:1rem; color:inherit; }
+	button, nav a { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:.5rem 1rem; background:var(--primary-container); color:var(--on-primary-container); border-radius:var(--shape-corner-full); font:var(--m3e-type-label-large); }
+	.results>p { padding:1rem .6rem .5rem; font:var(--m3e-type-label-large); }
+	.hit { display:block; padding:1.05rem .6rem; border-radius:var(--shape-corner-m); overflow-wrap:anywhere; color:inherit; text-decoration:none; }
+	.hit h2 { font:var(--m3e-type-title-large); font-size:1.17rem; font-weight:650; }
+	p, nav { color:var(--on-surface-variant); }
+	.hit p { font-size:.94rem; margin-top:.35rem; line-height:1.65; }
+	nav { flex-wrap:wrap; justify-content:center; margin-top:1rem; }
+</style>

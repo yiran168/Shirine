@@ -23,3 +23,9 @@ Leave credentials blank to retain the saved values. When changing the URL, enter
 ## Troubleshooting
 
 Check the event type, the saved subscription and the verified address. Verification, recovery and notifications share the site's email budget. A separate cap reserves capacity for account emails. Feishu reminders are limited to five per minute. Delivery failures leave submissions and moderation available in the dashboard.
+
+## Check a delivery
+
+Open the delivery preview and history in notification settings and choose an event and channel. Test email goes only to the current manager's verified address. A Feishu test reaches the group attached to the saved bot. Confirm which group will receive it.
+
+Filter failed attempts from the last 30 days. Provider acceptance confirms submission only. For an uncertain result, check the inbox before retrying. Retry requires an eligible event and an unchanged, subscribed destination. Each notification allows three attempts including the first send. Logs omit addresses, message bodies, signatures and bot URLs.

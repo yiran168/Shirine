@@ -119,3 +119,16 @@
 存储凭据使用 Worker 的 `JWT_SECRET` 加密。请妥善备份，轮换前先安排迁移，直接替换会导致原配置无法解密。
 
 实现参考：[CloudFlare-ImgBed 的多 S3 渠道参数](https://github.com/MarSeventh/CloudFlare-ImgBed/blob/main/functions/upload/index.js)、[Cloudflare S3 兼容说明](https://developers.cloudflare.com/r2/api/s3/api/)、[Backblaze S3 接入说明](https://www.backblaze.com/docs/en/cloud-storage-call-the-s3-compatible-api)、[DigitalOcean SDK 配置](https://docs.digitalocean.com/products/spaces/reference/aws-sdks/)、[Wasabi 区域端点](https://docs.wasabi.com/docs/service-urls-for-wasabis-storage-regions)。各平台实际连通性需用自己的桶和凭据测试；项目自动测试使用协议模拟服务，不声称代替所有厂商的实桶验收。
+
+## 在原文中处理评论
+
+在博文、动态或相册下展开评论。管理人员从评论旁的菜单置顶、标记处理、限制评论或删除，删除前先核对目标。选择「在后台查看本条」会在新标签页打开对应来源并定位评论，原页面保留阅读位置。编辑可以回复，无法置顶或禁言。普通读者继续使用站点设置的人机验证。
+
+## 换图、转存和清理
+
+1. 在媒体库打开「替换图片」，确认图片被哪些内容使用。勾选要更新的位置，选择目标存储和新图，再确认替换。
+2. 每个选中位置使用独立副本。未勾选的位置沿用旧图，原文件和历史版本保留。仅供核对的位置不能直接改写。若有人同时改稿，刷新引用后再检查未成功的位置。
+3. 需要站内持久保存的外部图片可选择「转存外链图片」。浏览器仅能读取允许跨域访问的 HTTPS 来源。请确认有权使用，来源拒绝时可改用有授权的本地文件。
+4. 离开编辑器时，管理人员可以检查本次上传但尚未使用的文件。默认保留，只有手动勾选并再次通过引用检查才会删除。
+
+已公开的副本可能已被保存或缓存。给受限内容使用单独的文件，并保持底层存储的私有策略。

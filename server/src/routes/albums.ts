@@ -1,3 +1,4 @@
+import { readerSummary } from "../../../shared/content-summary";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { albumPreviews } from "../core/thumbnails";
@@ -104,7 +105,7 @@ albumsRouter.get("/", async (c) => {
         id: album.id,
         slug: album.slug,
         title: album.title,
-        description: album.description,
+        description: isAdmin ? album.description : readerSummary(album.description || "", Boolean(user)),
         cover: isUnlocked ? album.cover : "",
         coverThumbnail: isUnlocked ? covers[i] : undefined,
         coverFocus: isUnlocked ? album.coverFocus : "",
@@ -180,7 +181,7 @@ albumsRouter.get("/:id", async (c) => {
       id: album.id,
       slug: album.slug,
       title: album.title,
-      description: album.description,
+      description: isAdmin ? album.description : readerSummary(album.description || "", Boolean(user)),
       cover: isUnlocked ? album.cover : "",
       coverFocus: isUnlocked ? album.coverFocus : "",
       layout: (album.layout as "grid" | "masonry") || "masonry",

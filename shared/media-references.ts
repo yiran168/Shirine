@@ -18,3 +18,10 @@ export interface MediaReport {
   examples: MediaReference[];
   revision: string;
 }
+
+export type Replacement = Pick<MediaReference,"kind"|"id"> & { revision:string };
+export type MediaTarget = MediaReference & {
+  revision?:string;
+  restricted?:boolean;
+  occurrences?:number;
+};

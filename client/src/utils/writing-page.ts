@@ -9,7 +9,7 @@ export function readerEditPath(page: WritingPage, lang: string) {
 export function readerPath(page: WritingPage, slug: string | null | undefined, lang: string): string | null {
   if (!Number.isSafeInteger(page.id) || page.id < 1) return null;
   const query = lang ? "?" + new URLSearchParams({ lang }) : "";
-  if (page.kind === "moment") return "/moments/" + query + "#moment-" + page.id;
+  if (page.kind === "moment") return "/moments/" + page.id + "/" + query;
   if (!slug || typeof slug !== "string") return null;
   const parts = slug.split("/").filter(Boolean);
   if (!parts.length || parts.some(s => s === "." || s === ".." || s.includes("\\"))) return null;

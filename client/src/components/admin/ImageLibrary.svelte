@@ -8,6 +8,7 @@
   import { collectMediaPages, editorMediaPath, fileName, imageAddress, matchesMedia, mediaName, namedPresets, orderMedia,
     type MediaOrder, type MediaFile } from "@utils/media-library";
   import { audioLabel, audioSource, type AudioClip } from "@utils/audio-embed";
+  import UrlTransfer from "./UrlTransfer.svelte";
   import StoragePicker from "./StoragePicker.svelte";
 
   let { lang, storage, single = false, oninsert, onaudio, onclose, oninserted }: {
@@ -29,7 +30,8 @@
   let titles = new Map<string, string>();
   let chosen = $state<string[]>([]);
   let search = $state("");
-  let address = $state("");
+  let transfer=$state<UrlTransfer>();
+  let transferring=$state(false);
   let order = $state<MediaOrder>("recent");
   let limit = $state(36);
   let reload = $state(0);
@@ -105,19 +107,19 @@
       chosen = [...chosen, url];
     }
   }
-  function add() {
+  function add(address:string) {
     const url = imageAddress(address);
-    if (!url) { issue = tr.invalid; return; }
+    if (!url || (!single && chosen.length>=8)) return false;
     if (!chosen.includes(url)) toggle(url);
     issue = "";
-    address = "";
+    return true;
   }
 </script>
 
-<dialog use:showModalDialog out:dialogExit aria-labelledby="library-heading" oncancel={e => { e.preventDefault(); onclose(); }}>
+<dialog use:showModalDialog out:dialogExit aria-labelledby="library-heading" oncancel={e => { e.preventDefault(); if (!transferring) onclose(); }}>
   <header>
     <div><h2 id="library-heading">{tr.title}</h2><p>{audio ? tr.audioHint : tr.urlHint}</p></div>
-    <button type="button" class="m3-state-layer" data-dialog-close aria-label={ui.writing.close} onclick={onclose}>
+    <button type="button" class="m3-state-layer" data-dialog-close disabled={transferring} aria-label={ui.writing.close} onclick={onclose}>
       <Icon icon="material-symbols:close-rounded" width="21"/>
     </button>
   </header>
@@ -125,11 +127,11 @@
     {#if onaudio && !single}
       <div class="media-kind" use:selectionMotion={audio}>
         <button type="button" class="m3-state-layer" aria-pressed={!audio} onclick={() => changeType(false)}>{tr.images}</button>
-        <button type="button" class="m3-state-layer" aria-pressed={audio} onclick={() => changeType(true)}>{tr.audio}</button>
+        <button type="button" class="m3-state-layer" disabled={transferring} aria-pressed={audio} onclick={() => changeType(true)}>{tr.audio}</button>
       </div>
     {/if}
     {#each (audio ? ["bucket", "presets"] : ["bucket", "presets", "url"]) as tab}
-      <button class="m3-state-layer" type="button" aria-pressed={source === tab}
+      <button class="m3-state-layer" type="button" disabled={transferring} aria-pressed={source === tab}
         onclick={() => { source = tab as typeof source; issue = ""; limit = 36; search = ""; }}>{tr[tab as typeof source]}</button>
     {/each}
   </div>
@@ -181,11 +183,8 @@
       {:else if !busy && !matches.length && !issue}<p class="empty">{audio ? tr.emptyAudio : tr.empty}</p>{/if}
     </section>
   {:else}
-    <form onsubmit={e => { e.preventDefault(); add(); }}>
-      <input type="text" inputmode="url" maxlength="2048" aria-label={tr.url} placeholder="https://…" bind:value={address} />
-      <button type="submit" disabled={!address.trim() || (!single && chosen.length >= 8)}>{tr.add}</button>
-    </form>
-    {#if issue}<p role="alert">{issue}</p>{/if}
+    <UrlTransfer {lang} bind:this={transfer} bind:storage={destination} bind:busy={transferring}
+      disabled={!single && chosen.length>=8} original={add} onstored={add}/>
   {/if}
   <footer>
     <div class="chosen">
@@ -196,7 +195,7 @@
         </button>
       {/each}
     </div>
-    <button type="button" class="primary m3-state-layer" disabled={!chosen.length || (source === "url" && !!address.trim())}
+    <button type="button" class="primary m3-state-layer" disabled={!chosen.length || transferring || (source === "url" && !!transfer?.hasAddress())}
       onclick={() => insert([...chosen])}>{audio ? tr.insertAudio : tr.insert}</button>
   </footer>
 </dialog>
@@ -205,7 +204,7 @@
   dialog { margin: auto; width: min(830px, 96vw); max-height: 92dvh; padding: clamp(.9rem,3vw,1.6rem); border-radius: 24px; color: var(--on-surface); background: var(--surface-container-low); font-size: .9rem; }
   dialog[open] { display: flex; flex-direction: column; gap: .9rem; }
   dialog::backdrop { background: rgb(0 0 0 / .4); }
-  header, .filters, .tabs, footer, .chosen, form, button { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  header, .filters, .tabs, footer, .chosen, button { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   header, footer { justify-content: space-between; }
   header div { flex: 1; }
   .media-kind, .tabs { position: relative; }

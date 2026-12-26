@@ -219,6 +219,9 @@ export default {
     models: "利用可能なモデルを選択",
   },
   overviewPanel: {
+    performance: "コンテンツの反応", deployment: "デプロイ状況",
+    reviewStatus: { pending: "確認待ち", returned: "差し戻し" },
+    reviewTitle: "共有の修正案", reviewPublished: "共有の修正案を公開しました。",
     database: "D1 使用量",
     freeReference: "無料プランのデータベース上限目安",
     nearLimit: "無料プランの目安の 80% に達しました。Cloudflare で契約と空き容量を確認し、古いデータを整理する前にバックアップしてください。",

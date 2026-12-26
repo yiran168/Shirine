@@ -4,7 +4,8 @@ import { audioLength } from "./core/audio-stream";
 import { bodyLimit } from "hono/body-limit";
 import type { Env, Variables } from "./types";
 import { canManage } from "../../shared/workspace-access";
-import { authMiddleware, requireEditor } from "./core/middleware";
+import { imageLimit } from "../../shared/image-type";
+import { authMiddleware, requireAdmin, requireEditor } from "./core/middleware";
 import { handleBlobStream } from "./core/blob-handler";
 import { mediaDenial } from "./core/media-permissions";
 import { authRouter } from "./routes/auth";
@@ -95,12 +96,16 @@ app.use("/api/*", authMiddleware);
 // would be fully buffered by bodyLimit, so byte-count audio in the stream.
 app.use("/api/*", async (c, next) => {
   const upload = c.req.method === "POST" && c.req.path === "/api/upload";
+  const replacement = c.req.method === "POST" && c.req.path === "/api/upload/replacement";
+  // Allow space for the WebP thumbnail and multipart envelope. The handler
+  // still enforces the exact limit on the image bytes, independently.
   const limit = bodyLimit({
-    maxSize: upload ? 51 * 1024 * 1024 : c.req.path.startsWith("/api/discussions") ? 16 * 1024 : 10 * 1024 * 1024,
+    maxSize: upload ? 51 * 1024 * 1024 : replacement ? imageLimit + 512 * 1024
+      : c.req.path.startsWith("/api/discussions") ? 16 * 1024 : 10 * 1024 * 1024,
     onError: c => c.json({ success: false, error: "Payload Too Large" }, 413),
   });
-  if (upload) return requireEditor(c, async () => {
-    if (/^audio\//i.test(c.req.header("Content-Type") || "")) {
+  if (upload || replacement) return (replacement ? requireAdmin : requireEditor)(c, async () => {
+    if (upload && /^audio\//i.test(c.req.header("Content-Type") || "")) {
       if (!audioLength(c.req.raw)) {
         c.res = c.json({ success:false, code:"UPLOAD_SIZE", error:"音频大小无效，最多 50 MiB" },413);
         return;

@@ -97,3 +97,18 @@ In **System settings**, open the site owner's profile and find **Social Links**.
 1. Paste a public profile or sharing URL into the corresponding row. For QQ, use a full URL. Keep private invitations off the public card.
 2. Clear a URL to hide its link or delete the row to remove it. Use the platform presets to add it back. The Feishu preset uses the bundled `feishu` icon.
 3. Save the appearance and system settings, then refresh the blog. The GitHub destination in the More menu and the OAuth settings have separate controls.
+
+## Interaction by publication
+
+Select 7 or 30 days in the overview and open **Content performance**. Sort the top ten active published posts, moments and albums by comments, content likes, unanswered messages or reads. A title opens the associated discussion. The unanswered count opens the reply queue. The count includes only new comments during that period, while the queue also shows older outstanding items.
+
+Read counting is off by default. A manager can enable it below the table. An accessible detail view must remain visible for four seconds. Listing previews, locked content and staff views are excluded. The client respects Do Not Track and Global Privacy Control. Repeat views can count more than once.
+
+The optional table contains only the target, day and total. Reports cover up to 30 days in UTC+8. New counts clear older rows. Disabling the feature clears the totals and preserves discussions and likes. Update your privacy notice as appropriate.
+
+## Search, data saver and music room
+
+- Exact titles rank above partial title matches, categories and tags, summaries and public text. Open all results to browse additional pages. Private passages are excluded.
+- Choose automatic, reduced or regular loading in the palette. The reduced setting pauses banner rotation and skips speculative image loading. It leaves the mascot and manual playback available. Motion has its own setting.
+- Open `/music/` from the sidebar track name or the information in the expanded floating player. Search by track or artist, locate the current track and return without restarting playback during a site visit.
+- Tracks with lyrics attached by the site owner support full-screen reading. Select a timed line to seek. Choose **Follow playback** to resume automatic scrolling. Only share material you have permission to use.

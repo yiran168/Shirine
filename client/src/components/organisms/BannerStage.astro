@@ -222,6 +222,7 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		EASING_DECELERATE,
 		prefersReducedMotion,
 	} from "@utils/motion";
+	import { saveData,readingChange } from "@utils/data-saver";
 	import { getStoredWallpaperMode } from "@utils/setting-utils";
 	import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
 	import type { SidebarPage } from "@/types/sidebarConfig";
@@ -486,9 +487,10 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 	}
 
 	function preloadNext(images: string[], index: number) {
-		if (images.length < 2) return;
+		if (images.length < 2 || saveData() || prefersReducedMotion()) return;
 		const schedulePreload = () => {
 			const load = () => {
+				if (saveData() || prefersReducedMotion() || document.hidden || !stage || stage.hidden || runtime.activeIndex!==index) return;
 				runtime.preloaded = new Image();
 				runtime.preloaded.src = images[(index + 1) % images.length];
 			};
@@ -825,7 +827,7 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 			page,
 			viewport,
 			imageCount: images.length,
-			carouselEnabled: stage.dataset.carouselEnabled === "true",
+			carouselEnabled: stage.dataset.carouselEnabled === "true" && !saveData(),
 			reducedMotion: prefersReducedMotion(),
 		});
 
@@ -853,14 +855,14 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 			return;
 		}
 
-		prepareCarouselMedia(images);
+		if (state.rotate) prepareCarouselMedia(images);
 
 		if (runtime.activeGroup !== state.assetGroup) {
 			runtime.activeGroup = state.assetGroup;
 			runtime.activeIndex = 0;
 			showImage(images[0], true);
 			layers[runtime.activeLayer]?.setAttribute("fetchpriority", "high");
-			preloadNext(images, 0);
+			if (state.rotate) preloadNext(images, 0);
 		}
 
 		if (state.rotate && !document.hidden) scheduleRotation(images);
@@ -882,6 +884,10 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		syncBanner();
 		if (!window.__shirineBannerBound) {
 			window.__shirineBannerBound = true;
+			window.addEventListener(readingChange, () => {
+				if (prefersReducedMotion()) { stopLayerMotions(); showSubtitleImmediately(); }
+				syncBanner();
+			});
 			window.addEventListener(WALLPAPER_MODE_CHANGE_EVENT, () => syncBanner());
 			window.addEventListener("resize", () => {
 				if (currentViewport() === "desktop" && stage?.hidden === false) {

@@ -12,6 +12,7 @@
 
 <script lang="ts">
   import { selectionMotion } from "@utils/selection-motion";
+  import OverviewPanel from "./OverviewPanel.svelte";
   import WritingCalendar from "./WritingCalendar.svelte";
   import type { WritingFilter, WritingKind } from "../../../../shared/writing-calendar";
   import { onMount } from "svelte";
@@ -19,10 +20,11 @@
   import { adminApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
 
-  let { lang, manager, editor, name, navigate, resume, onunread, onday }: {
+  let { lang, manager, editor, owner, name, navigate, resume, onunread, onday, openComments }: {
+    openComments: (target: string, title: string, unanswered?: boolean) => void;
     onday: (kind: WritingKind, filter: WritingFilter) => void;
     lang: string; name: string; navigate: (item: OverviewLink) => void; resume: (slot: string) => void;
-    manager: boolean; editor: boolean;
+    manager: boolean; editor: boolean; owner: boolean;
     onunread: (total: number) => void;
   } = $props();
   const ui = $derived(getAdminText(lang));
@@ -187,7 +189,27 @@
         </section>
       {/if}
     </div>
+    <OverviewPanel kind="performance" title={tr.performance} period={range + " " + tr.days}>
+      {#await import("./ContentPerformance.svelte")}
+        <p class="loading" role="status">{ui.inbox.loading}</p>
+      {:then { default: ContentPerformance }}
+        <ContentPerformance {lang} {range} {revision} {manager} {openComments}/>
+      {:catch}
+        <p class="loading" role="alert">{ui.inbox.failed}</p>
+      {/await}
+    </OverviewPanel>
     <WritingCalendar {lang} {revision} navigate={onday}/>
+    {#if owner}
+      <OverviewPanel kind="deployment" title={tr.deployment}>
+        {#await import("./DeploymentPanel.svelte")}
+          <p class="loading" role="status">{ui.inbox.loading}</p>
+        {:then { default: DeploymentPanel }}
+          <DeploymentPanel {lang}/>
+        {:catch}
+          <p class="loading" role="alert">{ui.inbox.failed}</p>
+        {/await}
+      </OverviewPanel>
+    {/if}
     {#if manager && details.databaseBytes}
       {@const used = details.databaseBytes / 1_000_000}
       <section class="database" class:near={used >= 400} aria-label={tr.database}>
@@ -205,6 +227,7 @@
 </div>
 
 <style>
+  .loading { padding:.65rem 1.2rem 1.2rem; }
   .overview { container-type: inline-size; font-size: .9rem; margin-bottom: 1rem; color: var(--on-surface); }
   header, .row, .refresh, .tasks button, .copy, .none { display: flex; align-items: center; gap: .7rem; }
   header, .row { justify-content: space-between; }

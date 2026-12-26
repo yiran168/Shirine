@@ -1,6 +1,6 @@
 import { hasAccessPassword } from "../../../shared/content-access";
 import { inputTags } from "../../../shared/content-tags";
-import { parseMemberContent } from "../../../shared/member-content";
+import { changedPrivateText } from "../../../shared/post-review";
 import { editorMediaPath, stableEditorMedia } from "./media-library";
 import type { DocumentFields } from "./editor-tools";
 
@@ -33,16 +33,6 @@ export function reviewAccess(post: PostForm) {
     password, hint: password ? post.passwordHint.trim() : "",
     hide: password && post.hideHomeContent,
   };
-}
-
-function changedPrivateText(a: string, b: string) {
-  if (a === b) return false;
-  const before = parseMemberContent(a, false, false);
-  if (!before.hasMemberContent) return false;
-  const after = parseMemberContent(b, false, false);
-  // Be conservative when both the members' text and the public text change.
-  if (!after.hasMemberContent) return true;
-  return before.content !== after.content;
 }
 
 export function widensAudience(before: PostForm, after: PostForm) {

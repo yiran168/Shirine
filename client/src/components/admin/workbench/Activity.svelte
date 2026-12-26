@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { undoText } from "@i18n/adminUndo";
+  import { isReview } from "../../../../../shared/workbench";
   import { workText } from "@i18n/workbench";
   import { localTime, workbench, type RecordView } from "@utils/workbench";
   import type { WorkJob } from "../../../../../shared/workbench";
@@ -9,10 +11,11 @@
     reading:number|undefined;disabled:boolean;
     lang:string;selection:number|undefined;revision:number;open:(id:number)=>void;
   }=$props();
+  const u=$derived(undoText(lang));
   const t=$derived(workText(lang));
   let loading=$state(true), failed=$state(false), more=$state(false);
   let rows=$state<WorkJob[]>([]);
-  const filters=["all","ready","trash","failed"] as const;
+  const filters=["all","ready","undo","trash","failed"] as const;
   let view=$state<RecordView>("all");
   let controller:AbortController|undefined;
   async function load(type:RecordView,before?:number) {
@@ -46,7 +49,7 @@
   <div role="group" class="wb-filter" aria-label={t.feed}>
     {#each filters as filter}
       <button type="button" class="m3-state-layer" aria-pressed={view===filter}
-        onclick={()=>{if (view!==filter) {rows=[];view=filter;}}}>{t[filter]}</button>
+        onclick={()=>{if (view!==filter) {rows=[];view=filter;}}}>{filter==="undo"?u.undo:t[filter]}</button>
     {/each}
   </div>
   {#if failed}
@@ -66,7 +69,7 @@
             {#if reading===row.id}
               <AdminProgress compact label={t.loading}/>
             {:else}
-              <span class="wb-state" data-state={row.stale?"expired":row.state}>{row.stale?t.expired:t[row.state]}</span>
+              <span class="wb-state" data-state={row.stale?"expired":row.state}>{row.stale?t.expired:row.state==="restored" && !isReview(row.kind)?u.undone:t[row.state]}</span>
             {/if}
           </button>
         </li>

@@ -5,6 +5,7 @@ import { AIInputError } from "../core/ai-config";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
 import { positiveId } from "../core/positive-id";
 import { requireAdmin } from "../core/middleware";
+import { undo } from "../core/workbench-undo";
 import { approve, cancel, restore } from "../core/workbench-actions";
 import { expireJobs, overview, setRules, WorkError } from "../core/workbench-data";
 import { candidates, detail, jobs } from "../core/workbench-records";
@@ -56,7 +57,7 @@ workbenchRouter.get("/targets",async c=>{
 workbenchRouter.get("/jobs",async c=>{
   const before=c.req.query("before");
   const view=c.req.query("view") || "all";
-  if (!["all","trash","ready","failed"].includes(view)) throw new WorkError("invalid");
+  if (!["all","trash","ready","failed","undo"].includes(view)) throw new WorkError("invalid");
   return c.json({success:true,data:await jobs(c.env.DB,view,before?idOf(before):Number.MAX_SAFE_INTEGER)});
 });
 workbenchRouter.get("/jobs/:id",async c=>{
@@ -75,7 +76,10 @@ workbenchRouter.post("/jobs/:id/:action",async c=>{
   const action=c.req.param("action");
   const actor=c.get("user")!;
   const db=c.env.DB;
-  if (action==="restore") await restore(db,actor,id);
+  if (action==="undo") {
+    if (object(await c.req.json().catch(()=>null)).confirm!==true) throw new WorkError("invalid");
+    await undo(db,actor,id);
+  } else if (action==="restore") await restore(db,actor,id);
   else if (action==="cancel") await cancel(db,actor,id);
   else if (action==="approve" || action==="draft") await approve(db,actor,id,action==="draft");
   else throw new WorkError("invalid");

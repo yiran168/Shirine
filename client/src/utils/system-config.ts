@@ -1,6 +1,7 @@
 import { fetchApi } from "../services/ssr-api";
 export interface PublicSystemConfig {
   liquidGlassMode?: import("../../../shared/appearance").GlassMode;
+  readingCountsEnabled?: boolean;
   registrationEnabled?: boolean;
   legalLinks?: import("../../../shared/legal-pages").LegalLinks;
   live2dGuestEnabled?: boolean;

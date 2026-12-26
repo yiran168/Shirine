@@ -30,7 +30,7 @@ export interface CommentActivity extends CommentSource {
 export function commentLink(item: CommentSource) {
   const [type, id] = item.target.split(":");
   const slug = item.slug?.split("/").filter(part => part && part !== "." && part !== "..").map(encodeURIComponent).join("/");
-  const path = type === "moment" ? "/moments/" : type === "album" ? "/albums/id/" + id + "/" :
+  const path = type === "moment" ? "/moments/" + id + "/" : type === "album" ? "/albums/id/" + id + "/" :
     "/posts/" + (slug || id) + "/";
   const suffix = item.pending || item.deleted ? "" : "-comment-" + item.id;
   return path + "#discussion-" + item.target + suffix;

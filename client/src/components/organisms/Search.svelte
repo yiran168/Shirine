@@ -4,7 +4,8 @@ import SearchPanel from "@components/atoms/blog/SearchPanel.svelte";
 import SearchBar from "@components/molecules/SearchBar.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import { getPostUrlBySlug } from "@utils/url-utils.ts";
+import { searchItem, searchPage } from "@utils/search-results";
+import type { PostListDto } from "@/types/dto";
 import { onMount, tick } from "svelte";
 import { postsApi } from "@/services/api";
 import { authStore } from "@/stores/auth";
@@ -22,6 +23,7 @@ let waitHint: ReturnType<typeof setTimeout> | undefined;
 let pending = false;
 let controller: AbortController | undefined;
 let lastQuery = "";
+let total = 0;
 
 function cancel() {
 	clearTimeout(timer);
@@ -32,6 +34,7 @@ function cancel() {
 	status = "";
 	panelResults = [];
 	lastQuery = "";
+	total = 0;
 }
 
 function stopComposition() {
@@ -85,11 +88,8 @@ function schedule(value: string) {
 			status = i18n(I18nKey.searchFailed);
 			lastQuery = "";
 		} else {
-			panelResults = response.data.map((post: {slug?: string; id: number; title: string; description?: string; excerpt?: string}) => ({
-				url: getPostUrlBySlug(String(post.slug || post.id)),
-				title: post.title,
-				excerpt: String(post.description || post.excerpt || "").slice(0, 160),
-			}));
+			panelResults = response.data.filter((post: PostListDto) => !post.draft).map((post: PostListDto) => searchItem(post, term));
+			total = response.pagination?.total ?? panelResults.length;
 			status = panelResults.length ? "" : i18n(I18nKey.searchNoResults);
 		}
 		if (expanded) panelVisible = true;
@@ -147,6 +147,13 @@ onMount(() => {
 			!panelVisible || !(event.target instanceof HTMLElement) || !root.contains(event.target)) return;
 		const key = event.key;
 		const typing = event.target instanceof HTMLInputElement;
+		if (typing && key === "Enter" && keyword.trim() && keyword.trim().length <= 120) {
+			event.preventDefault();
+			const more = root.querySelector<HTMLAnchorElement>("#search-panel [data-search-all]");
+			if (more) more.click();
+			else window.location.assign(searchPage(keyword.trim()));
+			return;
+		}
 		if (key !== "ArrowUp" && key !== "ArrowDown" && (typing || (key !== "Home" && key !== "End"))) return;
 		const items = Array.from(root.querySelectorAll<HTMLAnchorElement>("#search-panel a"));
 		if (!items.length) return;
@@ -201,6 +208,8 @@ $: if (!expanded && panelVisible && !composing) schedule(keyword);
         class="float-panel absolute right-4 z-[100] shadow-2xl backdrop-blur-2xl"
         bind:query={keyword}
         results={panelResults}
+        allUrl={total > panelResults.length ? searchPage(lastQuery) : ""}
+        allLabel={i18n(I18nKey.searchAll).replace("{count}", String(total))}
         status={pending ? i18n(I18nKey.searching) : status}
         {pending}
         placeholder={i18n(I18nKey.search)}

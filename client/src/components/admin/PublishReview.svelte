@@ -8,7 +8,8 @@
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { postsApi } from "@/services/api";
 
-  let { lang, form, token, onclose, onpublish }: {
+  let { lang, form, token, onclose, onpublish, compareOnly=false }: {
+    compareOnly?: boolean;
     lang: string; form: PostForm; token: string; onclose: () => void; onpublish: () => void;
   } = $props();
   const ui = $derived(getAdminText(lang));
@@ -103,14 +104,14 @@
     {/if}
   </section>
   <footer>
-    {#if caution && !stale}
+    {#if !compareOnly && caution && !stale}
       <label><input type="checkbox" bind:checked={accepted} />{t.acknowledge}</label>
     {/if}
     <button type="button" class="m3-state-layer" onclick={onclose}>{t.keepWorking}</button>
-    <button type="button" class="m3-state-layer confirm" class:withdraw={form.draft} data-confirm-publish
+    {#if !compareOnly}<button type="button" class="m3-state-layer confirm" class:withdraw={form.draft} data-confirm-publish
       disabled={busy || !before || stale || !!error || (caution && !accepted)} onclick={onpublish}>
       {form.draft ? t.unpublish : t.updateLive}
-    </button>
+    </button>{/if}
   </footer>
 </dialog>
 

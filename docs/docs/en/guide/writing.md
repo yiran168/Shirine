@@ -64,7 +64,11 @@ Press `Ctrl/⌘ + S` to save a working copy. With the cursor in the moment body,
 
 Use the back arrow in the header or your browser’s Back button. Cancel the discard prompt to keep editing. Wait for uploads and submissions to finish. After a reload you can compare a saved working copy and restore it. With autosave disabled, save your copy manually before leaving.
 
-Use a Bilibili or YouTube link to make a video card. Set a title and choose a cover from the library. The link remains in the text and the player loads on demand.
+Add up to six Bilibili or YouTube video cards to a moment. Set their titles and covers, then drag the cards between photos or use the move buttons. Working copies keep captions and the media order. Players load on request.
+
+Use the lock in the moment editor to make selected text visible to signed-in readers. Only the public text appears in previews, discussion titles and feeds. Keep private images inline within the protected paragraph. Separately attached photos and videos are public by default. Avoid reusing previously published URLs for private content.
+
+Each moment has a permalink such as `/moments/42/`. Cards, comment links and the feed at `/moments/rss.xml` take readers straight to that entry.
 
 ## Working copies, drafts and revisions
 
@@ -77,6 +81,12 @@ Use a Bilibili or YouTube link to make a video card. Set a title and choose a co
 A moment working copy includes mood, location and photos. Restoring keeps the current permalink, access password, points, comment policy and publication settings. The serialized document is limited to 1,000,000 bytes. Files stay in storage. Media usage checks include working copies and post revisions.
 
 If another tab already saved a change, download your Markdown before reopening the latest version and merging. Check for a successful save before closing the editor.
+
+## Review a change together
+
+Open a published post and submit your changes under **Shared revision**. Personal working copies stay private. A manager can review the proposed title, summary, body, cover, category and tags, return it with a note or approve publication. The previous version stays online until approval. The link, pinned state and access rules stay in place.
+
+If the live post or another revision changed, reopen it and merge the changes. Discarding the shared revision leaves the live post and private working copy intact. This optional process preserves existing direct publishing permissions.
 
 ## Configure the optional AI assistant
 
@@ -94,6 +104,12 @@ Uncheck **Enable AI writing assistant** and save to pause new requests and keep 
 The server encrypts the provider key using the site secret. Re-enter the appropriate key when changing endpoints or rotating `JWT_SECRET`. Keep keys out of URLs, screenshots, public configuration and article content.
 
 For longer edits, review changes by paragraph and select the suggestions to apply. Check code, formulas, media and members-only sections. You can apply suggested categories and tags alongside a post title and description or a moment's mood. Use the separate [AI workbench](./workbench) to authorize direct publishing.
+
+### Cite material in an AI draft
+
+Choose the topic-to-draft task for a post or moment and open **Sources**. Supply up to five titles, excerpts of up to 2,000 characters each and optional public HTTPS links. Only use material you may share with the selected provider. Keep credentials and expiring download links out of these fields.
+
+The editor sends only the titles and excerpts of the sources to the provider. It keeps source URLs locally without requesting them and adds references to the completed draft. Each numbered marker corresponds to an entry. The assistant strips links added by the model in prose and flags the affected passages for review. Fenced code is preserved. Check every claim against the original, including paragraphs flagged for verification or citing an unknown number. Closing the assistant clears the source list. Applied text and links become part of your draft.
 
 ## Check the published result
 

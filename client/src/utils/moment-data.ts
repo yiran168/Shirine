@@ -1,4 +1,4 @@
-import { momentVideo } from "../../../shared/moment-video";
+import { momentVideo,momentVideos,type PlacedVideo } from "../../../shared/moment-video";
 import { contentTags } from "../../../shared/content-tags";
 import { url } from "./url-utils";
 
@@ -13,6 +13,8 @@ export type MomentImage = {
 export type MomentFilters = { total: number; categories: string[]; tags: string[] };
 
 export type MomentItem = {
+	hasMemberContent?: boolean;
+	videos?: PlacedVideo[];
 	video?: import("../../../shared/moment-video").MomentVideo | null;
 	interaction?: import("../../../shared/discussion").Interaction;
 	id: string;
@@ -52,8 +54,10 @@ export function withMomentThumbnails(image: string | MomentImage): MomentImage {
 export function momentItem(m: any, render: (text:string)=>string): MomentItem {
 	return {
 		dbId: Number(m.id),
+		hasMemberContent: m.hasMemberContent === true,
 		interaction: m.interaction,
 		video: momentVideo(m.video),
+		videos: momentVideos(m.videos,Array.isArray(m.images)?m.images.length:0) ?? undefined,
 		id: String(m.id),
 		published: new Date(m.createdAt).toISOString(),
 		html: render(m.content || ""),

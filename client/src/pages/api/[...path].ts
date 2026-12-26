@@ -1,3 +1,4 @@
+import { releaseHeader, releaseInfo } from "../../../../shared/deployment";
 import { apiBinding } from "../../services/ssr-api";
 import type { APIRoute } from "astro";
 
@@ -32,6 +33,15 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
     }
   })();
 
+  function responseHeaders(res: Response) {
+    const headers = new Headers(res.headers);
+    // Match the Worker gate. No version information on guest or non-owner requests.
+    if (cleanPath === "admin/deployment" && request.method === "GET" && res.status === 200) {
+      headers.set(releaseHeader, JSON.stringify(releaseInfo(runtimeEnv.SHIRINE_RELEASE)));
+    }
+    return headers;
+  }
+
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
 
   // 1. Service Binding proxy fallback on Cloudflare Pages
@@ -60,7 +70,7 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
       return new Response(upstreamRes.body, {
         status: upstreamRes.status,
         statusText: upstreamRes.statusText,
-        headers: new Headers(upstreamRes.headers),
+        headers: responseHeaders(upstreamRes),
       });
     } catch {
       return new Response(
@@ -121,7 +131,7 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
 
   try {
     const upstreamRes = await fetch(targetUrl, init);
-    const headers = new Headers(upstreamRes.headers);
+    const headers = responseHeaders(upstreamRes);
     // Some HTTP origins compress even when asked for identity. Only the local
     // fetch runtime needs correction. Workers can pass compressed streams on.
     if (!import.meta.env.PROD && upstreamRes.body &&

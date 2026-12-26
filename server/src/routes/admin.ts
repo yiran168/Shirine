@@ -9,6 +9,8 @@ import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { editorRouter } from "./editor";
 import { pendingPublicText } from "../core/post-search";
 import { inboxBadge } from "../core/inbox-groups";
+import { deploymentStatus } from "../core/deployment-status";
+import { metrics, performanceRows, setCounting } from "../core/content-performance";
 import { inboxStats } from "../core/inbox";
 import { workbenchRouter } from "./workbench";
 import { writingRouter } from "./writing";
@@ -27,6 +29,29 @@ adminRouter.use("/users/*", requireAdmin);
 
 // Mount config router for admin/config endpoints (V10-P0-04)
 adminRouter.route("/config", configRouter);
+
+adminRouter.get("/deployment", async c => {
+  c.header("Cache-Control", "private, no-store");
+  if (c.get("user")?.role !== "superadmin")
+    return c.json({ success:false, error:"Owner only" },403);
+  return c.json({ success: true, data: await deploymentStatus(c.env) });
+});
+
+adminRouter.get("/performance", async c => {
+  const range = c.req.query("range") ?? "7";
+  const order = metrics.find(metric => metric === (c.req.query("order") ?? "comments"));
+  if (!order || (range !== "7" && range !== "30"))
+    return c.json({ success: false, error: "Invalid period or metric" }, 400);
+  c.header("Cache-Control", "private, no-store");
+  return c.json({ success: true, data: await performanceRows(c.env.DB,range === "7" ? 7 : 30,order) });
+});
+
+adminRouter.put("/performance", requireAdmin, async c => {
+  const body = await c.req.json().catch(() => null);
+  if (typeof body?.enabled !== "boolean") return c.json({ success: false, error: "Invalid setting" }, 400);
+  await setCounting(c.env.DB,body.enabled);
+  return c.json({ success: true });
+});
 
 // Bounded, aggregate-only calendar. No content, tracking or draft data.
 adminRouter.get("/writing-calendar", async c => {

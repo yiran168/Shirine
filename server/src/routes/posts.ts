@@ -11,7 +11,8 @@ import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { editToken, updateWithRevision } from "../core/editor";
-import { indexPublicText, searchPosts } from "../core/post-search";
+import { indexPublicText, searchExcerpt, searchPosts } from "../core/post-search";
+import { readerSummary } from "../../../shared/content-summary";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
 import { canEdit, canManage } from "../../../shared/workspace-access";
@@ -53,15 +54,16 @@ postsRouter.get("/", async (c) => {
       // Tags stored as JSON array string, e.g. ["Astro", "Cloudflare"]
       conditions.push(sql`instr(${schema.posts.tags}, ${JSON.stringify(tag)}) > 0`);
     }
-    if (search?.trim()) {
-      if (search.length > 120) return c.json({ success: false, error: "搜索关键词请限制在 120 个字符以内" }, 400);
-      conditions.push(await searchPosts(db, search, !!isAdmin, !!user));
-    }
+    const term = search?.trim() ?? "";
+    if (term && (search?.length ?? 0) > 120) return c.json({ success: false, error: "搜索关键词请限制在 120 个字符以内" }, 400);
+    const relevance = term ? await searchPosts(db, term, !!dashboard, !!user) : null;
+    if (relevance) conditions.push(relevance.matches);
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
     const metadata = c.req.query("view") === "metadata";
     const orderBy=[desc(schema.posts.pinned),desc(schema.posts.createdAt),desc(schema.posts.id)];
+    if (relevance) orderBy.unshift(relevance.order);
     const window = c.req.query("window")==="1"
       ? await contentWindow(db,schema.posts,whereClause,orderBy,c.req.query("offset"),metadata ? 500 : 100,metadata)
       : undefined;
@@ -72,6 +74,9 @@ postsRouter.get("/", async (c) => {
           ...options,
           columns: { content: false },
           extras: {
+            ...(relevance && c.req.query("snippets") === "1" ? { searchExcerpt: searchExcerpt(term) } : {}),
+            ...(dashboard && canEdit(user) ? { reviewState: sql<"pending" | "returned" | null>`(SELECT state
+              FROM post_reviews WHERE post_id = "posts"."id")`.as("review_state") } : {}),
             ...(dashboard ? { commentCount: sql<number>`(SELECT count(*) FROM discussion_comments AS dc
               WHERE dc.thread_key = 'post:' || "posts"."id" AND dc.deleted = 0)`.as("comment_count") } : {}),
             coverSource: user ? sql<string>`''`.as("cover_source") : coverSource(options.limit),
@@ -133,7 +138,8 @@ postsRouter.get("/", async (c) => {
         permalink: post.permalink,
         title: post.title,
         lang: post.lang || "",
-        description: post.hideHomeContent === 1 && hasPassword ? "" : post.description,
+        description: post.hideHomeContent === 1 && hasPassword ? ""
+          : dashboard ? post.description : readerSummary(post.description || "",Boolean(user)),
         ...postCover(post, isUnlocked, Boolean(user)),
         category: post.category,
         tags: parsedTags,
@@ -150,8 +156,12 @@ postsRouter.get("/", async (c) => {
         words,
         ...(metadata && dashboard && !post.draft ? { publishedAt: post.publishedAt ?? post.createdAt } : {}),
         ...("commentCount" in post && typeof post.commentCount === "number" ? { commentCount: post.commentCount } : {}),
+        ...("reviewState" in post && (post.reviewState === "pending" || post.reviewState === "returned")
+          ? { reviewState: post.reviewState } : {}),
         ...(pending.has(post.id) ? { unpublishedChanges: true } : {}),
         ...("memberBlock" in post && post.memberBlock ? { hasMemberContent: true } : {}),
+        ...("searchExcerpt" in post && typeof post.searchExcerpt === "string"
+          ? { searchExcerpt: publicExcerpt(post.searchExcerpt) } : {}),
         ...("preview" in post && !post.memberBlock && !post.description?.trim()
           && post.permissionType === "public" && !hasPassword && !post.draft
           ? { excerpt: publicExcerpt(post.preview) } : {}),
@@ -268,12 +278,15 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
     const postDetail: PostDetailDto = {
       interaction,
       editToken: isAdmin ? await editToken(post) : undefined,
+      ...(canEdit(user) ? { reviewState: await c.env.DB.prepare("SELECT state FROM post_reviews WHERE post_id=?")
+        .bind(post.id).first("state") ?? undefined } : {}),
       id: post.id,
       slug: post.slug,
       alias: post.alias,
       permalink: post.permalink,
       title: post.title,
-      description: post.hideHomeContent === 1 && hasPassword && !isUnlocked ? "" : post.description,
+      description: post.hideHomeContent === 1 && hasPassword && !isUnlocked ? ""
+        : isAdmin ? post.description : readerSummary(post.description || "",Boolean(user)),
       ...postCover(post, isUnlocked, Boolean(user)),
       category: post.category,
       tags: parsedTags,

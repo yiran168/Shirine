@@ -330,6 +330,13 @@ CREATE TABLE IF NOT EXISTS discussion_reactions (
     thread_key TEXT NOT NULL REFERENCES discussion_threads(key) ON DELETE CASCADE,
     actor TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(thread_key,actor)
   );
+CREATE TABLE IF NOT EXISTS content_reads (
+    target TEXT NOT NULL, day INTEGER NOT NULL, total INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY(target,day)
+  );
+CREATE INDEX IF NOT EXISTS content_reads_day_idx ON content_reads(day);
+CREATE INDEX IF NOT EXISTS discussion_comments_date_idx ON discussion_comments(created_at,thread_key) WHERE deleted=0;
+CREATE INDEX IF NOT EXISTS discussion_response_idx ON discussion_comments(parent_id,thread_key) WHERE deleted=0;
 CREATE INDEX IF NOT EXISTS discussion_reaction_date_idx ON discussion_reactions(created_at);
 CREATE INDEX IF NOT EXISTS discussion_visible_idx ON discussion_comments(thread_key,deleted);
 CREATE INDEX IF NOT EXISTS discussion_user_idx ON discussion_comments(user_id,deleted,id);
@@ -367,6 +374,15 @@ CREATE TABLE IF NOT EXISTS notification_receipts (
   created_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX IF NOT EXISTS notification_date_idx ON notification_receipts(created_at);
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event TEXT NOT NULL UNIQUE REFERENCES notification_receipts(event) ON DELETE CASCADE,
+  kind TEXT NOT NULL, channel TEXT NOT NULL, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  destination TEXT NOT NULL, result TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 1,
+  test INTEGER NOT NULL DEFAULT 0, previous INTEGER UNIQUE,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS notification_result_idx ON notification_deliveries(result,id);
 
 CREATE TABLE IF NOT EXISTS discussion_review (
     id INTEGER PRIMARY KEY CHECK (id=1),
@@ -430,6 +446,13 @@ CREATE TABLE IF NOT EXISTS editor_drafts (
     PRIMARY KEY(user_id, slot)
   );
 CREATE INDEX IF NOT EXISTS editor_drafts_age_idx ON editor_drafts(updated_at);
+CREATE TABLE IF NOT EXISTS post_reviews (
+    post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    document TEXT NOT NULL, base_token TEXT NOT NULL, version TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','returned')),
+    note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+  );
 
 CREATE TABLE IF NOT EXISTS workbench_rules (
   id INTEGER PRIMARY KEY CHECK(id=1),
@@ -466,3 +489,42 @@ CREATE TABLE IF NOT EXISTS workbench_trash (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS workbench_trash_expiry ON workbench_trash(expires_at);
+
+CREATE TABLE IF NOT EXISTS workbench_reversals (
+  job_id INTEGER PRIMARY KEY REFERENCES workbench_jobs(id) ON DELETE CASCADE,
+  operator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS workbench_undo (
+  job_id INTEGER PRIMARY KEY REFERENCES workbench_jobs(id) ON DELETE CASCADE,
+  post_id INTEGER UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
+  moment_id INTEGER UNIQUE REFERENCES moments(id) ON DELETE CASCADE,
+  user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  previous_value INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL,
+  CHECK((post_id IS NOT NULL)+(moment_id IS NOT NULL)+(user_id IS NOT NULL)=1)
+);
+CREATE INDEX IF NOT EXISTS workbench_undo_expiry ON workbench_undo(expires_at);
+CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_post
+AFTER UPDATE ON posts BEGIN
+  DELETE FROM workbench_undo WHERE post_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_moment
+AFTER UPDATE ON moments BEGIN
+  DELETE FROM workbench_undo WHERE moment_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_member
+AFTER UPDATE OF role,status,session_version,points ON users BEGIN
+  DELETE FROM workbench_undo WHERE user_id=OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_mute
+AFTER INSERT ON discussion_mutes BEGIN
+  DELETE FROM workbench_undo WHERE user_id=NEW.user_id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_mute_change
+AFTER UPDATE ON discussion_mutes BEGIN
+  DELETE FROM workbench_undo WHERE user_id=OLD.user_id OR user_id=NEW.user_id;
+END;
+CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_unmute
+AFTER DELETE ON discussion_mutes BEGIN
+  DELETE FROM workbench_undo WHERE user_id=OLD.user_id;
+END;

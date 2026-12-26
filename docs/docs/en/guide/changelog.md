@@ -2,6 +2,13 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-26 Publishing and collaboration
+
+- Search prioritizes exact titles. Moments have individual links, a feed and support for mixing multiple videos with photos.
+- [Review edits and cite sources](./writing), [moderate in context](./comments-storage) and [reverse eligible workbench actions](./workbench).
+- Replace selected image references, import permitted images and review unused uploads. [Test notifications and check delivery attempts](./webhook).
+- The [overview](./admin) includes performance by publication, with read counting off by default. The owner can [check deployed revisions](./release). Readers can choose data saver or open the music room from a track name.
+
 ## 2026-12-26 Navigation and feedback
 
 - Fast visits skip the progress line. Slower visits show progress at the top of the page and hand it over when you pick a different destination.

@@ -78,6 +78,28 @@ async function api(request) {
       cursorEffect: { enabled: snapshot === "a", style: snapshot === "a" ? "stars" : "ripple", intensity: 37 },
     } });
   }
+  if (path === "/api/posts" && searchParams.has("search")) {
+    assert.equal(searchParams.get("public"),"1");
+    assert.equal(searchParams.get("snippets"),"1");
+    assert.equal(searchParams.get("search"),"Signal");
+    return Response.json({ success:true, data:[
+      {id:73,title:"Signal notes",slug:"qa-hit",tags:[],description:"Signal [guide](https://private.example/not-for-index)"},
+      {id:74,draft:true,title:"Nonpublic-signal",slug:"qa-draft"},
+    ],pagination:{page:1,pageSize:15,total:16,totalPages:2} });
+  }
+  if (path === "/api/moments/91" || (path === "/api/moments" && searchParams.has("feed"))) {
+    const row={id:91,createdAt:"2026-01-12T00:00:00Z",content:"A quiet morning",images:[
+      {src:"/api/blob/uploads/qa.webp?expires=10&signature=qa-transient",alt:"morning"},
+    ]};
+    assert.equal(searchParams.get("public"),"1");
+    if (path === "/api/moments/91") return Response.json({success:true,data:row});
+    assert.equal(request.headers.get("cookie"),null,"Moment feed forwarded a staff cookie");
+    return Response.json({success:true,data:[
+      {...row,content:row.content+"\n::: login\nqa-private-note\n:::\n![image]("+row.images[0].src+")"},
+      {...row,id:92,draft:true,content:"qa-hidden-draft"},
+    ]});
+  }
+  if (path === "/api/moments/92") return Response.json({success:false},{status:404});
   if (exportMode && path === "/api/posts") {
     assert.equal(request.headers.get("cookie"),null,"A public feed forwarded a staff cookie");
     const offset=Number(new URL(request.url).searchParams.get("offset"));
@@ -384,8 +406,17 @@ try {
   }
   live2dModel = undefined;
   console.log("Mao, Hiyori and custom model preload attributes verified for public and admin pages");
+  const feed = await runtime.dispatchFetch("https://shirine.example/moments/rss.xml",{headers:{cookie:"qa=reader"}});
+  assert.equal(feed.status,200);
+  const xml=await feed.text();
+  assert.match(xml,/A quiet morning/);
+  assert.match(xml,/https:\/\/shirine\.example\/moments\/91\//);
+  assert.doesNotMatch(xml,/qa-private-note|qa-hidden-draft|signature=|\/api\/blob\//);
+  const missing=await runtime.dispatchFetch("https://shirine.example/moments/92/");
+  assert.equal(missing.status,404,"An unpublished moment cannot return a successful page");
+  await missing.text();
   let albumScene;
-  for (const route of ["/", "/moments/", "/archive/", "/about/", "/posts/qa-enabled/",
+  for (const route of ["/", "/moments/", "/moments/91/", "/search/?q=Signal", "/music/", "/archive/", "/about/", "/posts/qa-enabled/",
     "/posts/qa-locked/", "/posts/qa-disabled/", "/albums/", "/albums/qa/"]) {
     const url = "https://shirine.example" + route;
     const direct = await runtime.dispatchFetch(url);
@@ -463,6 +494,23 @@ try {
     }
     assert.doesNotMatch(html, /<script\s+data-(?:initial|admin)-session\b|<link\b[^>]*rel="modulepreload"[^>]*UserNavMenu\./,
       route + " must reuse the session and navigation shell");
+    for (const rendered of [full,html]) {
+      if (route === "/moments/91/") {
+        assert.match(rendered,/<title>[^<]*A quiet morning/i);
+        assert.equal(rendered.match(/id="moment-91"/g)?.length,1);
+        assert.doesNotMatch(rendered,/<meta\b[^>]*qa-transient/);
+      }
+      if (route === "/search/?q=Signal") {
+        assert.ok(rendered.includes("data-search-results") && rendered.includes('rel="next"'));
+        assert.match(rendered,/<mark\b[^>]*>Signal<\/mark>/);
+        assert.doesNotMatch(rendered,/Nonpublic-signal|not-for-index/);
+      }
+      if (route === "/music/") assert.ok(rendered.includes("data-music-stage"),"Missing shared music stage");
+    }
+    if (route === "/moments/91/") {
+      assert.equal(calls.get("/api/moments/91"),1);
+      assert.equal(calls.get("/api/moments") || 0,0,"Direct navigation must not walk the timeline");
+    }
     assert.ok(html.length < full.length, route + " should skip the persistent shell");
     assert.equal(html.match(/<title>.*?<\/title>/)?.[0], full.match(/<title>.*?<\/title>/)?.[0]);
     for (const marker of ['id="comments"', 'id="discussion-post:1"', 'data-has-comments="true"',

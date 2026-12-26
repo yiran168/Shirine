@@ -219,6 +219,9 @@ export default {
     models: "可用模型，點選以選擇",
   },
   overviewPanel: {
+    performance: "內容表現", deployment: "部署狀態",
+    reviewStatus: { pending: "待複核", returned: "已退回" },
+    reviewTitle: "共用修訂", reviewPublished: "共用修訂已發布。",
     database: "D1 資料庫用量",
     freeReference: "免費版單一資料庫參考上限",
     nearLimit: "已達免費版參考容量的 80%。請在 Cloudflare 控制台確認方案和剩餘容量，備份後再清理舊資料。",

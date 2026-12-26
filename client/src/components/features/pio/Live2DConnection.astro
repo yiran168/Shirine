@@ -13,7 +13,10 @@ const files = isMascotEnabled(config, mode) ? sampleTextureFiles(config?.live2dM
     try {
       if (sessionStorage.getItem("shirine_mascot_visible_" + mode) === "false") return;
     } catch {}
-    if (navigator.connection?.saveData || document.prerendering) return;
+    let preference;
+    try { preference=localStorage.getItem("shirine:network"); } catch {}
+    if (document.prerendering || preference==="save" ||
+      (preference!=="normal" && (navigator.connection?.saveData || /^(?:slow-)?2g$/.test(navigator.connection?.effectiveType)))) return;
     const images = new Map();
     script.shirineSample = {
       url: sampleUrl, images,

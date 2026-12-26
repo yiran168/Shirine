@@ -65,12 +65,50 @@ export function momentVideo(value: unknown): MomentVideo | null {
 }
 
 export function storedVideo(raw: string | null) {
-  try { return raw ? momentVideo(JSON.parse(raw)) : null; }
-  catch { return null; }
+  return videoFields(raw).video;
 }
 
 export function suggestedVideo(markdown: string) {
   const link = markdown.split(/\r?\n/).find(line => /^https?:\/\//i.test(line.trim()) && videoFromInput(line));
   const parsed = link && videoFromInput(link);
   return parsed ? videoLink(parsed) : "";
+}
+
+// Positions count preceding photos so existing photo URLs and descriptions
+// remain compatible. Equal positions keep the author's video order.
+export type PlacedVideo=MomentVideo & {after:number};
+export const maxMomentVideos=6;
+export function momentVideos(raw:unknown,imageCount:number):PlacedVideo[]|null {
+  if(!Array.isArray(raw) || raw.length>maxMomentVideos)return null;
+  const out:PlacedVideo[]=[];
+  for(const item of raw) {
+    const video=momentVideo(item);
+    if(!video || !Number.isSafeInteger(item.after) || item.after<0 || item.after>imageCount ||
+       (out.length && item.after<out[out.length-1].after))return null;
+    out.push({...video,after:item.after});
+  }
+  return out;
+}
+export function readMomentVideos(raw:string|null) {
+  try {
+    const data=raw?JSON.parse(raw):null;
+    const legacy=momentVideo(data);
+    return legacy?[{...legacy,after:0}]:momentVideos(data,Number.MAX_SAFE_INTEGER)??[];
+  } catch { return []; }
+}
+export function videoFields(raw:string|null) {
+  const videos=readMomentVideos(raw);
+  return {video:videos.length?momentVideo(videos[0]):null,videos};
+}
+export function momentGroups<T>(photos:T[],videos:PlacedVideo[]) {
+  const groups:({images:T[];video?:never}|{video:PlacedVideo;images?:never})[]=[];
+  let at=0;
+  for(const video of videos) {
+    const next=Math.min(photos.length,video.after);
+    if(next>at)groups.push({images:photos.slice(at,next)});
+    groups.push({video});
+    at=next;
+  }
+  if(at<photos.length)groups.push({images:photos.slice(at)});
+  return groups;
 }

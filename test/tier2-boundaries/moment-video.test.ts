@@ -57,3 +57,26 @@ test("poster references are tracked and receive normal draft and publication che
   expect((await api(path,"PUT",{draft:true})).status).toBe(200);
   expect((await env.requestMedia(guest.video.cover)).status).toBe(403);
 });
+
+test("multiple placements, accessibility labels, draft ordering and legacy conflict safeguards",async()=>{
+  const media=[{...video,after:1},{url:yt,after:2,title:"Second"}];
+  const photos=[{src:"/1.webp",alt:"One"},{src:"/2.webp",alt:"Two"}];
+  const created=await api("moments","POST",{content:"Order",images:photos,videos:media});
+  expect(created.status).toBe(200);
+  const path="moments/"+created.data.data.id;
+  const view=(await api(path,"GET",undefined,"")).data.data;
+  expect(view.images).toEqual(photos);
+  expect(view.videos.map((v:any)=>[v.provider,v.after])).toEqual([["bilibili",1],["youtube",2]]);
+  expect(view.video.title).toBe(video.title);
+  expect((await api(path,"PUT",{video:null})).status).toBe(409);
+  const work={content:"Order",photos:photos.map(v=>v.src),captions:photos.map(v=>v.alt),videos:media};
+  const shelf="admin/editor/draft/moment-new";
+  expect((await api(shelf,"PUT",{version:"",document:work})).status).toBe(200);
+  expect((await api(shelf)).data.draft.document.videos[1]).toMatchObject({after:2,title:"Second"});
+  for(const bad of [[{...video,after:-1}],[{...video,after:3}],[{url:"https://example.com/",after:1}],
+      [...media].reverse(),Array(7).fill(media[0])]) {
+    expect((await api(path,"PUT",{videos:bad})).status).toBe(400);
+  }
+  expect((await api(path,"PUT",{images:[photos[0]]})).data.data.videos[1].after).toBe(1);
+  expect((await api(path,"PUT",{videos:[]})).data.data.video).toBeNull();
+});

@@ -46,12 +46,14 @@ export interface PostListDto {
   publishedAt?: WireDate;
   commentCount?: number;
   unpublishedChanges?: boolean;
+  reviewState?: "pending" | "returned";
   hasMemberContent?: boolean;
   encrypted?: boolean;
   password?: string;
   passwordHint?: string;
   commentEnabled: boolean;
   excerpt?: string;
+  searchExcerpt?: string;
   lang?: string;
   id: number;
   slug: string;
@@ -162,7 +164,10 @@ export interface MomentImageDto {
 }
 
 export interface MomentDto {
+  hasMemberContent?: boolean;
+  publicSummary?: string;
   video?: import("./moment-video").MomentVideo | null;
+  videos?: import("./moment-video").PlacedVideo[];
   commentCount?: number;
   publishedAt?: WireDate;
   interaction?: import("./discussion").Interaction;

@@ -4,6 +4,7 @@
  */
 
 import type { FancyboxOptions } from "@fancyapps/ui";
+import { saveData } from "./data-saver";
 import { prefersReducedMotion } from "./motion";
 import Key from "../i18n/i18nKey";
 import { getCurrentLang, getTranslation } from "../i18n/translation";
@@ -65,7 +66,7 @@ export const getDefaultFancyboxConfig = (): FancyboxConfig => ({
 			text.textContent = typeof slide.caption === "string" ? slide.caption : slide.caption.textContent;
 			return text;
 		},
-		Lazyload: { preload: 3 },
+		Lazyload: { preload: saveData()?0:3 },
 		Thumbs: { showOnStart: true },
 		Toolbar: {
 			display: {

@@ -3,6 +3,9 @@
   import { getCurrentLang, getTranslation } from "@i18n/translation";
   import { getDiscussionText } from "@i18n/discussion";
   import { workspaceText } from "@i18n/workspace";
+  import { canManage, canEdit, workspaceAccess } from "../../../../../shared/workspace-access";
+  import CommentTools from "./CommentTools.svelte";
+  import { commentToolsText } from "@i18n/commentTools";
   import type { Interaction } from "../../../../../shared/discussion";
   import { getUserMenuText } from "@i18n/userMenu";
   import { innerWidth } from "svelte/reactivity/window";
@@ -29,6 +32,11 @@
     likes: number;
     liked: boolean;
     mine?: boolean;
+    replyCount?: number;
+    handled?: number;
+    answered?: number;
+    memberId?: number;
+    mutedUntil?: number;
     parentMine?: boolean;
   }
 
@@ -73,7 +81,7 @@
   let returnTo = $state(0);
   let conversation = $state(0);
   let loaded = $state(false);
-  let operation = $state<"load" | "submit" | "like" | "delete" | null>(null);
+  let operation = $state<"load" | "submit" | "like" | "delete" | "moderate" | null>(null);
   const busy = $derived(operation !== null);
   let error = $state("");
   let sent = $state(false);
@@ -97,6 +105,11 @@
   let imageUrls = $state("");
   const images = $derived(imageUrls.split(/\r?\n/).map(url => url.trim()).filter(Boolean));
   let reply = $state<Comment | null>(null);
+  const staffReply=$derived(!!reply && canEdit(viewer) && !images.length);
+  const staff=$derived(workspaceAccess(viewer));
+  const tools=commentToolsText(language);
+  let menu=$state(0);
+  let moderated=$state(0);
   let emojis = $state(false);
   let token = $state("");
   let ready = $state(false);
@@ -202,6 +215,7 @@
       replyAfterLogin = undefined;
       const resumePage = resumeId ? page : 1;
       revision++;
+      menu = moderated = 0;
       comments = [];
       loaded = false;
       // The first session check may resolve after a personalized SSR response.
@@ -300,15 +314,15 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (busy || readOnly || !ready || images.length > 3 || accountMismatch || sessionChanged) return;
+    if (busy || readOnly || (!staffReply && !ready) || images.length > 3 || accountMismatch || sessionChanged) return;
     sent = false;
     pending = false;
     const attempt = ++revision;
     operation = "submit";
     error = "";
-    const result = await request(endpoint, {
+    const result = await request(staffReply ? `/discussions/moderation/reply/${encodeURIComponent(target)}` : endpoint, {
       method: "POST",
-      body: JSON.stringify({ expectedAuthor: viewer?.id ?? null, content, images, parentId: reply?.id, turnstileToken: token || undefined }),
+      body: JSON.stringify({ expectedAuthor: viewer?.id ?? null, content, images, parentId: reply?.id, turnstileToken: staffReply ? undefined : token || undefined }),
     });
     if (attempt !== revision) return;
     operation = null;
@@ -396,6 +410,22 @@
     if (liked) acknowledge(button);
     if (commentsAtStart === revision) count = result.comments;
     remember();
+  }
+
+  async function moderate(id:number, path:string, method:"PUT"|"POST"|"DELETE", body?:object) {
+    if (busy || !canManage(viewer) || sessionChanged || accountMismatch) return;
+    const attempt=++revision;
+    operation="moderate";
+    moderated=0;
+    error="";
+    const result=await request("/discussions/moderation"+path,{method,body:body?JSON.stringify(body):undefined});
+    if (attempt!==revision) return;
+    operation=null;
+    if (!result.success || result.skipped) {error=t.changed;return;}
+    menu=0;
+    moderated=id;
+    if (method==="DELETE" && linkedId===id) linkedId=undefined;
+    await load(page,method==="DELETE"?undefined:{kind:"posted",id});
   }
 
   async function remove(comment: Comment) {
@@ -523,8 +553,8 @@
         </button>
         <small class="counter">{content.length} / 2000</small>
         <button type="submit" aria-busy={operation === "submit"} class="submit m3-state-layer"
-          disabled={busy || !ready || accountMismatch || sessionChanged || (!content.trim() && !images.length) || images.length > 3}>
-          {operation === "submit" ? account.sending : reply ? t.sendReply : t.send}
+          disabled={busy || (!staffReply && !ready) || accountMismatch || sessionChanged || (!content.trim() && !images.length) || images.length > 3}>
+          {operation === "submit" ? account.sending : staffReply ? tools.staff : reply ? t.sendReply : t.send}
         </button>
       </div>
       {#if emojis}
@@ -542,7 +572,9 @@
       {/if}
     </div>
     {#if images.length > 3}<p role="alert">{t.maxImages}</p>{/if}
-    <TurnstileGate scope="comment" bind:token bind:ready resetKey={reset} refreshKey={verificationRevision} />
+    {#if !staffReply}
+      <TurnstileGate scope="comment" bind:token bind:ready resetKey={reset} refreshKey={verificationRevision} />
+    {/if}
   </form>
 {/snippet}
 
@@ -691,7 +723,16 @@
                         {t.viewConversation}
                       </button>
                     {/if}
-                    {#if comment.mine && !readOnly}
+                    {#if staff}
+                      <button type="button" class="m3-state-layer" aria-expanded={menu===comment.id}
+                        aria-label={tools.tools} title={tools.tools} disabled={busy}
+                        onclick={()=>{moderated=0;menu=menu===comment.id?0:comment.id;}}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                          <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
+                        </svg>
+                      </button>
+                    {/if}
+                    {#if comment.mine && !readOnly && !canManage(viewer)}
                       <button type="button" class="discard m3-state-layer" aria-label={t.remove} title={t.remove} disabled={busy} onclick={() => remove(comment)}>
                         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18m-12 0V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></svg>
                       </button>
@@ -703,6 +744,11 @@
                       </button>
                     {/if}
                   </footer>
+                  {#if staff && menu===comment.id}
+                    <CommentTools {language} {target} {comment} name={authorName(comment)} {busy} manage={canManage(viewer)} act={moderate}/>
+                  {:else if staff && moderated===comment.id}
+                    <small role="status">{tools.updated}</small>
+                  {/if}
                 </div>
                 {#if !readOnly && reply?.id === comment.id}
                   {@render composer()}

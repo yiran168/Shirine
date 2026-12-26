@@ -15,9 +15,16 @@ export function editToken(row: Post) {
   return digest(JSON.stringify([row.id, ...guarded.map(key => row[key])]));
 }
 
-export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof getDb>, before: Post, changes: Update) {
+export function samePost(before: Post) {
+  return and(eq(schema.posts.id, before.id), ...guarded.map(key => sql`${schema.posts[key]} IS ${before[key]}`));
+}
+
+export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof getDb>, before: Post, changes: Update,
+  reviewVersion?: string) {
   const id = before.id;
-  const unchanged = and(eq(schema.posts.id, id), ...guarded.map(key => sql`${schema.posts[key]} IS ${before[key]}`));
+  const unchanged = and(samePost(before), reviewVersion
+    ? sql`EXISTS (SELECT 1 FROM post_reviews WHERE post_id=${id} AND version=${reviewVersion} AND state='pending')`
+    : undefined);
   const matches = db.select({ id: schema.posts.id }).from(schema.posts).where(unchanged).toSQL();
   const statements: D1PreparedStatement[] = [];
   const snapshot = fields.some(key => changes[key] !== undefined && changes[key] !== before[key]);
@@ -34,6 +41,9 @@ export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof g
   const write = db.update(schema.posts).set(changes).where(unchanged).toSQL();
   const writeIndex = statements.length;
   statements.push(d1.prepare(write.sql).bind(...write.params));
+  // Only consume the reviewed version, in the same transaction as the live change.
+  if (reviewVersion) statements.push(d1.prepare(
+    "DELETE FROM post_reviews WHERE post_id=? AND version=? AND changes()=1").bind(id, reviewVersion));
   const next = { ...before, ...changes };
   if (!next.draft && !next.encrypted && !next.password && next.permissionType === "public"
     && (changes.content !== undefined || changes.draft !== undefined || changes.permissionType !== undefined

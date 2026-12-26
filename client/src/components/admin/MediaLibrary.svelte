@@ -8,6 +8,9 @@
     type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
   } from "@utils/media-library";
   import { storageChoices } from "../../services/storage";
+  import UrlTransfer from "./UrlTransfer.svelte";
+  import MediaReplacement from "./MediaReplacement.svelte";
+  import { mediaUpgradeText } from "@i18n/mediaUpgrade";
   import MediaRemoval from "./MediaRemoval.svelte";
   import MediaNameDialog from "./MediaNameDialog.svelte";
   import StoragePicker from "./StoragePicker.svelte";
@@ -58,6 +61,9 @@
   let removingMedia = $state(false);
   let previewModalImage = $state<string | null>(null);
   let previewCopied = $state("");
+  const upgrade=$derived(mediaUpgradeText(adminLang));
+  let importing=$state(false), savingLink=$state(false), replacing=$state(false);
+  let replacement=$state.raw<MediaFile|null>(null);
   let renaming = $state.raw<MediaFile | null>(null);
   let audioDurations = $state<Record<string, number>>({});
   let legacyNames = $state.raw<Record<string, string>>({});
@@ -175,8 +181,8 @@
     bucketFiles = mergeMediaFiles([...bucketFiles, file], []);
   }
 
-  export function transferring() { return batchBusy || removingMedia; }
-  export function removing() { return removingMedia; }
+  export function transferring() { return batchBusy || removingMedia || savingLink || replacing; }
+  export function removing() { return removingMedia || savingLink || replacing; }
   export function loading() { return mediaLoading; }
   export function refresh() { if (active && mediaStorage) void loadMediaLibrary(); }
 
@@ -188,7 +194,8 @@
     return () => {
       mediaLoadController?.abort();
       mediaLoading = false;
-      mediaInspection = renaming = previewModalImage = null;
+      replacement = mediaInspection = renaming = previewModalImage = null;
+      importing = false;
       clearScan();
     };
   });
@@ -350,6 +357,8 @@
       {/if}
       <StoragePicker lang={adminLang} bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label={editor ? at.storagePicker.browse : levels.storage} />
       {#if editor}
+        <button type="button" class="px-4 min-h-11 text-sm text-primary rounded-full m3-state-layer" disabled={batchBusy || savingLink}
+          aria-expanded={importing} onclick={()=>importing=!importing}>{upgrade.transfer}</button>
         <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
           <span>{mediaUploading ? "正在上传中..." : "上传文件到存储桶"}</span>
@@ -366,6 +375,11 @@
     </div>
   </div>
 
+  {#if editor && importing}
+    <div class="mb-4 p-4 rounded-2xl bg-[var(--surface-container)]">
+      <UrlTransfer lang={adminLang} storage={mediaStorage} bind:busy={savingLink} onstored={()=>refresh()}/>
+    </div>
+  {/if}
   {#if batchProgress && batchProgress.destination === mediaStorage}
     <div role="status" class="mb-4 p-4 rounded-2xl bg-[var(--surface-container)] text-sm">
       <div class="truncate">正在上传 {batchProgress.index} / {batchProgress.total} · {batchProgress.name}</div>
@@ -614,6 +628,10 @@
                 <span>📋 复制站内链接</span>
               </button>
               {#if !file.isPreset && manager}
+                {#if isImage}
+                  <button type="button" class="min-h-11 text-primary hover:underline text-[11px] font-medium"
+                    disabled={batchBusy} onclick={()=>replacement=file}>{upgrade.replace}</button>
+                {/if}
                 <button
                   type="button"
                   onclick={() => inspectMedia(file, true)}
@@ -654,6 +672,11 @@
 
   </section>
 
+  {#if replacement && manager}
+    <MediaReplacement lang={adminLang} name={mediaName(replacement)} src={replacement.url}
+      original={replacement.key} storage={mediaStorage} bind:busy={replacing} {refresh}
+      onclose={()=>replacement=null}/>
+  {/if}
   {#if renaming && editor}
     <MediaNameDialog file={renaming} lang={adminLang} legacy={oldName(renaming)}
       onclose={() => renaming = null} onname={renamedMedia} />

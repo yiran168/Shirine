@@ -21,3 +21,9 @@ GitHub Actions deploys the blog from `main`. GitHub Pages hosts the documentatio
 3. Check admin sign-in and guest access. Confirm that old media still loads and direct public R2 access is off.
 
 If a job fails, identify the last completed step. The database, Worker and frontend update sequentially, so earlier steps may have taken effect. Verify that any rollback is compatible with the current schema. Keep the database intact when retrying.
+
+## Verify the running revision
+
+The owner can open **Deployment status** in the overview. Compare commits and build times for Pages and the API. The size figures come from the release preflight. If commits differ, check both GitHub Actions jobs. Older releases and local builds may show unknown values.
+
+Choose **Check again** to read key D1 tables and columns and test list access to R2 and the default S3 destination. Other S3 destinations remain unchecked. This check writes no files. Verify the private R2 access step of the deployment separately.

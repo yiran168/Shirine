@@ -1,3 +1,5 @@
+import { saveData } from "./data-saver";
+
 type VideoFacade = HTMLElement & { dataset: DOMStringMap };
 
 export function bindVideoFacadePreload(
@@ -15,7 +17,7 @@ export function bindVideoFacadePreload(
 		if (facade.dataset.videoPreloadBound === "true") continue;
 		facade.dataset.videoPreloadBound = "true";
 
-		const prepare = () => activate(facade);
+		const prepare = () => { if (!saveData()) activate(facade); };
 		if ("IntersectionObserver" in window) {
 			const observer = new IntersectionObserver(
 				(entries) => {

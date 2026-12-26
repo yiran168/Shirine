@@ -60,7 +60,7 @@
     video: "material-symbols:smart-display-outline-rounded", formula: "material-symbols:functions-rounded",
     login: "material-symbols:lock-outline-rounded",
   };
-  const available = $derived(tools.filter(key => key !== "login" || surface === "post"));
+  const available = $derived(tools.filter(key => key !== "login" || surface === "post" || surface === "moment"));
   const hotkeys: Partial<Record<Tool, string>> = { bold: "Ctrl+B", italic: "Ctrl+I", link: "Ctrl+K" };
   type Mode = "visual" | "source" | "split" | "preview";
   const modes = ["visual", "source", "split", "preview"] as const;
@@ -245,7 +245,7 @@
   $effect(() => {
     if (mode !== "split" && mode !== "preview") return;
     const text = content;
-    const update = () => preview = surface === "post" ? memberContent(text, true) : text;
+    const update = () => preview = surface === "post" || surface === "moment" ? memberContent(text, true) : text;
     if (mode === "preview") update();
     else {
       const wait = setTimeout(update, 160);

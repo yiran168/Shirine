@@ -88,6 +88,7 @@ export const stalledAfter = 180;
 export async function expireJobs(db: D1Database) {
   await db.batch([
     db.prepare("DELETE FROM workbench_trash WHERE expires_at<=unixepoch()"),
+    db.prepare("DELETE FROM workbench_undo WHERE expires_at<=unixepoch()"),
     db.prepare(`UPDATE workbench_jobs SET state='expired',reason='timeout',payload='',stamp=NULL,finished_at=unixepoch()
       WHERE state='running' AND created_at<=unixepoch()-${stalledAfter} OR state='ready' AND created_at<=unixepoch()-${workLifetime}`),
     db.prepare("DELETE FROM workbench_jobs WHERE id IN (SELECT id FROM workbench_jobs WHERE created_at<unixepoch()-7776000 LIMIT 200)"),

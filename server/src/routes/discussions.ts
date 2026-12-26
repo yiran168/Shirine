@@ -14,7 +14,8 @@ import { commentInsert, inboxStats, moderateBatch, removeComments, replied } fro
 import { canManage } from "../../../shared/workspace-access";
 import { adviceJoin, reviewCounts } from "../core/queue-review";
 import { inboxBadge, inboxFilter, inboxGroups, inboxKinds, inboxViews, isUnread, markInboxRead, readJoins, threadCounts, threadKey } from "../core/inbox-groups";
-import { publicExcerpt } from "../../../shared/content-excerpt";
+import { countingEnabled, countRead } from "../core/content-performance";
+import { momentSummary } from "../../../shared/content-summary";
 import { actor, interaction, interactionFields, lookupInteraction } from "../core/interaction";
 
 type App = { Bindings: Env; Variables: Variables };
@@ -78,7 +79,7 @@ async function target(c: Ctx, key = c.req.param("key") ?? ""): Promise<Target | 
       extras: { excerpt: sql<string>`substr(${schema.moments.content},1,96)`.as("excerpt") },
     });
     if (!moment || (moment.draft && !isAdmin(c))) return null;
-    title = publicExcerpt(moment.excerpt);
+    title = momentSummary(moment.excerpt);
   }
 
   const row = await c.env.DB.prepare("SELECT policy FROM discussion_threads WHERE key=?")
@@ -278,7 +279,7 @@ discussionsRouter.get("/moderation/mutes", requireAdmin, async c => {
 });
 
 discussionsRouter.get("/moderation", requireReader, async c => {
-  const page = getPage(c);
+  let page = getPage(c);
   const view = c.req.query("view") || "all";
   const kind = c.req.query("kind") || "all";
   const search = c.req.query("q")?.trim() || "";
@@ -291,6 +292,17 @@ discussionsRouter.get("/moderation", requireReader, async c => {
   if (focus==="flagged" && !canManage(c.get("user"))) return fail(c,"需要管理权限",403);
   if (focus && !(focus==="flagged" && queue) && !(focus==="unread" && thread && (queue || view==="published")))
     return fail(c,"筛选条件无效");
+  const locate=c.req.query("locate");
+  if (locate!==undefined) {
+    const id=positiveId(locate);
+    if (!id || !thread || view!=="published" || kind!=="all" || focus || search) return fail(c,"无效的评论定位");
+    const position=await c.env.DB.prepare(`SELECT (SELECT count(*) FROM discussion_comments n
+      WHERE n.thread_key=c.thread_key AND n.deleted=0 AND n.id>c.id) ahead
+      FROM discussion_comments c WHERE c.id=? AND c.thread_key=? AND c.deleted=0`)
+      .bind(id,thread).first<{ahead:number}>();
+    if (!position) return fail(c,"评论已删除或不属于这条内容",404,"DISCUSSION_CHANGED");
+    page=Math.floor(position.ahead/ADMIN_PAGE_SIZE)+1;
+  }
   const {where,params}=inboxFilter(view,kind,search,thread,focus);
   const queueFields = `c.id,c.thread_key AS target,c.parent_id AS parentId,c.content,c.images,c.created_at AS createdAt,
     COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) AS name, COALESCE(u.role,'guest') AS role,
@@ -322,7 +334,7 @@ discussionsRouter.get("/moderation", requireReader, async c => {
     success: true, page,
     data: result.results.slice(0, ADMIN_PAGE_SIZE).map(row => ({
       ...serialize(row), unread: !!row.unread, handled: !!row.handled, answered: !!row.answered, pending: queue,
-      title: row.target.startsWith("moment:") ? publicExcerpt(row.title ?? "") : row.title,
+      title: row.target.startsWith("moment:") ? momentSummary(row.title ?? "") : row.title,
     })),
     hasMore: result.results.length > ADMIN_PAGE_SIZE,
   });
@@ -414,7 +426,14 @@ discussionsRouter.get("/:key", async c => {
   if (!total) return c.json({ ...base, interaction: summaryState, data: [], total });
   if (count?.ahead != null) base.page = Math.floor(count.ahead / PAGE_SIZE) + 1;
   base.page = Math.min(base.page, Math.ceil(total / PAGE_SIZE));
-  const result = await c.env.DB.prepare(`${prefix} SELECT ${commentFields}, c.user_id=? AS mine, p.user_id=? AS parentMine,
+  // Only a manager needs private moderation state. Avoid all extra lookups for readers.
+  const manage=canManage(user);
+  const controls=manage ? `,CASE WHEN c.deleted=0 AND u.role='user' THEN c.user_id END AS memberId,
+    EXISTS(SELECT 1 FROM discussion_handled h WHERE h.comment_id=c.id) AS handled,
+    ${replied} AS answered,
+    (SELECT count(*) FROM discussion_comments r WHERE r.parent_id=c.id AND r.thread_key=c.thread_key AND r.deleted=0) replyCount,
+    (SELECT until_at FROM discussion_mutes WHERE user_id=c.user_id AND until_at>unixepoch()) mutedUntil` : "";
+  const result = await c.env.DB.prepare(`${prefix} SELECT ${commentFields}${controls}, c.user_id=? AS mine, p.user_id=? AS parentMine,
     EXISTS(SELECT 1 FROM discussion_comments r WHERE r.parent_id=c.id AND r.thread_key=c.thread_key) AS hasReplies
     ${commentJoins} WHERE ${scope}
     ORDER BY ${order} LIMIT ? OFFSET ?`)
@@ -422,7 +441,7 @@ discussionsRouter.get("/:key", async c => {
     .all<CommentRow & { mine: number; parentMine: number; hasReplies: number }>();
   return c.json({ ...base, interaction: summaryState, data: result.results.map(row => ({
     ...serialize(row), mine: !!row.mine, parentMine: !!row.parentMine, hasReplies: !!row.hasReplies,
-  })), total });
+  })), total },200,{"Cache-Control":"private, no-store"});
 });
 
 discussionsRouter.get("/:key/policy", requireReader, async c => {
@@ -475,6 +494,16 @@ function imageUrl(value: unknown): string | null {
 // Only a staff reply to an existing comment can use this authenticated
 // endpoint. A body flag, a role label, or a normal public post never opts out.
 discussionsRouter.post("/moderation/reply/:key", requireEditor, authAttemptBudget(30,60,"inbox-reply"), c => writeComment(c,true));
+discussionsRouter.post("/:key/read", async (c, next) => {
+  if (isAdmin(c) || c.req.header("DNT") === "1" || c.req.header("Sec-GPC") === "1"
+    || !await countingEnabled(c.env.DB)) return c.json({ success: true });
+  await next();
+}, authAttemptBudget(60,60,"content-read"), async c => {
+  const item = await target(c);
+  // Always acknowledge in the same way. Never reveal whether the target exists or is gated.
+  if (item) await countRead(c.env.DB,item.key);
+  return c.json({ success: true });
+});
 discussionsRouter.post("/:key", authAttemptBudget(6, 60, "discussion-write"), c => writeComment(c,false));
 async function writeComment(c:Ctx, staffReply:boolean) {
   const t = await target(c);

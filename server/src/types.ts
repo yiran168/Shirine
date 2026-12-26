@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   STORAGE?: R2Bucket;
   JWT_SECRET: string;
+  SHIRINE_RELEASE?: string;
   PUBLIC_R2_URL?: string;
   MANAGED_R2_ORIGIN?: string;
   SETUP_TOKEN?: string;

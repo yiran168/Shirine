@@ -2,6 +2,9 @@
   import { onMount, untrack } from "svelte";
   import Icon from "@components/atoms/display/Icon.svelte";
   import { request } from "@/services/api";
+  import { sourceText } from "@i18n/assistantSources";
+  import WritingSources from "./WritingSources.svelte";
+  import { annotateDraft, citedProse, publicReference, sourceNotes, type WritingSource } from "../../../../shared/writing-sources";
   import { getAdminText } from "@i18n/adminI18n";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { applyParagraphs, paragraphRequest, planParagraphs, reviewParagraphs, reviewsProse,
@@ -50,6 +53,11 @@
   let useFields = $state(false);
   let sameInput = $state(false);
   let controller: AbortController | null = null;
+  let sources = $state<WritingSource[]>([]);
+  let citationReport = $state("");
+  let incompleteCitations = $state(false);
+  const citations = $derived(sourceText(lang));
+  const allowSources = $derived(task === "generate" && (surface === "post" || surface === "moment"));
   const hasSource = $derived(!!previewText.trim());
   const needsConsent = $derived((hasSource || !!instruction.trim()) && (privatePost || surface === "comment"));
   const canReplace = $derived(sameInput && !!source.trim() && !context.hidden && !incomplete &&
@@ -81,7 +89,13 @@
   async function generate() {
     if (loading || !configured || (needsConsent && !consent)) return;
     if (!previewText.trim() && !instruction.trim()) { error = tr.empty; return; }
+    const refs = allowSources ? sources.map(item => ({...item})) : [];
+    const notes = refs.length ? sourceNotes(refs) : undefined;
+    if (refs.some(item => publicReference(item.url) === null)) { error = citations.badLink; return; }
+    if (notes === null) { error = citations.invalid; return; }
     if (result && !confirm(ui.library.regenerate)) return;
+    citationReport = "";
+    incompleteCitations = !!notes;
     const active = new AbortController();
     controller = active;
     loading = true;
@@ -102,7 +116,7 @@
         method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json", "X-Shirine-Session": "cookie" },
         signal: active.signal,
-        body: JSON.stringify({ ...payload,
+        body: JSON.stringify({ ...payload, sources:notes,
           model, temperature, maxTokens, stream: true, apiUrl: endpoint }),
       });
       incomplete = await readAnswer(response, value => result = value, tr.failed);
@@ -110,6 +124,18 @@
       if (!incomplete && task === "generate" && (surface === "post" || surface === "moment")) {
         topic = parseTopic(result);
         if (topic) { result = topic.content; useFields = !source.trim() && !title.trim(); }
+        if (refs.length) {
+          if (topic) {
+            for (const key of ["title","description","tags","category","mood"] as const) {
+              const value = topic[key];
+              if (value) topic[key] = citedProse(value).replace(/\[\[(?:S-?\d+|CHECK)\]\]/gi,"").trim();
+            }
+          }
+          const annotated = annotateDraft(result,refs,citations.check,citations.heading);
+          result = annotated.text;
+          incompleteCitations = false;
+          citationReport = citations.report.replace("{used}",String(annotated.used)).replace("{checks}",String(annotated.checks));
+        }
       }
       if (sameInput && ["format", "polish", "translate"].includes(task)) {
         result = restoreLinks(result, context.refs);
@@ -130,7 +156,7 @@
     else error = tr.changed;
   }
   function apply(mode: ApplyMode) {
-    if (loading || !result.trim()) return;
+    if (loading || incompleteCitations || !result.trim()) return;
     if (mode === "replaceAll" && source.trim() && !confirm(tr.confirm)) return;
     const text = mode === "tags" ? plainTags(result) : result.trim();
     const fields = useFields && topic ? { title: topic.title, description: topic.description, category: topic.category, tags: topic.tags, mood: topic.mood } : undefined;
@@ -171,6 +197,9 @@
       <label>{tr.instruction}
         <textarea bind:value={instruction} placeholder={tr.topic} disabled={loading} maxlength="1800" rows="2" oninput={() => consent = false}></textarea>
       </label>
+      {#if allowSources}
+        <WritingSources {lang} {loading} bind:sources onchange={() => { consent = false; error = ""; }}/>
+      {/if}
       {#if supportsParagraphs}
         <label class="check"><input type="checkbox" disabled={loading} bind:checked={byParagraph}
           onchange={() => consent = false}/>{cp.perParagraph} · {paragraphs.length}</label>
@@ -235,6 +264,8 @@
         <label>{loading ? tr.waiting : tr.result + " · " + tr[generated]}
           <textarea rows="9" readonly={loading} bind:value={result} oninput={() => copied = false}></textarea>
         </label>
+        {#if citationReport}<p class="citations" role="status">{citationReport}</p>{/if}
+        {#if incompleteCitations && !loading}<p class="warn">{citations.partial}</p>{/if}
         {#if topic}
           <label class="check"><input type="checkbox" bind:checked={useFields} />{surface === "moment" ? cp.momentFields : tr.draftFields}</label>
           {#if useFields}
@@ -270,7 +301,7 @@
         <button class="primary" type="button" onclick={() => apply("reply")}>{tr.apply}</button>
       {:else if fieldMode && surface === "post"}
         <button class="primary" type="button" onclick={() => fieldMode && apply(fieldMode)}>{tr.apply}</button>
-      {:else if generated !== "review"}
+      {:else if generated !== "review" && !incompleteCitations}
         {#if canReplace}
           <button type="button" onclick={() => apply(selected ? "replace" : "replaceAll")}>{selected ? tr.replace : tr.replaceAll}</button>
         {/if}
@@ -304,6 +335,7 @@
   .columns { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
   p { color: var(--on-surface-variant); font-size: .8rem; overflow-wrap: anywhere; }
   .paragraph-review { display: grid; gap: .8rem; font-size: .92rem; }
+  .citations { color:var(--primary); font-weight:600; }
   .proposal { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .8rem; padding: .9rem; background: var(--surface-container-low); border-radius: 1rem; border: 1px solid var(--outline-variant); cursor: pointer; }
   .proposal.picked { border-color: var(--primary); background: var(--surface-container); }
   .proposal input { align-self: start; width: 1.15rem; height: 1.15rem; accent-color: var(--primary); }

@@ -1,4 +1,5 @@
-import { momentVideo } from "../../../shared/moment-video";
+import { reviewRouter } from "./post-review";
+import { momentVideo, momentVideos } from "../../../shared/moment-video";
 import { storedTags } from "../../../shared/content-tags";
 import { validFocus } from "../../../shared/cover-focus";
 import { Hono } from "hono";
@@ -10,6 +11,7 @@ import { backfillPublicText } from "../core/post-search";
 
 // Admin-only. Drafts belong to the current editor. Historical published text is shared by admins.
 export const editorRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
+editorRouter.route("/reviews", reviewRouter);
 editorRouter.post("/search-index", requireAdmin, authAttemptBudget(90, 60, "editor-index"), async c => {
   const remaining = await backfillPublicText(c.env.DB);
   return c.json({ success: true, remaining });
@@ -59,13 +61,17 @@ editorRouter.put("/draft/:slot", authAttemptBudget(80, 60, "editor-drafts"), asy
   if (!validSlot(slot) || !source || typeof source.content !== "string" ||
     typeof body.version !== "string" || body.version.length > 40) return c.json(invalid, 400);
   const moment = slot.startsWith("moment-");
-  const doc: Record<string, string | string[]> = {};
+  const doc: Record<string, string | string[] | NonNullable<ReturnType<typeof momentVideos>>> = {};
   // No passwords, access configuration, signed tokens or arbitrary form fields.
   for (const key of moment ? ["content", "location", "mood", "tags", "category"] : ["title", "content", "description", "category", "tags", "image"]) {
     if (typeof source[key] === "string") doc[key] = source[key];
   }
   if (!moment && validFocus(source.coverFocus)) doc.coverFocus = source.coverFocus;
-  if (moment && (source.videoUrl || source.videoCover || source.videoTitle)) {
+  if (moment && source.videos!==undefined) {
+    const videos=momentVideos(source.videos,Array.isArray(source.photos)?source.photos.length:0);
+    if (!videos || source.videoUrl || source.videoCover || source.videoTitle) return c.json(invalid,400);
+    doc.videos=videos;
+  } else if (moment && (source.videoUrl || source.videoCover || source.videoTitle)) {
     const video = momentVideo({ url:source.videoUrl, cover:source.videoCover, title:source.videoTitle });
     if (!video) return c.json(invalid, 400);
     doc.videoUrl = video.url;

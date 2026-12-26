@@ -1,5 +1,5 @@
 import { isReview, isWriting, workLifetime, workPage, type WorkComment, type WorkDetail, type WorkJob, type WorkKind, type WorkMember } from "../../../shared/workbench";
-import { publicExcerpt } from "../../../shared/content-excerpt";
+import { momentSummary } from "../../../shared/content-summary";
 import { parseArticle, parseMoment } from "./workbench-model";
 import { awaitingConfirmation, currentPolicy, WorkError } from "./workbench-data";
 
@@ -23,7 +23,7 @@ const reviewJoins = ` JOIN discussion_threads t ON t.key=c.thread_key
 type RawComment = WorkComment & { thread: string };
 function cleanComment(row: RawComment): WorkComment {
   return { id:row.id, content:row.content, createdAt:row.createdAt, name:row.name,
-    source:row.thread.startsWith("moment:") ? publicExcerpt(row.source) : row.source };
+    source:row.thread.startsWith("moment:") ? momentSummary(row.source) : row.source };
 }
 
 export async function candidates(db: D1Database, kind: WorkKind, term: string, before: number) {
@@ -68,6 +68,8 @@ const jobSelect = `SELECT j.id,j.kind,j.action,j.target_id targetId,j.automatic 
     WHEN j.kind='article' THEN COALESCE(p.title,CASE WHEN json_valid(j.payload) THEN json_extract(j.payload,'$.title') END,'')
     WHEN j.kind='member' THEN coalesce(NULLIF(u.nickname,''),u.username,'') ELSE '' END title, p.slug,
   EXISTS(SELECT 1 FROM workbench_trash t WHERE t.job_id=j.id AND expires_at>unixepoch()) AS recoverable,
+  (SELECT expires_at FROM workbench_undo WHERE job_id=j.id AND expires_at>unixepoch()) undoUntil,
+  coalesce(p.draft,m.draft,1)=0 published,
   j.state='ready' AND NOT ${currentPolicy} stale`;
 const jobJoins = ` FROM workbench_jobs j
   LEFT JOIN users a ON j.author_id=a.id LEFT JOIN users b ON j.operator_id=b.id
@@ -76,10 +78,11 @@ const jobJoins = ` FROM workbench_jobs j
   LEFT JOIN users u ON j.kind='member' AND j.target_id=u.id`;
 function jobView(row: WorkJob): WorkJob {
   const expired = row.state==="ready" && row.createdAt<=Math.floor(Date.now()/1000)-workLifetime;
-  return { ...row, state:expired ? "expired" : row.state, title:expired ? "" : row.kind==="moment" ? publicExcerpt(row.title) : row.title, auto: !!row.auto, recoverable: !!row.recoverable, stale: !!row.stale };
+  return { ...row, state:expired ? "expired" : row.state, title:expired ? "" : row.kind==="moment" ? momentSummary(row.title) : row.title, published: !!row.published, auto: !!row.auto, recoverable: !!row.recoverable, stale: !!row.stale };
 }
 export async function jobs(db: D1Database, view: string, before: number) {
   const filter = view==="ready" ? " AND " + awaitingConfirmation :
+    view==="undo" ? " AND j.id IN (SELECT job_id FROM workbench_undo WHERE expires_at>unixepoch())" :
     view==="trash" ? " AND j.id IN (SELECT job_id FROM workbench_trash WHERE expires_at>unixepoch())" :
     view==="failed" ? " AND j.state IN ('failed','expired')" : "";
   const rows=await db.prepare(jobSelect + jobJoins + " WHERE j.id<?"+filter+" ORDER BY j.id DESC LIMIT ?")
@@ -97,6 +100,25 @@ export async function detail(db: D1Database,id: number): Promise<WorkDetail> {
   if (result.job.state==="expired") return result;
   if (row.kind==="moment" && row.state==="ready") result.moment=parseMoment(JSON.parse(payload));
   if (row.kind==="article" && row.state==="ready") result.article=parseArticle(JSON.parse(payload));
+  if (isWriting(row.kind) && row.targetId) {
+    const table=row.kind==="moment" ? "moments" : "posts";
+    const item=await db.prepare(`SELECT category,tags FROM ${table} WHERE id=?`).bind(row.targetId)
+      .first<{category:string; tags:string}>();
+    if (item) {
+      let tags: unknown;
+      try { tags=JSON.parse(item.tags); } catch { tags=[]; }
+      result.taxonomy={category:item.category,tags:Array.isArray(tags)?tags.filter(t=>typeof t==="string"):[]};
+    }
+  }
+  if (row.undoUntil && row.action==="unmute") {
+    result.previousMuteUntil=await db.prepare("SELECT previous_value FROM workbench_undo WHERE job_id=?")
+      .bind(id).first<number>("previous_value") ?? undefined;
+  }
+  if (row.state==="restored" && !isReview(row.kind)) {
+    result.reversal=await db.prepare(`SELECT coalesce(nullif(u.nickname,''),u.username,'') operator,r.created_at createdAt
+      FROM workbench_reversals r LEFT JOIN users u ON u.id=r.operator_id WHERE r.job_id=?`)
+      .bind(id).first<NonNullable<WorkDetail["reversal"]>>() ?? undefined;
+  }
   if (row.recoverable && isReview(row.kind)) {
     const removed=await db.prepare(`SELECT c.job_id AS id,c.content,c.created_at createdAt,c.thread_key AS thread,
       COALESCE(NULLIF(u.nickname,''),u.username,c.guest_name) name,${source} AS source

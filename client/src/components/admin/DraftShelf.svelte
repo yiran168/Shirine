@@ -1,5 +1,6 @@
 <script module lang="ts">
   export type WorkDoc = { content: string; title?: string; description?: string; tags?: string; category?: string;
+    videos?: import("../../../../shared/moment-video").PlacedVideo[];
     image?: string; coverFocus?: string; videoUrl?: string; videoTitle?: string; videoCover?: string; mood?: string; location?: string; photos?: string[]; captions?: string[] };
 </script>
 <script lang="ts">
@@ -8,6 +9,7 @@
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { changedLines } from "@utils/editor-tools";
+  import { orderedMedia } from "@utils/moment-form";
   import { editorDocument } from "@utils/media-library";
   import { writingBarResize } from "@utils/mascot-position";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
@@ -105,6 +107,7 @@
     const timeout = setTimeout(save, 3200);
     return () => clearTimeout(timeout);
   });
+  export function pendingDraft() { return write; }
   export async function complete() {
     stopped = true;
     await write;
@@ -166,9 +169,15 @@
     prior = { before, after: serialized };
     close();
   }
+  function attachments(doc:WorkDoc) {
+    return orderedMedia((doc.photos||[]).map((src,i)=>({src,alt:doc.captions?.[i]||""})),doc.videos,
+      {url:doc.videoUrl,title:doc.videoTitle,cover:doc.videoCover});
+  }
   function download() {
     const download = document.createElement("a");
-    const text = doc.videoUrl ? [doc.content,doc.videoTitle,doc.videoUrl,doc.videoCover].filter(Boolean).join("\n\n") : doc.content;
+    const text = [doc.content,...attachments(doc).map(item=>item.kind==="video"?
+      [item.title,item.url,item.cover].filter(Boolean).join("\n\n"):
+      "!["+item.alt.replaceAll("]","\\]")+"]("+item.src+")")].join("\n\n");
     const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
     download.href = url;
     download.download = (doc.title || "Shirine-" + slot).replace(/[\\/:*?"<>|]/g, "_").slice(0, 110) + ".md";
@@ -249,18 +258,17 @@
               {#if item.image}<img src={item.image} alt="" referrerpolicy="no-referrer" />{/if}
               <p>{[item.category,item.tags,item.mood,item.location].filter(Boolean).join(" · ")}</p>
               {#if item.description}<p>{item.description}</p>{/if}
-              {#if item.videoUrl}
-                <figure>
-                  {#if item.videoCover}<img src={item.videoCover} alt="" referrerpolicy="no-referrer"/>{/if}
-                  <figcaption>{item.videoTitle} · {item.videoUrl}</figcaption>
-                </figure>
-              {/if}
-              {#if item.photos?.length}
+              {#if item.videoUrl || item.videos?.length || item.photos?.length}
                 <div class="photos">
-                  {#each item.photos as url, photoIndex}
+                  {#each attachments(item) as media}
                     <figure>
-                      <img src={url} alt="" referrerpolicy="no-referrer" />
-                      {#if item.captions?.[photoIndex]}<figcaption>{item.captions[photoIndex]}</figcaption>{/if}
+                      {#if media.kind==="video"}
+                        {#if media.cover}<img src={media.cover} alt="" referrerpolicy="no-referrer"/>{/if}
+                        <figcaption>{media.title} · {media.url}</figcaption>
+                      {:else}
+                        <img src={media.src} alt="" referrerpolicy="no-referrer" />
+                        {#if media.alt}<figcaption>{media.alt}</figcaption>{/if}
+                      {/if}
                     </figure>
                   {/each}
                 </div>

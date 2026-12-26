@@ -4,6 +4,7 @@
   import { workspaceText } from "@i18n/workspace";
   import { contentTags, inputTags } from "../../../../shared/content-tags";
   import { postFormFrom } from "@utils/post-review";
+  import { changedPrivateText } from "../../../../shared/post-review";
   import { getContentText } from "@i18n/adminContent";
   import { getPermissionText } from "@i18n/permission";
   import { showModalDialog } from "@utils/modal-dialog";
@@ -19,8 +20,7 @@
   import type MomentComposerComponent from "./MomentComposer.svelte";
   import { createContentListReader } from "@utils/admin-content-list";
   import { createEditorLoad } from "@utils/editor-load";
-  import { momentVideo } from "../../../../shared/moment-video";
-  import { emptyMoment, type MomentForm } from "@utils/moment-form";
+  import { emptyMoment, orderedMedia, splitMedia, type MomentForm } from "@utils/moment-form";
   import { getUserMenuText } from "@i18n/userMenu";
   import { hasAccessPassword, validPointCost } from "../../../../shared/content-access";
   import { requireUploadStorage } from "../../services/storage";
@@ -38,6 +38,7 @@
   import { isCollectionKey } from "../../../../shared/site-sections";
   import AdminNavigation from "./AdminNavigation.svelte";
   import { canOpenTab, type AdminTab as TabType } from "./admin-tabs";
+  import { editingUploads, type RecentUpload } from "@services/session-uploads";
   import type MediaLibrary from "./MediaLibrary.svelte";
   import CollectionWorkspace from "./collections/CollectionWorkspace.svelte";
   import type SystemSettings from "./settings/SystemSettings.svelte";
@@ -57,7 +58,7 @@
   } = $props();
 
   let currentTab = $state<TabType>("overview");
-  let sourceFilter = $state<{ target: string; title: string }>();
+  let sourceFilter = $state<{ target: string; title: string; locate?: number }>();
   let commentStart = $state<"sources" | "published" | "pending" | "unanswered">("sources");
   let unreadComments = $state(0);
   let badgeVersion = 0;
@@ -100,10 +101,10 @@
   const owner = $derived(authStore.user?.role === "superadmin");
   const levels = $derived(workspaceText(adminLang));
   const commentsText = $derived(getDiscussionText(adminLang));
-  function openComments(target: string, title: string) {
+  function openComments(target: string, title: string, unanswered = false) {
     if (pendingTransfer) return;
     sourceFilter = { target, title: title?.trim().slice(0, 96) || target };
-    commentStart = "published";
+    commentStart = unanswered ? "unanswered" : "published";
     switchTab("comments");
   }
   const accessible = (tab: TabType) => canOpenTab(tab, manager);
@@ -185,7 +186,8 @@
   let editorRequest = 0;
   let savingContent = $state(false);
   let pendingUploads = $state(0);
-  const editorBusy = $derived(savingContent || pendingUploads > 0);
+  let reviewingPost = $state(false);
+  const editorBusy = $derived(savingContent || pendingUploads > 0 || reviewingPost);
   async function submitContent(save: () => Promise<void>) {
     if (editorBusy || signingOut) return;
     savingContent = true;
@@ -493,15 +495,13 @@
     if (moment) {
       momentForm = {
         id: moment.id,
-        videoUrl: moment.video?.url ?? "", videoTitle: moment.video?.title ?? "",
-        videoCover: editorMediaPath(moment.video?.cover || ""),
+        media:orderedMedia(moment.images,moment.videos,moment.video),
         imageUrl: "",
         tags: moment.tags.join(", "),
         content: stableEditorMedia(moment.content || ""),
         mood: moment.mood || "✨",
         category: moment.category || "",
         location: moment.location || "",
-        photos: moment.images.map(img => ({ src: editorMediaPath(img.src), alt: img.alt })),
         pinned: Boolean(moment.pinned),
         draft: Boolean(moment.draft),
       };
@@ -560,6 +560,12 @@
   }
 
   onMount(() => {
+    const message = /^#comment-((?:post|moment|album):[1-9]\d{0,9})-([1-9]\d{0,12})$/.exec(location.hash);
+    if (!writing && message && accessible("comments")) {
+      sourceFilter = {target:message[1],title:message[1],locate:Number(message[2])};
+      commentStart = "published";
+      switchTab("comments");
+    }
     if (!writing && manager && location.hash === "#ai-service") {
       switchTab("settings");
     }
@@ -624,6 +630,28 @@
     } catch {
       if (!signal.aborted && request === editorRequest) writingError = copy.readFailure;
     }
+  }
+
+  function reviewStatus(state?: "pending"|"returned", saved=false) {
+    if (editingPost) editingPost = {...editingPost, reviewState:state};
+    if (saved && activeEditor==="post" && editingPost) {
+      // The writing fields have been shared. Changes to access or other
+      // publishing controls remain private to this tab and still warn on exit.
+      const current = postFormFrom(editingPost);
+      for (const key of ["title","content","description","tags","category","coverFocus","image"] as const)
+        current[key] = postForm[key];
+      originalContent = JSON.stringify([current,postCommentPolicy]);
+    }
+  }
+
+  function publishedReview() {
+    if (!editingPost || activeEditor!=="post") return;
+    const destination=readerDestination({kind:"post",id:editingPost.id},editingPost.slug);
+    // Do not discard a different administrator's personal copy.
+    finishEditor(false,destination);
+    showMessage(at.overviewPanel.reviewPublished);
+    if (!destination && currentTab==="posts") void loadContentList("posts");
+    if (!destination && currentTab==="overview") void overview?.refresh();
   }
 
   async function savePost() {
@@ -730,13 +758,16 @@
     const editing = !!form.id;
     if (!form.content.trim()) return showMessage(copy.enterMoment, true);
     if (form.imageUrl.trim()) return showMessage(at.pendingImage, true);
-    const video = momentVideo({url:form.videoUrl,title:form.videoTitle,cover:form.videoCover});
-    if ((form.videoUrl || form.videoCover || form.videoTitle) && !video) return showMessage(at.writing.badVideo,true);
+    const {videos,photos,valid}=splitMedia(form.media);
+    if (!valid) return showMessage(at.writing.badVideo,true);
+    if (editingMoment && !form.draft &&
+        changedPrivateText(stableEditorMedia(editingMoment.content || ""),form.content.trim()) &&
+        !confirm(at.composer.privacyAlert)) return;
     try {
       const payload = {
         content: form.content.trim(), category: form.category.trim(), mood: form.mood.trim(), location: form.location.trim(),
-        video,
-        images: form.photos.map(({ src, alt }) => ({ src, alt: alt.trim() })),
+        videos,
+        images: photos.map(({ src, alt }) => ({ src, alt: alt.trim() })),
         pinned: form.pinned, draft: form.draft, tags: inputTags(form.tags),
       };
       const res = editing
@@ -837,7 +868,17 @@
     }
   }
 
+  const editorUploads=editingUploads();
+  onDestroy(()=>{editorUploads.end();});
+  let cleanup=$state.raw<{files:RecentUpload[]; written?:Promise<void>; back?:string|null}>();
+  function closeUploadReview() {
+    const back=cleanup?.back;
+    cleanup=undefined;
+    library?.refresh();
+    if (back) { leavingForReader=true; location.replace(back); }
+  }
   function beginEditor(kind: ContentEditor) {
+    if (manager) editorUploads.start();
     editorRequest++;
     originalContent = editorSnapshot(kind);
     activeEditor = kind;
@@ -848,6 +889,7 @@
   }
 
   function finishEditor(navigated = false, destination?: string | null) {
+    editorUploads.end();
     resumeSlot = "";
     if (activeEditor === "post") { postForm.password = ""; editingPost = null; }
     if (activeEditor === "moment") editingMoment = null;
@@ -863,7 +905,12 @@
     const back = !navigated && writing?.id && source && !source.draft
       ? readerDestination(writing, "slug" in source ? source.slug : undefined) : null;
     const refresh = activeEditor === "post" && currentTab === "posts" && !back;
-    finishEditor(navigated, back);
+    const files=editorUploads.end();
+    if(manager && files.length) {
+      const written=activeEditor==="post"?postStudio?.pendingDraft():composer?.pendingDraft();
+      cleanup={files,written,back};
+    }
+    finishEditor(navigated || !!(cleanup && back), cleanup?null:back);
     if (refresh) void loadContentList("posts");
     return true;
   }
@@ -1024,7 +1071,7 @@
           </div>
         {/if}
         {#if currentTab === "overview"}
-          <AdminOverview {manager} {editor} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
+          <AdminOverview {manager} {editor} {owner} {openComments} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
             navigate={visitOverviewItem} onday={visitWritingDay} resume={resumeWriting} onunread={updateUnread} />
 
           {#if editor}
@@ -1148,7 +1195,8 @@
               aria-label={at.overviewPanel.search} placeholder={at.overviewPanel.search} />
             <select class="content-filter" bind:value={postFilter} aria-label={at.composer.status} onchange={() => postPage = 1}>
               <option value="all">{at.overviewPanel.allPosts}</option>
-              {#if editor}<option value="changed">{at.composer.changed}</option>{/if}
+              {#if editor}<option value="changed">{at.composer.changed}</option>
+                <option value="review">{at.overviewPanel.reviewTitle} · {posts.filter(p => p.reviewState).length}</option>{/if}
               <option value="draft">{at.draft}</option><option value="published">{at.inbox.published}</option>
               <option value="pinned">{at.inbox.pinned}</option><option value="restricted">{at.overviewPanel.restricted}</option>
             </select>
@@ -1190,6 +1238,7 @@
                       <div class="font-semibold text-[var(--on-surface)] flex items-center gap-2">
                         {#if post.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">{at.inbox.pinned}</span>{/if}
                         {#if post.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">{at.draft}</span>{/if}
+                        {#if editor && post.reviewState}<span class="text-xs rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-2 py-1">{at.overviewPanel.reviewStatus[post.reviewState]}</span>{/if}
                         {#if editor && post.unpublishedChanges}<span class="text-[10px] rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-2 py-1">{at.composer.changed}</span>{/if}
                         <span class="break-all">{post.title}</span>
                       </div>
@@ -1342,9 +1391,9 @@
                       {/each}
                     </div>
                   {/if}
-                  {#if moment.video}
-                    <span class="text-xs text-[var(--primary)] break-all">▷ {moment.video.title || moment.video.id} · {moment.video.provider === "bilibili" ? "Bilibili" : "YouTube"}</span>
-                  {/if}
+                  {#each (moment.videos ?? (moment.video ? [moment.video] : [])) as video}
+                    <span class="text-xs text-[var(--primary)] break-all">▷ {video.title || video.id} · {video.provider === "bilibili" ? "Bilibili" : "YouTube"}</span>
+                  {/each}
                   {#if moment.images.length > 0}
                     <div class="flex gap-2 mt-3 overflow-x-auto">
                       {#each moment.images as img}
@@ -1469,7 +1518,8 @@
       {:else}
         {@const { PostStudio, MomentComposer } = writingTools}
         {#if activeEditor === "post"}
-          <PostStudio liveToken={editingPost && !editingPost.draft ? editingPost.editToken ?? "" : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
+          <PostStudio live={editingPost} {manager} onreview={reviewStatus} onapprove={publishedReview}
+            onreviewbusy={value => reviewingPost=value} liveToken={editingPost && !editingPost.draft ? editingPost.editToken ?? "" : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
             bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
             busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
             categories={existingCategories} tags={existingTagsWithCount} error={errorMsg} message={successMsg}
@@ -1483,6 +1533,16 @@
         {/if}
       {/if}
     </main>
+  {/if}
+
+  {#if cleanup && manager}
+    {#await import("./UploadReview.svelte")}
+      {@render pendingDialog("panel", at.media, closeUploadReview)}
+    {:then { default: UploadReview }}
+      <UploadReview lang={adminLang} files={cleanup.files} written={cleanup.written} onclose={closeUploadReview}/>
+    {:catch}
+      {@render pendingDialog("panel", at.media, closeUploadReview, true)}
+    {/await}
   {/if}
 
   {#if quickAlbum && currentTab === "overview" && editor}

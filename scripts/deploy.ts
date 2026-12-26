@@ -14,6 +14,7 @@
  * 9. Builds and deploys the frontend Astro application to Cloudflare Pages.
  */
 
+import { buildRecord, stampPagesConfig } from "./release-info";
 import { checkBindings } from "./cloudflare-sizes.mjs";
 import { serverReport } from "./check-cloudflare-server.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -420,7 +421,11 @@ export async function deployServer(): Promise<void> {
   checkBindings({ ...config.vars, ...collectWorkerSecrets() });
   const preview = runWrangler(["deploy", "--dry-run", "--config", "wrangler.json", "--outdir=dist"], serverDir);
   if (preview.exitCode !== 0) throw new Error("API Worker preflight failed. Remote migrations were not run.");
-  console.log("Cloudflare API Worker preflight",serverReport());
+  const report = serverReport();
+  console.log("Cloudflare API Worker preflight",report);
+  config.vars.SHIRINE_RELEASE = JSON.stringify(buildRecord(report.workerBytes));
+  checkBindings({ ...config.vars, ...collectWorkerSecrets() });
+  writeFileSync(path.join(serverDir,"wrangler.json"),JSON.stringify(config,null,2),"utf8");
   await migrateDatabase();
 
   console.log("🚀 Running wrangler deploy in ./server ...");
@@ -484,22 +489,20 @@ export async function deployClient(): Promise<void> {
     process.exit(buildProc.exitCode ?? 1);
   }
   console.log(`✅ Client built successfully into ./client/dist`);
-  const limits = Bun.spawnSync([bunExec, path.join(rootDir, "scripts/check-cloudflare-limits.mjs")], { stdout: "inherit", stderr: "inherit" });
+  const limits = Bun.spawnSync([bunExec, path.join(rootDir, "scripts/check-cloudflare-limits.mjs")], { stdout: "pipe", stderr: "inherit" });
   if (limits.exitCode !== 0) throw new Error("Cloudflare size validation failed; deployment stopped");
+
+  const report = JSON.parse(limits.stdout.toString());
+  console.log("Cloudflare Pages preflight", report);
+  const release = buildRecord(report.workerBytes,{staticFiles:report.staticFiles,largestBytes:report.largestBytes});
 
   // Pages _redirects cannot proxy external domains. The server-side /api
   // route handles the optional HTTP fallback and preserves signed media paths.
   const clientWranglerPath = path.join(clientDir, "wrangler.toml");
-  if (existsSync(clientWranglerPath)) {
-    let clientWrangler = readFileSync(clientWranglerPath, "utf-8");
-    if (!clientWrangler.includes("[[services]]")) {
-      clientWrangler += `\n[[services]]\nbinding = "SHIRINE_SERVER"\nservice = "${WORKER_NAME}"\n`;
-      writeFileSync(clientWranglerPath, clientWrangler, "utf-8");
-    } else if (WORKER_NAME && !clientWrangler.includes(`service = "${WORKER_NAME}"`)) {
-      clientWrangler = clientWrangler.replace(/service = "[^"]*"/, `service = "${WORKER_NAME}"`);
-      writeFileSync(clientWranglerPath, clientWrangler, "utf-8");
-    }
-  }
+  const template = readFileSync(clientWranglerPath,"utf8");
+  const pagesConfig = template.includes("[[services]]")
+    ? template.replace(/service = "[^"]*"/, `service = "${WORKER_NAME}"`)
+    : template + `\n[[services]]\nbinding = "SHIRINE_SERVER"\nservice = "${WORKER_NAME}"\n`;
 
   // Ensure Cloudflare Pages project exists
   console.log(`📦 Checking Cloudflare Pages project "${PAGES_NAME}"...`);
@@ -526,7 +529,13 @@ export async function deployClient(): Promise<void> {
 
   // Deploy to Cloudflare Pages
   console.log(`🚀 Deploying ./client/dist to Cloudflare Pages project "${PAGES_NAME}"...`);
-  const pagesRes = runWrangler(["pages", "deploy", "dist", `--project-name=${PAGES_NAME}`], clientDir);
+  let pagesRes: ReturnType<typeof runWrangler>;
+  try {
+    writeFileSync(clientWranglerPath, stampPagesConfig(pagesConfig,release), "utf8");
+    pagesRes = runWrangler(["pages", "deploy", "dist", `--project-name=${PAGES_NAME}`], clientDir);
+  } finally {
+    writeFileSync(clientWranglerPath,template,"utf8");
+  }
 
   if (pagesRes.exitCode !== 0) {
     console.error(`❌ Cloudflare Pages deployment failed:`);

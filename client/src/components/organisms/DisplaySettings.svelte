@@ -6,6 +6,7 @@ import Slider from "@components/atoms/selection/Slider.svelte";
 import Switch from "@components/atoms/selection/Switch.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { applyDataMode,dataMode,observeDataMode } from "@utils/data-saver";
 import { cursorLabels } from "@i18n/cursor";
 import { cursorSettings } from "@utils/cursor-settings.svelte";
 import CursorEffects from "./CursorEffects.svelte";
@@ -69,6 +70,7 @@ let dark = $state(
 );
 
 let motionReduced = $state(getMotionPreference());
+let network = $state(dataMode());
 
 // 文章列表布局（list/grid）：初始值取访客偏好，变化时存储 + FLIP 重排
 const defaultLayoutMode = defaultMode();
@@ -138,6 +140,8 @@ onMount(() => {
 	if (!trigger || !panel) return;
 	const controller = new AbortController();
 	const options = { signal: controller.signal };
+	observeDataMode(controller.signal,mode=>network=mode);
+	window.addEventListener("storage",e=>{if(!e.key || e.key==="mc-motion")motionReduced=getMotionPreference();},options);
 	function setOpen(open: boolean) {
 		if (open) previewHue = hue;
 		panelVisible = open;
@@ -183,6 +187,8 @@ function confirmReset() {
 	texturePreset = defaultTexturePreset;
 	textureOpacity = defaultTextureOpacity;
 	cursor.set(null);
+	network="auto";
+	motionReduced=false;
 }
 
 /** 是否有可重置的偏离（控制 Reset 按钮可见性） */
@@ -193,7 +199,7 @@ const isDirty = $derived(
 		postListMode !== defaultLayoutMode ||
 		wallpaperMode !== defaultWallpaperMode ||
 		texturePreset !== defaultTexturePreset ||
-		textureOpacity !== defaultTextureOpacity || !cursor.following,
+		textureOpacity !== defaultTextureOpacity || !cursor.following || network!=="auto" || motionReduced,
 );
 
 $effect(() => {
@@ -207,6 +213,9 @@ $effect(() => {
 });
 $effect(() => {
 	setMotionPreference(motionReduced);
+});
+$effect(() => {
+	applyDataMode(network);
 });
 $effect(() => {
 	if (wallpaperMode === lastAppliedWallpaperMode) return;
@@ -415,6 +424,19 @@ const stylePreviews = $derived(
         {/if}
 
         <!-- 段三：动效与体验 -->
+        <div class="p-4 flex flex-col gap-2" data-network-preference>
+            <span class="text-sm font-bold text-[var(--on-surface)]">{i18n(I18nKey.networkPreference)}</span>
+            <SegmentedButton
+                options={[
+                    { value:"auto",label:i18n(I18nKey.networkAuto) },
+                    { value:"save",label:i18n(I18nKey.networkSave) },
+                    { value:"normal",label:i18n(I18nKey.networkFull) },
+                ]}
+                bind:value={network}
+                label={i18n(I18nKey.networkPreference)}
+            />
+            <small class="text-xs text-[var(--on-surface-variant)]">{i18n(I18nKey.networkHint)}</small>
+        </div>
         {#if displayConfig.reduceMotion}
             <div class="p-4 flex items-center justify-between">
                 <div class="flex items-center gap-2">

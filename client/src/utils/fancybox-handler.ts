@@ -3,6 +3,7 @@
  * 管理图片灯箱的按需加载和生命周期
  */
 
+import { saveData } from "./data-saver";
 import {
 	FANCYBOX_SELECTORS,
 	type FancyboxConfig,
@@ -129,7 +130,7 @@ export class FancyboxHandler {
 		this.Fancybox.show(items.map(item => ({ ...item, type: "image" })), {
 			...config, startIndex, triggerEl,
 			Carousel: {
-				...config.Carousel, Lazyload: { preload: 1 },
+				...config.Carousel, Lazyload: { preload: saveData()?0:1 },
 				Thumbs: hasThumbnails ? config.Carousel?.Thumbs : false,
 			},
 		});
@@ -186,7 +187,7 @@ export class FancyboxHandler {
 				transition: "slide",
 				Lazyload: {
 					...(typeof lazyloadConfig === "object" ? lazyloadConfig : {}),
-					preload: 2,
+					preload: saveData()?0:2,
 				},
 			},
 		};

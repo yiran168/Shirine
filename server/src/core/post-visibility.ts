@@ -31,20 +31,23 @@ function mediaPath(source: string) {
   try { return decodeURIComponent(path.slice(start)); } catch { return path.slice(start); }
 }
 
+// If a body contains a protected section, omit duplicate references to
+// its media in public galleries and video covers. Compute each set once.
+export function hiddenMedia(text: string, visible: string) {
+  const paths = new Set((text.match(MEDIA_LINKS) || []).map(mediaPath));
+  for (const url of visible.match(MEDIA_LINKS) || []) paths.delete(mediaPath(url));
+  return (source: string) => paths.has(mediaPath(source));
+}
+
 function onlyInMemberText(post: Cover) {
   if (post.coverSource === null) return true;
   const text = post.content ?? post.coverSource;
   if (!post.image || !text?.includes(":::")) return false;
   const visible = memberContent(text, false, false);
   if (visible === text) return false;
-  const target = mediaPath(post.image);
-  const contains = (value: string) => {
-    if (target.startsWith("/api/blob/") || /^https?:\/\//i.test(target)) {
-      return value.match(MEDIA_LINKS)?.some(url => mediaPath(url) === target);
-    }
-    return value.includes(post.image);
-  };
-  return contains(text) && !contains(visible);
+  if (post.image.includes("/api/blob/") || post.image.includes("/api/upload/blob/") || /^https?:\/\//i.test(post.image))
+    return hiddenMedia(text,visible)(post.image);
+  return text.includes(post.image) && !visible.includes(post.image);
 }
 
 export function postCover(post: Cover, unlocked: boolean, signedIn: boolean) {

@@ -196,6 +196,32 @@ dialog:is(.account-modal,.media-preview):not([open]) { display: none; }
     @apply cursor-zoom-in
 }
 
+/* The search popover and results page share the same highlighter. */
+:is(.m3-blog-searchpanel, [data-search-results]) mark {
+    background:var(--primary-container);
+    color:var(--on-primary-container);
+    border-radius:.2em;
+}
+.m3-blog-searchpanel [data-search-all] {
+    color:var(--primary);
+    font:var(--m3e-type-label-large);
+    text-align:center;
+    overflow-wrap:anywhere;
+}
+.m3-blog-searchpanel__status {
+    display:flex;
+    align-items:center;
+    gap:.625rem;
+    color:var(--on-surface-variant);
+}
+.m3-blog-searchpanel__wait {
+    width:.875rem;
+    height:.875rem;
+    border:2px solid var(--primary-container);
+    border-top-color:var(--primary);
+    border-radius:50%;
+}
+
 ::selection {
     background-color: var(--selection-bg)
 }

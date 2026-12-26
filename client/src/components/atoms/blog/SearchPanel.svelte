@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from "@iconify/svelte";
+import { highlighted } from "@utils/search-results";
 import { fitSearchViewport } from "@utils/search-viewport";
 
 /**
@@ -16,6 +17,8 @@ export interface SearchResultItem {
 
 let {
 	results = [],
+	allUrl = "",
+	allLabel = "",
 	status = "",
 	pending = false,
 	query = $bindable(""),
@@ -26,6 +29,8 @@ let {
 	class: className = "",
 }: {
 	results?: SearchResultItem[];
+	allUrl?: string;
+	allLabel?: string;
 	status?: string;
 	pending?: boolean;
 	query?: string;
@@ -41,6 +46,10 @@ $effect(() => {
 	if (open) return fitSearchViewport(panel);
 });
 </script>
+
+{#snippet matched(text: string)}
+	{#each highlighted(text, query) as segment, i}{#if i % 2}<mark>{segment}</mark>{:else}{segment}{/if}{/each}
+{/snippet}
 
 <div bind:this={panel} class="m3-blog-searchpanel {className}" {id} class:float-panel-closed={!open} inert={!open}>
 	{#if placeholder}
@@ -62,12 +71,15 @@ $effect(() => {
 			{#each results as item, i (item.url)}
 				<a class="m3-blog-searchpanel__item" href={item.url} style:--result-delay={`${Math.min(i, 3) * 16}ms`}>
 					<span class="m3-blog-searchpanel__title">
-						<span>{item.title}</span>
+						<span>{@render matched(item.title)}</span>
 						<Icon icon="fa6-solid:chevron-right" />
 					</span>
-					{#if item.excerpt}<span class="m3-blog-searchpanel__excerpt">{item.excerpt}</span>{/if}
+					{#if item.excerpt}<span class="m3-blog-searchpanel__excerpt">{@render matched(item.excerpt)}</span>{/if}
 				</a>
 			{/each}
+			{#if allUrl}
+				<a href={allUrl} class="m3-blog-searchpanel__item m3-state-layer" data-search-all>{allLabel}</a>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -133,18 +145,6 @@ $effect(() => {
 			caret-color: var(--primary)
 			&::placeholder
 				color: var(--on-surface-variant)
-
-	&__status
-		display: flex
-		align-items: center
-		gap: .625rem
-		color: var(--on-surface-variant)
-	&__wait
-		width: .875rem
-		height: .875rem
-		border: 2px solid var(--primary-container)
-		border-top-color: var(--primary)
-		border-radius: 50%
 
 	/* 结果项 */
 	&__item

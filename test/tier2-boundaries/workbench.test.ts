@@ -466,3 +466,72 @@ test("unsupported output and provider failure leave the site unchanged",async()=
   expect(requests).toHaveLength(5);
   expect((await api("/status")).data.data.failed).toBe(5);
 });
+
+const undo=(id:number)=>api("/jobs/"+id+"/undo",{confirm:true});
+
+test("published writing can be withdrawn once, preserving authorship and clearing public search",async()=>{
+  await setup({articles:true});
+  const {job}= (await submit(article,true)).data.data;
+  expect(job.undoUntil).toBeGreaterThan(job.finishedAt);
+  expect((await api("/jobs?view=undo")).data.data.items.map((j:any)=>j.id)).toEqual([job.id]);
+  expect((await confirm(job.id,"undo")).status).toBe(400);
+  expect((await api("/jobs/"+job.id+"/undo",{confirm:true},"POST",user.cookie)).status).toBe(403);
+  const outcomes=await Promise.all([undo(job.id),undo(job.id)]);
+  expect(outcomes.map(r=>r.status).sort()).toEqual([200,409]);
+  const result=(await api("/jobs/"+job.id)).data.data;
+  expect(result.job).toMatchObject({state:"restored",finishedAt:job.finishedAt,published:false,undoUntil:null});
+  expect(result.reversal.operator).toBe(job.operator);
+  expect(one("SELECT draft,title FROM posts WHERE id="+job.targetId)).toMatchObject({draft:1,title:sample.title});
+  expect(one("SELECT count(*) n FROM post_public_text WHERE post_id="+job.targetId).n).toBe(0);
+  expect((await api("/jobs?view=undo")).data.data.items).toEqual([]);
+  reply=sampleUpdate;
+  const moment=(await submit(update,true)).data.data.job;
+  expect((await undo(moment.id)).status).toBe(200);
+  expect(one("SELECT draft FROM moments WHERE id="+moment.targetId).draft).toBe(1);
+});
+
+test("writing edits invalidate undo even with the original timestamp, and expired operations stay closed",async()=>{
+  await setup({articles:true});
+  const {job}= (await submit(article,true)).data.data;
+  env.d1.sqlite.exec("UPDATE posts SET title='hand edited' WHERE id="+job.targetId);
+  expect((await undo(job.id)).status).toBe(409);
+  expect(one("SELECT draft FROM posts WHERE id="+job.targetId).draft).toBe(0);
+  reply=sampleUpdate;
+  const moment=(await submit(update,true)).data.data.job;
+  env.d1.sqlite.exec("UPDATE workbench_undo SET expires_at=unixepoch()");
+  expect((await undo(moment.id)).status).toBe(409);
+});
+
+test("points use a reversing transaction only once and never overwrite later balance changes",async()=>{
+  await setup({members:true});
+  reply={action:"points",amount:15};
+  const {id}=(await submit(member("points",15),true)).data.data.job;
+  expect((await undo(id)).status).toBe(200);
+  expect((await undo(id)).status).toBe(409);
+  expect(one("SELECT amount,balance_after FROM point_transactions WHERE idempotency_key='workbench-undo-"+id+"'"))
+    .toMatchObject({amount:-15,balance_after:0});
+  const other=(await submit(member("points",15),true)).data.data.job;
+  env.d1.sqlite.exec("UPDATE users SET points=points+1 WHERE id="+user.id);
+  expect((await undo(other.id)).status).toBe(409);
+  expect(one("SELECT points FROM users WHERE id="+user.id).points).toBe(16);
+});
+
+test("reversals never revive old sessions, extend a mute or touch a promoted member", async()=>{
+  await setup({members:true});
+  const act=async(action:string,amount=0)=>{
+    reply={action,amount};
+    return (await submit(member(action,amount),true)).data.data.job;
+  };
+  const ban=await act("ban");
+  expect((await undo(ban.id)).status).toBe(200);
+  expect(one("SELECT status,session_version FROM users WHERE id="+user.id)).toMatchObject({status:"active",session_version:3});
+  const mute=await act("mute",7);
+  const deadline=one("SELECT until_at FROM discussion_mutes").until_at;
+  const unmute=await act("unmute");
+  expect((await undo(mute.id)).status).toBe(409);
+  expect((await undo(unmute.id)).status).toBe(200);
+  expect(one("SELECT until_at FROM discussion_mutes").until_at).toBe(deadline);
+  const final=await act("ban");
+  env.d1.sqlite.exec("UPDATE users SET role='admin' WHERE id="+user.id);
+  expect((await undo(final.id)).status).toBe(409);
+});

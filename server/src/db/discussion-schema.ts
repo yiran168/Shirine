@@ -23,6 +23,13 @@ export const discussionSchema = [
     thread_key TEXT NOT NULL REFERENCES discussion_threads(key) ON DELETE CASCADE,
     actor TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(thread_key,actor)
   )`,
+  `CREATE TABLE IF NOT EXISTS content_reads (
+    target TEXT NOT NULL, day INTEGER NOT NULL, total INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY(target,day)
+  )`,
+  `CREATE INDEX IF NOT EXISTS content_reads_day_idx ON content_reads(day)`,
+  `CREATE INDEX IF NOT EXISTS discussion_comments_date_idx ON discussion_comments(created_at,thread_key) WHERE deleted=0`,
+  `CREATE INDEX IF NOT EXISTS discussion_response_idx ON discussion_comments(parent_id,thread_key) WHERE deleted=0`,
   `CREATE INDEX IF NOT EXISTS discussion_reaction_date_idx ON discussion_reactions(created_at)`,
   `CREATE INDEX IF NOT EXISTS discussion_visible_idx ON discussion_comments(thread_key,deleted)`,
   `CREATE INDEX IF NOT EXISTS discussion_user_idx ON discussion_comments(user_id,deleted,id)`,

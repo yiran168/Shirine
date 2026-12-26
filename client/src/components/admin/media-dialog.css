@@ -1,0 +1,22 @@
+.media-confirm { margin:auto; padding:clamp(1rem,3vw,1.5rem); max-height:90dvh; width:min(94vw,36rem); border:1px solid var(--outline-variant); border-radius:1.65rem; color:var(--on-surface); background:var(--surface-container-low); font-size:.9rem; overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; }
+.media-confirm[open] { display:flex; flex-direction:column; gap:.85rem; }
+.media-confirm::backdrop { background:rgb(8 15 35/.42); }
+.media-confirm h2 { font-size:1.18rem; font-weight:700; }
+.media-confirm p,.media-confirm small { color:var(--on-surface-variant); font-size:.83rem; }
+.media-confirm [role=alert] { color:var(--error); }
+.media-confirm footer,.media-confirm .choices { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.45rem; }
+.media-confirm button,.media-confirm .pick { display:inline-flex; align-items:center; justify-content:center; min-height:2.75rem; padding:.48rem .96rem; border-radius:2rem; background:var(--surface-container-high); cursor:pointer; }
+.media-confirm button:disabled { opacity:.45; cursor:default; }
+.media-confirm .primary { color:var(--on-primary); background:var(--primary); }
+.media-confirm .danger { color:var(--on-error); background:var(--error); }
+.media-confirm ul { min-height:min(8rem,25vh); max-height:39dvh; border-radius:1rem; overflow:auto; background:var(--surface-container); }
+.media-confirm li+li { border-top:1px solid var(--outline-variant); }
+.media-confirm li label { display:flex; align-items:center; gap:.7rem; min-height:3rem; padding:.6rem .85rem; cursor:pointer; }
+.media-confirm li:has(:checked) { background:var(--primary-container); color:var(--on-primary-container); }
+.media-confirm li span { flex:1; min-width:0; }
+.media-confirm li input { width:1.15rem; height:1.15rem; accent-color:var(--primary); }
+.media-confirm li small { display:block; }
+.media-confirm img { width:3.5rem; height:3.5rem; object-fit:cover; border-radius:.75rem; }
+.media-confirm .choices { justify-content:flex-start; }
+.media-confirm .choices b { max-width:60%; }
+.media-confirm .pick:focus-within { outline:2px solid var(--primary); }

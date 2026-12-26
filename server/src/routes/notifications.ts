@@ -3,7 +3,11 @@ import type { Env, Variables } from "../types";
 import { requireAdmin, requireAuth } from "../core/middleware";
 import { canManage } from "../../../shared/workspace-access";
 import { readEmailConfig } from "../core/email-config";
-import { readBot, validBot, writeBot } from "../core/notifications";
+import { authAttemptBudget } from "../core/auth-attempt-budget";
+import { deliveryLog } from "../core/delivery-log";
+import { positiveId } from "../core/positive-id";
+import { noticeKinds } from "../../../shared/notification-message";
+import { manualDelivery, readBot, validBot, writeBot } from "../core/notifications";
 
 export const notificationsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 notificationsRouter.use("*", async (c, next) => {
@@ -53,4 +57,31 @@ notificationsRouter.put("/bot", requireAdmin, async c => {
   if ((data.comments || data.friends) && !validBot(hook)) return c.json({ success: false, error: "请填写飞书机器人地址" }, 400);
   await writeBot(c.env, { comments: data.comments, friends: data.friends, hook, secret });
   return c.json({ success: true });
+});
+
+notificationsRouter.get("/deliveries",requireAdmin,async c=>{
+  const before=positiveId(c.req.query("before") ?? String(Number.MAX_SAFE_INTEGER));
+  if (!before) return c.json({success:false},400);
+  const [log,mail,own,bot]=await Promise.all([
+    deliveryLog(c.env,c.req.query("failed")==="1",before),
+    readEmailConfig(c.env),
+    c.env.DB.prepare("SELECT 1 FROM verified_emails v JOIN users u ON v.user_id=u.id AND v.email=lower(u.email) WHERE u.id=?")
+      .bind(c.get("user")!.id).first(),readBot(c.env),
+  ]);
+  return c.json({success:true,...log,email:!!(mail.notificationsEnabled && own),feishu:validBot(bot.hook)});
+});
+
+notificationsRouter.post("/deliveries/:action",requireAdmin,authAttemptBudget(6,60,"delivery"),async c=>{
+  const action=c.req.param("action");
+  const body=await c.req.json().catch(()=>null);
+  if (body?.confirm!==true) return c.json({success:false,code:"invalid"},400);
+  const input=action==="retry" && Number.isSafeInteger(body.id) && body.id>0 ? {id:body.id}
+    :action==="test" && ["email","feishu"].includes(body.channel) && noticeKinds.includes(body.kind)
+      && !(body.channel==="feishu" && body.kind==="replies") ? {channel:body.channel,kind:body.kind}:null;
+  if(!input) return c.json({success:false,code:"invalid"},400);
+  try {
+    const result=await manualDelivery(c.env,c.get("user")!.id,input);
+    if(!result)return c.json({success:false,code:"changed"},409);
+    return c.json({success:true,result});
+  } catch {return c.json({success:false,code:"unconfirmed"},503);}
 });

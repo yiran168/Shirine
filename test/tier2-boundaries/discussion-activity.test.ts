@@ -59,7 +59,7 @@ test("audio-first posts and moments keep the track name in comment links and pre
   const activity = (await send("activity", member.cookie)).data.data;
   const moderation = (await send("moderation?target=" + key, owner.cookie)).data.data;
   for (const item of [list, activity[0], moderation[0]]) expect(item.title).toBe("♫ 山间小调");
-  expect(commentLink(activity[0])).toBe("/moments/#discussion-moment:1-comment-" + list.data[0].id);
+  expect(commentLink(activity[0])).toBe("/moments/1/#discussion-moment:1-comment-" + list.data[0].id);
 });
 
 test("conversation view follows replies across pages without including unrelated or queued comments", async () => {
@@ -164,7 +164,7 @@ test("moderation narrows to a single source, including moment, album and pending
   const activity = (await send("activity", reader.cookie)).data.data;
   expect(activity.map((item: any) => item.title)).toEqual(["海边", "another", "晨间随笔"]);
   expect(commentLink(activity[0])).toStartWith("/albums/id/" + album.id + "/#discussion-album:");
-  expect(commentLink(activity[1])).toStartWith("/moments/#discussion-moment:2-comment-");
+  expect(commentLink(activity[1])).toStartWith("/moments/2/#discussion-moment:2-comment-");
   const feed = (await env.requestJson("/api/moments", { headers: { Cookie: reader.cookie } })).data.data;
   expect(feed[0].interaction).toMatchObject({ liked: true, likes: 1, comments: 1 });
   const summaries = async (Cookie = "") => (await env.requestJson("/api/moments?view=interactions",

@@ -1,4 +1,5 @@
 import { isMemberAction, isReview, isWriting, memberApplicable, recoveryTime, validAmount, workLifetime } from "../../../shared/workbench";
+import { keepUndo } from "./workbench-undo";
 import { publicText } from "./post-search";
 import { activeCheck, actorArgs, actorCheck, changed, type Actor } from "./workbench-data";
 import { memberStamp, memberWhere, record, reviewStamp, reviewTable, reviewWhere, subject, type JobRecord } from "./workbench-records";
@@ -118,6 +119,7 @@ export async function approve(db: D1Database, actor: Actor, id: number, asDraft=
       WHERE id=? AND state='ready' AND created_at>unixepoch()-${workLifetime}
       AND ${actorCheck} AND ${activeCheck}${condition}`).bind(row.action,actor.id,receipt,id,...actorArgs(actor),row.version,...extra),
     ...writes,
+    ...keepUndo(db,row,receipt),
   ]);
   if (!result.meta.changes) changed();
 }

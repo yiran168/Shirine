@@ -14,6 +14,8 @@ import MomentCard, {
 import PageHeader from "@components/molecules/PageHeader.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { url } from "@utils/url-utils";
+import { legacyMoment, momentLink } from "@utils/moment-link";
 import { momentItem, type MomentItem, type MomentFilters } from "@utils/moment-data";
 import type { Interaction } from "../../../../shared/discussion";
 import { request } from "@/services/api";
@@ -21,13 +23,15 @@ import { authStore } from "@/stores/auth";
 import { initFancyboxRuntime } from "@utils/fancybox-runtime";
 import { onMount, tick, untrack } from "svelte";
 import Discussion from "@components/organisms/comment/Discussion.svelte";
+import MemberContentAccess from "@components/auth/MemberContentAccess.svelte";
 
 let {
 	moments: initial = [] as MomentItem[],
 	nextOffset = null,
 	filters,
+	detail = false,
 	author = { name: "", avatar: "", url: "/about/" } as MomentAuthor,
-}: { moments?: MomentItem[]; nextOffset?: number | null; filters?: MomentFilters; author?: MomentAuthor } = $props();
+}: { detail?: boolean; moments?: MomentItem[]; nextOffset?: number | null; filters?: MomentFilters; author?: MomentAuthor } = $props();
 
 const MOMENTS_PAGE_SIZE = 10;
 let moments = $state.raw<MomentItem[]>(untrack(() => initial));
@@ -155,7 +159,7 @@ const searchTexts = $derived.by(() => {
 		const plain = moment.html.replace(/<[^>]+>/g, " ");
 		map.set(
 			moment.id,
-			[plain, moment.category, moment.location, moment.video?.title, ...moment.tags].join(" ").toLowerCase(),
+			[plain, moment.category, moment.location, moment.video?.title, ...(moment.videos??[]).map(video=>video.title), ...moment.tags].join(" ").toLowerCase(),
 		);
 	}
 	return map;
@@ -196,7 +200,7 @@ function filterLink(kind: "category" | "tag", value: string) {
 	const params = new URLSearchParams({ [kind]: value });
 	const lang = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("lang");
 	if (lang) params.set("lang", lang);
-	return "/moments/?" + params.toString();
+	return url("/moments/") + "?" + params.toString();
 }
 
 // 筛选状态同步到 URL，刷新/分享/回退保留
@@ -221,6 +225,10 @@ $effect(() => {
 });
 
 onMount(() => {
+	if (detail) {
+		void initFancyboxRuntime();
+		return () => { disposed = true; aborter.abort(); };
+	}
 	const params = new URLSearchParams(window.location.search);
 	query = params.get("q") || "";
 	selectedTag = params.get("tag") || "";
@@ -236,8 +244,14 @@ onMount(() => {
 		}
 		if (!id && !thread) return;
 		const matches = (moment: MomentItem) => thread ? moment.dbId === Number(thread) : moment.id === id;
-		while (!disposed && location.hash === hash && cursor !== null && !moments.some(matches)) {
-			if (!await nextBatch()) return;
+		const linked = legacyMoment(hash);
+		if (linked && !moments.some(matches) && !disposed && location.hash === hash) {
+			const target = new URL(momentLink(linked.id), location.origin);
+			const lang = params.get("lang");
+			if (lang) target.searchParams.set("lang",lang);
+			target.hash = linked.fragment;
+			location.replace(target.href);
+			return;
 		}
 		if (disposed || location.hash !== hash || !moments.some(matches)) return;
 		if (!filtered.some(matches)) { query = ""; selectedTag = selectedCategory = ""; }
@@ -267,14 +281,21 @@ onMount(() => {
 </script>
 
 <Card color="var(--card-bg)" radius="l" class="moment-section block px-3 py-4 sm:px-8 sm:py-6">
-	<PageHeader
-		icon="material-symbols:auto-awesome-outline-rounded"
-		title={i18n(I18nKey.moments)}
-		subtitle={i18n(I18nKey.momentsBanner)}
-	/>
+	{#if detail}
+		<a href={url("/moments/")} class="moment-section__back m3-state-layer">
+			<Icon icon="material-symbols:arrow-back-rounded" aria-hidden="true" />{i18n(I18nKey.moments)}
+		</a>
+	{:else}
+		<PageHeader
+			icon="material-symbols:auto-awesome-outline-rounded"
+			title={i18n(I18nKey.moments)}
+			subtitle={i18n(I18nKey.momentsBanner)}
+		/>
+	{/if}
 
-	{#if moments.length > 0}
+	{#if !detail && moments.length > 0}
 		<div class="moment-section__tools">
+			<div class="moment-section__row">
 			<div class="moment-section__search">
 				<TextField
 					type="search"
@@ -299,6 +320,10 @@ onMount(() => {
 				{/if}
 			</div>
 
+			<a class="moment-section__feed m3-state-layer" href={url("/moments/rss.xml")} data-no-swup title={i18n(I18nKey.rss)} aria-label={i18n(I18nKey.rss)}>
+				<svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20" aria-hidden="true"><circle cx="5" cy="19" r="2.4"/><path d="M3 10v3a8 8 0 0 1 8 8h3A11 11 0 0 0 3 10Zm0-7v3a15 15 0 0 1 15 15h3A18 18 0 0 0 3 3Z"/></svg>
+			</a>
+			</div>
 			{#if categories.length || selectedCategory}
 				<select class="moment-section__categories" aria-label={i18n(I18nKey.categories)} bind:value={selectedCategory}>
 					<option value="">{i18n(I18nKey.categories)}</option>
@@ -324,6 +349,9 @@ onMount(() => {
 	{/if}
 
 	{#if visibleMoments.length > 0}
+		{#if visibleMoments.some(item => item.hasMemberContent && !item.interaction?.authenticated)}
+			<MemberContentAccess authenticated={false} />
+		{/if}
 		<div class="moment-section__list">
 			{#each visibleMoments as moment, i (moment.id)}
 				{#if moment.dbId && moment.interaction?.policy !== "off"}
@@ -331,7 +359,7 @@ onMount(() => {
 						{#snippet interactions(share)}
 							{@const key = "moment:" + moment.dbId}
 							<Discussion target={key} initial={currentSummary(key, moment.interaction)} {share}
-								refreshFeed={refreshMoments} oninteraction={remember} />
+								refreshFeed={detail ? undefined : refreshMoments} oninteraction={remember} />
 						{/snippet}
 					</MomentCard>
 				{:else}
@@ -362,6 +390,20 @@ onMount(() => {
 
 <style lang="stylus">
 @import "../../styles/breakpoints.styl"
+.moment-section__back, .moment-section__feed
+	display: inline-flex
+	gap: .5rem
+	align-items: center
+	justify-content: center
+	color: var(--primary)
+	min-height: 44px
+	min-width: 44px
+	border-radius: var(--shape-corner-full)
+.moment-section__back
+	padding: 0 .8rem
+	margin-bottom: 1rem
+	background: var(--primary-container)
+	color: var(--on-primary-container)
 
 .moment-section
 
@@ -372,7 +414,14 @@ onMount(() => {
 		padding-bottom: 1.5rem
 		border-bottom: 1px solid var(--outline-variant)
 
+	&__row
+		display: flex
+		align-items: center
+		justify-content: space-between
+		gap: .4rem
+
 	&__search
+		min-width: 0
 		position: relative
 		width: 100%
 		max-width: 32rem

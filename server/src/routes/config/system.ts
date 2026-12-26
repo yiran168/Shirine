@@ -23,7 +23,7 @@ systemConfig.get("/system", async (c) => {
     // Include just the glass mode for the admin shell in the same D1 read.
     // Never transfer the site document or an arbitrary system key.
     const rows = await db.all<{key:string; value:string}>(sql`
-      SELECT key,value FROM system_configs WHERE key IN ('registration','turnstile','i18n','live2d',${legalKey})
+      SELECT key,value FROM system_configs WHERE key IN ('registration','turnstile','i18n','live2d','reading_counts_v1',${legalKey})
       UNION ALL
       SELECT 'glass', json_quote(CASE WHEN json_valid(value) THEN json_extract(value,'$.liquidGlassMode') END)
         FROM site_configs WHERE key='site'
@@ -46,6 +46,7 @@ systemConfig.get("/system", async (c) => {
     const publicConfig = {
       liquidGlassMode: readGlass((sys as {glass?:unknown}).glass),
       ...(Object.keys(links).length ? { legalLinks:links } : {}),
+      readingCountsEnabled: rows.some(row => row.key === "reading_counts_v1" && row.value === "true"),
       registrationEnabled: sys.registration?.enabled === true,
       turnstileEnabled: sys.turnstile.enabled,
       commentTurnstileEnabled: commentTurnstileEnabled(sys.turnstile),

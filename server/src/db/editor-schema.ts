@@ -23,4 +23,11 @@ export const editorSchema = [
     PRIMARY KEY(user_id, slot)
   )`,
   `CREATE INDEX IF NOT EXISTS editor_drafts_age_idx ON editor_drafts(updated_at)`,
+  `CREATE TABLE IF NOT EXISTS post_reviews (
+    post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    document TEXT NOT NULL, base_token TEXT NOT NULL, version TEXT NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('pending','returned')),
+    note TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+  )`,
 ];

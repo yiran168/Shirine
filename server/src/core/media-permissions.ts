@@ -156,8 +156,10 @@ async function checkReferences(c: MediaContext, decodedKey: string) {
   }), row => row.id);
 
   for await (const moment of momentMatches) {
-    if (!referencesObject(moment.content, decodedKey) && !referencesObject(moment.images, decodedKey) &&
-        !referencesObject(moment.video, decodedKey)) continue;
+    const inBody = referencesObject(moment.content, decodedKey);
+    if (!inBody && !referencesObject(moment.images, decodedKey) && !referencesObject(moment.video, decodedKey)) continue;
+    if (!user && inBody && !referencesObject(memberContent(moment.content, false, false), decodedKey))
+      return c.text("Authentication required for member-only media",401);
     if (moment.draft === 1) {
       return c.text("Forbidden: Draft moment media is unpublished", 403);
     } else {

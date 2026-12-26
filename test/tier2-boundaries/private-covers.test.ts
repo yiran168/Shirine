@@ -280,3 +280,67 @@ test("a guest password grant cannot reveal a cover that occurs only in a member 
   expect(verify.data.isUnlocked).toBe(true);
   expect(JSON.stringify(verify.data)).not.toMatch(secretNames);
 });
+
+
+test("locked summaries cannot repeat media URLs or signatures hidden by the cover gate",async()=>{
+  await prepare();
+  const owner=await env.createSuperadmin();
+  const description="Summer diary ![secret]("+cover+") and [shore]("+photo+")";
+  const post=await env.createPost({image:cover,permissionType:"points_required",requiredPoints:4});
+  env.d1.sqlite.query("UPDATE posts SET description=? WHERE id=?").run(description,post.id);
+  const album=await env.createAlbum({cover,description,permissionType:"login_required",photos:[{url:photo}]});
+  for(const path of ["/api/posts","/api/posts?view=metadata","/api/posts/slug/"+post.slug,
+                     "/api/albums","/api"+albumEndpoint(album.id)]) {
+    const guest=await env.requestJson(path);
+    expect(guest.status).toBe(200);
+    expect(JSON.stringify(guest.data)).not.toMatch(secretNames);
+    expect(JSON.stringify(guest.data)).toContain("Summer diary");
+    expect(JSON.stringify(guest.data)).not.toContain("signature=");
+    const editing=await env.requestJson(path,{headers:headers(owner.cookie)});
+    expect(JSON.stringify(editing.data)).toContain("shore");
+    expect(JSON.stringify(editing.data)).toContain("additional-private");
+  }
+});
+
+test("an ordinary article summary cannot re-expose a cover used only inside a login block",async()=>{
+  await prepare();
+  const post=await env.createPost({image:cover,content:"Visible\n::: login\n![secret]("+cover+")\n:::"});
+  env.d1.sqlite.query("UPDATE posts SET description=? WHERE id=?").run("Summer diary "+cover,post.id);
+  for(const path of ["/api/posts","/api/posts?view=metadata","/api/posts/slug/"+post.slug]) {
+    const guest=await env.requestJson(path);
+    expect(guest.status).toBe(200);
+    expect(JSON.stringify(guest.data)).not.toMatch(secretNames);
+    expect(JSON.stringify(guest.data)).toContain("Summer diary");
+  }
+});
+
+
+test("moment details, subscriptions, discussion titles and direct media use the same member boundary",async()=>{
+  await prepare();
+  const admin=await env.createSuperadmin();
+  const member=await env.createUser("moment-reader");
+  const url="https://www.bilibili.com/video/BV1fK4y1s7Qf/";
+  const content="At the shore\n::: login\nsecret diary ![photo]("+cover+")\n:::\nA breeze";
+  const images=JSON.stringify([cover,"/images/clear.webp"]);
+  env.d1.sqlite.query("INSERT INTO moments(content,images,video) VALUES(?,?,?)")
+    .run(content,images,JSON.stringify([{url,after:2,title:"Walk",cover}]));
+  env.d1.sqlite.exec("INSERT INTO discussion_threads(key,moment_id) VALUES('moment:1',1)");
+  const guest=await env.requestJson("/api/moments/1");
+  expect(guest.data.data).toMatchObject({hasMemberContent:true,images:[{src:"/images/clear.webp"}],videos:[{after:1,cover:""}]});
+  for(const path of ["/api/moments?public=1","/api/moments/1","/api/moments?feed=1","/api/discussions/moment:1"]) {
+    const r=await env.requestJson(path);
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(r.data)).toContain("At the shore");
+    expect(JSON.stringify(r.data)).not.toMatch(/secret diary|summer-private|summer-thumb|signature=/);
+  }
+  const read=await env.requestJson("/api/moments/1",{headers:headers(member.cookie)});
+  expect(read.data.data.content).toContain("secret diary");
+  expect(read.data.data.publicSummary).not.toMatch(/secret diary|summer-private/);
+  expect(read.data.data.videos[0].after).toBe(2);
+  expect(read.data.data.video.cover).toContain("summer-private");
+  const editing=await env.requestJson("/api/moments",{headers:headers(admin.cookie)});
+  expect(editing.data.data[0].content).toContain("::: login");
+  const links=await Promise.all([key,preview].map(k=>signedMediaUrl(k,env.env)));
+  await access(links,false);
+  await access(links,true,member.cookie);
+});

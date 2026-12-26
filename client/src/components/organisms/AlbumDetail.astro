@@ -26,7 +26,8 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 	bannerDate={resolvedAlbum.date}
 	page="albums"
 >
-	<section class="album-detail" data-protected-content={protectedContent ? "true" : undefined}
+	<section class="album-detail" data-public-read={!isLocked && !resolvedAlbum.draft && dbId ? `album:${dbId}` : undefined}
+		data-protected-content={protectedContent ? "true" : undefined}
 		data-no-swup-cache={protectedContent ? "true" : undefined}>
 		<div class="album-detail__hero" data-locked={isLocked ? "" : undefined}>
 			{isLocked && <LockedPreview itemType="album" previewId={dbId || resolvedAlbum.id} />}

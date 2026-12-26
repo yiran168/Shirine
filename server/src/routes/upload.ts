@@ -2,7 +2,8 @@ import { audioTypes, audioSizeLimit, streamAudioAt, validateAudioMagicBytes } fr
 import { audioLength, streamAudio } from "../core/audio-stream";
 import { rasterTypes, imageName, imageType, imageLimit, validateImageMagicBytes } from "../../../shared/image-type";
 import { storageAdapter, storageObjectKey, parseStorageObjectKey, StorageError } from "../core/storage";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { planReplacement, replacementTargets, validImageKey } from "../core/media-replacement";
 import type { Env, Variables } from "../types";
 import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { stripExifFromBuffer } from "../utils/exif";
@@ -122,11 +123,27 @@ uploadRouter.get("/references", requireAdmin, async (c) => {
   }
 });
 
-// POST /api/upload (Validate MIME, magic bytes and size before writing)
-uploadRouter.post("/", requireEditor, async (c) => {
+// List eligible targets before accepting any replacement bytes.
+uploadRouter.get("/replacement", requireAdmin, async c=>{
+  const key=c.req.query("key");
+  const page=Number(c.req.query("page") || 1);
+  if (!validImageKey(key) || !Number.isInteger(page) || page<1 || page>100)
+    return c.json({success:false,error:"请选择有效的原图和页码"},400);
+  try {
+    return c.json({success:true,...await replacementTargets(c.env,c.req.url,key,page)},200,{"Cache-Control":"private, no-store"});
+  } catch {return c.json({success:false,error:"未能完整检查引用，请稍后再试"},503);}
+});
+
+// A replacement always starts from a new file, never an existing public URL.
+// One private object per selected record also separates mixed access rules.
+uploadRouter.post("/replacement",requireAdmin,c=>upload(c,true));
+uploadRouter.post("/",requireEditor,c=>upload(c,false));
+
+async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:boolean) {
   try {
     const request = c.req.raw;
     const type = (request.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+    if (replace && type!=="multipart/form-data") return c.json({success:false,error:"请上传新图片"},400);
     if (type.startsWith("audio/")) {
       const size = audioLength(request);
       if (!size || !request.body) return c.json({success:false, code:"UPLOAD_SIZE",error:"音频大小无效，最多 50 MiB"},413);
@@ -151,6 +168,15 @@ uploadRouter.post("/", requireEditor, async (c) => {
     if (file.size > (isAudio ? audioSizeLimit : imageLimit))
       return c.json({success:false,code:"UPLOAD_SIZE",error:isAudio?"音频不能超过 50 MiB":"图片不能超过 10 MiB"},400);
 
+    let plan:Awaited<ReturnType<typeof planReplacement>>;
+    if (replace) {
+      if (isAudio || typeof body.reference!=="string" || body.reference.length>1024 || !validImageKey(body.original))
+        return c.json({success:false,error:"请选择图片和待更新的位置"},400);
+      let ref:unknown;
+      try {ref=JSON.parse(body.reference);} catch {return c.json({success:false,error:"无效的引用"},400);}
+      plan=await planReplacement(c.env,c.req.url,body.original,ref);
+      if (!plan) return c.json({success:false,code:"MEDIA_CHANGED",error:"引用已变化，请重新检查"},409);
+    }
     if (isAudio && file.size >= streamAudioAt) {
       if (body.thumbnail !== undefined) return c.json({success:false,error:"音频不支持缩略图"},400);
       return c.json(await streamAudio(c.env,file.stream(),file.size,declared,file.name,typeof body.storage==="string" ? body.storage : undefined));
@@ -192,6 +218,11 @@ uploadRouter.post("/", requireEditor, async (c) => {
     });
     if (!stored) return c.json({ success: false, error: "文件未能写入存储桶，请重试" }, 503);
 
+    if (plan && !(await plan.commit(c.get("user")!,key))) {
+      // No content was updated and the unguessable upload was never returned.
+      await adapter.bucket.delete(rawKey);
+      return c.json({success:false,code:"MEDIA_CHANGED",error:"内容已变化，请重新检查"},409);
+    }
     const publicUrl = `/api/blob/${key}`;
     const thumbnail = preview ? await savePreview(c.env, adapter, key, preview) : undefined;
 
@@ -208,7 +239,7 @@ uploadRouter.post("/", requireEditor, async (c) => {
   } catch (err) {
     return c.json({ success: false, error: err instanceof StorageError ? err.message : "上传文件失败" }, err instanceof StorageError ? err.status : 500);
   }
-});
+}
 
 // GET /api/upload/blob/* (Legacy media proxy alias)
 uploadRouter.get("/blob/*", async (c) => {

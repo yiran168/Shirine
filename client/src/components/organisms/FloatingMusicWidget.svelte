@@ -1,4 +1,8 @@
 <script lang="ts">
+import { rememberRoomSource } from "@utils/music/stage";
+import I18nKey from "@i18n/i18nKey";
+import { i18n } from "@i18n/translation";
+import { url } from "@utils/url-utils";
 import Icon from "@iconify/svelte";
 import { getUserMenuText } from "@i18n/userMenu";
 import { getCurrentLang } from "@i18n/current-language";
@@ -112,10 +116,11 @@ onMount(() => {
 			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={prevTrack} aria-label="上一首" title="上一首">
 				<Icon icon="material-symbols:skip-previous-rounded" class="text-xl" />
 			</button>
-			<div class="music-track-info" title={currentArtist ? `${currentTitle} · ${currentArtist}` : currentTitle}>
+			<a class="music-track-info" href={url("/music/")} onclick={rememberRoomSource} onkeydown={buttonKeys}
+				aria-label={i18n(I18nKey.musicRoom) + " · " + currentTitle} title={i18n(I18nKey.musicRoom)}>
 				<span class="block truncate text-primary font-bold">{currentTitle}</span>
 				{#if currentArtist}<span class="block truncate text-[var(--on-surface-variant)]">{currentArtist}</span>{/if}
-			</div>
+			</a>
 			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={nextTrack} aria-label="下一首" title="下一首">
 				<Icon icon="material-symbols:skip-next-rounded" class="text-xl" />
 			</button>
@@ -151,7 +156,8 @@ onMount(() => {
 	}
 	.music-info-pill { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-container-high); color: var(--on-surface); border: 1px solid var(--outline-variant); box-shadow: var(--m3e-elevation-2); }
 	.music-skip { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--on-surface-variant); cursor: pointer; }
-	.music-track-info { flex: 1; min-width: 0; font-size: 11px; line-height: 1.5; }
+	.music-track-info { display:flex; flex-direction:column; justify-content:center; min-height:44px; border-radius:.5rem; flex: 1; min-width: 0; font-size: 11px; line-height: 1.5; }
+	.music-track-info:hover span:first-child { text-decoration:underline; text-underline-offset:2px; }
 	.wave-bar {
 		display: inline-block;
 		width: 2.5px;

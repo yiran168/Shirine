@@ -1,6 +1,9 @@
+import { momentSummary } from "../../../shared/content-summary";
+import { parseMemberContent } from "../../../shared/member-content";
+import { hiddenMedia } from "../core/post-visibility";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
-import { momentVideo, storedVideo } from "../../../shared/moment-video";
+import { momentVideo, momentVideos, videoFields, readMomentVideos } from "../../../shared/moment-video";
 import { momentInteractions, interaction } from "../core/interaction";
 import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
@@ -51,6 +54,7 @@ function validMomentFields(body: unknown): body is Record<string, any> {
   if (["location", "mood", "category"].some(key => key in fields && typeof fields[key] !== "string")) return false;
   if (["draft", "pinned"].some(key => key in fields && typeof fields[key] !== "boolean" && fields[key] !== 0 && fields[key] !== 1)) return false;
   if (fields.video != null && !momentVideo(fields.video)) return false;
+  if ("videos" in fields && ("video" in fields || !Array.isArray(fields.videos))) return false;
   if ("tags" in fields && !Array.isArray(fields.tags)) return false;
   // Keep both the legacy stringified array and the photos alias. Never turn
   // an invalid payload into a successful save that erases existing images.
@@ -98,6 +102,63 @@ async function publicFilters(db: D1Database) {
   };
 }
 
+async function formatMoment(
+  m: typeof schema.moments.$inferSelect, summaries: Awaited<ReturnType<typeof momentInteractions>>,
+  authenticated: boolean, staffCounts?: Map<string,number>,
+): Promise<MomentDto> {
+  const parsed = parseMemberContent(m.content, authenticated);
+  const media = videoFields(m.video);
+  let images = normalizeMomentImages(m.images);
+  if (!authenticated && parsed.hasMemberContent) {
+    const hidden = hiddenMedia(m.content, parsed.content);
+    // Count the remaining photos before each video to preserve mixed order.
+    const kept = [0];
+    images = images.filter(image => {
+      const visible = !hidden(image.src);
+      kept.push(kept[kept.length-1]+Number(visible));
+      return visible;
+    });
+    media.videos = media.videos.filter(item => !hidden(item.url)).map(item => ({
+      ...item, cover: hidden(item.cover) ? "" : item.cover,
+      after: kept[item.after] ?? images.length,
+    }));
+    media.video = media.videos.length ? momentVideo(media.videos[0]) : null;
+  }
+  return {
+    id: m.id,
+    ...(staffCounts ? { commentCount: staffCounts.get("moment:" + m.id) ?? 0 } : {}),
+    ...(staffCounts && !m.draft ? { publishedAt: m.publishedAt ?? m.createdAt } : {}),
+    interaction: summaries.get("moment:" + m.id) ?? interaction(null, authenticated),
+    editToken: staffCounts ? await momentToken(m) : undefined,
+    content: staffCounts ? m.content : parsed.content,
+    ...(parsed.hasMemberContent ? { hasMemberContent:true, publicSummary:momentSummary(m.content) } : {}),
+    location: m.location || "",
+    mood: m.mood || "",
+    category: m.category || "",
+    images,
+    ...media,
+    tags: storedTags(m.tags),
+    pinned: m.pinned === 1,
+    draft: m.draft === 1,
+    createdAt: m.createdAt,
+    updatedAt: m.updatedAt,
+  };
+}
+
+// Always read the public version, even if an administrator opens the share link.
+momentsRouter.get("/:id", async c => {
+  const id = positiveId(c.req.param("id"));
+  const unavailable = { success: false, error: "Moment not found" };
+  if (!id) return c.json(unavailable,404);
+  const row = await getDb(c.env.DB).query.moments.findFirst({
+    where: and(eq(schema.moments.id,id), eq(schema.moments.draft,0)),
+  });
+  if (!row) return c.json(unavailable,404);
+  const summaries = await momentInteractions(c, undefined, [id]);
+  return c.json({ success: true, data: await formatMoment(row, summaries, !!c.get("user")) },
+    200, { "Cache-Control": "private, no-store" });
+});
+
 // List moments
 momentsRouter.get("/", async (c) => {
   try {
@@ -107,7 +168,8 @@ momentsRouter.get("/", async (c) => {
       const [row] = await db.select({ total: count() }).from(schema.moments).where(eq(schema.moments.draft, 0));
       return c.json({ success: true, total: row.total });
     }
-    const isAdmin = c.req.query("public") !== "1" && user && (user.role === "superadmin" || user.role === "admin");
+    const feed = c.req.query("feed") === "1";
+    const isAdmin = !feed && c.req.query("public") !== "1" && user && (user.role === "superadmin" || user.role === "admin");
 
     if (c.req.query("view") === "interactions") {
       // One request for all mounted and as-yet unmounted cards on account change.
@@ -118,32 +180,20 @@ momentsRouter.get("/", async (c) => {
 
     const staffCounts = isAdmin ? new Map<string,number>() : undefined;
     const where = isAdmin ? undefined : eq(schema.moments.draft, 0);
-    const orderBy = [desc(schema.moments.pinned), desc(schema.moments.createdAt), desc(schema.moments.id)];
+    const orderBy = [desc(schema.moments.createdAt), desc(schema.moments.id)];
+    if (!feed) orderBy.unshift(desc(schema.moments.pinned));
     const {offset,limit,nextOffset} = await contentWindow(db,schema.moments,where,orderBy,c.req.query("offset"),
       c.req.query("initial")==="1" ? 10 : 100);
+    if (feed) {
+      const rows = limit ? await db.query.moments.findMany({ where, orderBy, limit, offset,
+        columns: {id:true,content:true,createdAt:true} }) : [];
+      return c.json({ success:true, data:rows.map(({id,content,createdAt}) =>
+        ({id,content:momentSummary(content),createdAt})) });
+    }
     const allMoments = limit ? await db.query.moments.findMany({ where, orderBy, limit, offset }) : [];
     const summaries = await momentInteractions(c, staffCounts, allMoments.map(row=>row.id));
 
-    const formatted: MomentDto[] = await Promise.all(allMoments.map(async (m) => {
-      return {
-        id: m.id,
-        ...(staffCounts ? { commentCount: staffCounts.get("moment:" + m.id) ?? 0 } : {}),
-        ...(isAdmin && !m.draft ? { publishedAt: m.publishedAt ?? m.createdAt } : {}),
-        interaction: summaries.get("moment:" + m.id) ?? interaction(null, !!user),
-        editToken: isAdmin ? await momentToken(m) : undefined,
-        content: m.content,
-        location: m.location || "",
-        mood: m.mood || "",
-        category: m.category || "",
-        images: normalizeMomentImages(m.images),
-        video: storedVideo(m.video),
-        tags: storedTags(m.tags),
-        pinned: m.pinned === 1,
-        draft: m.draft === 1,
-        createdAt: m.createdAt,
-        updatedAt: m.updatedAt,
-      };
-    }));
+    const formatted = await Promise.all(allMoments.map(row => formatMoment(row, summaries, !!user, staffCounts)));
 
     const filters = !isAdmin && !offset && nextOffset !== null && c.req.query("initial")==="1"
       ? await publicFilters(c.env.DB).catch(() => undefined) : undefined;
@@ -168,6 +218,8 @@ momentsRouter.post("/", requireEditor, async (c) => {
 
     const rawImages = images || photos || [];
     const normalizedImages = normalizeMomentImages(rawImages);
+    const videos=body.videos===undefined?undefined:momentVideos(body.videos,normalizedImages.length);
+    if (videos===null) return c.json({success:false,error:"视频链接或位置无效"},400);
 
     const { commentPolicy } = body;
     if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
@@ -179,7 +231,7 @@ momentsRouter.post("/", requireEditor, async (c) => {
         mood: mood?.trim() || "",
         category: body.category?.trim() || "",
         images: JSON.stringify(normalizedImages),
-        video: body.video == null ? "" : JSON.stringify(momentVideo(body.video)),
+        video: videos ? JSON.stringify(videos) : body.video == null ? "" : JSON.stringify(momentVideo(body.video)),
         tags: JSON.stringify(contentTags(tags)),
         pinned: pinned ? 1 : 0,
         draft: draft ? 1 : 0,
@@ -201,8 +253,8 @@ momentsRouter.post("/", requireEditor, async (c) => {
 
     return c.json({
       success: true,
-      data: moment ? { ...moment, video: storedVideo(moment.video) } : moment,
-      moment: moment ? { ...moment, video: storedVideo(moment.video) } : moment,
+      data: moment ? { ...moment, ...videoFields(moment.video) } : moment,
+      moment: moment ? { ...moment, ...videoFields(moment.video) } : moment,
     });
   } catch (err: any) {
     if (duplicateContent(err)) return c.json(duplicate, 409);
@@ -251,7 +303,19 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
     if (body.tags !== undefined) {
       updates.tags = JSON.stringify(contentTags(body.tags));
     }
-    if (body.video !== undefined) updates.video = body.video === null ? "" : JSON.stringify(momentVideo(body.video));
+    if (body.videos!==undefined) {
+      const videos=momentVideos(body.videos,normalizeMomentImages(updates.images??existing.images).length);
+      if (!videos) return c.json({success:false,error:"视频链接或位置无效"},400);
+      updates.video=JSON.stringify(videos);
+    } else if (body.video!==undefined) {
+      const previous=readMomentVideos(existing.video);
+      if (previous.length>1 || previous[0]?.after>0) return c.json(conflict,409);
+      updates.video=body.video===null ? "" : JSON.stringify(momentVideo(body.video));
+    } else if (updates.images!==undefined) {
+      const count=normalizeMomentImages(updates.images).length;
+      const videos=readMomentVideos(existing.video);
+      if(videos.some(v=>v.after>count))updates.video=JSON.stringify(videos.map(v=>({...v,after:Math.min(count,v.after)})));
+    }
     if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
     if (body.draft !== undefined) {
       updates.draft = body.draft ? 1 : 0;
@@ -272,8 +336,8 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
 
     return c.json({
       success: true,
-      data: { ...updated[0], video: storedVideo(updated[0].video) },
-      moment: { ...updated[0], video: storedVideo(updated[0].video) },
+      data: { ...updated[0], ...videoFields(updated[0].video) },
+      moment: { ...updated[0], ...videoFields(updated[0].video) },
     });
   } catch (err: any) {
     if (duplicateContent(err)) return c.json(duplicate, 409);

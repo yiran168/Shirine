@@ -205,7 +205,7 @@ function adminPreloads(manifest, dir) {
 			if (/^_astro\/(dynamic-formula|mermaid)\.[\w-]+\.css$/.test(style.src)) {
 				return !previews.some(source => source.includes(style.src));
 			}
-			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings)\.[\w-]+\.css$/.test(style.src)) {
+			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|WritingAssistant|UploadReview|ContentPerformance|DeploymentPanel|account-settings|DiscussionModeration|StorageSettings|NavigationSettings)\.[\w-]+\.css$/.test(style.src)) {
 				return !scheduled.has(style.src);
 			}
 			return true;

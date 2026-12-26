@@ -35,4 +35,42 @@ export const workbenchSchema = [
   expires_at INTEGER NOT NULL
 )`,
   `CREATE INDEX IF NOT EXISTS workbench_trash_expiry ON workbench_trash(expires_at)`,
+  `CREATE TABLE IF NOT EXISTS workbench_undo (
+  job_id INTEGER PRIMARY KEY REFERENCES workbench_jobs(id) ON DELETE CASCADE,
+  post_id INTEGER UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
+  moment_id INTEGER UNIQUE REFERENCES moments(id) ON DELETE CASCADE,
+  user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  previous_value INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL,
+  CHECK((post_id IS NOT NULL)+(moment_id IS NOT NULL)+(user_id IS NOT NULL)=1)
+)`,
+  `CREATE INDEX IF NOT EXISTS workbench_undo_expiry ON workbench_undo(expires_at)`,
+  `CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_post
+AFTER UPDATE ON posts BEGIN
+  DELETE FROM workbench_undo WHERE post_id=OLD.id;
+END`,
+  `CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_moment
+AFTER UPDATE ON moments BEGIN
+  DELETE FROM workbench_undo WHERE moment_id=OLD.id;
+END`,
+  `CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_member
+AFTER UPDATE OF role,status,session_version,points ON users BEGIN
+  DELETE FROM workbench_undo WHERE user_id=OLD.id;
+END`,
+  `CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_mute
+AFTER INSERT ON discussion_mutes BEGIN
+  DELETE FROM workbench_undo WHERE user_id=NEW.user_id;
+END`,
+  `CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_mute_change
+AFTER UPDATE ON discussion_mutes BEGIN
+  DELETE FROM workbench_undo WHERE user_id=OLD.user_id OR user_id=NEW.user_id;
+END`,
+  `CREATE TRIGGER IF NOT EXISTS clear_workbench_undo_unmute
+AFTER DELETE ON discussion_mutes BEGIN
+  DELETE FROM workbench_undo WHERE user_id=OLD.user_id;
+END`,
+  `CREATE TABLE IF NOT EXISTS workbench_reversals (
+  job_id INTEGER PRIMARY KEY REFERENCES workbench_jobs(id) ON DELETE CASCADE,
+  operator_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+)`,
 ] as const;

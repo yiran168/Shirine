@@ -29,7 +29,7 @@ test("reader edits only return to the published site route and preserve language
   expect(readerPath({kind:"post",id:19}, "../admin", "en")).toBeNull();
   expect(readerPath({kind:"post",id:19}, "/\\host", "en")).toBeNull();
   expect(readerPath({kind:"post",id:0}, "foo", "")).toBeNull();
-  expect(readerPath({kind:"moment",id:36}, "//example.org", "x&next=anything")).toBe("/moments/?lang=x%26next%3Danything#moment-36");
+  expect(readerPath({kind:"moment",id:36}, "//example.org", "x&next=anything")).toBe("/moments/36/?lang=x%26next%3Danything");
 });
 
 function layout(offsets: number[], height: number) {

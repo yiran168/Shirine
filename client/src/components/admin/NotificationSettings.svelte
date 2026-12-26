@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DeliveryLog from "./DeliveryLog.svelte";
   import { onMount } from "svelte";
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
@@ -63,6 +64,7 @@
       </fieldset>
     </form>
   {:else if !busy}<button type="button" onclick={load}>{ui.retry}</button>{/if}
+  <DeliveryLog {lang}/>
 </section>
 
 <style>

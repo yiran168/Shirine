@@ -16,16 +16,22 @@
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
 
-  import type { PostForm } from "@utils/post-review";
+  import { postFormFrom, type PostForm } from "@utils/post-review";
+  import type { PostDetailDto } from "@/types/dto";
+  import SharedReview from "./SharedReview.svelte";
   import CoverFocus from "./CoverFocus.svelte";
   import PublishReview from "./PublishReview.svelte";
   let reviewing = $state(false);
+  let sharing = $state(false);
   function publish() {
     if (liveToken) reviewing = true;
     else onsave();
   }
   let { lang, liveToken, resume = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
-    busy, saving, savedPassword, categories, tags, onclose, onsave, error, message }: {
+    busy, saving, savedPassword, categories, tags, onclose, onsave, error, message, live, manager, onreview, onapprove, onreviewbusy }: {
+    live: PostDetailDto | null; manager:boolean;
+    onreview:(status?:"pending"|"returned",saved?:boolean)=>void;
+    onapprove:()=>void; onreviewbusy:(value:boolean)=>void;
     lang: string; liveToken: string; resume?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;
     upload: (files: File[], destination: string) => Promise<string[]>;
     busy: boolean; saving: boolean; savedPassword: boolean; categories: string[]; tags: {name: string}[];
@@ -83,7 +89,7 @@
   }
   onMount(() => { root.focus({ preventScroll: true }); });
   function hotkey(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
+    if (sharing || e.defaultPrevented || e.isComposing || !(e.target instanceof Node) || !root?.contains(e.target)) return;
     if (e.key === "Escape") {
       if (focus) layout(settings);
       else if (settings && (overlay.current || (e.target instanceof Element && e.target.closest("#post-settings")))) layout(false);
@@ -104,6 +110,7 @@
     } catch (e) { coverError = e instanceof Error ? e.message : ui.writing.error; }
   }
   export function complete() { return shelf.complete(); }
+  export function pendingDraft() { return shelf?.pendingDraft(); }
 </script>
 
 <svelte:window onkeydown={hotkey}/>
@@ -147,6 +154,14 @@
                 if (/[\r\n]/.test(e.currentTarget.value)) e.currentTarget.value = e.currentTarget.value.replace(/[\r\n]+/g, " ");
               }} aria-label={tr.title} placeholder={tr.title}></textarea>
             <div class="summary">
+              {#if live && (liveToken || live.reviewState)}
+                <button type="button" class="m3-state-layer handoff" data-open-review disabled={busy} onclick={()=>sharing=true}>
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                    <path d="M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8M9 15l1-4 9-9 3 3-9 9-4 1Z"/>
+                  </svg>
+                  {live.reviewState ? ui.overviewPanel.reviewStatus[live.reviewState] : ui.overviewPanel.reviewTitle}
+                </button>
+              {/if}
               {#if !form.image}
                 <label class="m3-state-layer">
                   <Icon icon="material-symbols:add-photo-alternate-outline-rounded" width="18" />{tr.cover}
@@ -244,6 +259,10 @@
     </footer>
 </div>
 
+{#if sharing && live}
+  <SharedReview {lang} {form} live={postFormFrom(live)} token={liveToken} {manager}
+    onload={restore} onclose={()=>sharing=false} onstatus={onreview} onpublish={onapprove} onbusy={onreviewbusy}/>
+{/if}
 {#if reviewing}
   <PublishReview {lang} {form} token={liveToken} onclose={() => reviewing = false}
     onpublish={() => { reviewing = false; onsave(); }} />
@@ -260,6 +279,7 @@
   button:disabled { opacity: .5; }
   h2 { font-size: 1.08rem; font-weight: 650; }
   h3 { font-size: .95rem; font-weight: 650; }
+  .summary button.handoff { color:var(--on-primary-container); background:var(--primary-container); }
   .status, .settings { background: var(--surface-container); color: var(--on-surface-variant); }
   .status { font-size: .75rem; padding: .25rem .7rem; border-radius: 1rem; }
   .publish { background: var(--primary); color: var(--on-primary); padding-inline: 1.5rem; }

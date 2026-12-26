@@ -21,7 +21,7 @@ export const onRequest = defineMiddleware((context, next) =>
     const fullPage = request.method === "GET" && request.headers.get("X-Requested-With") !== "swup";
     const admin = /^\/admin(?:\/|$)/.test(path);
     if (fullPage && /^\/admin\/?$/.test(path)) void getPublicSystemConfig(request);
-    if (fullPage && (path === "/" || /^\/(?:page|posts|albums|archive|moments)(?:\/|$)/.test(path))) {
+    if (fullPage && (path === "/" || /^\/(?:page|posts|albums|archive|moments|search)(?:\/|$)/.test(path))) {
       void getDynamicSiteConfig(request);
       void getNavigationPages(request);
       void getPublicSystemConfig(request);

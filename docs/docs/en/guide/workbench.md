@@ -42,6 +42,12 @@ When another manager changes the settings while you edit them, compare the lates
 
 Open **Activity** to see who initiated and applied a task. Previews last 24 hours and records last 90 days. If a request times out, refresh Activity before submitting again. Generate a new preview if another administrator has changed the target.
 
+Filter eligible actions, inspect the impact and confirm a reversal. It remains available for up to 24 hours. Later edits, account changes or an expired mute can end the window earlier. Each action can be reversed once.
+
+- Withdrawing a published post or moment preserves its text and comments as a draft. Sent notifications cannot be recalled.
+- Reversing points posts a balancing entry. Insufficient credit prevents the deduction.
+- Reversing a ban or unban requires the user to sign in again. A restored mute uses its original expiry.
+
 Comments removed by the workbench can be restored for seven days. Pending comments go back to the queue. Check the result if the original content has changed. Manual deletions, published writing and account changes are outside this recovery area.
 
 **Pause all** stops new work and keeps recovery available. Saving different execution settings invalidates outstanding previews. Check and save the settings again after changing the provider or model, or if the authorizing account loses management rights. Review removals regularly. A model score cannot guarantee accuracy.

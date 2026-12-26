@@ -219,6 +219,9 @@ export default {
     models: "Choose an available model",
   },
   overviewPanel: {
+    performance: "Content performance", deployment: "Deployment status",
+    reviewStatus: { pending: "Pending review", returned: "Returned" },
+    reviewTitle: "Shared revision", reviewPublished: "Shared revision published.",
     database: "D1 storage used",
     freeReference: "Free plan reference per database",
     nearLimit: "Usage has reached 80% of the Free plan reference. Check your plan and remaining storage in Cloudflare. Back up the database before removing older records.",

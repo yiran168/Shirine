@@ -1,8 +1,8 @@
 import { request } from "../services/api";
 import type { QueueReviewStep, WorkInput, WorkStats, WorkPolicy, WorkJob, WorkMember, WorkComment, WorkDetail, WorkKind } from "../../../shared/workbench";
 
-export type RecordView="all"|"ready"|"trash"|"failed";
-export type Command="approve"|"draft"|"cancel"|"restore";
+export type RecordView="all"|"ready"|"trash"|"failed"|"undo";
+export type Command="approve"|"draft"|"cancel"|"restore"|"undo";
 export type Target=WorkComment|WorkMember;
 type Page<T>={items:T[];more:boolean};
 
@@ -26,7 +26,7 @@ export const workbench = {
   jobs:(view:RecordView,before?:number,signal?:AbortSignal)=>
     call<Page<WorkJob>>("jobs?view="+view+(before ? "&before="+before : ""),undefined,"GET",signal),
   job:(id:number,signal?:AbortSignal)=>call<WorkDetail>("jobs/"+id,undefined,"GET",signal),
-  decide:(id:number,command:Command)=>call<WorkDetail>("jobs/"+id+"/"+command,{}),
+  decide:(id:number,command:Command)=>call<WorkDetail>("jobs/"+id+"/"+command,command==="undo"?{confirm:true}:{}),
 };
 export function localTime(stamp:number, lang:string) {
   return new Date(stamp*1000).toLocaleString(lang.replace("_","-"),{

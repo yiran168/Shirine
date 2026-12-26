@@ -42,6 +42,7 @@ const gzip = modules.reduce((sum, file) => sum + gzipSync(fs.readFileSync(file))
 const toMiB = bytes => +(bytes / 1024 / 1024).toFixed(2);
 console.log(JSON.stringify({
   staticFiles: statics.length,
+  workerBytes, largestBytes: max,
   ...checkPagesFiles(dir),
   bundleReferences,
   staticTotalMiB: toMiB(total),

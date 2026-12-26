@@ -8,6 +8,7 @@
 import Avatar from "@components/atoms/display/Avatar.svelte";
 import Icon from "@components/atoms/display/Icon.svelte";
 import WriterLink from "@components/molecules/WriterLink.svelte";
+import { momentGroups } from "../../../../shared/moment-video";
 import MomentVideo from "@components/molecules/MomentVideo.svelte";
 import MomentGallery from "@components/molecules/MomentGallery.svelte";
 import I18nKey from "@i18n/i18nKey";
@@ -17,6 +18,7 @@ import { formatDateToYYYYMMDDHHmm } from "@utils/date-utils";
 import { reveal } from "@utils/motion";
 import { enhancePreview } from "@utils/formula-runtime";
 import { tick, type Snippet } from "svelte";
+import { momentLink } from "@utils/moment-link";
 import { showSnackbar } from "@utils/snackbar";
 
 function enhanceContent(node: HTMLElement, _html: string) {
@@ -55,8 +57,8 @@ const publishedAt = $derived(new Date(moment.published));
 const timeText = $derived(formatDateToYYYYMMDDHHmm(publishedAt));
 
 async function shareMoment() {
-	const url = new URL(location.pathname, location.origin);
-	url.hash = "moment-" + encodeURIComponent(moment.id);
+	const url = new URL(moment.dbId ? momentLink(moment.dbId) : location.pathname, location.origin);
+	if (!moment.dbId) url.hash = "moment-" + encodeURIComponent(moment.id);
 	if (navigator.share) {
 		try {
 			await navigator.share({ title: author.name, url: url.href });
@@ -74,7 +76,8 @@ async function shareMoment() {
 }
 </script>
 
-<article class="moment-card {className}" id="moment-{moment.id}" use:reveal={{ delay }}>
+<article class="moment-card {className}" id="moment-{moment.id}" use:reveal={{ delay }}
+	data-protected-content={moment.hasMemberContent || undefined} data-no-swup-cache={moment.hasMemberContent || undefined}>
 	<header class="moment-card__header">
 		<a class="moment-card__author" href={author.url}>
 			<!-- 作者名紧邻头像可读，头像按装饰图处理（避免与 aria-label 冗余） -->
@@ -110,7 +113,13 @@ async function shareMoment() {
 		</div>
 
 		<div class="moment-card__time">
-			<time datetime={moment.published}>{timeText}</time>
+			{#if moment.dbId}
+				<a class="moment-permalink m3-state-layer" href={momentLink(moment.dbId)}>
+					<time datetime={moment.published}>{timeText}</time>
+				</a>
+			{:else}
+				<time datetime={moment.published}>{timeText}</time>
+			{/if}
 			{#if moment.dbId}<WriterLink kind="moment" id={moment.dbId} />{/if}
 		</div>
 	</header>
@@ -122,15 +131,13 @@ async function shareMoment() {
 		</div>
 	{/if}
 
-	{#if moment.video}
-		{#key moment.video.url}
-			<MomentVideo video={moment.video} />
-		{/key}
-	{/if}
-
-	{#if moment.images.length > 0}
-		<MomentGallery images={moment.images} />
-	{/if}
+	{#each momentGroups(moment.images,moment.videos ?? (moment.video ? [{...moment.video,after:0}] : [])) as group}
+		{#if group.video}
+			{#key group.video.url}<MomentVideo video={group.video} />{/key}
+		{:else}
+			<MomentGallery images={group.images} />
+		{/if}
+	{/each}
 
 	{#snippet shareButton()}
 		<button type="button" class="moment-card__share m3-state-layer"
@@ -231,6 +238,15 @@ async function shareMoment() {
 			background: var(--primary-container)
 			color: var(--on-primary-container)
 
+	.moment-permalink
+		display: inline-flex
+		align-items: center
+		min-height: 44px
+		padding: 0 .3rem
+		color: inherit
+		border-radius: var(--shape-corner-m)
+		&:hover, &:focus-visible
+			color: var(--primary)
 	&__time
 		display: flex
 		align-items: center

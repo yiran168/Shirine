@@ -80,3 +80,16 @@ Presets cover AWS S3, R2 S3, Backblaze B2, DigitalOcean Spaces, Wasabi, Tencent 
 Keep buckets private and use dedicated credentials with ListBucket, GetObject, PutObject and DeleteObject permissions. Visitors receive short-lived local media URLs; the server applies hotlink and content access checks before reading storage. This limits direct bucket exposure, but cannot stop an authorized viewer from downloading public images. External comment image URLs remain governed by their original host.
 
 Reference: [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed/blob/main/functions/upload/index.js), [Cloudflare S3 compatibility](https://developers.cloudflare.com/r2/api/s3/api/). Automated protocol tests do not replace connectivity tests against your provider with your own credentials.
+
+## Moderate beside the original
+
+Expand the discussion on a post, moment or album. Managers can pin, mark as handled, restrict commenting or delete after reviewing the target. Open a comment in the admin panel to locate its thread in a new tab. The original reading position stays intact. Editors can reply. Pinning and muting require management access. Reader verification follows the site policy.
+
+## Replace, import or clean up images
+
+1. In the media library, choose image replacement and inspect where the image appears. Pick the references to update, a destination and the new image. Confirm the selections.
+2. Each selected reference gets a separate copy. Unselected references, original files and previous revisions are preserved. Read-only references are listed for context. If another editor made changes, reload the references and review any skipped items.
+3. Import only HTTPS images you may use. The browser needs permission to read the source across origins. Upload an authorized local file if the source disallows this.
+4. When leaving an editor, managers can check uploads made during the session. Keeping them is the default. Deletion requires a selection and another usage check.
+
+Copies of public files may already be saved or cached. Use separate files for restricted content and keep the underlying storage private.
