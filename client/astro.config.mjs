@@ -12,6 +12,7 @@ import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
 import { adminStyles } from "./admin-styles.mjs";
+import { browserChunks } from "./browser-chunks.mjs";
 import { lockedScenes, momentPreviews } from "./moment-previews.mjs";
 import { ownerPreviews, packagedMascot, presetMedia } from "./public-assets.mjs";
 import { expressiveCodeConfig } from "./src/config/expressiveCodeConfig.ts";
@@ -163,14 +164,14 @@ function dedupeComponentStyles(manifest, dir) {
 	}
 }
 
-function modulePreloads(manifest, entry) {
+function modulePreloads(manifest, ...entries) {
 	const assets = new Set();
 	function collect(file) {
 		if (assets.has(file) || !clientImports.has(file)) return;
 		assets.add(file);
 		for (const dependency of clientImports.get(file)) collect(dependency);
 	}
-	collect(entry);
+	for (const entry of entries) collect(entry);
 	collect(manifest.entryModules["@astrojs/svelte/client.js"]);
 	return [...assets].filter((file) => /^_astro\/[\w.-]+\.js$/.test(file)).join(",");
 }
@@ -229,9 +230,12 @@ const cloudflareWorkerManifestIntegration = {
 			workspaceStyles.install(ssrManifest, fileURLToPath(dir));
 			let content = readFileSync(workerFile, "utf-8");
 			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
-			const menu = Object.entries(ssrManifest.entryModules)
-				.find(([id]) => id.replaceAll("\\", "/").endsWith("/organisms/UserNavMenu.svelte"))?.[1];
-			content = content.replaceAll("@@SHIRINE_MENU_PRELOAD@@", modulePreloads(ssrManifest, menu));
+			const component = path => Object.entries(ssrManifest.entryModules)
+				.find(([id]) => id.replaceAll("\\", "/").endsWith(path))?.[1];
+			// Both islands are present in every full public document. Only prefetch
+			// the small controller here. The tab's preference gates the model itself.
+			content = content.replaceAll("@@SHIRINE_MENU_PRELOAD@@", modulePreloads(ssrManifest,
+				component("/organisms/UserNavMenu.svelte"), component("/features/pio/Live2DControl.svelte")));
 			if (content.includes("@@ASTRO_MANIFEST_REPLACE@@")) {
 				const replaceExp = /['"`]@@ASTRO_MANIFEST_REPLACE@@['"`]/g;
 				content = content.replace(replaceExp, () => JSON.stringify(ssrManifest));
@@ -381,6 +385,7 @@ export default defineConfig({
 			__SHIRINE_LOCK_SCENES__: JSON.stringify(await lockedScenes()),
 			__SHIRINE_OWNER_IMAGES__: JSON.stringify(ownerImages.manifest),
 			__SHIRINE_PACKED_MASCOT__: JSON.stringify(mascot.src),
+			__SHIRINE_MASCOT_HOST__: JSON.stringify(mascot.host),
 			__SHIRINE_PRESET_MEDIA__: JSON.stringify(presetMedia()),
 		},
 		resolve: {
@@ -402,6 +407,7 @@ export default defineConfig({
 		},
 		plugins: [
 			workspaceStyles.plugin,
+			browserChunks,
 			adminPreloadPlugin,
 			optionalMusicSidebarPlugin,
 			prismVirtualPlugin,

@@ -71,7 +71,7 @@
   let frame: HTMLIFrameElement | undefined = $state();
   let attempt = $state(0);
   let previewStatus = $state<"loaded" | "failed" | "loading" | "slow">("loading");
-  const host = import.meta.env.DEV ? "/pio/live2d-host.html" : "/pio/live2d-host";
+  const host = __SHIRINE_MASCOT_HOST__;
   const packed = __SHIRINE_PACKED_MASCOT__;
   const packedPreview = $derived(preview === defaultMascotModel && packed ? packed : undefined);
   function openPreview() {

@@ -18,25 +18,54 @@ const files = isMascotEnabled(config, mode) ? sampleTextureFiles(config?.live2dM
     if (document.prerendering || preference==="save" ||
       (preference!=="normal" && (navigator.connection?.saveData || /^(?:slow-)?2g$/.test(navigator.connection?.effectiveType)))) return;
     const images = new Map();
+    // The frame takes ownership when it accepts this exact manifest. Stop
+    // abandoned transfers on fallback, model changes and manual retries.
+    const controller = new AbortController();
+    // These URLs refer to a specific sample revision. Reuse its cached files
+    // across visits, never credentials or the URL of the current page.
+    const options = { credentials: "omit", priority: "low", referrerPolicy: "no-referrer", cache: "force-cache" };
     script.shirineSample = {
-      url: sampleUrl, images,
+      url: sampleUrl, images, cancel: () => controller.abort(),
       text: fetch(sampleUrl, {
-        credentials: "omit", priority: "low", referrerPolicy: "no-referrer",
+        ...options,
         signal: window.AbortSignal?.timeout?.(12000),
       }).then(response => response.ok ? response.text() : null).catch(() => null),
     };
-    // A cold CDN transfer can outlast the rest of the model. Hand the exact
-    // image objects to the same-origin frame, including in-flight requests.
-    // Keep the stylesheet and early session check ahead of these large images.
+    // Avoid competing with the main page for bandwidth on slower links.
     if (["slow-2g", "2g", "3g"].includes(navigator.connection?.effectiveType)) return;
-    for (const file of script.dataset.sampleImages?.split(" ") || []) {
-      const image = new Image();
-      image.crossOrigin = "anonymous";
-      image.referrerPolicy = "no-referrer";
-      image.fetchPriority = "low";
-      image.decoding = "async";
-      image.src = new URL(file, sampleUrl).href;
-      images.set(image.src, image);
+    if (!script.dataset.sampleImages) return;
+    // Only the two exact built-in sample URLs reach this script. The frame
+    // checks the descriptor again before consuming the in-flight response.
+    const url = sampleUrl.replace(/\.model3\.json$/, ".moc3");
+    const assets = { ...options, signal: controller.signal };
+    // An abort after the headers arrive can still interrupt the body. Return
+    // only complete model bytes so an interrupted transfer can be retried.
+    script.shirineSample.binary = {
+      url,
+      response: fetch(url, assets).then(async response =>
+        response.ok ? new Response(await response.arrayBuffer()) : null
+      ).catch(() => null),
+    };
+    // Assigning a remote src here can hold the entire page's load event
+    // until the last texture arrives. Read the bytes in the background and
+    // decode locally, without leaving an object URL alive after the upload.
+    async function texture(src) {
+      let objectUrl;
+      try {
+        const response = await fetch(src, assets);
+        if (!response.ok) return null;
+        const image = new Image();
+        image.decoding = "async";
+        objectUrl = URL.createObjectURL(await response.blob());
+        image.src = objectUrl;
+        await image.decode();
+        return image;
+      } catch { return null; }
+      finally { if (objectUrl) URL.revokeObjectURL(objectUrl); }
+    }
+    for (const file of script.dataset.sampleImages.split(" ")) {
+      const src = new URL(file, sampleUrl).href;
+      images.set(src, { src, ready: texture(src) });
     }
   })();
 </script>}

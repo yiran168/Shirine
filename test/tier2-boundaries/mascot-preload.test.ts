@@ -114,7 +114,7 @@ test("a visible sample starts in the page head, frames reuse it once and retries
       const calls: string[] = [];
       const script = { dataset: { modelConnection: mode, sampleUrl: manifest } };
       runInNewContext(connection, {
-        window: {},
+        AbortController, Response, window: {},
         document: { currentScript: script, prerendering: held === "prerender" },
         navigator: { connection: { saveData: held === "save" } },
         sessionStorage: { getItem: (key: string) => key === "shirine_mascot_visible_" + mode && held === "hide" ? "false" : null },
@@ -148,37 +148,53 @@ test("only visible preset textures warm on unconstrained connections and pass to
     const files = sampleTextureFiles(url);
     expect(files).toHaveLength(name === "Mao" ? 1 : 2);
     for (const state of ["fast", "3g", "2g", "save", "hide", "prerender"]) {
-      const images: EarlyImage[] = [];
+      const released: string[] = [];
+      const requested: string[] = [];
       const data = { FileReferences: { Moc: name + ".moc3", Textures: files } };
       const script = { dataset: { modelConnection: "guest", sampleUrl: url, sampleImages: files.join(" ") } };
+      let nextImage = 0;
+      class ImageURL extends URL {
+        static createObjectURL() { return "blob:test-" + nextImage++; }
+        static revokeObjectURL(src: string) { released.push(src); }
+      }
       class EarlyImage {
         src = "";
-        constructor() { images.push(this); }
+        async decode() { if (!this.src.startsWith("blob:")) throw Error("Blocking request"); }
       }
       runInNewContext(connection, {
-        window: {}, URL, Image: EarlyImage,
+        AbortController, Response, window: {}, URL: ImageURL, Image: EarlyImage,
         document: { currentScript: script, prerendering: state === "prerender" },
         navigator: { connection: { saveData: state === "save", effectiveType: state } },
         sessionStorage: { getItem: () => state === "hide" ? "false" : null },
-        fetch: async () => Response.json(data),
+        fetch: async (path: string, init: RequestInit) => {
+          requested.push(path);
+          if (init.credentials !== "omit" || init.referrerPolicy !== "no-referrer" || init.cache !== "force-cache" || init.priority !== "low") {
+            return new Response(null, { status: 403 });
+          }
+          return path === url ? Response.json(data) : new Response("early");
+        },
       });
       if (state !== "fast") {
-        expect(images).toHaveLength(0);
+        expect(requested).toEqual(state === "3g" ? [url] : []);
+        expect(released).toHaveLength(0);
         continue;
       }
+      const binary = new URL(data.FileReferences.Moc, url).href;
       const urls = files.map(file => new URL(file, url).href);
-      expect(images.map(image => image.src)).toEqual(urls);
-      for (const image of images) {
-        expect(image).toMatchObject({ crossOrigin: "anonymous", referrerPolicy: "no-referrer", fetchPriority: "low" });
-      }
+      expect(requested).toEqual([url, binary, ...urls]);
       const frame = modelFrame(true, () => new Response(), url, script);
       expect((await frame.fetch(url)).status).toBe(200);
       expect(frame.hints).toEqual([]);
+      expect(await (await frame.fetch(binary)).text()).toBe("early");
+      expect(frame.calls).toEqual([]);
       expect(frame.takeTexture(urls[0] + "?another")).toBeUndefined();
-      urls.forEach((path, index) => {
-        expect(frame.takeTexture(path)).toBe(images[index]);
+      for (const path of urls) {
+        const decoded = await frame.takeTexture(path) as EarlyImage;
+        expect(decoded).toBeInstanceOf(EarlyImage);
+        expect(released).toContain(decoded.src);
         expect(frame.takeTexture(path)).toBeUndefined();
-      });
+      }
+      expect(released).toHaveLength(files.length);
       const retry = modelFrame(true, () => Response.json(data), url, script);
       await retry.fetch(url);
       expect(retry.hints).toEqual(urls);
@@ -186,6 +202,37 @@ test("only visible preset textures warm on unconstrained connections and pass to
   }
   expect(sampleTextureFiles("https://other.example/Mao/Mao.model3.json")).toEqual([]);
   expect(sampleTextureFiles(mao.url + "?different")).toEqual([]);
+});
+
+test("a failed or mismatched early binary falls back to the exact requested model once", async () => {
+  const url = sampleBase + "one.moc3";
+  for (const wrongPath of [false, true]) {
+    const binary = { url: wrongPath ? sampleBase + "two.moc3" : url,
+      response: Promise.resolve(wrongPath ? new Response("stale") : null) };
+    const script = { shirineSample: { url: manifest, text: Promise.resolve(JSON.stringify(sampleData)), binary } };
+    const frame = modelFrame(true, () => new Response("fresh"), manifest, script);
+    expect((await frame.fetch(manifest)).status).toBe(200);
+    expect(await (await frame.fetch(url)).text()).toBe("fresh");
+    expect(frame.calls.filter(path => path.endsWith(".moc3"))).toEqual([url]);
+    expect(frame.errors).toEqual([]);
+  }
+});
+
+test("transfers belong to a single frame and are cancelled on teardown, failure or replacement", async () => {
+  for (const reason of ["replace", "error", "close"]) {
+    const controller = new AbortController();
+    const script = { shirineSample: {
+      url: manifest, text: Promise.resolve(JSON.stringify(sampleData)), cancel: () => controller.abort(),
+    } };
+    const frame = modelFrame(true, () => new Response(), manifest, script);
+    await frame.fetch(manifest);
+    frame.listeners.get("pagehide")!({ persisted: true });
+    expect(controller.signal.aborted).toBe(false);
+    if (reason === "replace") frame.init(hiyori.url);
+    if (reason === "error") frame.listeners.get("shirine-texture-error")!({});
+    if (reason === "close") frame.listeners.get("pagehide")!({ persisted: false });
+    expect(controller.signal.aborted).toBe(true);
+  }
 });
 
 test("replaced, mismatched and failed models never reuse stale images", async () => {
@@ -341,7 +388,7 @@ test("the inactive surface does not preload and does not suppress the other surf
 });
 
 test("the model frame alone preloads its assets and skips all default resources on custom models", () => {
-  expect(preload).toContain("noir-preview.webp");
+  expect(preload).toContain("href={preview.src}");
   expect(preload).not.toContain("l2d-widget.min.js");
   expect(preload).not.toContain("texture_00.webp");
   for (const builtIn of [true, false]) for (const supported of [true, false]) {

@@ -1,8 +1,8 @@
 import type { PublicSystemConfig } from "./system-config";
-import { defaultMascotModel } from "../../../shared/mascot-models";
+import { defaultMascotModel, mascotPreview } from "../../../shared/mascot-models";
 
 export type MascotMode = "guest" | "admin";
-export { defaultMascotModel };
+export { defaultMascotModel, mascotPreview };
 export const mascotConfigKey = "shirine_mascot_updated";
 export type PreviewState = "pending" | "ready" | "error";
 
@@ -11,7 +11,7 @@ export type PreviewState = "pending" | "ready" | "error";
 export function mascotPresentation(
   visible: boolean, model: string, loaded: boolean, image: PreviewState,
 ) {
-  const preview = visible && model === defaultMascotModel && !loaded && image !== "error";
+  const preview = visible && !loaded && image !== "error" && !!mascotPreview(model);
   const canDrag = visible && (loaded || (preview && image === "ready"));
   return { preview, canDrag };
 }

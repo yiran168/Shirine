@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { checkAdminBundles, checkAdminStyles } from "./check-admin-bundles.mjs";
+import { checkAdminBundles, checkAdminStyles, checkHomeBundles } from "./check-admin-bundles.mjs";
 import { lockedScenes } from "../client/moment-previews.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -30,6 +30,9 @@ const entryArt = readFileSync(join(dist, "assets/images/furina-loading.svg"), "u
 const archives = readdirSync(join(dist, "pio", "packed")).filter(name => /^noir\.[a-f0-9]{64}\.bin$/.test(name));
 assert.equal(archives.length, 1, "Expected one version of the built-in mascot package");
 const packed = "/pio/packed/" + archives[0];
+const hosts = readdirSync(join(dist, "pio", "packed")).filter(name => /^live2d-host-[a-f0-9]{20}\.html$/.test(name));
+assert.equal(hosts.length, 1, "Expected one versioned mascot frame");
+const mascotHost = "/pio/packed/" + hosts[0].slice(0, -5);
 const blocked = { type: "fetcher", handler: () => new Response(null, { status: 404 }) };
 // Production Pages may ignore Range on static assets. Deliberately supply
 // the complete file, unlike the local development server.
@@ -237,6 +240,7 @@ try {
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
       const html = await response.text();
       if (route === "/") {
+        if (visible) checkHomeBundles(join(dist, "_astro"), html);
         const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)]
           .map(match => [match[1], readFileSync(join(dist, match[1]), "utf8").trim()]);
         assert.equal(styles.length, 1, "The homepage drawer and cursor styles should not delay first paint");
@@ -258,6 +262,8 @@ try {
         const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
         assert.ok(menu && hints.includes(menu) && hints.some(path => path.startsWith("/_astro/auth.")), route + " should discover the user menu early");
         assert.equal(new Set(hints).size, hints.length, "Duplicate user menu module hints");
+        assert.ok(hints.some(path => path.startsWith("/_astro/Live2DControl.")), "Discover the controller early");
+        assert.ok(!hints.some(path => path.startsWith("/_astro/reader.")), "Menu must not depend on the full reader dictionary");
         for (const path of hints) {
           assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
           assert.doesNotMatch(path, /AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate/);
@@ -385,7 +391,7 @@ try {
         assert.equal(previewHints.length, 1, route + " must hint the preview only once");
         assert.match(previewHints[0], /fetchpriority="high"/, route + " needs an early draggable preview");
         assert.ok(!html.includes('class="mascot-body '), route + " cannot intercept input before the artwork loads");
-        assert.ok(html.includes('data-mascot-src="/pio/live2d-host#' + packed + '"'), route + " must use the direct Pages host and matching model");
+        assert.ok(html.includes('data-mascot-src="' + mascotHost + '#' + packed + '"'), route + " must use the direct Pages host and matching model");
         assert.ok(html.includes('data-packed="' + packed + '"'), route + " mismatched preload");
       }
       console.log(route, "HTML verified,", html.length, "characters, mascot", visible ? "enabled" : "disabled");
@@ -398,9 +404,12 @@ try {
     live2dModel = url;
     for (const route of ["/", "/admin/"]) {
       const html = await (await runtime.dispatchFetch("https://shirine.example" + route)).text();
-      const frame = html.match(/<iframe\b[^>]*data-mascot-src="\/pio\/live2d-host"[^>]*>/)?.[0];
+      const frame = html.match(/<iframe\b[^>]*data-mascot-src="[^"]+"[^>]*>/)?.[0];
+      assert.ok(frame?.includes('data-mascot-src="' + mascotHost + '"'), route + " missing versioned frame");
       assert.ok(frame && !frame.includes("data-packed=") && !html.includes("noir-preview.webp"),
         route + " unexpected built-in assets for " + name);
+      const hints = [...html.matchAll(/href="(\/pio\/models\/\w+-preview\.webp)"/g)].map(match => match[1]);
+      assert.deepEqual(hints, name === "custom" ? [] : ["/pio/models/" + name.toLowerCase() + "-preview.webp"]);
       assert.equal(html.includes("data-model-connection="), name !== "custom", route + " unexpected CDN fetch");
       assert.equal(html.match(/data-sample-url="([^"]*)"/)?.[1], name === "custom" ? undefined : url);
       assert.equal(html.match(/data-sample-images="([^"]*)"/)?.[1],

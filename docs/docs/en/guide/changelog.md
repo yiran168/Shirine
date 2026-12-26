@@ -2,6 +2,11 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-26 First visit and character controls
+
+- The blog and admin panel group common scripts so the account menu can open sooner. Build checks limit initial script count and size.
+- Drag, talk, scroll to the top or hide the [Live2D character](./live2d) as soon as the NOIR, Mao or Hiyori preview appears. Switching presets or retrying cancels pending preloads.
+
 ## 2026-12-26 Workbench, appearance presets and image replacement
 
 - Check [AI workbench](./workbench) progress, cancel a task, filter by state and type, and compare applied changes with later reversals.

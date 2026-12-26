@@ -1,7 +1,7 @@
 <script lang="ts">
   import { canEdit } from "../../../../shared/workspace-access";
   import { readerEditPath } from "@utils/writing-page";
-  import { getCurrentLang } from "@i18n/translation";
+  import { getCurrentLang } from "@i18n/current-language";
   import { onMount } from "svelte";
   import { menuFade } from "@utils/motion";
   import { navigationMenu } from "@utils/navigation-menu";

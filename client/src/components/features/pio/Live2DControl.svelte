@@ -9,7 +9,7 @@
   } from "@utils/mascot-position";
   import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
   import {
-    defaultMascotModel as builtIn, isMascotEnabled, mascotPresentation, readMascotVisibility,
+    defaultMascotModel as builtIn, isMascotEnabled, mascotPresentation, mascotPreview, readMascotVisibility,
     saveMascotVisibility, mascotConfigKey, type PreviewState,
   } from "@utils/mascot-visibility";
   import type { PublicSystemConfig } from "../../../utils/system-config";
@@ -18,7 +18,7 @@
   // The inline bootstrap starts the frame before hydration if this tab wants it.
   const packed = __SHIRINE_PACKED_MASCOT__;
   // Pages redirects the .html URL before starting the frame. Vite serves the file directly.
-  const framePath = import.meta.env.DEV ? "/pio/live2d-host.html" : "/pio/live2d-host";
+  const framePath = __SHIRINE_MASCOT_HOST__;
   let mounted = $state(false);
   const initiallyEnabled = untrack(() => isMascotEnabled(initialConfig, mode));
   let enabled = $state(initiallyEnabled);
@@ -28,6 +28,7 @@
   let failed = $state(false);
   let loadProgress = $state(0);
   let stalled = $state(false);
+  let frameReady = false;
   let frame: HTMLIFrameElement | undefined = $state();
   let frameVersion = $state(0);
   let model = $state(untrack(() => initialConfig?.live2dModel || builtIn));
@@ -40,9 +41,9 @@
   let quotes: string[] = [];
   let quoteLanguage = "";
   let height = $state(360);
-  // The preview was rendered from the built-in model on the same 280 × 360 canvas.
-  const defaultBounds = { x: 68, y: 138, width: 156, height: 156 };
-  let measured = $state(defaultBounds);
+  const artwork = $derived(mascotPreview(model));
+  const defaultBounds = mascotPreview(builtIn)!.bounds;
+  let measured = $state(untrack(() => artwork?.bounds ?? defaultBounds));
   let x = $state(0);
   let y = $state(44);
   let viewport = $state({ width: 1280, height: 800 });
@@ -59,12 +60,14 @@
   // Keep the character above page content, below navigation and account dialogs.
   const layer = $derived(mode === "admin" ? 25 : 45);
   const characterTop = $derived(viewport.height - y - height + bounds.y);
-  const actionsTop = $derived(mascotToolbarTop(characterTop, bounds.height, viewport.height, usingBackup) - characterTop + bounds.y);
+  const canRetry = $derived(!loaded && (failed || stalled));
+  const showRecovery = $derived(canRetry || (loaded && usingBackup));
+  const actionsTop = $derived(mascotToolbarTop(characterTop, bounds.height, viewport.height, showRecovery) - characterTop + bounds.y);
   const actionsLeft = $derived(x + bounds.x + bounds.width + 50 <= viewport.width
     ? bounds.x + bounds.width : bounds.x - 50);
   const speechWidth = $derived(Math.min(220, viewport.width - 16));
   const speechLeft = $derived(Math.max(8, Math.min(viewport.width - speechWidth - 8, x + bounds.x + bounds.width / 2 - speechWidth / 2)));
-  const speechTop = $derived(mascotSpeechTop(characterTop, bounds.height, speechHeight, viewport.height, usingBackup));
+  const speechTop = $derived(mascotSpeechTop(characterTop, bounds.height, speechHeight, viewport.height, showRecovery));
   const labels = $derived(lang === "en"
     ? { show: "Show mascot", hide: "Hide mascot", loading: "Loading mascot…", retry: "Retry mascot", move: "Drag mascot", talk: "Talk", top: "Back to top" }
     : lang === "ja"
@@ -107,6 +110,7 @@
     stalled = false;
     if (previewState === "error") previewState = "pending";
     // Recreate only the iframe. Its renderer script may itself have failed.
+    frameReady = false;
     frameVersion++;
     await tick();
     init();
@@ -118,8 +122,9 @@
     speechVisible = loaded = failed = stalled = false;
     model = path;
     height = 360;
-    measured = defaultBounds;
+    measured = artwork?.bounds ?? defaultBounds;
     previewState = "pending";
+    frameReady = false;
     frameVersion++;
     clampPosition();
   }
@@ -131,7 +136,7 @@
   function clampPosition() {
     viewport = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
     // Wait for the model's measured silhouette before clamping a restored position.
-    if (!loaded && model !== builtIn) return;
+    if (!loaded && !artwork) return;
     if (!manuallyPositioned && mode === "admin") {
       const bar = document.querySelector<HTMLElement>("[data-writing-page] [data-content-editor] > footer");
       ({ x, y } = adminMascotPosition(bounds, height, viewport, bar?.offsetHeight));
@@ -160,7 +165,16 @@
     else if (failed) await retry();
     else init();
   }
-  function talk() { send("l2d-talk"); }
+  function showSpeech(message: string) {
+    speech = message.slice(0, 300);
+    speechVisible = true;
+    clearTimeout(speechTimer);
+    speechTimer = setTimeout(() => { speechVisible = false; }, 3500);
+  }
+  function talk() {
+    if (loaded || (frameReady && !failed)) send("l2d-talk");
+    else showSpeech(quotes[Math.floor(Math.random() * quotes.length)] || labels.loading);
+  }
   function scrollToTop() {
     const scroller = mode === "admin" ? document.querySelector<HTMLElement>("[data-admin-scroll]") : null;
     (scroller ?? window).scrollTo({ top: 0, behavior: prefersReducedMotion() ? "instant" : "smooth" });
@@ -182,7 +196,6 @@
     target.setPointerCapture(event.pointerId);
     const startX = event.clientX, startY = event.clientY;
     const originX = x, originY = y;
-    const interactive = loaded;
     let moved = false;
     const move = (e: PointerEvent) => {
       if (e.pointerId !== event.pointerId) return;
@@ -193,9 +206,9 @@
     const finish = (e: PointerEvent) => {
       if (e.pointerId !== event.pointerId) return;
       stopDrag();
-      if (moved) savePosition(); else if (interactive && loaded && e.type === "pointerup") {
+      if (moved) savePosition(); else if (visible && e.type === "pointerup") {
         const point = modelPoint(e.clientX, e.clientY);
-        if (point) send("l2d-tap", point);
+        if (loaded && point) send("l2d-tap", point);
         talk();
       }
     };
@@ -210,7 +223,7 @@
     window.addEventListener("pointercancel", finish, true);
   }
   function moveWithKeyboard(event: KeyboardEvent) {
-    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); if (loaded) talk(); return; }
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); talk(); return; }
     const moves: Record<string, number[]> = { ArrowLeft: [-10,0], ArrowRight: [10,0], ArrowUp: [0,10], ArrowDown: [0,-10] };
     if (moves[event.key]) { event.preventDefault(); manuallyPositioned = true; x += moves[event.key][0]; y += moves[event.key][1]; clampPosition(); savePosition(); }
   }
@@ -274,17 +287,15 @@
     const pointerExit = () => { cancelAnimationFrame(pointerFrame); pointerFrame = 0; send("l2d-pointer", { exit: true }); };
     const message = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== frame?.contentWindow) return;
-      if (e.data?.type === "l2d-ready") { loadProgress++; init(); }
-      if (e.data?.type === "l2d-progress" && !loaded) loadProgress++;
+      if (e.data?.type === "l2d-ready") { frameReady = true; loadProgress++; init(); }
+      if (e.data?.type === "l2d-progress" && !loaded) { frameReady = true; loadProgress++; }
       if (e.data?.type === "l2d-bounds") {
         const b = e.data.bounds;
         if ([b?.x, b?.y, b?.width, b?.height].every(Number.isFinite) && b.width > 0 && b.height > 0) { measured = b; clampPosition(); }
       }
       if (e.data?.type === "l2d-loaded") { loaded = true; failed = false; height = Math.min(600, Number(e.data.contentHeight) || 400); clampPosition(); }
       if (visible && e.data?.type === "l2d-speech" && typeof e.data.text === "string") {
-        speech = e.data.text.slice(0, 300); speechVisible = true;
-        clearTimeout(speechTimer);
-        speechTimer = setTimeout(() => { speechVisible = false; }, 3500);
+        showSpeech(e.data.text);
       }
       if (e.data?.type === "l2d-error" && !loaded) {
         // Only a definite error triggers fallback. Slow requests can still
@@ -347,11 +358,13 @@
           style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"}
           style:width={width + "px"} style:height={height + "px"} style:opacity={loaded ? 1 : 0}></iframe>
       {/key}
-      {#if preview}
-        <img class="mascot-preview" src="/pio/models/NOIR/noir-preview.webp" alt={labels.loading}
-          width="280" height="360" fetchpriority="high"
-          onload={() => { previewState = "ready"; }} onerror={() => { previewState = "error"; }}
-          style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"} />
+      {#if preview && artwork}
+        {#key artwork.src}
+          <img class="mascot-preview" src={artwork.src} alt={labels.loading}
+            width="280" height="360" fetchpriority="high"
+            onload={() => { previewState = "ready"; }} onerror={() => { previewState = "error"; }}
+            style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"} />
+        {/key}
       {:else if !loaded && !failed}
         <p role="status">{labels.loading}</p>
       {/if}
@@ -360,20 +373,18 @@
       {#if canDrag}
         <button type="button" class="mascot-body" aria-label={labels.move} title={labels.move}
           tabindex={visible ? 0 : -1} onpointerdown={drag} onkeydown={moveWithKeyboard}
-          onclick={event => { if (event.detail === 0 && loaded) talk(); }}
+          onclick={event => { if (event.detail === 0) talk(); }}
           style:left={bounds.x + "px"} style:top={bounds.y + "px"} style:width={bounds.width + "px"} style:height={bounds.height + "px"}></button>
       {/if}
-      {#if (failed || stalled) && !loaded && visible}
-        <button type="button" class="mascot-retry" onclick={retry} aria-label={labels.retry} title={labels.retry}
-          style:left={canDrag ? x + actionsLeft + 3 + "px" : undefined}
-          style:top={canDrag ? Math.max(0, Math.min(viewport.height - 44, characterTop + (bounds.height - 44) / 2)) + "px" : undefined}>
+      {#if canRetry && !canDrag && visible}
+        <button type="button" class="mascot-retry" onclick={retry} aria-label={labels.retry} title={labels.retry}>
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6" /></svg>
         </button>
-      {:else if loaded}
+      {:else if canDrag}
         <div class="mascot-actions" style:left={actionsLeft + "px"} style:top={actionsTop + "px"}>
-          {#if usingBackup}
+          {#if showRecovery}
             <button type="button" class="m3-state-layer mascot-restore" tabindex={visible ? 0 : -1}
-              onclick={() => changeFrame(requestedModel)} aria-label={labels.retry} title={labels.retry}>
+              onclick={() => canRetry ? retry() : changeFrame(requestedModel)} aria-label={labels.retry} title={labels.retry}>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6" /></svg>
             </button>
           {/if}
@@ -383,7 +394,7 @@
         </div>
       {/if}
     </div>
-    {#if speech && visible && loaded}
+    {#if speech && canDrag}
       <div class="mascot-speech" class:speech-visible={speechVisible} role="status"
         style:z-index={layer + 1}
         bind:clientHeight={speechHeight} style:left={speechLeft + "px"} style:top={speechTop + "px"} style:width={speechWidth + "px"}>{speech}</div>

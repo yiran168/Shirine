@@ -24,6 +24,20 @@ export function sampleTextureFiles(url: string) {
   return [];
 }
 
+// Static first frames use the same transparent 280 × 360 canvas as the
+// renderer. Keep previews tied to exact URLs, never a user-defined name.
+export function mascotPreview(url: string) {
+  if (url === defaultMascotModel) return {
+    src: "/pio/models/NOIR/noir-preview.webp", bounds: { x: 68, y: 138, width: 156, height: 156 },
+  };
+  if (url === mao) return {
+    src: "/pio/models/mao-preview.webp", bounds: { x: 20, y: 30, width: 184, height: 322 },
+  };
+  if (url === hiyori) return {
+    src: "/pio/models/hiyori-preview.webp", bounds: { x: 88, y: 28, width: 104, height: 324 },
+  };
+}
+
 export function isMascotSample(url: string) {
   return url === hiyori || url === mao;
 }

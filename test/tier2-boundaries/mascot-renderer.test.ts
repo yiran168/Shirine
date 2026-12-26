@@ -1,10 +1,25 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Script, runInNewContext } from "node:vm";
-import { prepareMascotRenderer } from "../../client/mascot-renderer.mjs";
+import { packMascotFrame, prepareMascotRenderer } from "../../client/mascot-renderer.mjs";
 
 const original = readFileSync(new URL("../../client/public/pio/l2d-widget.min.js", import.meta.url), "utf8");
 const served = prepareMascotRenderer(original);
+
+test("the versioned frame embeds exactly one unmodified renderer after the preload handlers", () => {
+  const source = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
+  const frame = packMascotFrame(source, served);
+  expect(frame).not.toContain('src="/pio/l2d-widget.min.js');
+  expect(frame.split(served)).toHaveLength(2);
+  expect(frame.indexOf(served)).toBeGreaterThan(frame.indexOf("function readDescriptor("));
+  expect(packMascotFrame(source, "const value = '$&';")).toContain("const value = '$&';");
+  for (const changed of ["", source + source, frame]) {
+    expect(() => packMascotFrame(changed, served)).toThrow("Cannot inline");
+  }
+  for (const unsafe of ["</ScRipT >", "<script>", "<!--"]) {
+    expect(() => packMascotFrame(source, unsafe)).toThrow("Cannot inline");
+  }
+});
 
 test("a widget update cannot silently leave a partially optimized renderer", () => {
   expect(() => new Script(served)).not.toThrow();
@@ -19,7 +34,7 @@ test("the served renderer uploads cached or pending textures once and falls back
   expect(start).toBeGreaterThan(-1);
   expect(end).toBeGreaterThan(start);
   const texture = "https://model.example/textures/one.png";
-  for (const state of ["complete", "pending", "failed", "loading-error", "standard"]) {
+  for (const state of ["complete", "pending", "failed", "loading-error", "standard", "decoded", "decode-error"]) {
     const sent: string[] = [];
     const uploaded: unknown[] = [];
     const created: TestImage[] = [];
@@ -36,16 +51,18 @@ test("the served renderer uploads cached or pending textures once and falls back
     if (prepared) {
       prepared.src = texture;
       prepared.complete = ["complete", "failed"].includes(state);
-      prepared.naturalWidth = state === "complete" ? 512 : 0;
+      prepared.naturalWidth = state === "complete" || state === "decoded" ? 512 : 0;
     }
     const gl = {
       createTexture: () => ({}),
       bindTexture() {}, texParameteri() {}, pixelStorei() {}, generateMipmap() {},
       texImage2D(...args: unknown[]) { uploaded.push(args.at(-1)); },
     };
+    const handle = state === "decoded" ? Promise.resolve(prepared)
+      : state === "decode-error" ? Promise.resolve(null) : prepared;
     const Renderer = runInNewContext("(class {" + served.slice(start, end) + "})", {
       Image: TestImage, go: class {}, queueMicrotask, Event,
-      window: { shirineTakeTexture: (url: string) => url === texture ? prepared : undefined,
+      window: { shirineTakeTexture: (url: string) => url === texture ? handle : undefined,
         dispatchEvent: (event: Event) => sent.push(event.type) },
     });
     const renderer = Object.assign(new Renderer(), { _textures: [], _glManager: { getGl: () => gl } });
@@ -57,9 +74,9 @@ test("the served renderer uploads cached or pending textures once and falls back
     if (state === "standard") expect(image.crossOrigin).toBe("anonymous");
     expect(done).toHaveLength(0);
     if (state === "loading-error") image.onerror!();
-    else if (!image.complete) image.onload!();
+    else if (!image.complete && handle === prepared) image.onload!();
     await Promise.resolve();
-    const failed = state === "failed" || state === "loading-error";
+    const failed = state === "failed" || state === "loading-error" || state === "decode-error";
     expect(sent).toEqual(failed ? ["shirine-texture-error"] : []);
     expect(uploaded).toHaveLength(failed ? 0 : 1);
     expect(done).toHaveLength(failed ? 0 : 1);

@@ -41,6 +41,14 @@ export function prepareMascotRenderer(source) {
     'let r=window.shirineTakeTexture?.(e) ?? new Image;const upload=()=>{');
   replaceOnce("n(a)},{passive:!0}),r.src=e}releaseTextures()", `n(a)};
     const fail=${signal};
+    if(typeof r.then==="function") {
+      r.then(image=>{
+        if(!image?.naturalWidth) return fail();
+        r=image;
+        upload();
+      }).catch(fail);
+      return;
+    }
     if(r.src && r.complete) {
       queueMicrotask(r.naturalWidth ? upload : fail);
       return;
@@ -50,4 +58,14 @@ export function prepareMascotRenderer(source) {
     if(!r.src) { r.crossOrigin="anonymous"; r.src=e; }
   }releaseTextures()`);
   return source;
+}
+
+// Keep the runtime in its own document. Browsers can stream the preloads at
+// the top of the frame and start the renderer without another round trip.
+export function packMascotFrame(html, script) {
+  const tag = /<script defer src="\/pio\/l2d-widget\.min\.js(?:\?[^"]*)?"><\/script>/g;
+  if (html.match(tag)?.length !== 1 || /<\/?script\b|<!--/i.test(script)) {
+    throw new Error("Cannot inline this Live2D renderer safely. Check the frame and vendor script.");
+  }
+  return html.replace(tag, () => `<script data-shirine-renderer>\n${script}\n</script>`);
 }

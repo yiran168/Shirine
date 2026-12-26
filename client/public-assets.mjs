@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { prepareMascotRenderer } from "./mascot-renderer.mjs";
+import { packMascotFrame, prepareMascotRenderer } from "./mascot-renderer.mjs";
 
 const assets = fileURLToPath(new URL("./public/assets/", import.meta.url));
 const avatar = "images/demo-avatar.webp";
@@ -18,8 +18,13 @@ export function packagedMascot(enabled) {
   const source = readFileSync(new URL("./public/pio/models/NOIR/noir.moc3", import.meta.url));
   const digest = createHash("sha256").update(source).digest("hex");
   const src = `/pio/packed/noir.${digest}.bin`;
+  const template = readFileSync(new URL("./public/pio/live2d-host.html", import.meta.url), "utf8");
+  const frame = packMascotFrame(template, script);
+  const frameHash = createHash("sha256").update(frame).digest("hex").slice(0, 20);
+  const host = `/pio/packed/live2d-host-${frameHash}`;
   return {
     src: enabled ? src : "",
+    host: enabled ? host : "/pio/live2d-host.html",
     integration: {
       name: "shirine-packed-mascot",
       hooks: {
@@ -37,6 +42,9 @@ export function packagedMascot(enabled) {
           const data = gzipSync(source, { level: 9 });
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, data);
+          // Pages resolves extensionless HTML. Leave the legacy host and
+          // standalone script in place for cached pages and custom embeds.
+          await writeFile(join(fileURLToPath(dir), host + ".html"), frame);
           logger.info(`Compressed default model from ${source.length} to ${data.length} bytes.`);
         },
       },

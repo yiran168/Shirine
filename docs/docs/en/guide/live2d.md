@@ -20,16 +20,18 @@ An unavailable external model temporarily falls back to NOIR. Use the circular a
 
 ## Assets and troubleshooting
 
-For Mao and Hiyori, the public site and dashboard start the manifest and low-priority image requests as the page loads. Mao uses one texture and Hiyori uses two. The renderer reuses each image even if it is still downloading. If the browser reports a 3G or slower connection, images wait for the manifest. Data Saver also skips the early manifest request.
+The blog and admin panel show a transparent preview of the selected character. The Mao and Hiyori previews are still frames rendered from the official samples linked above. The complete model and textures remain on the external CDN.
 
-Reloading with the character hidden or disabled skips model downloads. Admin previews and custom models keep their own loading behavior. Filter the browser’s Network panel by `model3.json` and `texture_` to check for one request per file on a normal first visit. External models still depend on the image host and network speed.
+On faster connections the browser starts the manifest, model data and textures in parallel. Mao uses one texture and Hiyori uses two. These background downloads let the page finish loading while the large images are still in transit. On 3G or slower connections, model data and textures wait until the renderer starts. Data Saver also skips the early manifest request.
 
-The character renders inside a same-origin iframe. On Cloudflare Pages, it opens `/pio/live2d-host` directly to avoid a redirect. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
+Reloading with the character hidden or disabled skips model downloads. Admin previews and custom models keep their own loading behavior. Filter the browser’s Network panel by `model3.json`, `.moc3` and `texture_` to check for one request per file on a normal first visit. External models still depend on the image host and network speed.
 
-Drag the built-in character as soon as the transparent preview, `noir-preview.webp`, appears. If it covers the image URL field in a comment, drag it aside. You can keep dragging as the model takes over and the three controls appear. Custom models become draggable once loaded. Refreshing a page with the character hidden or disabled skips the downloads.
+The character renders inside a same-origin iframe. On Cloudflare Pages, `/pio/packed/live2d-host-<hash>` combines the page and renderer in one request. The URL changes with the file contents so the browser can reuse unchanged versions. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
+
+Drag NOIR, Mao or Hiyori as soon as the preview appears. Tap the character or speech icon to see a line of dialogue. Back to top and hide are also available. You can keep dragging as the model takes over. Eye tracking and expressions start once the model is ready. Custom models become draggable after loading.
 
 If the model fails to load or stops responding during startup, select the circular arrow next to the character to retry. If the preview is missing, the arrow appears next to the star in the lower-left corner. Retrying reloads only the character and preserves your comment draft. The star still hides and restores the character.
 
-If the character does not appear, check the setting for the current page, the restore button and the model requests in the browser. `Live2DPreload.astro` starts the frame. The frame preloads its own assets and falls back to the original model if verification of the compressed file fails. `Live2DControl.svelte` handles visibility, speech and dragging.
+If the character does not appear, check the setting for the current page, the restore button and the model requests in the browser. `Live2DPreload.astro` starts the frame. The frame reuses matching preset requests and cancels pending transfers on replacement or retry. If verification of the compressed NOIR model fails, it loads the original file. `Live2DControl.svelte` handles visibility, speech and dragging.
 
 The development server and production build use `client/mascot-renderer.mjs` to compile advanced blend modes on first use. The original library stays intact. When upgrading it, run `bun test test/tier2-boundaries/mascot-renderer.test.ts` and verify the masking and blending of custom models in a browser.

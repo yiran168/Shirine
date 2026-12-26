@@ -45,6 +45,23 @@ export function moduleGraph(read) {
   };
 }
 
+// A request count catches tiny split helpers that easily fit a byte budget
+// but can add several round trips to hydration on a cold mobile connection.
+export function checkHomeBundles(dir, html) {
+  const graph = moduleGraph(name => readFileSync(join(dir, name), "utf8"));
+  const entries = [...html.matchAll(/\b(?:component-url|renderer-url|src|href)="\/_astro\/([\w.-]+\.js)"/g)].map(match => match[1]);
+  const { loaded, bytes } = graph(entries);
+  for (const name of ["UserNavMenu", "Live2DControl", "TopAppBar"]) {
+    assert.ok(loaded.some(file => file.startsWith(name + ".")), "Missing home script " + name);
+  }
+  for (const name of loaded) {
+    assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary)\./);
+  }
+  console.log("Home static module count and bytes", loaded.length, bytes);
+  assert.ok(loaded.length <= 50, "The homepage needs more than 50 initial modules");
+  assert.ok(bytes < 900 * 1024, "Initial homepage scripts exceeded 900 KiB");
+}
+
 export function checkAdminStyles(dir, html, inspect) {
   const styles = [...html.matchAll(/<link\b[^>]*\bhref="\/_astro\/([\w.-]+\.css)"/g)].map(m => m[1]);
   assert.equal(styles.length, 1, "Keep the initial admin stylesheet separate from deferred panels");

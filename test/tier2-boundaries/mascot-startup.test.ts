@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { defaultMascotLibrary, mascotPreview } from "../../shared/mascot-models";
 import {
   defaultMascotModel, isMascotEnabled, mascotPresentation, readMascotVisibility, saveMascotVisibility,
 } from "../../client/src/utils/mascot-visibility";
@@ -61,6 +62,19 @@ test("the same drag target can stay active when the default preview gives way to
   expect(view(true, defaultMascotModel, true, "ready")).toEqual({ preview: false, canDrag: true });
   expect(view(true, defaultMascotModel, false, "error")).toEqual({ preview: false, canDrag: false });
   expect(view(true, defaultMascotModel, true, "error")).toEqual({ preview: false, canDrag: true });
+});
+
+test("only exact preset URLs can show their own draggable preview", () => {
+  for (const { name, url } of defaultMascotLibrary()) {
+    const local = mascotPreview(url);
+    expect(local?.src.endsWith("/" + name.toLowerCase() + "-preview.webp")).toBe(true);
+    expect(mascotPreview(url + "?v=another")).toBeUndefined();
+    expect(mascotPresentation(true, url, false, "pending")).toEqual({ preview: true, canDrag: false });
+    expect(mascotPresentation(false, url, false, "ready")).toEqual({ preview: false, canDrag: false });
+    expect(mascotPresentation(true, url, false, "ready")).toEqual({ preview: true, canDrag: true });
+    expect(mascotPresentation(true, url, false, "error")).toEqual({ preview: false, canDrag: false });
+    expect(mascotPresentation(true, url, true, "ready")).toEqual({ preview: false, canDrag: true });
+  }
 });
 
 test("dismissed characters and custom models never capture input through a stale preview", () => {

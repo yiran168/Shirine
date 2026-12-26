@@ -4,7 +4,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { checkCloudflareSizes, checkPagesFiles } from "./cloudflare-sizes.mjs";
 import { checkBuiltBundles } from "./check-bundle-links.mjs";
-import { prepareMascotRenderer } from "../client/mascot-renderer.mjs";
+import { packMascotFrame, prepareMascotRenderer } from "../client/mascot-renderer.mjs";
 const root=path.resolve(import.meta.dirname,"..");
 function files(dir){return fs.readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?files(path.join(dir,e.name)):[path.join(dir,e.name)]);}
 const dir=path.join(root,"client/dist");
@@ -20,9 +20,18 @@ const expectedWidget = prepareMascotRenderer(fs.readFileSync(path.join(root, "cl
 if (fs.readFileSync(path.join(dir, widget), "utf8") !== expectedWidget) {
   throw new Error("Built Live2D renderer does not match the lazy blend version");
 }
-const preview = fs.readFileSync(path.join(dir, "pio/models/NOIR/noir-preview.webp"));
-if (preview.toString("ascii", 8, 12) !== "WEBP" || preview.length >= 32 * 1024) {
-  throw new Error("Expected a lightweight WebP preview of the built-in mascot");
+const template = fs.readFileSync(path.join(root, "client/public/pio/live2d-host.html"), "utf8");
+const host = packMascotFrame(template, expectedWidget);
+const fingerprint = createHash("sha256").update(host).digest("hex").slice(0, 20);
+if (fs.readFileSync(path.join(dir, "pio/packed", "live2d-host-" + fingerprint + ".html"), "utf8") !== host ||
+    gzipSync(host).length > 195 * 1024) {
+  throw new Error("The versioned Live2D frame changed or exceeded 195 KiB compressed");
+}
+for (const file of ["NOIR/noir-preview.webp", "mao-preview.webp", "hiyori-preview.webp"]) {
+  const preview = fs.readFileSync(path.join(dir, "pio/models", file));
+  if (preview.toString("ascii", 8, 12) !== "WEBP" || preview.length < 4096 || preview.length >= 32 * 1024) {
+    throw new Error("Expected a lightweight WebP preview for " + file);
+  }
 }
 const rawModel = fs.readFileSync(path.join(dir, "pio/models/NOIR/noir.moc3"));
 const hash = createHash("sha256").update(rawModel).digest("hex");
