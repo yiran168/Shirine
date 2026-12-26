@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-d8a8fb540bd8.4097781341.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-d8a8fb540bd8.8d960145a9.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b9da56aa4.js"></script>
+<script defer src="/Shirine/static/js/index.15264b7e9c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/index.html">
@@ -85,7 +85,7 @@
 <p>在后台设置默认上传位置，或在编辑器、相册、站长名片和系统设置等上传入口临时选择另一个桶。切换默认位置不会移动旧文件。</p>
 <h2 class="rp-toc-include" id="调整阅读体验"><a href="#调整阅读体验" class="rp-header-anchor rp-link" aria-hidden="true">#</a>调整阅读体验</h2>
 <ul>
-<li>默认色相为 <strong>240</strong>。调色盘上的数字和滑块会显示当前值。液态玻璃可以关闭或选择三种效果之一。</li>
+<li>默认色相为 <strong>240</strong>。调色盘上的数字和滑块会显示当前值。液态玻璃有轻雾、流彩、水晶和液态透镜四种效果，也可以关闭。</li>
 <li><a href="/Shirine/guide/live2d.html" class="rp-link">Live2D 看板娘</a>可在前后台分别开关。直接拖动角色即可调整位置。</li>
 <li>在后台 <strong>全局背景音乐播放器</strong> 中设置自动播放。侧栏和悬浮按钮共享歌曲和进度，支持本地音频、私有媒体和在线歌单。浏览器拦截自动播放时，请点击一次播放按钮。外部曲目能否播放取决于平台授权及可用性。</li>
 </ul>

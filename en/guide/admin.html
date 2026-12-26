@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-af75fe179234.2f0897ee88.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-af75fe179234.8008fee66c.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b9da56aa4.js"></script>
+<script defer src="/Shirine/static/js/index.15264b7e9c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -63,7 +63,7 @@
 <p>The built-in MP3 and WAV tracks support seeking. If your custom domain uses extra cache or proxy rules, preserve byte requests for audio. External tracks depend on the provider’s support for seeking.</p>
 <h2 class="rp-toc-include" id="system-settings"><a href="#system-settings" class="rp-header-anchor rp-link" aria-hidden="true">#</a>System settings</h2>
 <ul>
-<li>Edit the blog title, color, profile links and the GitHub destination in the More menu. The color panel starts at hue 240. Choose one of three liquid glass styles or turn the effect off.</li>
+<li>Edit the blog title, color, profile links and the GitHub destination in the More menu. The color panel starts at hue 240.</li>
 <li>Configure <a href="/Shirine/en/guide/live2d.html" class="rp-link">Live2D</a> independently for readers and administrators. The music settings control autoplay for the sidebar and floating player.</li>
 <li>Configure <a href="/Shirine/en/guide/turnstile.html" class="rp-link">Turnstile</a>, <a href="/Shirine/en/guide/oauth.html" class="rp-link">OAuth</a>, <a href="/Shirine/en/guide/email.html" class="rp-link">email verification</a> and <a href="/Shirine/en/guide/sms.html" class="rp-link">optional phone signup</a>. Use the save control in the corresponding settings section.</li>
 <li>Add <a href="/Shirine/en/guide/comments-storage.html" class="rp-link">private storage destinations</a>, test access and choose a default. Changing the default leaves existing files in place.</li>
@@ -71,7 +71,9 @@
 </ul>
 <h3 class="rp-toc-include" id="navigation-glass-and-reading"><a href="#navigation-glass-and-reading" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Navigation, glass and reading</h3>
 <p>Reorder navigation items with the drag handle or arrows. Changing an item&#x27;s group moves it to the end of the new group. Publish terms and a privacy policy as pages, then associate a default and optional translations with registration, third-party authentication and the footer.</p>
-<p>Select one of the three liquid glass styles or switch it off. Preview locally and save to apply it to the blog and dashboard. High contrast and reduced transparency preferences take priority. Choose how music starts on return visits. Add plain or timestamped lyrics to a track for readers to open on demand.</p>
+<p>Under <strong>Liquid glass</strong>, select <strong>Mist</strong>, <strong>Prism</strong>, <strong>Crystal</strong>, <strong>Liquid</strong> or <strong>Off</strong>. Preview the change in the current tab, then save to apply it to both the blog and the dashboard. Discarding the change restores the saved style.</p>
+<p><strong>Liquid</strong> adds rounded highlights to navigation and floating controls. Compatible desktop browsers refract the backdrop at the edges of the top bar. Touch devices use a lighter blur and press feedback. Reduced motion turns off pointer tracking. High contrast and reduced transparency preferences take priority.</p>
+<p>Choose how music starts on return visits. Add plain or timestamped lyrics to a track for readers to open on demand.</p>
 <h3 class="rp-toc-include" id="allow-registration"><a href="#allow-registration" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Allow registration</h3>
 <p>Open <strong>Admin → System settings → Registration and verification</strong>, change <strong>Allow registration</strong> and select <strong>Save registration and verification</strong>. This saves only these switches and the Turnstile keys. Saving all system settings also includes this section. Registration starts enabled on new sites and existing sites without this setting.</p>
 <p>Turning it off hides sign-up links and stops email and phone registration, delivery of signup codes and first-time third-party registration. Signed-in readers keep their sessions. Existing users can still sign in with a password or linked provider. Provider buttons stay visible because the site identifies a linked account only after the provider returns.</p>

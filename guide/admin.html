@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.c1050a3576.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-9257b18680ad.b19bda6ed3.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b9da56aa4.js"></script>
+<script defer src="/Shirine/static/js/index.15264b7e9c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/admin.html">
@@ -91,8 +91,13 @@
 <li><strong>签到积分规则</strong>：选择固定积分或区间随机模式，设定具体数值。</li>
 <li><strong><a href="/Shirine/guide/turnstile.html" class="rp-link">人机验证</a></strong> 可分别控制登录与注册、评论与回复，两项共用同一对密钥。</li>
 <li><strong>看板娘开关</strong>：独立控制访客前台与后台管理界面是否加载 Live2D 看板娘。</li>
-<li><strong>主题与外观</strong>：实时调节 Material 3 主色相（0-360°）与顶栏对齐方式。</li>
-<li><strong>液态玻璃效果</strong>可以关闭或选择轻雾、流彩、水晶。选中后在当前页预览，保存后前后台共用。高对比度和减少透明度设置优先。默认主色相为 240。</li>
+<li><strong>主题与外观</strong>可调节主色相（0–360°，默认 240°）与顶栏对齐方式。</li>
+<li><strong>液态玻璃效果</strong>可选「轻雾」「流彩」「水晶」「液态透镜」，也可以关闭。点选后只在当前页预览，点击「保存所有外观与系统设定」后前后台共用。离开前放弃修改会恢复已保存的样式。
+<ul>
+<li>「液态透镜」让导航栏和悬浮按钮呈现弧形高光。在支持的桌面浏览器中，导航栏边缘会折射背景。文字和图标保持清晰。</li>
+<li>触屏设备使用较轻的模糊和按压反馈。开启减少动效后，高光不再跟随指针。高对比度和减少透明度设置优先。</li>
+</ul>
+</li>
 <li><strong>全局导航</strong>可拖动排序，也可用上下箭头调整。为条目选择分组后，它会移动到该组末尾。</li>
 <li>在独立页面发布用户协议与隐私政策，再关联通用页面或各语言页面。注册、第三方登录和页脚复用同一设置。未指定翻译时使用通用页面。</li>
 <li><strong>全站音乐播放器</strong>提供自动播放和重访时的起点设置。侧栏与悬浮按钮共享歌单、曲目和暂停位置。曲目可填写纯文本歌词或带时间标记的歌词，读者展开后加载。</li>
