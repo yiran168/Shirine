@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-32ddfdd4b88a.21f5f8ed9a.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-32ddfdd4b88a.a09ef4630e.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b309289d3.js"></script>
+<script defer src="/Shirine/static/js/index.3129458689.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/comments-storage.html">
@@ -73,8 +73,13 @@
 <p>Expand the discussion on a post, moment or album. Managers can pin, mark as handled, restrict commenting or delete after reviewing the target. Open a comment in the admin panel to locate its thread in a new tab. The original reading position stays intact. Editors can reply. Pinning and muting require management access. Reader verification follows the site policy.</p>
 <h2 class="rp-toc-include" id="replace-import-or-clean-up-images"><a href="#replace-import-or-clean-up-images" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Replace, import or clean up images</h2>
 <ol>
-<li>In the media library, choose image replacement and inspect where the image appears. Pick the references to update, a destination and the new image. Confirm the selections.</li>
-<li>Each selected reference gets a separate copy. Unselected references, original files and previous revisions are preserved. Read-only references are listed for context. If another editor made changes, reload the references and review any skipped items.</li>
+<li>In the media library, open <strong>Replace image</strong>, select a writable R2 or S3 destination and choose the new image. Select individual records, a page or <strong>Select all eligible</strong>. Selections stay checked across pages. History, shared submissions and comments are read-only.</li>
+<li>For multiple records, <strong>Review selection</strong> shows restricted locations and estimated space. Confirm after checking the list. Each record gets an independent file. A cover and photo in the same album share a copy. Original files, previous revisions and unselected locations stay intact.
+<ul>
+<li>Up to four locations are processed per batch. <strong>Stop after batch</strong> keeps completed changes. Retry pending items in this window. After a reload, select the file and locations again.</li>
+<li>Concurrent edits or access changes cause the affected records to be skipped. Choose <strong>Check again</strong> and reselect them. If the connection drops, inspect the result first. Retrying against an older revision cannot overwrite later edits.</li>
+</ul>
+</li>
 <li>Import only HTTPS images you may use. The browser needs permission to read the source across origins. Upload an authorized local file if the source disallows this.</li>
 <li>When leaving an editor, managers can check uploads made during the session. Keeping them is the default. Deletion requires a selection and another usage check.</li>
 </ol>

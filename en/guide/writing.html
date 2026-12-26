@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-f3f987bd691e.ed6d3db673.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-f3f987bd691e.475c1d11b0.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b309289d3.js"></script>
+<script defer src="/Shirine/static/js/index.3129458689.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/writing.html">
@@ -67,7 +67,8 @@
 <p>Use the back arrow in the header or your browser’s Back button. Cancel the discard prompt to keep editing. Wait for uploads and submissions to finish. After a reload you can compare a saved working copy and restore it. With autosave disabled, save your copy manually before leaving.</p>
 <p>Add up to six Bilibili or YouTube video cards to a moment. Set their titles and covers, then drag the cards between photos or use the move buttons. Working copies keep captions and the media order. Players load on request.</p>
 <p>Use the lock in the moment editor to make selected text visible to signed-in readers. Only the public text appears in previews, discussion titles and feeds. Keep private images inline within the protected paragraph. Separately attached photos and videos are public by default. Avoid reusing previously published URLs for private content.</p>
-<p>Each moment has a permalink such as <code>/moments/42/</code>. Cards, comment links and the feed at <code>/moments/rss.xml</code> take readers straight to that entry.</p>
+<p>Each moment has a permalink such as <code>/moments/42/</code>. Select its timestamp, open a notification or follow the feed at <code>/moments/rss.xml</code> to reach the entry. A copied comment link opens the specific reply.</p>
+<p>After opening a moment from the list in the same tab, use the page’s back link or the browser’s Back button to restore the query, category, tag, number of visible entries and reading position. Scroll or tap to stop automatic positioning. Following a shared link directly takes you back to the main list.</p>
 <h2 class="rp-toc-include" id="working-copies-drafts-and-revisions"><a href="#working-copies-drafts-and-revisions" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Working copies, drafts and revisions</h2>
 
 
@@ -98,7 +99,34 @@
 <p>A moment working copy includes mood, location and photos. Restoring keeps the current permalink, access password, points, comment policy and publication settings. The serialized document is limited to 1,000,000 bytes. Files stay in storage. Media usage checks include working copies and post revisions.</p>
 <p>If another tab already saved a change, download your Markdown before reopening the latest version and merging. Check for a successful save before closing the editor.</p>
 <h2 class="rp-toc-include" id="review-a-change-together"><a href="#review-a-change-together" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Review a change together</h2>
-<p>Open a published post and submit your changes under <strong>Shared revision</strong>. Personal working copies stay private. A manager can review the proposed title, summary, body, cover, category and tags, return it with a note or approve publication. The previous version stays online until approval. The link, pinned state and access rules stay in place.</p>
+<ol>
+<li>Edit a published post and open <strong>Shared revision</strong>. Choose a reviewer and submit the changes. Each post has one shared revision at a time. Personal working copies stay private.</li>
+<li>In the overview, open <strong>Awaiting my review</strong> and select the status next to a title. Compare the proposed title, summary, body, cover, category and tags against the live article. To request changes, add a note and return it.</li>
+<li>The author opens <strong>Returned to me</strong>, reads the note and loads the proposed text into the editor. Save any other local changes first. Make the edits and resubmit the revised text.</li>
+<li>The reviewer checks the differences and confirms publication. The previous version stays online until approval. The link, pinned state and access rules stay in place.</li>
+</ol>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="rp-table-scroll-container rp-scrollbar"><table><thead><tr><th>Assignment</th><th>Who can see the proposal</th><th>Who can approve or return it</th></tr></thead><tbody><tr><td>Unassigned, including previous revisions awaiting review</td><td>Editors, managers and the owner</td><td>Managers and the owner</td></tr><tr><td>Assigned</td><td>Author, designated reviewer and owner</td><td>Designated reviewer</td></tr></tbody></table></div>
+<p>The author or site owner can select another reviewer and choose <strong>Update assignment</strong>. This preserves the text, author, feedback and status. Older tabs must reload before making decisions. If a reviewer loses manager access or their account is disabled or removed, the revision stays assigned until the author or owner chooses another active manager or explicitly clears the assignment.</p>
 <p>If the live post or another revision changed, reopen it and merge the changes. Discarding the shared revision leaves the live post and private working copy intact. This optional process preserves existing direct publishing permissions.</p>
 <h2 class="rp-toc-include" id="configure-the-optional-ai-assistant"><a href="#configure-the-optional-ai-assistant" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Configure the optional AI assistant</h2>
 <p>Manual editing, preview and publishing work without AI credentials.</p>

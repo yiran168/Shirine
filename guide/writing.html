@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-ea15f6c6d100.cec281cc51.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-ea15f6c6d100.49ab76552a.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b309289d3.js"></script>
+<script defer src="/Shirine/static/js/index.3129458689.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/writing.html">
@@ -66,7 +66,8 @@
 <p>按左上角返回箭头或浏览器后退键时，如果有未提交的改动，选择取消可以留在写作页。上传或正式保存过程中请等待操作结束。刷新后可以对比并恢复已暂存的版本。关闭自动暂存后请手动暂存，再离开页面。</p>
 <p>一条动态可以放入最多 6 张哔哩哔哩或 YouTube 视频卡片。选择视频封面、填写标题后，用拖拽或移动按钮把视频排在图片之间。重新打开暂存稿时，图片说明和视频顺序一并保留。读者点击视频后才加载播放器。</p>
 <p>在动态正文中选中文字，点「选中内容设为登录可见」。只有登录的读者能看到这段文字和段内图片。摘要、评论标题和订阅源只展示公开部分。下方单独添加的照片和视频默认公开，需要保护的图片请放在登录段落中，避免另行附加或复用公开地址。</p>
-<p>每条动态都有独立地址，形如 <code>/moments/42/</code>。复制卡片链接、打开评论通知或订阅 <code>/moments/rss.xml</code> 都可以直接进入详情。</p>
+<p>每条动态都有独立地址，形如 <code>/moments/42/</code>。点击发布时间可打开详情。复制卡片链接、打开评论通知或订阅 <code>/moments/rss.xml</code> 也能直达详情。评论菜单里的链接会定位到具体回复。</p>
+<p>在同一标签页里从列表进入详情，再用页面返回按钮或浏览器后退，列表会恢复关键词、分类、标签、已展开数量和刚才阅读的位置。加载过程中主动滚动或点按即可停止自动定位。直接打开别人分享的链接时，返回按钮带你回到动态首页。</p>
 <h2 class="rp-toc-include" id="暂存草稿和历史版本"><a href="#暂存草稿和历史版本" class="rp-header-anchor rp-link" aria-hidden="true">#</a>暂存、草稿和历史版本</h2>
 
 
@@ -98,10 +99,33 @@
 <p>两个窗口同时编辑时，较早打开的版本可能已失效。遇到冲突，先下载当前 Markdown，再重新打开最新内容合并。暂存失败时请检查提示，确认保存成功再离开页面。</p>
 <h2 class="rp-toc-include" id="与另一位编辑核对改稿"><a href="#与另一位编辑核对改稿" class="rp-header-anchor rp-link" aria-hidden="true">#</a>与另一位编辑核对改稿</h2>
 <ol>
-<li>打开已发布的文章，在「共享修订」点「提交当前修订」。未提交的个人暂存仍只有本人可见。</li>
-<li>管理人员在同一入口核对标题、摘要、正文、封面、分类和标签。需要补充时填意见并退回，编辑可在本地改好后更新修订。</li>
-<li>点「核对并发布」后读者才会看到新版本。原链接、置顶和阅读条件保持不变。线上版本或共享稿已改变时，先重新打开并合并差异。</li>
+<li>编辑已发布的文章，点「共享修订」，选择审核人，再点「提交当前修订」。同一篇文章同时保留一份共享稿，个人暂存仍只有本人能看。</li>
+<li>审核人在「概览与数据」点「待我审核」，点博文标题旁的状态按钮直接打开稿件。可对照线上版本检查标题、正文、摘要、封面、分类和标签。需要修改时填写意见并点「退回修改」。</li>
+<li>提交人在概览点「退回给我」，打开对应稿件，点「载入编辑器」，修改后点「用编辑器内容更新修订」。先保存好编辑器里其他未提交的内容。</li>
+<li>审核人点「核对并发布」，检查差异并确认。发布前旧文照常展示，发布后链接、置顶和阅读权限保持不变。线上文章或共享稿已改变时，请重新打开并合并差异。</li>
 </ol>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="rp-table-scroll-container rp-scrollbar"><table><thead><tr><th>分配方式</th><th>谁能查看共享稿</th><th>谁能批准或退回</th></tr></thead><tbody><tr><td>不指定（含升级前的稿件）</td><td>有编辑或管理权限的账号、站长</td><td>有管理权限的账号、站长</td></tr><tr><td>指定审核人</td><td>提交人、指定审核人、站长</td><td>指定审核人</td></tr></tbody></table></div>
+<p>提交人或站长可更改审核人，再点「更新指派」。这一步保留原稿、提交人、退回意见和当前状态，旧窗口里的审核操作会失效。审核人停用、降权或被删除后，稿件仍保持指定状态，请改派给其他有效的管理账号，或明确选择不指定。</p>
 <p>这条协作流程可选，编辑仍能按原权限直接发布。删除共享稿不影响线上内容或个人暂存。</p>
 <h2 class="rp-toc-include" id="配置-ai-写作助手"><a href="#配置-ai-写作助手" class="rp-header-anchor rp-link" aria-hidden="true">#</a>配置 AI 写作助手</h2>
 <p>这项功能可选。未设置密钥时，手动编辑、预览和发布照常使用。若要暂停所有新调用，取消勾选「启用 AI 写作助手」并保存，原密钥会保留。重新勾选并保存后即可获取模型和继续写作。只有明确选择「保存时清除密钥并停用助手」才会删除已存密钥。</p>

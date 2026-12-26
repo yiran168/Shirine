@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-04da6300ed38.b666477d7f.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-04da6300ed38.f601ae5ba2.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.4b309289d3.js"></script>
+<script defer src="/Shirine/static/js/index.3129458689.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/workbench.html">
@@ -77,7 +77,8 @@
 </ul>
 <p>在<a href="/Shirine/guide/comments-storage.html" class="rp-link">评论管理</a>也能切换新评论自动审核。对已有队列选择一键审查时，模型逐条提出建议，每条使用一次当日额度。批量审查不自动公开或移除评论。启用或更改自动审核前，请核对服务、模型和移除门槛。</p>
 <h2 class="rp-toc-include" id="暂停核对和恢复"><a href="#暂停核对和恢复" class="rp-header-anchor rp-link" aria-hidden="true">#</a>暂停、核对和恢复</h2>
-<p>在 <strong>执行记录</strong> 查看任务状态、发起人和实际操作人。预览有效期 24 小时，记录保留 90 天。任务卡住时先刷新记录，避免重复创建。若目标已被别人修改，重新读取并生成预览。</p>
+<p>在 <strong>执行记录</strong> 按任务类型和状态组合筛选。打开任务可查看发起人、模型返回时间、实际操作人和撤销人。新任务会列出执行前后的变化，例如积分余额、禁言到期时间，或发布时使用的标题、分类和标签。后续编辑的结果单独列出。旧记录缺少的时间和变更详情不会补造。</p>
+<p>提交后可查看任务进度。确认取消后，站点会拒绝该次任务的后续写入。模型服务可能已经收到请求并计费。网络中断时先打开 <strong>处理中</strong> 核对，刷新进度不会再次调用模型。超过 3 分钟仍在处理的任务失效。待确认预览保留 24 小时，记录保留 90 天。</p>
 <p>在「可撤销」中选择任务，点「查看撤销影响」。核对执行人、操作时间、目标和变化后再点「确认撤销」。支持的操作最多保留 24 小时，后续编辑、账号状态变化或原禁言到期可能提前终止。每项只能成功撤销一次。</p>
 <ul>
 <li>工作台发布的文章或动态会退回草稿，正文和评论保留，已发送的外部通知无法收回。</li>
