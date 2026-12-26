@@ -30,12 +30,12 @@ html.motion-reduced .selection-trace { display: none; }
     outline: 2px solid var(--m3e-focus-outline, var(--primary));
     outline-offset: 3px;
 }
-:is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .float-panel)
+:is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .float-panel:not(.m3-blog-searchpanel))
     :is(input:not([type]), input:is([type="text"], [type="email"], [type="password"], [type="url"], [type="search"], [type="tel"], [type="number"]),
         select, textarea:not(.canvas *, .title)):not([hidden]) {
     transition: border-color 145ms var(--control-out), box-shadow 145ms var(--control-out), background-color 145ms;
 }
-:is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .float-panel)
+:is(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .float-panel:not(.m3-blog-searchpanel))
     :is(input:not([type]), input:is([type="text"], [type="email"], [type="password"], [type="url"], [type="search"], [type="tel"], [type="number"]),
         select, textarea:not(.canvas *, .title)):focus:not([aria-invalid="true"]) {
     border-color: var(--primary);

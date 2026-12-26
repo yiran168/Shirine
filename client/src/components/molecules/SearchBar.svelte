@@ -45,37 +45,53 @@ $effect(() => {
 });
 </script>
 
-<div
-    class="hidden lg:flex items-center h-10 rounded-full top-app-bar__search-shell overflow-hidden relative z-30
-           {expanded ? 'top-app-bar__search-shell--expanded w-60 md:w-72 bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/60 shadow-lg backdrop-blur-xl' : 'w-10 bg-transparent hover:bg-[var(--surface-container)]'}"
->
-    <button type="button"
-        class="w-10 h-10 flex items-center justify-center shrink-0 rounded-full cursor-pointer m3-state-layer"
-        aria-label={placeholder} aria-controls={id} aria-expanded={expanded}
-        onclick={expand}>
-        <Icon
-            icon="material-symbols:search"
-            class="pointer-events-none text-[1.25rem] transition-all text-[var(--on-surface)]"
-        ></Icon>
-    </button>
-    <input
-        bind:this={input}
-        {id}
-        {name}
-        {placeholder}
-        aria-label={placeholder}
-        bind:value
-        inert={!expanded}
-        tabindex={expanded ? 0 : -1}
-        {onfocus}
-        class="min-w-0 h-full bg-transparent outline-0 text-[var(--on-surface)] caret-[var(--primary)] text-sm transition-opacity
-               {expanded ? 'flex-1 pr-3 opacity-100' : 'w-0 opacity-0 pointer-events-none'}"
-    />
+<!-- Keep the measured toolbar width stable while the field opens over the navigation. -->
+<div class="hidden lg:block relative w-10 h-10 shrink-0">
+    <div
+        class="absolute right-0 top-0 flex items-center h-10 rounded-full top-app-bar__search-shell overflow-hidden z-30
+               {expanded ? 'top-app-bar__search-shell--expanded w-60 md:w-72 bg-[var(--surface-container-highest)] border border-[var(--outline-variant)]/60 shadow-lg backdrop-blur-xl' : 'w-10 bg-transparent hover:bg-[var(--surface-container)]'}"
+    >
+        <button type="button"
+            class="w-10 h-10 flex items-center justify-center shrink-0 rounded-full cursor-pointer m3-state-layer"
+            aria-label={placeholder} aria-controls={id} aria-expanded={expanded}
+            onclick={expand}>
+            <Icon
+                icon="material-symbols:search"
+                class="pointer-events-none text-[1.25rem] transition-all text-[var(--on-surface)]"
+            ></Icon>
+        </button>
+        <input
+            bind:this={input}
+            type="search"
+            {id}
+            {name}
+            {placeholder}
+            aria-label={placeholder}
+            bind:value
+            inert={!expanded}
+            tabindex={expanded ? 0 : -1}
+            {onfocus}
+            class="min-w-0 h-full bg-transparent outline-0 text-[var(--on-surface)] caret-[var(--primary)] text-sm transition-opacity
+                   {expanded ? 'flex-1 pr-3 opacity-100' : 'w-0 opacity-0 pointer-events-none'}"
+        />
+    </div>
 </div>
 
 <style>
     .top-app-bar__search-shell {
         transition: width 185ms var(--control-out), background-color 130ms, box-shadow 140ms;
+    }
+    /* The shell clips its contents. Keep keyboard focus on the entire
+       field, or inset it on the trigger when that button is focused. */
+    .top-app-bar__search-shell > button:focus-visible {
+        outline-offset: -3px;
+    }
+    .top-app-bar__search-shell:has(> input:focus) {
+        outline: 2px solid var(--primary);
+        outline-offset: -2px;
+    }
+    .top-app-bar__search-shell:has(> input:focus) > input {
+        outline: none;
     }
     .top-app-bar__search-shell:not(.top-app-bar__search-shell--expanded) {
         transition-duration: 130ms;

@@ -10,8 +10,9 @@ import { postsApi } from "@/services/api";
 import { authStore } from "@/stores/auth";
 
 let root: HTMLDivElement;
-let keywordDesktop = "";
-let keywordMobile = "";
+let keyword = "";
+let composing = false;
+let committed = "";
 let expanded = false;
 let panelVisible = false;
 let panelResults: { url: string; title: string; excerpt: string }[] = [];
@@ -33,7 +34,14 @@ function cancel() {
 	lastQuery = "";
 }
 
+function stopComposition() {
+	if (composing) keyword = committed;
+	composing = false;
+	committed = "";
+}
+
 function close() {
+	stopComposition();
 	expanded = false;
 	panelVisible = false;
 	cancel();
@@ -47,13 +55,13 @@ function togglePanel() {
 	});
 }
 
-function schedule(keyword: string, desktop: boolean) {
-	if (typeof document === "undefined") return;
-	const term = keyword.trim();
+function schedule(value: string) {
+	if (typeof document === "undefined" || composing) return;
+	const term = value.trim();
 	if (term && lastQuery === term) return;
 	cancel();
 	if (!term) {
-		if (desktop) panelVisible = false;
+		if (expanded) panelVisible = false;
 		return;
 	}
 	lastQuery = term;
@@ -62,11 +70,11 @@ function schedule(keyword: string, desktop: boolean) {
 	const hint = () => {
 		if (abort.signal.aborted) return;
 		pending = true;
-		if (desktop && expanded) panelVisible = true;
+		if (expanded) panelVisible = true;
 	};
 	// Avoid an empty results card while typing a refinement, and avoid
 	// flashing a loading row for a fast first query.
-	if (desktop && panelVisible) hint();
+	if (expanded && panelVisible) hint();
 	else waitHint = setTimeout(hint, 300);
 	timer = setTimeout(async () => {
 		const response = await postsApi.list({ search: term, pageSize: 10, view: "metadata" }, abort.signal);
@@ -84,7 +92,7 @@ function schedule(keyword: string, desktop: boolean) {
 			}));
 			status = panelResults.length ? "" : i18n(I18nKey.searchNoResults);
 		}
-		if (desktop && expanded) panelVisible = true;
+		if (expanded) panelVisible = true;
 	}, 180);
 }
 
@@ -98,9 +106,36 @@ onMount(() => {
 	document.addEventListener("click", outside, options);
 	document.addEventListener("swup:visit:start", close, options);
 	window.addEventListener("pagehide", close, options);
-	matchMedia("(min-width: 64rem)").addEventListener("change", close, options);
+	// Hold pre-edit text locally while the IME owns the arrow and Escape keys.
+	root.addEventListener("compositionstart", () => {
+		committed = keyword;
+		composing = true;
+		cancel();
+		if (expanded) panelVisible = false;
+	}, options);
+	root.addEventListener("compositionend", () => {
+		composing = false;
+		committed = "";
+	}, options);
+
+	// The two fields share the same request and results across breakpoints.
+	matchMedia("(min-width: 64rem)").addEventListener("change", async ({ matches }) => {
+		if (!expanded && !panelVisible) return;
+		const previous = root.querySelector<HTMLInputElement>(expanded ? "#search-input-desktop" : "#search-panel input");
+		const start = previous?.selectionStart;
+		const end = previous?.selectionEnd;
+		const direction = previous?.selectionDirection;
+		stopComposition();
+		expanded = matches;
+		panelVisible = !matches || Boolean(status || pending || panelResults.length);
+		await tick();
+		if ((!expanded && !panelVisible) || root.querySelector("#search-panel a:focus")) return;
+		const input = root.querySelector<HTMLInputElement>(matches ? "#search-input-desktop" : "#search-panel input");
+		input?.focus({ preventScroll: true });
+		if (start != null && end != null) input?.setSelectionRange(start, end, direction ?? undefined);
+	}, options);
 	document.addEventListener("keydown", (event) => {
-		if ((!expanded && !panelVisible) || event.defaultPrevented || event.isComposing) return;
+		if ((!expanded && !panelVisible) || event.defaultPrevented || composing || event.isComposing || event.keyCode === 229) return;
 		if (event.key === "Escape") {
 			event.preventDefault();
 			const launcher = expanded ? ".top-app-bar__search-shell button" : "#search-switch";
@@ -128,22 +163,23 @@ onMount(() => {
 		if (userId === authStore.user?.id) return;
 		userId = authStore.user?.id;
 		close();
+		keyword = "";
 	});
 	return () => { events.abort(); unsubscribe(); cancel(); };
 });
 
-$: if (expanded) schedule(keywordDesktop, true);
-$: if (!expanded && panelVisible) schedule(keywordMobile, false);
+$: if (expanded && !composing) schedule(keyword);
+$: if (!expanded && panelVisible && !composing) schedule(keyword);
 </script>
 
 <div bind:this={root} class="contents" role="search">
     <SearchBar
-        bind:value={keywordDesktop}
+        bind:value={keyword}
         bind:expanded
         id="search-input-desktop"
         name="search-desktop"
         placeholder={i18n(I18nKey.search)}
-        onfocus={() => schedule(keywordDesktop, true)}
+        onfocus={() => schedule(keyword)}
         oncollapse={close}
     />
 
@@ -162,8 +198,8 @@ $: if (!expanded && panelVisible) schedule(keywordMobile, false);
     <SearchPanel
         id="search-panel"
         open={panelVisible}
-        class="float-panel absolute top-20 right-4 z-[100] shadow-2xl backdrop-blur-2xl"
-        bind:query={keywordMobile}
+        class="float-panel absolute right-4 z-[100] shadow-2xl backdrop-blur-2xl"
+        bind:query={keyword}
         results={panelResults}
         status={pending ? i18n(I18nKey.searching) : status}
         {pending}

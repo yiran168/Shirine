@@ -1,5 +1,6 @@
 <script lang="ts">
 import Icon from "@iconify/svelte";
+import { fitSearchViewport } from "@utils/search-viewport";
 
 /**
  * M3E 博客原子 — SearchPanel 搜索结果面板。
@@ -34,9 +35,14 @@ let {
 	id?: string;
 	class?: string;
 } = $props();
+
+let panel: HTMLDivElement;
+$effect(() => {
+	if (open) return fitSearchViewport(panel);
+});
 </script>
 
-<div class="m3-blog-searchpanel {className}" {id} class:float-panel-closed={!open} inert={!open}>
+<div bind:this={panel} class="m3-blog-searchpanel {className}" {id} class:float-panel-closed={!open} inert={!open}>
 	{#if placeholder}
 		<!-- Use the launcher's lg breakpoint so a custom browser font size
 		     can never hide both inputs or show both at once. -->
@@ -45,21 +51,25 @@ let {
 			<input type="search" bind:value={query} {placeholder} aria-label={placeholder} />
 		</div>
 	{/if}
-	{#if status}
-		<span class="m3-blog-searchpanel__status p-3 text-sm" role="status">
-			{#if pending}<span class="m3-blog-searchpanel__wait" aria-hidden="true"></span>{/if}
-			{status}
-		</span>
+	{#if status || results.length}
+		<div class="m3-blog-searchpanel__results">
+			{#if status}
+				<span class="m3-blog-searchpanel__status p-3 text-sm" role="status">
+					{#if pending}<span class="m3-blog-searchpanel__wait" aria-hidden="true"></span>{/if}
+					{status}
+				</span>
+			{/if}
+			{#each results as item, i (item.url)}
+				<a class="m3-blog-searchpanel__item" href={item.url} style:--result-delay={`${Math.min(i, 3) * 16}ms`}>
+					<span class="m3-blog-searchpanel__title">
+						<span>{item.title}</span>
+						<Icon icon="fa6-solid:chevron-right" />
+					</span>
+					{#if item.excerpt}<span class="m3-blog-searchpanel__excerpt">{item.excerpt}</span>{/if}
+				</a>
+			{/each}
+		</div>
 	{/if}
-	{#each results as item, i (item.url)}
-		<a class="m3-blog-searchpanel__item" href={item.url} style:--result-delay={`${Math.min(i, 3) * 16}ms`}>
-			<span class="m3-blog-searchpanel__title">
-				<span>{item.title}</span>
-				<Icon icon="fa6-solid:chevron-right" />
-			</span>
-			<span class="m3-blog-searchpanel__excerpt">{item.excerpt}</span>
-		</a>
-	{/each}
 </div>
 
 <style lang="stylus">
@@ -77,11 +87,21 @@ let {
 	box-shadow: var(--m3e-elevation-4)
 	border: 1px solid unquote("color-mix(in srgb, var(--outline-variant) 40%, transparent)")
 	backdrop-filter: blur(24px)
-	max-height: unquote("min(36rem, calc(100dvh - 5.5rem))")
-	overflow-y: auto
-	overflow-x: hidden
-	overscroll-behavior: contain
+	--search-pan: var(--search-view-top, 0px)
+	--search-inset: unquote("max(5rem, calc(var(--search-pan) + .5rem))")
+	top: var(--search-inset)
+	max-height: unquote("min(36rem, calc(var(--search-view-height, 100dvh) + var(--search-pan) - var(--search-inset) - 1rem))")
+	overflow: hidden
 	z-index: 100
+
+	/* Keep the query visible when scrolling or focusing the last match. */
+	&__results
+		min-height: 0
+		overflow: hidden auto
+		overscroll-behavior: contain
+		padding: 5px
+		margin: 0 -5px -5px
+		scroll-padding-block: 5px
 
 	/* 面板内搜索条（M3 胶囊填充式） */
 	&__input
@@ -89,7 +109,6 @@ let {
 		align-items: center
 		gap: 0.5rem
 		flex: 0 0 unquote("max(2.75rem, 44px)")
-		margin-bottom: 0.25rem
 		padding: 0 0.875rem
 		border-radius: var(--shape-corner-full)
 		background: var(--surface-container-highest)
@@ -129,12 +148,17 @@ let {
 
 	/* 结果项 */
 	&__item
-		display: block
+		display: flex
+		flex-direction: column
+		justify-content: center
+		min-height: 44px
 		padding: 0.5rem 0.75rem
 		border-radius: var(--shape-corner-l)
 		text-decoration: none
 		min-width: 0
 		transition: background-color var(--m3e-duration-short) var(--m3e-easing-standard)
+		&:focus-visible
+			outline-offset: -2px
 		&:hover, &:focus-visible
 			background: unquote("color-mix(in oklab, var(--on-surface) 6%, transparent)")
 	&__item + &__item
@@ -142,6 +166,7 @@ let {
 
 	&__title
 		display: inline-flex
+		align-self: flex-start
 		align-items: center
 		gap: 0.375rem
 		font: var(--m3e-type-body-large)

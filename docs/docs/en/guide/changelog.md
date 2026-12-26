@@ -6,6 +6,7 @@ Dates use Beijing time (UTC+8). Before updating a site, [review the migration gu
 
 - Fast visits skip the progress line. Slower visits show progress at the top of the page and hand it over when you pick a different destination.
 - The account, language, theme and More menus support the arrow keys, Home, End and Escape. Closed menus and collapsed groups stay out of the tab order.
+- Search waits for you to finish composing text with an input method. Resizing keeps your query, selection and results. On mobile, the results scroll independently above the keyboard.
 - Album tiles and lists move shorter distances. Hearts pulse when the server confirms a like. Dashboard charts and filters keep their labels in place.
 - System and palette settings for reduced motion apply to cards, menus, dialogs and selection indicators. The update preserves your glass and theme settings.
 
