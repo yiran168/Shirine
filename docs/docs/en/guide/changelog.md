@@ -4,7 +4,7 @@ Dates use Beijing time (UTC+8). Before updating a site, [review the migration gu
 
 ## 2026-12-27 Page transitions and sign-in
 
-- The portrait hops along the navigation progress bar, bounces lightly on landing and fades as the page arrives. Fast visits skip the animation. Reduced motion in the palette or your system shows a static bar.
+- The progress line now meets the portrait and they hop, bounce and fade together in both navigation styles. Fast visits skip the animation. Reduced motion in the palette or your system shows a static bar.
 - Both sign-in forms read the actual input values on submission, including silent browser autofill. Usernames take priority over conflicting email aliases in imported data. If multiple accounts share an email, sign in with a unique username.
 - Signing back into an initialized site leaves deleted posts and content ownership alone. Deployment-managed administrators continue to use their current deployment credentials. See [sign-in troubleshooting](./deploy).
 

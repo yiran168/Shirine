@@ -24,43 +24,68 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
 }
 #swup-container[data-leaving] { opacity: .95; }
 #furina-top-progress-bar {
+    --progress-beat: 420ms;
+    /* Keep both top offsets in this layer. A utility would override the hop clearance. */
+    top: 0;
     transition: opacity 120ms var(--m3e-easing-standard);
+}
+#furina-top-progress-bar.progress-finishing {
+    /* The last horizontal movement takes 150ms. Fade the whole group
+       before removing the hop so the line never snaps to the top. */
+    opacity: 0;
+    transition: opacity 100ms ease-out 150ms;
+}
+#furina-top-progress-bar.opacity-0 {
+    transition: none;
 }
 #furina-top-progress-line {
     transform: translateX(-100%);
+}
+.progress-trail {
+    position: absolute;
+    inset: 0;
     background: linear-gradient(90deg, var(--primary), var(--secondary), var(--primary));
     box-shadow: 0 1px 8px color-mix(in srgb, var(--primary) 40%, transparent);
-    border-radius: 0 0 3px 0;
+    border-radius: 0 3px 3px 0;
 }
 #furina-top-progress-line .progress-mascot {
     position: absolute;
+    z-index: 1;
     right: 2px;
-    top: 12px;
-    transform-origin: 50% 90%;
+    top: 0;
 }
-/* The line owns horizontal travel. Leave room above the portrait for
-   the apex of each hop, even when the bar touches the viewport edge. */
+/* One vertical transform carries the entire line, its highlights and
+   the portrait. The line's own transform remains free for horizontal travel. */
 @keyframes progress-hop {
-    0%, 100% { transform: translateY(0) rotate(-3deg) scale(1.06, .94); }
-    10% { transform: translateY(-3px) rotate(-2deg) scale(.97, 1.03); animation-timing-function: cubic-bezier(.22, .61, .36, 1); }
-    46% { transform: translateY(-10px) rotate(5deg); animation-timing-function: cubic-bezier(.55, 0, .78, .43); }
-    82% { transform: translateY(0) rotate(-1deg) scale(1.08, .92); }
-    92% { transform: translateY(-1px) rotate(-2deg) scale(.99, 1.01); }
+    0%, 82%, 100% { transform: translateY(0); }
+    10% { transform: translateY(-3px); animation-timing-function: cubic-bezier(.22, .61, .36, 1); }
+    46% { transform: translateY(-10px); animation-timing-function: cubic-bezier(.55, 0, .78, .43); }
+    92% { transform: translateY(-1px); }
+}
+@keyframes progress-tilt {
+    0%, 100% { transform: rotate(-3deg) scale(1.06, .94); }
+    10% { transform: rotate(-2deg) scale(.97, 1.03); }
+    46% { transform: rotate(5deg); }
+    82% { transform: rotate(-1deg) scale(1.08, .92); }
+    92% { transform: rotate(-2deg) scale(.99, 1.01); }
 }
 /* Keep the single/dual presets on the same track. No hidden animation
    while idle, and no second island listening for the same visit. */
 @media (prefers-reduced-motion: no-preference) {
+    html:not(.motion-reduced) #furina-top-progress-bar:not(.opacity-0) {
+        top: 12px;
+        animation: progress-hop var(--progress-beat) linear infinite;
+    }
+    /* Tuck the stroke under the centre of the 24px portrait with its 2px inset. */
+    html:not(.motion-reduced) .progress-trail {
+        right: 14px;
+        transform: translateY(2px);
+    }
     html:not(.motion-reduced) #furina-top-progress-bar:not(.opacity-0) .progress-mascot {
-        animation: progress-hop 420ms linear infinite;
+        animation: progress-tilt var(--progress-beat) linear infinite;
     }
-    /* Fade while the current hop is still running. Removing the animation
-       in midair would snap the portrait back to its resting position. */
-    #furina-top-progress-bar.progress-finishing .progress-mascot {
-        opacity: 0;
-        transition: opacity 100ms ease-out;
-    }
-    html:not(.motion-reduced) #furina-top-progress-bar:not(.opacity-0) #furina-top-progress-line::before,
-    html:not(.motion-reduced) #furina-top-progress-bar[data-progress-style="dual"]:not(.opacity-0) #furina-top-progress-line::after {
+    html:not(.motion-reduced) #furina-top-progress-bar:not(.opacity-0) .progress-trail::before,
+    html:not(.motion-reduced) #furina-top-progress-bar[data-progress-style="dual"]:not(.opacity-0) .progress-trail::after {
         content: "";
         position: absolute;
         left: 0;
@@ -71,7 +96,7 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
         background: linear-gradient(90deg, transparent, #ffffff75, transparent);
         animation: progress-shine 1.5s linear infinite;
     }
-    html:not(.motion-reduced) #furina-top-progress-bar[data-progress-style="dual"]:not(.opacity-0) #furina-top-progress-line::after {
+    html:not(.motion-reduced) #furina-top-progress-bar[data-progress-style="dual"]:not(.opacity-0) .progress-trail::after {
         animation-direction: reverse;
     }
 }

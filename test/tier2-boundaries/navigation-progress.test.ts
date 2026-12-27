@@ -5,13 +5,14 @@ function preview() {
   let seq = 0;
   const frames = new Map<number, () => void>();
   const timers = new Map<number, () => void>();
+  const delays: number[] = [];
   const classes = new Set(["opacity-0"]);
   const bar = { classList: { add: (name: string) => classes.add(name), remove: (name: string) => classes.delete(name) } };
   const line = { style: { transform: "", transition: "" } };
   const clock = {
     requestAnimationFrame: (cb: () => void) => { frames.set(++seq, cb); return seq; },
     cancelAnimationFrame: (id: number) => frames.delete(id),
-    setTimeout: (cb: () => void) => { timers.set(++seq, cb); return seq; },
+    setTimeout: (cb: () => void, delay: number) => { delays.push(delay); timers.set(++seq, cb); return seq; },
     clearTimeout: (id: number) => timers.delete(id),
   };
   const flush = (tasks: Map<number, () => void>) => {
@@ -26,6 +27,7 @@ function preview() {
     state: () => [classes.has("opacity-0"), line.style.transform, frames.size, timers.size],
     finishing: () => classes.has("progress-finishing"),
     transition: () => line.style.transition,
+    delays,
   };
 }
 
@@ -87,7 +89,22 @@ test("pagehide stops horizontal movement even after the first paint", () => {
   expect(page.state()).toEqual([true, "translateX(-100%)", 0, 0]);
 });
 
-test("the portrait fades during the last hop and returns on the next visible visit", () => {
+test("one timer retires the line and portrait after travel and their shared fade", () => {
+  const page = preview();
+  const visit = {};
+  page.start(visit);
+  page.timeout();
+  page.frame();
+  page.finish(visit);
+  expect(page.transition()).toBe("transform 150ms ease-out");
+  expect(page.delays).toEqual([95, 150 + 100]);
+  expect(page.finishing()).toBe(true);
+  expect(page.state()).toEqual([false, "translateX(0)", 0, 1]);
+  page.timeout();
+  expect(page.state()).toEqual([true, "translateX(0)", 0, 0]);
+});
+
+test("a new visit interrupts the shared fade without inheriting an old timer", () => {
   const page = preview();
   const a = {}, b = {};
   page.start(a);

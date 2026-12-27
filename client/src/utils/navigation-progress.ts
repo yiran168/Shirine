@@ -53,10 +53,12 @@ export function createNavigationProgress(
 		container.classList.add("progress-finishing");
 		line.style.transition = "transform 150ms ease-out";
 		line.style.transform = "translateX(0)";
+		// Allow 150ms of travel and 100ms of shared fade. This timer
+		// never delays navigation or the incoming content.
 		hide = clock.setTimeout(() => {
 			hide = undefined;
 			container.classList.add("opacity-0");
-		}, 150);
+		}, 250);
 	}
 
 	function clear() {

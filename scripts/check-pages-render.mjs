@@ -735,7 +735,10 @@ try {
       assert.ok(css.includes("-webkit-backdrop-filter:blur(var(--glass-blur))"), "Missing glass fallback for older WebKit");
       assert.ok(css.includes("--lens-reflection:") && css.includes("var(--lens-map,"), "Missing liquid lens in public styles");
       assert.match(css, /@keyframes progress-hop\s*\{[^@]*?translateY\(-\d+px\)/, "Missing vertical progress motion");
-      assert.match(css, /#furina-top-progress-bar:not\(\.opacity-0\)\s+\.progress-mascot\s*\{[^}]*progress-hop/, "Only animate the visible portrait");
+      assert.match(css, /#furina-top-progress-bar:not\(\.opacity-0\)\s*\{[^}]*progress-hop/, "The visible progress bar must carry the line and portrait together");
+      assert.match(css, /#furina-top-progress-bar:not\(\.opacity-0\)\s*\{[^}]*top:\s*12px/, "Leave room above the progress line for the portrait's hop");
+      assert.match(css, /#furina-top-progress-bar:not\(\.opacity-0\)\s+\.progress-mascot\s*\{[^}]*progress-tilt/, "The portrait only tilts within the shared hop");
+      assert.match(css, /#furina-top-progress-bar\.progress-finishing\s*\{[^}]*opacity:\s*0/, "Fade both the portrait and progress line before stopping their motion");
       for (const [mode, blur] of [["subtle", 12], ["vibrant", 22], ["crystal", 8], ["liquid", 18]]) {
         const rule = css.match(new RegExp('body\\[data-liquid-glass="?'+ mode +'"?\\]\\s*\\{([^}]+)\\}'))?.[1];
         assert.ok(rule?.replaceAll(" ", "").includes("--glass-blur:" + blur + "px"), "Missing glass mode " + mode);
@@ -757,8 +760,10 @@ try {
     const nav = full.match(/<div\b[^>]*id="navbar"[\s\S]*?<\/nav>/)?.[0];
     assert.ok(nav?.includes('data-icon="material-symbols:home-outline-rounded"'), route + " missing inline home icon");
     assert.equal(full.match(/id="furina-top-progress-line"/g)?.length, 1, route + " needs a single navigation indicator");
+    assert.doesNotMatch(full, /<div\b(?=[^>]*id="furina-top-progress-bar")[^>]*\btop-0\b/, route + " a top utility would clip the hopping progress bar");
     assert.match(full, /data-progress-style="(?:dual|single)"/, route + " missing progress style");
     assert.equal(full.match(/<img\b[^>]*\bprogress-mascot\b/g)?.length, 1, route + " needs one progress portrait");
+    assert.match(full, /<div\b[^>]*id="furina-top-progress-bar"[^>]*>\s*<div\b[^>]*id="furina-top-progress-line"[^>]*>\s*<span\b[^>]*\bprogress-trail\b[^>]*><\/span>\s*<img\b[^>]*\bprogress-mascot\b/, route + " progress line and portrait must share one moving parent");
     assert.doesNotMatch(full, /component-url="[^"]*\/RouteProgress\./, route + " duplicate route progress");
     for (const [button] of nav.matchAll(/<button\b[^>]*aria-haspopup="menu"[^>]*>/g)) {
       const id = button.match(/id="(nav-trigger-\d+)"/)?.[1];

@@ -252,13 +252,14 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 		<div
 			id="furina-top-progress-bar"
 			data-progress-style={siteConfig.progressIndicator.style}
-			class="fixed top-0 left-0 right-0 h-1 z-[99998] pointer-events-none opacity-0"
+			class="fixed left-0 right-0 h-1 z-[99998] pointer-events-none opacity-0"
 			aria-hidden="true"
 		>
 			<div
 				id="furina-top-progress-line"
 				class="h-full relative"
 			>
+				<span class="progress-trail"></span>
 				<img src={ownerImage("loading").src} alt="" width="24" height="24" class="progress-mascot rounded-full object-cover border border-white/60 shadow-sm" loading="eager" decoding="async" />
 			</div>
 		</div>
