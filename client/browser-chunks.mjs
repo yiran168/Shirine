@@ -20,7 +20,7 @@ const groups = [
   },
   {
     name: "music-controls",
-    test: /\/src\/(?:config\/musicConfig|utils\/music\/(?:stage|lyrics|initial-state))\.ts$/,
+    test: /\/src\/(?:config\/musicConfig|utils\/music\/(?:stage|lyrics|controls|initial-state))\.ts$/,
   },
 ];
 

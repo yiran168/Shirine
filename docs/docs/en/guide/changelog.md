@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-27 Welcome animation and mixed playlists
+
+- Direct visits, bookmarks and external links keep the welcome animation. Changing languages, returning from the admin panel, reloading and moving through browser history skip it. The server omits the illustration when it recognizes a same-origin navigation.
+- Mixed playlists start with local audio and fetch the online list after half a second of playback. Leaving immediately or hitting an autoplay restriction avoids an early request. Opening the playlist still loads it right away.
+- The sidebar, floating controls and music room share play, resume, pause and retry labels in the current language. Track navigation and lyrics controls follow the same language selection. After the browser blocks autoplay, the first play click in the music room no longer pauses the track again.
+
 ## 2026-12-27 Navigation and offline icons
 
 - The desktop menu and mobile drawer use the same saved order, titles and icons. Opening a moment, filtering the archive or going back to a list keeps the right section highlighted. A page with the slug `github` keeps its own link alongside the external GitHub link.

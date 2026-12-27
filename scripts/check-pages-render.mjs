@@ -76,6 +76,7 @@ async function verifyReadingImages(html) {
     checkSet(selections[src], "banner-" + viewport);
   }
   if (html.includes("data-music-player")) {
+    assert.match(html, /<div\b[^>]*data-music-player[^>]*data-music-controls/);
     const image = html.match(/class="music-player__cover\b[^>]*>[^<]*(?:<!--.*?-->)*<img\b[^>]*>/)?.[0];
     assert.ok(image?.includes('sizes="52px"'), "Sidebar cover must declare its actual slot size");
     checkSet(image.match(/\bsrcset="([^"]+)"/)[1], "music-cover");
@@ -301,6 +302,49 @@ try {
     calls.clear();
   }
   console.log("Homepage overlaps five independent reads and deduplicates layout requests");
+  // Compare the same full document so a missing navigation shell cannot
+  // masquerade as a successful reduction in the response size.
+  const arrival = async headers => {
+    const page = await runtime.dispatchFetch("https://shirine.example/archive/?lang=en", { headers });
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("cache-control") || "", /private, no-store/);
+    const html = await page.text();
+    assert.match(html, /data-reader-messages="en"/);
+    assert.match(html, /id="navbar"/);
+    assert.match(html, /id="furina-top-progress-line"/);
+    assert.match(html, /data-initial-session/);
+    return html;
+  };
+  const incoming = await arrival({ "sec-fetch-site": "cross-site" });
+  assert.ok(incoming.includes('data-shirine-entry="site"'));
+  assert.ok((await arrival({ "sec-fetch-site": "none" })).includes('data-shirine-entry="site"'));
+  for (const headers of [
+    { "sec-fetch-site": "same-origin" },
+    { referer: "https://shirine.example/admin/" },
+    { "sec-ch-prefers-reduced-motion": "reduce" },
+  ]) {
+    const internal = await arrival(headers);
+    assert.doesNotMatch(internal, /data-shirine-entry=|class="shirine-tide"|#st-furina|shirine-entry__art/);
+    assert.ok(incoming.length - internal.length >= entryArt.length, "The unused entry drawing was still sent");
+  }
+  console.log("External arrivals keep the welcome, internal full navigations skip its bytes");
+  for (const lang of ["zh_CN", "zh_TW", "en-GB", "ja-JP", "es", "ko-KR", "th", "id", "tr", "vi-VN"]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/music/?lang=" + lang, {
+      headers: { cookie: "qaImages=1", "sec-fetch-site": "same-origin" },
+    });
+    assert.equal(response.status, 200);
+    const html = verifyReaderLabels(await response.text(), lang);
+    const labels = getTranslation(lang);
+    for (const area of ["<div[^>]*floating-music-wrapper", "<section[^>]*data-music-stage", "<dialog"]) {
+      assert.match(html, new RegExp(area + "[^>]*data-music-controls"), lang + " music gesture ownership");
+    }
+    const controls = html.match(/<button\b[^>]*class="[^"]*\b(?:floating-music-btn|music-skip)\b[^"]*"[^>]*>/g) || [];
+    assert.deepEqual(controls.map(tag => tag.match(/aria-label="([^"]*)"/)?.[1]),
+      [labels.musicPlay, labels.musicPrevious, labels.musicNext], lang + " floating music controls");
+    const stage = html.match(/<section\b[^>]*data-music-stage[^>]*>([\s\S]*?)<\/section>/)?.[1];
+    assert.ok(stage && stage.includes('aria-label="' + labels.musicPlay + '"'), lang + " music room controls");
+  }
+  console.log("Music room and floating controls use the same labels in all ten languages");
   const imagePage = await runtime.dispatchFetch("https://shirine.example/", { headers: { cookie: "qaImages=1" } });
   assert.equal(imagePage.status, 200);
   await verifyReadingImages(await imagePage.text());

@@ -6,6 +6,7 @@
   import { url } from "@utils/url-utils";
   import type { ResolvedMusicOptions } from "@/config/musicConfig";
   import type { MusicRuntime, MusicSnapshot, PlaybackMode } from "@/types/musicConfig";
+  import { playbackAction } from "@utils/music/controls";
   import { initialMusicSnapshot } from "@utils/music/initial-state";
   import { activeLyric, loadLyrics, type LyricLine } from "@utils/music/lyrics";
   import { filterPlaylist, formatTime, roomSource } from "@utils/music/stage";
@@ -23,7 +24,9 @@
   const current = $derived(snapshot.currentTrack);
   const tracks = $derived(snapshot.playlist);
   const entries = $derived(filterPlaylist(tracks,filter));
-  const canPause = $derived(snapshot.status === "playing" || snapshot.pendingPlay);
+  const action = $derived(playbackAction(snapshot));
+  const playIcon = $derived(action === I18nKey.musicPause ? "material-symbols:pause-rounded"
+    : action === I18nKey.musicRetry ? "material-symbols:refresh-rounded" : "material-symbols:play-arrow-rounded");
   const progress = $derived(formatTime(snapshot.currentTime));
   const duration = $derived(snapshot.duration > 0 ? formatTime(snapshot.duration) : "–:––");
   const seekLabel = $derived(i18n(I18nKey.musicProgress).replace("{current}",progress).replace("{duration}",duration));
@@ -115,9 +118,9 @@
     <button class="icon m3-state-layer" type="button" disabled={!tracks.length} aria-label={i18n(I18nKey.musicPrevious)}
       onclick={() => void player?.previous()}><Icon icon="material-symbols:skip-previous-rounded" width="27"/></button>
     <button class="icon main m3-state-layer" type="button" disabled={!player || !current}
-      aria-label={canPause ? i18n(I18nKey.musicPause) : i18n(I18nKey.musicPlay)}
+      aria-label={i18n(action)} title={i18n(action)}
       onclick={() => void player?.toggle()}>
-      <Icon icon={canPause ? "material-symbols:pause-rounded" : "material-symbols:play-arrow-rounded"} width="32"/>
+      <Icon icon={playIcon} width="32"/>
     </button>
     <button class="icon m3-state-layer" type="button" disabled={!tracks.length} aria-label={i18n(I18nKey.musicNext)}
       onclick={() => void player?.next()}><Icon icon="material-symbols:skip-next-rounded" width="27"/></button>
@@ -129,7 +132,7 @@
   {#if snapshot.error}<p role="status" class="issue">{errors[snapshot.error]}</p>{/if}
 {/snippet}
 
-<section class="stage card-base" data-music-stage>
+<section class="stage card-base" data-music-stage data-music-controls>
   <header>
     <a class="back m3-state-layer" href={back || url("/")}>
       <Icon icon="material-symbols:arrow-back-rounded" width="20"/>
@@ -185,7 +188,7 @@
               onclick={() => void (index === snapshot.currentIndex ? player?.toggle() : player?.select(index))}>
               <span class="index">
                 {#if index === snapshot.currentIndex}
-                  <Icon icon={canPause ? "material-symbols:pause-rounded" : "material-symbols:play-arrow-rounded"} width="22"/>
+                  <Icon icon={playIcon} width="22"/>
                 {:else}{index+1}{/if}
               </span>
               <span class="info"><strong>{track.title}</strong>{#if track.artist}<small>{track.artist}</small>{/if}</span>
@@ -209,7 +212,7 @@
   </div>
 </section>
 
-<dialog bind:this={dialog} aria-label={i18n(I18nKey.musicStageLyrics)} onclose={() => fullscreen = false}>
+<dialog bind:this={dialog} data-music-controls aria-label={i18n(I18nKey.musicStageLyrics)} onclose={() => fullscreen = false}>
   {#if fullscreen}
     <div class="sheet">
       <header>
@@ -218,7 +221,7 @@
           onclick={() => dialog.close()}><Icon icon="material-symbols:close-rounded" width="26"/></button>
       </header>
       {#if !lines.length}
-        <p class="message" role="status">{loading ? i18n(I18nKey.musicLoading) : i18n(I18nKey.musicStageEmpty)}</p>
+        <p class="message" role="status">{i18n(loading ? I18nKey.musicLyricsLoading : I18nKey.musicStageEmpty)}</p>
       {:else}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (plain lyrics need keyboard scrolling) -->
         <div class="lines" role="region" aria-label={i18n(I18nKey.musicStageLyrics)}

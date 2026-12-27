@@ -11,6 +11,7 @@ import EntryLoader from "@components/system/EntryLoader.astro";
 import ConfigCarrier from "@components/system/ConfigCarrier.astro";
 import UmamiRuntime from "@components/system/UmamiRuntime.astro";
 import { resolveAsset } from "@utils/asset-utils";
+import { showSiteEntry } from "@utils/site-entry";
 import initialSession from "@utils/initial-session.js?raw";
 import galleryHydration from "@utils/gallery-hydration.js?raw";
 import { ownerImage } from "@utils/profile-image";
@@ -242,7 +243,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 		data-liquid-glass={siteConfig.liquidGlassMode || "none"}
 	>
 		{!isVisit && <>
-		<EntryLoader lang={uiLang} />
+		{showSiteEntry(Astro.request) && <EntryLoader lang={uiLang} />}
 		{readerLanguage !== "zh_CN" && <script
 			is:inline type="application/json" data-reader-messages={readerLanguage}
 			set:html={JSON.stringify(getTranslation(readerLanguage)).replaceAll("<", "\\u003c")}

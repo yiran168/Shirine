@@ -135,7 +135,11 @@ const label = getUserMenuText(lang).loadingPanel;
   (() => {
     const entry = document.querySelector("[data-shirine-entry]");
     if (!entry) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("motion-reduced")) {
+    // Reload and history requests can look like external arrivals to the
+    // server. Decide before revealing the overlay or scheduling any timers.
+    const type = window.performance?.getEntriesByType?.("navigation")?.[0]?.type;
+    if (type === "reload" || type === "back_forward" ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("motion-reduced")) {
       entry.remove();
       return;
     }

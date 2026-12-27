@@ -8,8 +8,7 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
 import MusicLyrics from "./MusicLyrics.svelte";
-import { getUserMenuText } from "@i18n/userMenu";
-import { getCurrentLang } from "@i18n/current-language";
+import { nowPlaying, playbackAction } from "@utils/music/controls";
 import { collapse } from "@utils/motion";
 import { onMount, untrack } from "svelte";
 import { hasRemotePlaylist, initialMusicSnapshot } from "@utils/music/initial-state";
@@ -23,8 +22,6 @@ import type {
 
 interface Labels {
 	previous: string;
-	play: string;
-	pause: string;
 	next: string;
 	mute: string;
 	unmute: string;
@@ -69,10 +66,10 @@ const modeIcons: Record<PlaybackMode, string> = {
 };
 
 const playing = $derived(snapshot.status === "playing");
-const canPause = $derived(playing || snapshot.pendingPlay);
-const retry = $derived(snapshot.error === "source-unavailable");
-const playHint = $derived(snapshot.error === "autoplay-blocked" ? labels.errors["autoplay-blocked"] : "");
-const playLabel = $derived(retry ? getUserMenuText(getCurrentLang()).retrySong : canPause ? labels.pause : labels.play);
+const action = $derived(playbackAction(snapshot));
+const canPause = $derived(action === I18nKey.musicPause);
+const playLabel = $derived(i18n(action));
+const playHint = $derived(action === I18nKey.musicErrorAutoplayBlocked ? playLabel : "");
 const loading = $derived(snapshot.status === "loading");
 const hasTracks = $derived(snapshot.playlist.length > 0);
 const currentTitle = $derived(
@@ -136,7 +133,7 @@ const liveMessage = $derived.by(() => {
 		return labels.errors[snapshot.error];
 	if (snapshot.status === "loading") return labels.loading;
 	if (snapshot.currentTrack && snapshot.status === "playing") {
-		return labels.nowPlaying.replace("{title}", snapshot.currentTrack.title);
+		return nowPlaying(labels.nowPlaying, snapshot.currentTrack.title);
 	}
 	return "";
 });
@@ -208,7 +205,7 @@ function setVolume(event: Event): void {
 }
 </script>
 
-	<div class="music-player" data-music-player>
+	<div class="music-player" data-music-player data-music-controls>
 		<div class="music-player__track">
 			<div class={`music-player__cover${playing ? " music-player__cover--playing" : ""}`}>
 				{#if artwork?.cover && !coverFailed}
@@ -318,14 +315,14 @@ function setVolume(event: Event): void {
 					onclick={() => void runtime?.previous()}
 				/>
 			</Tooltip>
-			<Tooltip label={playHint || playLabel} placement="top">
+			<Tooltip label={playLabel} placement="top">
 				<IconButton
-					icon={retry ? "material-symbols:refresh-rounded" : "material-symbols:play-arrow-rounded"}
+					icon={action === I18nKey.musicRetry ? "material-symbols:refresh-rounded" : "material-symbols:play-arrow-rounded"}
 					checkedIcon="material-symbols:pause-rounded"
 					label={playLabel}
 					variant="filled"
 					size="medium"
-					toggle
+					class="music-player__play"
 					checked={canPause}
 					disabled={!hasTracks && !hasMeting}
 					onclick={() => void runtime?.toggle()}

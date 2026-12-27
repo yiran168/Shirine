@@ -334,6 +334,94 @@ describe("Music playback recovery", () => {
     } finally { shared.destroy(); }
   });
 
+  it("expands a mixed list once after playback advances, without counting seeks, pauses or discarded pages", async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const browser = new EventTarget();
+    Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+    const audio = new FakeAudio();
+    let requests = 0;
+    const shared = createMusicController({
+      createAudio: () => audio as any, getStorage: () => null,
+      fetch: (async () => {
+        requests++;
+        return Response.json([{ id: "3", name: "Remote", url: "https://audio.example.test/three.mp3" }]);
+      }) as typeof fetch,
+    });
+    const options = { ...presetOptions, provider: "mixed" as const, meting: { id: "1" } };
+    const player = shared.get(options);
+    const widget = shared.get(options);
+    const update = (time: number) => {
+      audio.currentTime = time;
+      audio.dispatchEvent(new Event("timeupdate"));
+    };
+    try {
+      await player.play();
+      audio.duration = 90;
+      audio.readyState = 4;
+      audio.dispatchEvent(new Event("loadedmetadata"));
+      update(.2);
+      widget.seek(25);
+      update(25.2);
+      widget.pause();
+      update(26);
+      await Bun.sleep(0);
+      expect(requests).toBe(0);
+      await widget.play();
+      browser.dispatchEvent(new Event("pagehide"));
+      update(27);
+      await Bun.sleep(0);
+      expect(requests).toBe(0);
+      browser.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+      update(27.5);
+      update(28);
+      await Bun.sleep(0);
+      expect(requests).toBe(1);
+      expect(widget.getSnapshot().playlist).toHaveLength(3);
+      expect(player.getSnapshot()).toMatchObject({ currentIndex: 0, currentTime: 28, status: "playing" });
+      await player.next();
+      update(0);
+      update(1);
+      await Bun.sleep(0);
+      expect(requests).toBe(1);
+      expect(widget.getSnapshot().currentTrack?.id).toBe("two");
+    } finally {
+      shared.destroy();
+      if (original) Object.defineProperty(globalThis, "window", original);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  it("keeps a failed background expansion from retrying on every time update", async () => {
+    const audio = new FakeAudio();
+    let requests = 0;
+    const player = createMusicRuntime({ ...presetOptions, provider: "mixed", meting: { id: "1" } }, {
+      createAudio: () => audio as any, getStorage: () => null,
+      fetch: (async () => {
+        requests++;
+        return Response.json([]);
+      }) as typeof fetch,
+    });
+    try {
+      await player.play();
+      let firstAttempt = 0;
+      for (const n of [1, 2, 3, 4, 5]) {
+        audio.currentTime = n;
+        audio.dispatchEvent(new Event("timeupdate"));
+        await Bun.sleep(0);
+        if (n === 1) {
+          expect(requests).toBeGreaterThan(0);
+          firstAttempt = requests;
+        } else {
+          expect(requests).toBe(firstAttempt);
+        }
+      }
+      await player.initialize();
+      expect(requests).toBe(2 * firstAttempt);
+      expect(player.getSnapshot().status).toBe("playing");
+      expect(player.getSnapshot().currentTime).toBe(5);
+    } finally { player.destroy(); }
+  });
+
   it("does not download audio or fetch the mixed list when the browser blocks autoplay", async () => {
     const audio = new FakeAudio();
     const load = spyOn(audio, "load");
@@ -476,6 +564,52 @@ describe("Music playback recovery", () => {
       expect(player.getSnapshot().error).toBe("source-unavailable");
     } finally { player.destroy(); }
   });
+  it("lets a music control handle the first gesture exactly once after a blocked autoplay", async () => {
+    const old = ["document", "Element", "KeyboardEvent"].map(key =>
+      [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+    class Target {
+      constructor(private controls: boolean) {}
+      closest(selector: string) {
+        return this.controls && selector.split(", ").includes("[data-music-controls]") ? this : null;
+      }
+    }
+    const doc = new EventTarget();
+    const add = spyOn(doc, "addEventListener");
+    const audio = new FakeAudio();
+    let player: ReturnType<typeof presetRuntime> | undefined;
+    try {
+      for (const [key, value] of Object.entries({ document: doc, Element: Target, KeyboardEvent: class {} })) {
+        Object.defineProperty(globalThis, key, { configurable: true, value });
+      }
+      for (const controls of [true, false]) {
+        add.mockClear();
+        audio.play = async () => { throw new DOMException("Gesture required", "NotAllowedError"); };
+        player = presetRuntime(audio);
+        await player.play();
+        const click = add.mock.calls.find(([name]) => name === "click")?.[1] as EventListener;
+        expect(typeof click).toBe("function");
+        audio.play = FakeAudio.prototype.play.bind(audio);
+        click({ isTrusted: true, target: new Target(controls) } as unknown as Event);
+        if (controls) {
+          expect(player.getSnapshot().error).toBe("autoplay-blocked");
+          await player.toggle();
+        }
+        await Bun.sleep(0);
+        expect(player.getSnapshot().status).toBe("playing");
+        expect(audio.paused).toBe(false);
+        player.destroy();
+        player = undefined;
+      }
+    } finally {
+      player?.destroy();
+      add.mockRestore();
+      for (const [key, descriptor] of old) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else Reflect.deleteProperty(globalThis, key);
+      }
+    }
+  });
+
   it("waits for a committed click or keyboard gesture to resume playback and cleans up both handlers", async () => {
     const original = Object.getOwnPropertyDescriptor(globalThis, "document");
     const doc = new EventTarget();

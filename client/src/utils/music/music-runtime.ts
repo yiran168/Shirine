@@ -94,6 +94,7 @@ export function createMusicRuntime(
 	let queuedFromResume = false;
 	const knownDurations = new Map<string, number>();
 	let metingFetched = false;
+	let mixedStart: number | undefined;
 	let cancelBuffering: (() => void) | undefined;
 	let cancelAutoplayResume = () => {};
 
@@ -158,12 +159,15 @@ export function createMusicRuntime(
 		saveProgress(getStorage,null);
 	}
 	let playingOnLeave = false;
+	let pageHidden = false;
 	const onHide = () => {
+		pageHidden = true;
 		playingOnLeave = !!options.autoplay && playbackRequested &&
 			(state.status === "playing" || state.status === "loading");
 		remember(true);
 	};
 	const onReturn = (event: PageTransitionEvent) => {
+		pageHidden = false;
 		const restart = event.persisted && playingOnLeave && playbackRequested && audio?.paused;
 		playingOnLeave = false;
 		if (!restart) return;
@@ -258,6 +262,7 @@ export function createMusicRuntime(
 	}
 
 	function removeMediaListeners(): void {
+		mixedStart = undefined;
 		stopBuffering();
 		if (!audio || !mediaListeners) return;
 		for (const [event, listener] of Object.entries(mediaListeners)) {
@@ -319,8 +324,15 @@ export function createMusicRuntime(
 			},
 			timeupdate: () => {
 				if (!isCurrent() || !audio || audio.error || queuedSeek !== null || audio.seeking) return;
-				patch({ currentTime: finiteMediaValue(audio.currentTime) });
+				const time = finiteMediaValue(audio.currentTime);
+				patch({ currentTime: time });
 				remember();
+				// WebKit can resolve play() while discarding the old document.
+				// Only expand a mixed list once local playback actually advances.
+				if (mixedStart !== undefined && !pageHidden && playbackRequested && !audio.paused && state.status === "playing") {
+					if (time < mixedStart) mixedStart = time;
+					if (time - mixedStart >= .5) void initialize();
+				}
 			},
 			play: () => {
 				if (!isCurrent() || !audio) return;
@@ -372,6 +384,8 @@ export function createMusicRuntime(
 	}
 
 	async function initialize(): Promise<void> {
+		// Explicit playlist requests and saved online tracks take priority.
+		mixedStart = undefined;
 		prepareAudio();
 		if (!hasMeting || (metingFetched && currentPlaylist.length > 0)) return;
 		if (initializePromise) return initializePromise;
@@ -538,6 +552,7 @@ export function createMusicRuntime(
 	}
 
 	async function playLoadedSource(): Promise<void> {
+		mixedStart = undefined;
 		cancelAutoplayResume();
 		stopBuffering();
 		playbackRequested = true;
@@ -565,8 +580,10 @@ export function createMusicRuntime(
 				return;
 			}
 			markPlaying();
-			// Load the rest only when it can be used, without delaying local playback.
-			if (options.provider === "mixed") void initialize();
+			if (options.provider === "mixed" && hasMeting && !metingFetched &&
+				!initializePromise && audio && !audio.paused && attempt === playbackAttemptGeneration) {
+				mixedStart = queuedSeek ?? finiteMediaValue(audio.currentTime);
+			}
 		} catch (error) {
 			if (
 				attempt !== playbackAttemptGeneration ||
@@ -592,10 +609,11 @@ export function createMusicRuntime(
 						// Synthetic events and navigation keys cannot unlock audio.
 						if (!event.isTrusted || (event instanceof KeyboardEvent && (event.repeat ||
 							event.key === "Escape" || event.ctrlKey || event.metaKey || event.altKey))) return;
-						// The control's own click/keyboard handler already requests playback.
-						// Starting in capture would make the very first click pause it again.
+						// The sidebar, floating controls, music room and lyrics dialog
+						// handle their own gestures. Resuming in capture would turn
+						// a single play click into play followed by pause.
 						if (typeof Element !== "undefined" && event.target instanceof Element &&
-							event.target.closest("[data-music-player], .floating-music-wrapper, audio, [data-audio-reader], [data-video-card]")) {
+							event.target.closest("[data-music-controls], audio, [data-audio-reader], [data-video-card]")) {
 							cancelAutoplayResume();
 							return;
 						}
@@ -709,6 +727,7 @@ export function createMusicRuntime(
 			await playLoadedSource();
 		},
 		pause() {
+			mixedStart = undefined;
 			cancelAutoplayResume();
 			stopBuffering();
 			playbackRequested = false;
@@ -767,6 +786,7 @@ export function createMusicRuntime(
 			const loaded = loadedIndex === state.currentIndex && audio?.getAttribute("src");
 			const duration = (loaded && audio && finiteMediaValue(audio.duration)) || state.duration;
 			const target = duration > 0 ? Math.min(seconds, duration) : seconds;
+			if (mixedStart !== undefined) mixedStart = target;
 			if (audio && loaded && audio.readyState >= 1) {
 				queuedSeek = null;
 				audio.currentTime = target;

@@ -4,9 +4,7 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import { url } from "@utils/url-utils";
 import Icon from "@iconify/svelte";
-import { getUserMenuText } from "@i18n/userMenu";
-import { getCurrentLang } from "@i18n/current-language";
-const copy = getUserMenuText(getCurrentLang());
+import { nowPlaying, playbackAction } from "@utils/music/controls";
 import { onMount, untrack } from "svelte";
 import { initialMusicSnapshot } from "@utils/music/initial-state";
 import type { ResolvedMusicOptions } from "@/config/musicConfig";
@@ -25,9 +23,15 @@ let playButton: HTMLButtonElement;
 const controlsId = $props.id();
 
 const playing = $derived(snapshot.status === "playing");
-const canPause = $derived(playing || snapshot.pendingPlay);
-const retry = $derived(snapshot.error === "source-unavailable");
-const currentTitle = $derived(snapshot.currentTrack?.title || "Shirine 音乐");
+const action = $derived(playbackAction(snapshot));
+const playLabel = $derived(i18n(action));
+const currentTitle = $derived(snapshot.currentTrack?.title ||
+	i18n(snapshot.status === "loading" ? I18nKey.musicLoading : I18nKey.musicEmpty));
+const playTitle = $derived.by(() => {
+	if (snapshot.pendingPlay) return i18n(I18nKey.musicLoading) + " · " + playLabel;
+	const track = playing ? nowPlaying(i18n(I18nKey.musicNowPlaying), currentTitle) : currentTitle;
+	return track + " · " + playLabel;
+});
 const currentArtist = $derived(snapshot.currentTrack?.artist || "");
 
 function togglePlay() {
@@ -77,7 +81,7 @@ onMount(() => {
 
 <div
 	class="floating-music-wrapper relative pointer-events-auto select-none"
-	role="group" aria-label={currentTitle}
+	data-music-controls role="group" aria-label={currentTitle}
 	onmouseenter={() => (showControls = true)}
 	onmouseleave={() => (showControls = false)}
 	onfocusin={() => (showControls = true)}
@@ -90,12 +94,12 @@ onMount(() => {
 		onkeydown={buttonKeys}
 		onclick={togglePlay}
 		class="floating-music-btn w-11 h-11 sm:w-12 sm:h-12 rounded-full shadow-lg border border-[var(--outline-variant)]/30 flex items-center justify-center transition-all duration-300 relative overflow-hidden group active:scale-95 {playing ? 'bg-primary text-on-primary shadow-primary/30' : 'bg-[var(--surface-container-high)] text-[var(--on-surface)] hover:bg-[var(--surface-container-highest)]'}"
-		title={retry ? copy.retrySong + " · " + currentTitle : snapshot.pendingPlay ? "正在加载，点击暂停" : snapshot.error === "autoplay-blocked" ? copy.playAfterBlock + " · " + currentTitle : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong + " · " + currentTitle : playing ? `正在播放 ${currentTitle} (点击暂停)` : "音乐播放器 (点击播放)"}
-		aria-label={retry ? copy.retrySong : canPause ? "暂停音乐" : snapshot.error === "autoplay-blocked" ? copy.playAfterBlock : snapshot.resumePending && snapshot.currentTime ? copy.resumeSong : "播放音乐"}
+		title={playTitle}
+		aria-label={playLabel}
 		aria-expanded={showControls}
 		aria-controls={controlsId}
 	>
-		{#if retry}
+		{#if action === I18nKey.musicRetry}
 			<Icon icon="material-symbols:refresh-rounded" class="text-2xl" />
 		{:else if snapshot.pendingPlay}
 			<Icon icon="material-symbols:pause-rounded" class="text-2xl" />
@@ -112,8 +116,8 @@ onMount(() => {
 		{/if}
 	</button>
 	<div id={controlsId} class="music-expanded" class:music-expanded--open={showControls} inert={!showControls}>
-		<div class="music-info-pill" role="group" aria-label="歌曲信息和切歌控制">
-			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={prevTrack} aria-label="上一首" title="上一首">
+		<div class="music-info-pill" role="group" aria-label={i18n(I18nKey.musicPlayerTitle)}>
+			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={prevTrack} aria-label={i18n(I18nKey.musicPrevious)} title={i18n(I18nKey.musicPrevious)}>
 				<Icon icon="material-symbols:skip-previous-rounded" class="text-xl" />
 			</button>
 			<a class="music-track-info" href={url("/music/")} onclick={rememberRoomSource} onkeydown={buttonKeys}
@@ -121,7 +125,7 @@ onMount(() => {
 				<span class="block truncate text-primary font-bold">{currentTitle}</span>
 				{#if currentArtist}<span class="block truncate text-[var(--on-surface-variant)]">{currentArtist}</span>{/if}
 			</a>
-			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={nextTrack} aria-label="下一首" title="下一首">
+			<button type="button" class="music-skip m3-state-layer" disabled={!snapshot.playlist.length} onkeydown={buttonKeys} onclick={nextTrack} aria-label={i18n(I18nKey.musicNext)} title={i18n(I18nKey.musicNext)}>
 				<Icon icon="material-symbols:skip-next-rounded" class="text-xl" />
 			</button>
 		</div>

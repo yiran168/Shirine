@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { getUserMenuText } from "@i18n/userMenu";
-  import { getCurrentLang } from "@i18n/current-language";
+  import I18nKey from "@i18n/i18nKey";
+  import { i18n } from "@i18n/translation";
   import { collapse } from "@utils/motion";
   import { activeLyric, loadLyrics, type LyricLine } from "@utils/music/lyrics";
   import type { MusicRuntime, MusicSnapshot } from "@/types/musicConfig";
@@ -8,7 +8,6 @@
   let { snapshot, runtime, displayTime }: {
     snapshot: MusicSnapshot; runtime: MusicRuntime | null; displayTime: string;
   } = $props();
-  const copy = getUserMenuText(getCurrentLang());
   const track = $derived(snapshot.currentTrack);
   const capable = $derived(!!(track?.hasLyrics || track?.inlineLyrics || track?.lyricsId));
   const resume = $derived(snapshot.resumePending && !snapshot.pendingPlay && snapshot.currentTime >= 1);
@@ -56,13 +55,13 @@
   <div class="music-extras">
     {#if resume}
       <button type="button" class="continue m3-state-layer" data-music-resume onclick={() => void runtime?.play()}>
-        {copy.resumeSong} · {displayTime}
+        {i18n(I18nKey.musicResume)} · {displayTime}
       </button>
-      <button type="button" class="m3-state-layer" onclick={() => { runtime?.seek(0); void runtime?.play(); }}>{copy.restartSong}</button>
+      <button type="button" class="m3-state-layer" onclick={() => { runtime?.seek(0); void runtime?.play(); }}>{i18n(I18nKey.musicRestart)}</button>
     {/if}
     {#if capable}
       <button type="button" class="m3-state-layer" aria-expanded={open} aria-controls="song-lines" onclick={() => open = !open}>
-        {copy.lyricsShow}
+        {i18n(I18nKey.musicLyrics)}
         <svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       </button>
     {/if}
@@ -70,11 +69,11 @@
   {#if capable}
     <div id="song-lines" inert={!open} use:collapse={{ open }}>
       {#if busy || !lines.length}
-        <p role="status">{busy ? copy.lyricsLoading : copy.lyricsNone}</p>
+        <p role="status">{i18n(busy ? I18nKey.musicLyricsLoading : I18nKey.musicStageEmpty)}</p>
       {:else}
         <!-- A plain, untimed lyric sheet is a scrollable region with no focusable children. -->
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <div class="lines" tabindex={lines[0]?.at == null ? 0 : undefined} role="region" aria-label={copy.lyricsShow} bind:this={panel}>
+        <div class="lines" tabindex={lines[0]?.at == null ? 0 : undefined} role="region" aria-label={i18n(I18nKey.musicLyrics)} bind:this={panel}>
           {#each lines as line, index}
             {#if line.at !== null}
               <button type="button" aria-current={line.at === lines[active]?.at ? "true" : undefined}

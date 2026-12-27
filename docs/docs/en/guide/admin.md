@@ -50,7 +50,9 @@ With autoplay off, pressing play starts from the chosen position. With autoplay 
 
 In resume mode, moving the slider while paused also saves the new position. When you return, the player reads the track information and loads the audio at that position. You can pause while it buffers. The bars start moving when playback begins.
 
-If a transfer fails, use the retry button in the sidebar or floating player to resume the current song. Local tracks in a mixed playlist remain playable while the online feed is down.
+If a transfer fails, use the retry button in the sidebar or floating player to resume the current song.
+
+A mixed playlist starts with local audio and adds online tracks after half a second of playback. Open the playlist to browse all tracks right away. Resuming a saved online track also loads the list immediately. Local tracks in a mixed playlist remain playable while the online feed is down.
 
 The built-in MP3 and WAV tracks support seeking. If your custom domain uses extra cache or proxy rules, preserve byte requests for audio. External tracks depend on the provider’s support for seeking.
 
