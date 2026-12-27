@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-c759985552e6.ed5f8212b3.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-c759985552e6.01c6ce756f.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.31dc177d9f.js"></script>
+<script defer src="/Shirine/static/js/index.c0c4823f9c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/deploy.html">
@@ -52,6 +52,7 @@
 </ol>
 <h2 class="rp-toc-include" id="troubleshooting"><a href="#troubleshooting" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Troubleshooting</h2>
 <ul>
+<li><strong>Admin sign-in reports invalid credentials.</strong> Check your browser’s saved login first. Both sign-in forms use the same endpoint. A deployment-managed superadmin must use the current deployment password. A previous site password and email recovery cannot replace that credential. If readers can sign in, check the Worker’s D1 binding, compare the configured <code>ADMIN_USERNAME</code> with the original superadmin username and check the secret synchronization step of the last successful deployment. A matching reader account retains its existing role. Keep passwords out of logs, tickets and chats.</li>
 <li><strong>Missing JWT_SECRET.</strong> Check the target Worker&#x27;s secret names and the secret synchronization step. Keep the previous key during upgrades.</li>
 <li><strong>Admin cannot read configuration.</strong> Check that <code>/api/auth/setup/status</code> returns JSON on the blog domain and that <code>SHIRINE_SERVER</code> points to the intended Worker in the same account.</li>
 <li><strong>Turnstile fails to render.</strong> Check the allowed frontend hostname and matching site and secret keys. Keep an admin window open while testing a new sign-in in a separate browser session.</li>

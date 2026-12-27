@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-389f80c702b5.1c6bc8bb83.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-389f80c702b5.36566d8482.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.31dc177d9f.js"></script>
+<script defer src="/Shirine/static/js/index.c0c4823f9c.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/deploy.html">
@@ -52,6 +52,7 @@
 </ol>
 <h2 class="rp-toc-include" id="常见问题"><a href="#常见问题" class="rp-header-anchor rp-link" aria-hidden="true">#</a>常见问题</h2>
 <ul>
+<li><strong>管理员登录提示账号或密码错误</strong>。先核对浏览器填入的用户名和密码。对于部署密钥管理的超级管理员，前台与后台使用相同的登录接口，只接受当前部署密码。站内旧密码和邮箱找回不能替代部署密钥。若普通用户可以登录，请检查目标 Worker 与 D1 的绑定、部署使用的 <code>ADMIN_USERNAME</code> 与原超级管理员用户名，以及最近一次成功部署的密钥同步记录。已有同名读者不会自动升级为管理员。不要在日志、工单或聊天中粘贴密码。</li>
 <li><strong>接口提示缺少 JWT_SECRET</strong>。核对目标 Worker 的密钥名称和部署工作流的密钥同步步骤，保留原有值。</li>
 <li><strong>后台登录页无法读取配置</strong>。先访问同域的 <code>/api/auth/setup/status</code>，确认能返回 JSON。检查 <code>SHIRINE_SERVER</code> 是否绑定同一账号下的正确 Worker。</li>
 <li><strong>Turnstile 无法加载</strong>。确认站点密钥授权了当前前台域名，服务端私钥与站点密钥配对。保留一个已登录的管理窗口，用另一个窗口测试登录。</li>
