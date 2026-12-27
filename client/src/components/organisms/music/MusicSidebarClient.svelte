@@ -87,12 +87,32 @@ const modeIcon = $derived(modeIcons[snapshot.mode]);
 const duration = $derived(Math.max(0, snapshot.duration));
 let draggingSeek = $state(false);
 let dragTime = $state<number | null>(null);
+// The floating controls may initialize the shared player before this sidebar.
+// Keep display-only image candidates local to this island in either mount order.
+const localCovers = $derived(new Map(options.playlist.map(track => [track.id, track])));
+const artwork = $derived.by(() => {
+	const track = snapshot.currentTrack;
+	if (!track) return null;
+	const local = localCovers.get(track.id);
+	return local?.source === track.source && local.cover ? local : track;
+});
+const coverUrl = $derived(artwork?.cover);
 let coverFailed = $state(false);
 
 $effect(() => {
-	snapshot.currentTrack?.id;
+	coverUrl;
 	coverFailed = false;
 });
+
+function onCoverError(event: Event) {
+	const image = event.currentTarget as HTMLImageElement;
+	if (!image.isConnected || image.getAttribute("src") !== coverUrl) return;
+	if (image.hasAttribute("srcset")) {
+		image.removeAttribute("srcset");
+		return;
+	}
+	coverFailed = true;
+}
 
 const currentEffectiveTime = $derived(
 	draggingSeek && dragTime !== null ? dragTime : snapshot.currentTime,
@@ -191,19 +211,21 @@ function setVolume(event: Event): void {
 	<div class="music-player" data-music-player>
 		<div class="music-player__track">
 			<div class={`music-player__cover${playing ? " music-player__cover--playing" : ""}`}>
-				{#if snapshot.currentTrack?.cover && !coverFailed}
-					<img
-						src={snapshot.currentTrack.cover}
-						srcset={snapshot.currentTrack.coverSrcset}
-						sizes={snapshot.currentTrack.coverSizes}
-						width={snapshot.currentTrack.coverWidth}
-						height={snapshot.currentTrack.coverHeight}
-						alt=""
-						loading="lazy"
-						decoding="async"
-						referrerpolicy="no-referrer"
-						onerror={() => (coverFailed = true)}
-					/>
+				{#if artwork?.cover && !coverFailed}
+					{#key coverUrl}
+						<img
+							src={artwork.cover}
+							srcset={artwork.coverSrcset}
+							sizes={artwork.coverSizes}
+							width={artwork.coverWidth}
+							height={artwork.coverHeight}
+							alt=""
+							loading="lazy"
+							decoding="async"
+							referrerpolicy="no-referrer"
+							onerror={onCoverError}
+						/>
+					{/key}
 				{:else}
 					<Icon icon="material-symbols:music-note-rounded" aria-hidden="true" />
 				{/if}

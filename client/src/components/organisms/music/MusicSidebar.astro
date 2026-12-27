@@ -1,5 +1,6 @@
 ---
-import { getImage } from "astro:assets";
+import { imageVariants } from "@utils/reading-images";
+import { url } from "@utils/url-utils";
 import WidgetLayout from "@components/molecules/WidgetLayout.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
@@ -28,26 +29,12 @@ const optimizedOptions = options
 					if (!track.cover) return track;
 					const asset = await resolveImageAsset(track.cover);
 					if (typeof asset === "string") return track;
-					const widths = [64, 128].filter((width) => width <= asset.width);
-					if (!widths.length) widths.push(asset.width);
-					const candidates = await Promise.all(
-						widths.map(async (width) => ({
-							width,
-							image: await getImage({
-								src: asset,
-								width,
-								format: "webp",
-								quality: 68,
-							}),
-						})),
-					);
+					const candidates = imageVariants(track.cover, "music");
 					return {
 						...track,
-						cover: candidates.at(-1)?.image.src ?? asset.src,
-						coverSrcset: candidates
-							.map(({ image, width }) => `${image.src} ${width}w`)
-							.join(", "),
-						coverSizes: "52px",
+						cover: asset.src,
+						coverSrcset: candidates.map(item => `${url(item.src)} ${item.width}w`).join(", ") || undefined,
+						coverSizes: candidates.length ? "52px" : undefined,
 						coverWidth: asset.width,
 						coverHeight: asset.height,
 					};

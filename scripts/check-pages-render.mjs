@@ -3,6 +3,7 @@ import { checkAdminBundles, checkAdminStyles, checkHomeBundles } from "./check-a
 import { lockedScenes } from "../client/moment-previews.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { defaultMascotLibrary, isMascotSample, sampleTextureFiles } from "../shared/mascot-models.ts";
 
@@ -25,6 +26,44 @@ function verifyLockedPreview(html, kind, locked) {
   assert.ok(publicScenes.has(source), "Only bundled defocused landscapes may be shown");
   assert.ok(source.length < 1024, "Locked scenes should be smaller than 1 KiB inline");
   return source;
+}
+async function verifyReadingImages(html) {
+  const sharp = createRequire(join(client, "package.json"))("sharp");
+  const built = new Map();
+  for (const file of readdirSync(join(dist, "_astro"))) {
+    const match = /^(banner-desktop|banner-mobile|music-cover)-(\d+)\.([a-f0-9]{16})\.webp$/.exec(file);
+    if (!match) continue;
+    const bytes = readFileSync(join(dist, "_astro", file));
+    const meta = await sharp(bytes).metadata();
+    assert.equal(meta.format, "webp", file);
+    assert.equal(meta.width, Number(match[2]), file);
+    assert.equal(createHash("sha256").update(bytes).digest("hex").slice(0, 16), match[3], file);
+    built.set("/_astro/" + file, { group: match[1], width: meta.width });
+  }
+  function checkSet(value, group) {
+    let last = 0;
+    for (const candidate of value.split(", ")) {
+      const [src, width] = candidate.split(" ");
+      const info = built.get(src);
+      assert.ok(info && info.group === group, "Invalid candidate " + candidate);
+      assert.equal(width, info.width + "w", candidate);
+      assert.ok(last < info.width, "Widths must increase within " + group);
+      last = info.width;
+    }
+  }
+  const read = key => JSON.parse(html.match(new RegExp('data-' + key + '="([^"]+)"'))[1].replaceAll("&quot;", '"'));
+  const selections = read("banner-sources");
+  for (const viewport of ["mobile", "desktop"]) {
+    const src = read(viewport + "-images")[0];
+    assert.ok(selections[src], "Missing responsive " + viewport + " banner");
+    checkSet(selections[src], "banner-" + viewport);
+  }
+  if (html.includes("data-music-player")) {
+    const image = html.match(/class="music-player__cover\b[^>]*>[^<]*(?:<!--.*?-->)*<img\b[^>]*>/)?.[0];
+    assert.ok(image?.includes('sizes="52px"'), "Sidebar cover must declare its actual slot size");
+    checkSet(image.match(/\bsrcset="([^"]+)"/)[1], "music-cover");
+  }
+  console.log("Verified dimensions, cache keys and rendered image candidates for", built.size, "built-in images");
 }
 const entryArt = readFileSync(join(dist, "assets/images/furina-loading.svg"), "utf8").replaceAll("\r", "").trim();
 const archives = readdirSync(join(dist, "pio", "packed")).filter(name => /^noir\.[a-f0-9]{64}\.bin$/.test(name));
@@ -74,6 +113,18 @@ async function api(request) {
   }
   if (request.method !== "GET") return new Response(null, { status: 405 });
   const snapshot = request.headers.get("cookie")?.match(/\bqaLayout=(a|b)\b/)?.[1];
+  // Use a known built-in set for just this test. A custom banner, an empty
+  // playlist or a disabled widget in the real site config must remain valid.
+  if (path === "/api/config/site" && request.headers.get("cookie") === "qaImages=1") {
+    return Response.json({ success: true, data: {
+      site: { banner: { src: {
+        desktop: ["/assets/images/banner/desktop/1.webp"], mobile: ["/assets/images/banner/mobile/1.webp"],
+      } } },
+      music: { enable: true, provider: "local", tracks: [{
+        id: "cover", title: "Cover fixture", cover: "/assets/images/music/dazbee.webp", source: "/assets/music/url/dazbee.mp3",
+      }] },
+    } });
+  }
   if (snapshot && path === "/api/config/site") {
     return Response.json({ success: true, data: {
       profile: { links: snapshot === "a" ? profileLinks : profileLinks.slice(0, 1) },
@@ -222,6 +273,10 @@ try {
     calls.clear();
   }
   console.log("Homepage overlaps five independent reads and deduplicates layout requests");
+  const imagePage = await runtime.dispatchFetch("https://shirine.example/", { headers: { cookie: "qaImages=1" } });
+  assert.equal(imagePage.status, 200);
+  await verifyReadingImages(await imagePage.text());
+  calls.clear();
   for (const visible of [true, false]) {
     enabled = visible;
     const routes = visible ? ["/", "/moments/", "/albums/", "/archive/", "/about/", "/admin/",
@@ -239,6 +294,11 @@ try {
       }
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
       const html = await response.text();
+      const criticalCss = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)]
+        .map(hit => hit[1]).find(path => /^\/_astro\/(?:index|admin-shell)\.[\w-]+\.css$/.test(path));
+      assert.ok(criticalCss, route + " missing the blocking stylesheet");
+      assert.equal(response.headers.get("link"), "<" + criticalCss + ">; rel=preload; as=style",
+        route + " should announce just its own blocking sheet before the document");
       if (route === "/") {
         if (visible) checkHomeBundles(join(dist, "_astro"), html);
         const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)]
@@ -389,6 +449,7 @@ try {
         assert.ok(stylesheet >= 0 && stylesheet < html.indexOf(marker), route + " loads mascot before styles");
         const previewHints = html.match(/<link\b(?=[^>]*\bnoir-preview\.webp)[^>]*>/g) ?? [];
         assert.equal(previewHints.length, 1, route + " must hint the preview only once");
+        assert.ok(html.indexOf(previewHints[0]) < stylesheet, route + " preview must be discoverable before blocking styles");
         assert.match(previewHints[0], /fetchpriority="high"/, route + " needs an early draggable preview");
         assert.ok(!html.includes('class="mascot-body '), route + " cannot intercept input before the artwork loads");
         assert.ok(html.includes('data-mascot-src="' + mascotHost + '#' + packed + '"'), route + " must use the direct Pages host and matching model");
@@ -410,6 +471,7 @@ try {
         route + " unexpected built-in assets for " + name);
       const hints = [...html.matchAll(/href="(\/pio\/models\/\w+-preview\.webp)"/g)].map(match => match[1]);
       assert.deepEqual(hints, name === "custom" ? [] : ["/pio/models/" + name.toLowerCase() + "-preview.webp"]);
+      if (name !== "custom") assert.ok(html.indexOf(hints[0]) < html.indexOf('rel="stylesheet"'), route + " late preview");
       assert.equal(html.includes("data-model-connection="), name !== "custom", route + " unexpected CDN fetch");
       assert.equal(html.match(/data-sample-url="([^"]*)"/)?.[1], name === "custom" ? undefined : url);
       assert.equal(html.match(/data-sample-images="([^"]*)"/)?.[1],
@@ -492,6 +554,7 @@ try {
     }
     calls.clear();
     const response = await runtime.dispatchFetch(url, { headers: { "X-Requested-With": "swup" } });
+    assert.equal(response.headers.get("link"), null, route + " must reuse existing page styles");
     assert.equal(response.status, 200, route);
     assert.match(response.headers.get("vary") || "", /X-Requested-With/i);
     assert.match(response.headers.get("vary") || "", /\bCookie\b/i);

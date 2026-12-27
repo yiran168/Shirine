@@ -22,7 +22,7 @@ An unavailable external model temporarily falls back to NOIR. Use the circular a
 
 The blog and admin panel show a transparent preview of the selected character. The Mao and Hiyori previews are still frames rendered from the official samples linked above. The complete model and textures remain on the external CDN.
 
-On faster connections the browser starts the manifest, model data and textures in parallel. Mao uses one texture and Hiyori uses two. These background downloads let the page finish loading while the large images are still in transit. On 3G or slower connections, model data and textures wait until the renderer starts. Data Saver also skips the early manifest request.
+On faster connections, the browser requests the preview and manifest first. Once the main stylesheet loads, it fetches the model data and textures in parallel. Mao uses one texture and Hiyori uses two. These background downloads let the page finish loading while the large images are still in transit. On 3G or slower connections, model data and textures wait until the renderer starts. Data Saver also skips the early manifest request.
 
 Reloading with the character hidden or disabled skips model downloads. Admin previews and custom models keep their own loading behavior. Filter the browser’s Network panel by `model3.json`, `.moc3` and `texture_` to check for one request per file on a normal first visit. External models still depend on the image host and network speed.
 

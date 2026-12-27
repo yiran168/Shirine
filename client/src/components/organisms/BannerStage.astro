@@ -1,6 +1,6 @@
 ---
 import { focusStyle } from "../../../../shared/cover-focus";
-import { getImage } from "astro:assets";
+import { imageVariants } from "@utils/reading-images";
 import BannerWaves from "@components/molecules/BannerWaves.astro";
 import { resolveImageAsset } from "@utils/asset-utils";
 import { url } from "@utils/url-utils";
@@ -30,70 +30,21 @@ const initialLabel =
 		? normalizedTitle
 		: siteConfig.banner.homeText.title;
 
-interface ResponsiveBannerImage {
-	fallback: string;
-	avifSrcset: string;
-	webpSrcset: string;
-	width?: number;
-	height?: number;
+const sources: Record<string, string> = Object.create(null);
+async function bannerImages(paths: string[]) {
+	return Promise.all(paths.map(async path => {
+		const resolved = await resolveImageAsset(path);
+		const src = typeof resolved === "string"
+			? (resolved.startsWith("/") ? url(resolved) : resolved)
+			: resolved.src;
+		const choices = imageVariants(path, "banner");
+		if (choices.length) sources[src] = choices.map(({ src, width }) => `${url(src)} ${width}w`).join(", ");
+		return src;
+	}));
 }
-
-const optimizeBannerImage = async (
-	src: string,
-	viewport: "desktop" | "mobile",
-): Promise<ResponsiveBannerImage> => {
-	const resolved = await resolveImageAsset(src);
-	if (typeof resolved === "string") {
-		return {
-			fallback: resolved.startsWith("/") ? url(resolved) : resolved,
-			avifSrcset: "",
-			webpSrcset: "",
-		};
-	}
-
-	const requestedWidths =
-		viewport === "desktop" ? [1280, 1600, 1920] : [640, 828, 1080];
-	const widths = [
-		...new Set([
-			...requestedWidths.filter((width) => width <= resolved.width),
-			Math.min(requestedWidths.at(-1) ?? resolved.width, resolved.width),
-		]),
-	].sort((a, b) => a - b);
-	const createCandidates = async (format: "avif" | "webp", quality: number) =>
-		Promise.all(
-			widths.map(async (width) => ({
-				width,
-				image: await getImage({ src: resolved, width, format, quality }),
-			})),
-		);
-	const [avif, webp] = await Promise.all([
-		createCandidates("avif", 55),
-		createCandidates("webp", 68),
-	]);
-	const fallback = webp.at(-1)?.image.src ?? resolved.src;
-	return {
-		fallback,
-		avifSrcset: avif
-			.map(({ image, width }) => `${image.src} ${width}w`)
-			.join(", "),
-		webpSrcset: webp
-			.map(({ image, width }) => `${image.src} ${width}w`)
-			.join(", "),
-		width: resolved.width,
-		height: resolved.height,
-	};
-};
-
-const desktopResponsiveImages = await Promise.all(
-	siteConfig.banner.src.desktop.map((src) =>
-		optimizeBannerImage(src, "desktop"),
-	),
-);
-const mobileResponsiveImages = await Promise.all(
-	siteConfig.banner.src.mobile.map((src) => optimizeBannerImage(src, "mobile")),
-);
-const desktopImages = desktopResponsiveImages.map(({ fallback }) => fallback);
-const mobileImages = mobileResponsiveImages.map(({ fallback }) => fallback);
+const [desktopImages, mobileImages] = await Promise.all([
+	bannerImages(siteConfig.banner.src.desktop), bannerImages(siteConfig.banner.src.mobile),
+]);
 const dimOpacity = Math.min(Math.max(siteConfig.banner.dim.opacity, 0), 1);
 const rawSubtitles = siteConfig.banner.homeText.subtitle;
 const subtitleArray = Array.isArray(rawSubtitles)
@@ -106,13 +57,6 @@ const carouselFadeDuration = Math.min(
 	3000,
 );
 const carouselAnimation = siteConfig.banner.carousel?.animation ?? "ken-burns";
-const initialDesktopSrc = desktopImages[0] ?? "";
-const initialMobileSrc = mobileImages[0] ?? "";
-const initialSrc = initialDesktopSrc || initialMobileSrc;
-const initialDesktopImage = desktopResponsiveImages[0];
-const initialMobileImage = mobileResponsiveImages[0];
-const initialImage = initialDesktopImage ?? initialMobileImage;
-const initialMobileBanner = page === "home";
 const desktopFocus = focusStyle(siteConfig.bannerFocus?.desktop, siteConfig.banner.position);
 const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner.position);
 ---
@@ -125,6 +69,7 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 	data-context-motion="idle"
 	data-desktop-images={JSON.stringify(desktopImages)}
 	data-mobile-images={JSON.stringify(mobileImages)}
+	data-banner-sources={JSON.stringify(sources)}
 	data-carousel-enabled={String(siteConfig.banner.carousel.enable)}
 	data-carousel-interval={String(Math.max(siteConfig.banner.carousel.interval, 3000))}
 	data-carousel-fade-duration={String(carouselFadeDuration)}
@@ -141,38 +86,36 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 	data-subtitle-typewriter-pause-time={String(Math.max(typewriter.pauseTime ?? 2000, 0))}
 >
 	<div class="banner-stage__media" aria-hidden="true">
-		<picture>
-			{initialDesktopImage?.avifSrcset && (
-				<source media="(min-width: 1024px)" type="image/avif" srcset={initialDesktopImage.avifSrcset} sizes="100vw" />
-			)}
-			{initialDesktopImage?.webpSrcset && (
-				<source media="(min-width: 1024px)" type="image/webp" srcset={initialDesktopImage.webpSrcset} sizes="100vw" />
-			)}
-			{initialDesktopImage && !initialDesktopImage.avifSrcset && !initialDesktopImage.webpSrcset && (
-				<source media="(min-width: 1024px)" srcset={initialDesktopImage.fallback} />
-			)}
-			{initialMobileBanner && initialMobileImage?.avifSrcset && (
-				<source media="(max-width: 1023.98px)" type="image/avif" srcset={initialMobileImage.avifSrcset} sizes="100vw" />
-			)}
-			{initialMobileBanner && initialMobileImage?.webpSrcset && (
-				<source media="(max-width: 1023.98px)" type="image/webp" srcset={initialMobileImage.webpSrcset} sizes="100vw" />
-			)}
-			{initialMobileBanner && initialMobileImage && !initialMobileImage.avifSrcset && !initialMobileImage.webpSrcset && (
-				<source media="(max-width: 1023.98px)" srcset={initialMobileImage.fallback} />
-			)}
-			<img
-				class="banner-stage__image banner-stage__image--front banner-stage__image--active"
-				src={initialSrc || undefined}
-				width={initialImage?.width}
-				height={initialImage?.height}
-				fetchpriority="high"
-				loading="eager"
-				decoding="async"
-				alt=""
-				style={`--desktop-position:${desktopFocus};--mobile-position:${initialMobileBanner && initialMobileSrc ? mobileFocus : desktopFocus};`}
-			/>
-		</picture>
+		<img class="banner-stage__image banner-stage__image--front banner-stage__image--active"
+			fetchpriority="high" decoding="async" alt=""
+			style={`--desktop-position:${desktopFocus};--mobile-position:${mobileFocus};`} />
 		<img class="banner-stage__image banner-stage__image--back" alt="" />
+		<!-- A hidden img with a real src would still download a desktop image
+		     on mobile article pages. Start only the visible group before hydration. -->
+		<script is:inline data-banner-start>
+			(() => {
+				const stage = document.currentScript.closest("#banner-wrapper");
+				const mobile = !matchMedia("(min-width: 1024px)").matches;
+				if (!stage || document.documentElement.dataset.wallpaperMode !== "banner" ||
+					(mobile && document.body.dataset.currentPage !== "home")) return;
+				const src = JSON.parse(mobile ? stage.dataset.mobileImages : stage.dataset.desktopImages)[0];
+				if (!src) return;
+				const img = stage.querySelector(".banner-stage__image--front");
+				const candidates = JSON.parse(stage.dataset.bannerSources || "{}");
+				if (Object.hasOwn(candidates, src)) {
+					img.sizes = "100vw";
+					img.srcset = candidates[src];
+				}
+				img.src = src;
+			})();
+		</script>
+		<noscript>
+			<picture>
+				{desktopImages[0] && <source media="(min-width: 1024px)" srcset={sources[desktopImages[0]] || desktopImages[0]} sizes="100vw" />}
+				{page === "home" && mobileImages[0] && <source media="(max-width: 1023.98px)" srcset={sources[mobileImages[0]] || mobileImages[0]} sizes="100vw" />}
+				<img class="banner-stage__image banner-stage__image--active" alt="" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" />
+			</picture>
+		</noscript>
 	</div>
 	{siteConfig.banner.dim.enable && (
 		<div class="banner-stage__scrim" style={`--banner-dim-opacity: ${dimOpacity}`}></div>
@@ -222,7 +165,8 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		EASING_DECELERATE,
 		prefersReducedMotion,
 	} from "@utils/motion";
-	import { saveData,readingChange } from "@utils/data-saver";
+	import { saveData, readingChange } from "@utils/data-saver";
+	import { clearBannerImage, recoverBannerCandidate, setBannerImage } from "@utils/banner-image";
 	import { getStoredWallpaperMode } from "@utils/setting-utils";
 	import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
 	import type { SidebarPage } from "@/types/sidebarConfig";
@@ -243,7 +187,6 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		navigationSyncFrame: number | null;
 		timer: number | null;
 		layerMotions: [BannerAnimationHandle | null, BannerAnimationHandle | null];
-		carouselMediaPrepared: boolean;
 	}
 
 	declare global {
@@ -253,6 +196,7 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 	}
 
 	const stage = document.getElementById("banner-wrapper") as HTMLElement | null;
+	const sources: Record<string, string> = JSON.parse(stage?.dataset.bannerSources || "{}");
 	const layers = stage
 		? [...stage.querySelectorAll<HTMLImageElement>(".banner-stage__image")]
 		: [];
@@ -293,7 +237,6 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		navigationSyncFrame: null,
 		timer: null,
 		layerMotions: [null, null],
-		carouselMediaPrepared: false,
 	};
 
 	function parseImages(value: string | undefined): string[] {
@@ -486,25 +429,29 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		step();
 	}
 
-	function preloadNext(images: string[], index: number) {
-		if (images.length < 2 || saveData() || prefersReducedMotion()) return;
-		const schedulePreload = () => {
-			const load = () => {
-				if (saveData() || prefersReducedMotion() || document.hidden || !stage || stage.hidden || runtime.activeIndex!==index) return;
-				runtime.preloaded = new Image();
-				runtime.preloaded.src = images[(index + 1) % images.length];
-			};
-			if (typeof window.requestIdleCallback === "function") {
-				window.requestIdleCallback(load, { timeout: 3000 });
-			} else {
-				window.setTimeout(load, 1500);
-			}
+	function discardPreload() {
+		if (runtime.preloaded) clearBannerImage(runtime.preloaded);
+		runtime.preloaded = null;
+	}
+
+	function candidatesFor(src: string) {
+		return Object.hasOwn(sources, src) ? sources[src] : undefined;
+	}
+
+	function preloadNext(images: string[], index: number, version: number) {
+		const load = () => {
+			if (version !== imageVersion || saveData() || prefersReducedMotion() ||
+				document.hidden || !stage || stage.hidden) return;
+			discardPreload();
+			const src = images[(index + 1) % images.length];
+			runtime.preloaded = new Image();
+			runtime.preloaded.fetchPriority = "low";
+			setBannerImage(runtime.preloaded, src, candidatesFor(src));
 		};
-		const current = layers[runtime.activeLayer];
-		if (current && !current.complete) {
-			current.addEventListener("load", schedulePreload, { once: true });
+		if (typeof window.requestIdleCallback === "function") {
+			window.requestIdleCallback(load, { timeout: 3000 });
 		} else {
-			schedulePreload();
+			window.setTimeout(load, 1500);
 		}
 	}
 
@@ -544,36 +491,6 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 	function resumeLayerMotions() {
 		runtime.layerMotions[0]?.resume();
 		runtime.layerMotions[1]?.resume();
-	}
-
-	// Remove the `<picture><source>` elements after the carousel takes over; otherwise, modifying `src` on the `<img>` tag at runtime will be overridden by the initial `<source>` element
-	function prepareCarouselMedia(images: string[]) {
-		if (runtime.carouselMediaPrepared || !stage || images.length < 2) return;
-		if (stage.dataset.carouselEnabled !== "true") return;
-		stage.querySelectorAll("picture source").forEach((source) => source.remove());
-		runtime.carouselMediaPrepared = true;
-	}
-
-	function resolveImageUrl(src: string): string {
-		return new URL(src, window.location.href).href;
-	}
-
-	function prepareLayerImage(
-		layer: HTMLImageElement,
-		src: string,
-	): Promise<void> {
-		const resolved = resolveImageUrl(src);
-		layer.removeAttribute("srcset");
-		layer.removeAttribute("sizes");
-		layer.style.objectPosition = (runtime.activeGroup === "mobile" ? stage?.dataset.positionMobile : stage?.dataset.position) || "center";
-		if (layer.src === resolved && layer.complete) return Promise.resolve();
-		return new Promise((resolve) => {
-			const finish = () => resolve();
-			layer.addEventListener("load", finish, { once: true });
-			layer.addEventListener("error", finish, { once: true });
-			if (layer.src !== resolved) layer.src = src;
-			if (layer.complete) finish();
-		});
 	}
 
 	function startLayerMotion(layerIndex: 0 | 1, element: HTMLImageElement) {
@@ -623,40 +540,21 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		runtime.activeLayer = nextLayer;
 	}
 
-	function showImageImmediate(nextLayer: 0 | 1, src: string) {
-		const next = layers[nextLayer];
-		const resolved = resolveImageUrl(src);
-		next.removeAttribute("srcset");
-		next.removeAttribute("sizes");
-		next.style.objectPosition = (runtime.activeGroup === "mobile" ? stage?.dataset.positionMobile : stage?.dataset.position) || "center";
-		if (next.src !== resolved) next.src = src;
-		if (next.complete) {
-			applyImmediateLayer(nextLayer);
-			return;
-		}
-		void prepareLayerImage(next, src).then(() => {
-			if (next.src !== resolved) return;
-			applyImmediateLayer(nextLayer);
-		});
-	}
-
+	let imageVersion = 0;
 	function showImage(src: string, immediate: boolean) {
-		if (!layers.length) return;
-		const nextLayer: 0 | 1 = immediate
-			? runtime.activeLayer
-			: runtime.activeLayer === 0
-				? 1
-				: 0;
-		const next = layers[nextLayer];
-
-		if (immediate || prefersReducedMotion()) {
-			showImageImmediate(nextLayer, src);
-			return;
-		}
-
-		void prepareLayerImage(next, src).then(() => {
-			if (next.src !== resolveImageUrl(src)) return;
-			crossfadeToLayer(nextLayer);
+		if (!layers.length || !src) return;
+		const ticket = ++imageVersion;
+		const next: 0 | 1 = immediate ? runtime.activeLayer : runtime.activeLayer === 0 ? 1 : 0;
+		const layer = layers[next];
+		layer.style.objectPosition = (runtime.activeGroup === "mobile"
+			? stage?.dataset.positionMobile : stage?.dataset.position) || "center";
+		setBannerImage(layer, src, candidatesFor(src), () => {
+			if (ticket !== imageVersion || !stage || stage.hidden || !runtime.activeGroup) return;
+			if (immediate || prefersReducedMotion()) applyImmediateLayer(next);
+			else crossfadeToLayer(next);
+			const images = runtime.images[runtime.activeGroup];
+			if (images.length > 1 && stage.dataset.carouselEnabled === "true" &&
+				!saveData() && !prefersReducedMotion()) preloadNext(images, runtime.activeIndex, ticket);
 		});
 	}
 
@@ -666,7 +564,6 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		runtime.timer = window.setTimeout(() => {
 			runtime.activeIndex = (runtime.activeIndex + 1) % images.length;
 			showImage(images[runtime.activeIndex], false);
-			preloadNext(images, runtime.activeIndex);
 			syncBanner();
 		}, delay);
 	}
@@ -850,19 +747,23 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 		else stopSubtitleTyping();
 
 		if (!state.visible || !state.assetGroup) {
+			imageVersion++;
+			runtime.activeGroup = null;
 			stopRotation();
 			stopLayerMotions();
+			discardPreload();
+			layers.forEach(clearBannerImage);
 			return;
 		}
 
-		if (state.rotate) prepareCarouselMedia(images);
-
 		if (runtime.activeGroup !== state.assetGroup) {
+			discardPreload();
+			stopLayerMotions();
+			clearBannerImage(layers[runtime.activeLayer === 0 ? 1 : 0]);
 			runtime.activeGroup = state.assetGroup;
 			runtime.activeIndex = 0;
 			showImage(images[0], true);
 			layers[runtime.activeLayer]?.setAttribute("fetchpriority", "high");
-			if (state.rotate) preloadNext(images, 0);
 		}
 
 		if (state.rotate && !document.hidden) scheduleRotation(images);
@@ -889,27 +790,28 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 				syncBanner();
 			});
 			window.addEventListener(WALLPAPER_MODE_CHANGE_EVENT, () => syncBanner());
+			let resizeTimer: number | undefined;
 			window.addEventListener("resize", () => {
-				if (currentViewport() === "desktop" && stage?.hidden === false) {
-					scheduleContextTitleFit();
-				}
+				if (stage.hidden) return;
+				if (currentViewport() === "desktop") scheduleContextTitleFit();
+				window.clearTimeout(resizeTimer);
+				resizeTimer = window.setTimeout(() => {
+					if (!stage.hidden) void recoverBannerCandidate(layers[runtime.activeLayer]);
+				}, 140);
 			});
 			window.matchMedia("(min-width: 1024px)").addEventListener("change", () => syncBanner());
-				window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
-					if (prefersReducedMotion()) {
-						stopLayerMotions();
-						showSubtitleImmediately();
-					}
-					syncBanner();
-				});
+			window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => {
+				if (prefersReducedMotion()) {
+					stopLayerMotions();
+					showSubtitleImmediately();
+				}
+				syncBanner();
+			});
 			document.addEventListener("visibilitychange", () => {
-					if (document.hidden) {
-						pauseLayerMotions();
-					} else {
-						resumeLayerMotions();
-					}
-					syncBanner();
-				});
+				if (document.hidden) pauseLayerMotions();
+				else resumeLayerMotions();
+				syncBanner();
+			});
 			document.addEventListener("swup:visit:start", () => {
 				animateContextOut();
 			});

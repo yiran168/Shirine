@@ -13,6 +13,7 @@ import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
 import { adminStyles } from "./admin-styles.mjs";
 import { browserChunks } from "./browser-chunks.mjs";
+import { readingImages } from "./reading-images.mjs";
 import { lockedScenes, momentPreviews } from "./moment-previews.mjs";
 import { ownerPreviews, packagedMascot, presetMedia } from "./public-assets.mjs";
 import { expressiveCodeConfig } from "./src/config/expressiveCodeConfig.ts";
@@ -85,6 +86,7 @@ const isDevCommand = process.argv.includes("dev");
 const workspaceStyles = adminStyles();
 const previews = momentPreviews(isBuildCommand);
 const ownerImages = ownerPreviews(isBuildCommand);
+const images = await readingImages(isBuildCommand);
 const mascot = packagedMascot(isBuildCommand);
 
 const prismVirtualPlugin = {
@@ -230,6 +232,17 @@ const cloudflareWorkerManifestIntegration = {
 			workspaceStyles.install(ssrManifest, fileURLToPath(dir));
 			let content = readFileSync(workerFile, "utf-8");
 			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
+			// Resolve exactly the stylesheet the renderer will emit, after the
+			// admin split. Never hint the full reader bundle to a login page.
+			for (const [route, token, prefix] of [
+				["/", "@@SHIRINE_PUBLIC_CSS@@", "index."],
+				["/admin", "@@SHIRINE_ADMIN_CSS@@", "admin-shell."],
+			]) {
+				const page = ssrManifest.routes.find(item => item.routeData.route === route);
+				const sheet = page?.styles?.find(style => style.type === "external" &&
+					style.src.startsWith("_astro/" + prefix) && /^_astro\/[\w.-]+\.css$/.test(style.src));
+				content = content.replaceAll(token, sheet?.src ?? "");
+			}
 			const component = path => Object.entries(ssrManifest.entryModules)
 				.find(([id]) => id.replaceAll("\\", "/").endsWith(path))?.[1];
 			// Both islands are present in every full public document. Only prefetch
@@ -369,6 +382,7 @@ export default defineConfig({
 		}),
 		previews.integration,
 		ownerImages.integration,
+		images.integration,
 		mascot.integration,
 		cloudflareWorkerManifestIntegration,
 	],
@@ -384,6 +398,7 @@ export default defineConfig({
 			__SHIRINE_MOMENT_PREVIEWS__: JSON.stringify(previews.manifest),
 			__SHIRINE_LOCK_SCENES__: JSON.stringify(await lockedScenes()),
 			__SHIRINE_OWNER_IMAGES__: JSON.stringify(ownerImages.manifest),
+			__SHIRINE_READING_IMAGES__: JSON.stringify(images.manifest),
 			__SHIRINE_PACKED_MASCOT__: JSON.stringify(mascot.src),
 			__SHIRINE_MASCOT_HOST__: JSON.stringify(mascot.host),
 			__SHIRINE_PRESET_MEDIA__: JSON.stringify(presetMedia()),

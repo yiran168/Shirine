@@ -7,8 +7,9 @@ import { defaultMascotLibrary, sampleTextureFiles } from "../../shared/mascot-mo
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
-const connection = readFileSync(new URL("../../client/src/components/features/pio/Live2DConnection.astro", import.meta.url), "utf8")
-  .match(/<script is:inline [^>]*>([\s\S]*?)<\/script>/)![1];
+const connectionSource = readFileSync(new URL("../../client/src/components/features/pio/Live2DConnection.astro", import.meta.url), "utf8");
+const previewScript = connectionSource.match(/<script is:inline data-preview-mode=[^>]*>([\s\S]*?)<\/script>/)![1];
+const connection = connectionSource.match(/<script is:inline data-model-connection=[^>]*>([\s\S]*?)<\/script>/)![1];
 const loader = host.match(/<script>([\s\S]*?)<\/script>/)![1];
 const hintsScript = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
 const resources = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][2][1];
@@ -181,8 +182,15 @@ test("only visible preset textures warm on unconstrained connections and pass to
       }
       const binary = new URL(data.FileReferences.Moc, url).href;
       const urls = files.map(file => new URL(file, url).href);
-      expect(requested).toEqual([url, binary, ...urls]);
+      expect(requested).toEqual([url]);
+      // A mounted control can start its frame just before the inline bootstrap.
+      // Both paths must perform the same, single handoff.
+      if (name === "Mao") {
+        expect(start("guest", "admin", script, url).src).toBeTruthy();
+        expect(requested).toEqual([url, binary, ...urls]);
+      }
       const frame = modelFrame(true, () => new Response(), url, script);
+      expect(requested).toEqual([url, binary, ...urls]);
       expect((await frame.fetch(url)).status).toBe(200);
       expect(frame.hints).toEqual([]);
       expect(await (await frame.fetch(binary)).text()).toBe("early");
@@ -361,23 +369,39 @@ test("a missing manifest, broken model or failed texture signals fallback only o
   }
 });
 
-function start(mode: "guest" | "admin", dismissed: string) {
+function start(mode: "guest" | "admin", dismissed: string, script = {}, sample = "", prerendering = false) {
   let inserted = false;
-  const frame = { dataset: { mascotSrc: "/pio/live2d-host#" + packed }, src: "", hasAttribute: () => false };
+  const frame = { dataset: { mascotSrc: "/pio/live2d-host#" + packed, sample }, src: "", hasAttribute: () => false };
   const hints = {
     matches: () => true,
     content: {},
     replaceWith: () => { inserted = true; },
   };
+  const sessionStorage = { getItem: (key: string) => key === "shirine_mascot_visible_" + dismissed ? "false" : null };
+  runInNewContext(previewScript, {
+    document: { prerendering, currentScript: { previousElementSibling: hints, dataset: { previewMode: mode } } },
+    sessionStorage,
+  });
   runInNewContext(bootstrap, {
     document: {
-      querySelector: () => frame,
-      currentScript: { previousElementSibling: hints, dataset: { mascotMode: mode } },
+      querySelector: (selector: string) => selector.startsWith("script") ? script : frame,
+      currentScript: { dataset: { mascotMode: mode } },
     },
-    sessionStorage: { getItem: (key: string) => key === "shirine_mascot_visible_" + dismissed ? "false" : null },
+    sessionStorage,
   });
   return { inserted, src: frame.src };
 }
+
+test("a late bootstrap cannot warm a different sample or an inactive frame", () => {
+  let calls = 0;
+  const script = { shirineSample: { url: mao.url, warm: () => { calls++; } } };
+  start("guest", "guest", script, mao.url);
+  start("admin", "guest", script, hiyori.url);
+  expect(calls).toBe(0);
+  expect(start("guest", "admin", {}, "", true).inserted).toBe(false);
+  start("guest", "admin", script, mao.url);
+  expect(calls).toBe(1);
+});
 
 test("the inactive surface does not preload and does not suppress the other surface", () => {
   for (const surface of ["guest", "admin"] as const) {
@@ -388,7 +412,8 @@ test("the inactive surface does not preload and does not suppress the other surf
 });
 
 test("the model frame alone preloads its assets and skips all default resources on custom models", () => {
-  expect(preload).toContain("href={preview.src}");
+  expect(connectionSource).toContain("href={preview.src}");
+  expect(preload).not.toContain("preview.src");
   expect(preload).not.toContain("l2d-widget.min.js");
   expect(preload).not.toContain("texture_00.webp");
   for (const builtIn of [true, false]) for (const supported of [true, false]) {

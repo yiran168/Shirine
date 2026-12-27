@@ -1,29 +1,19 @@
 ---
 import type { PublicSystemConfig } from "@utils/system-config";
-import { defaultMascotModel, isMascotEnabled, mascotPreview } from "@utils/mascot-visibility";
-const { config, mode = "guest" } = Astro.props as { config: PublicSystemConfig | null; mode?: "guest" | "admin" };
-const enabled = isMascotEnabled(config, mode);
-const preview = mascotPreview(config?.live2dModel || defaultMascotModel);
+import { isMascotEnabled, type MascotMode } from "@utils/mascot-visibility";
+const { config, mode = "guest" } = Astro.props as { config: PublicSystemConfig | null; mode?: MascotMode };
 ---
-{enabled && <>
-  <!-- Inert until the parser has passed the blocking stylesheets. This keeps
-       the speculative scanner from fetching model data ahead of the page. -->
-  <template data-mascot-hints>
-    {preview && <link rel="preload" href={preview.src} as="image" fetchpriority="high" />}
-  </template>
-  <script is:inline data-mascot-mode={mode}>
-    (() => {
-      const script = document.currentScript;
-      const hints = script.previousElementSibling;
-      const frame = document.querySelector("#shirine-mascot iframe[data-mascot-src]");
-      if (!frame || frame.hasAttribute("src")) return;
-      try {
-        if (sessionStorage.getItem("shirine_mascot_visible_" + script.dataset.mascotMode) === "false") return;
-      } catch {}
-      if (hints?.matches("template[data-mascot-hints]")) {
-        hints.replaceWith(hints.content);
-      }
-      frame.src = frame.dataset.mascotSrc;
-    })();
-  </script>
-</>}
+{isMascotEnabled(config, mode) && <script is:inline data-mascot-mode={mode}>
+  (() => {
+    const mode = document.currentScript.dataset.mascotMode;
+    const frame = document.querySelector("#shirine-mascot iframe[data-mascot-src]");
+    if (!frame) return;
+    try {
+      if (sessionStorage.getItem("shirine_mascot_visible_" + mode) === "false") return;
+    } catch {}
+    // This point is after the parser-blocking styles, before window.load.
+    const sample = document.querySelector("script[data-model-connection]")?.shirineSample;
+    if (sample && sample.url === frame.dataset.sample) sample.warm?.();
+    if (!frame.hasAttribute("src")) frame.src = frame.dataset.mascotSrc;
+  })();
+</script>}

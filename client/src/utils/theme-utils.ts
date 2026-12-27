@@ -6,7 +6,7 @@ import {
 	type McStyle,
 	resolveScheme,
 } from "@utils/mc-utils";
-import { getDefaultSpec, getDefaultStyle } from "@/config";
+import { getDefaultSpec, getDefaultStyle } from "@/config/siteConfig";
 
 const STYLE_KEY = "mc-style";
 const SPEC_KEY = "mc-spec";

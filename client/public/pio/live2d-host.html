@@ -179,6 +179,8 @@
       const script = parent.document.querySelector("script[data-model-connection]");
       const early = script?.shirineSample;
       if (early?.url !== url) return;
+      // Hydration can start the frame before the inline bootstrap reaches it.
+      early.warm?.();
       delete script.shirineSample;
       cancelEarly = early.cancel;
       return early;

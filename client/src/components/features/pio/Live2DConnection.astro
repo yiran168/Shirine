@@ -1,11 +1,30 @@
 ---
-import { sampleTextureFiles } from "../../../../../shared/mascot-models";
+import { sampleTextureFiles, defaultMascotModel, mascotPreview } from "../../../../../shared/mascot-models";
 import { isMascotEnabled, type MascotMode } from "@utils/mascot-visibility";
 import type { PublicSystemConfig } from "@utils/system-config";
 
 const { config, mode = "guest" } = Astro.props as { config: PublicSystemConfig | null; mode?: MascotMode };
-const files = isMascotEnabled(config, mode) ? sampleTextureFiles(config?.live2dModel || "") : [];
+const model = isMascotEnabled(config, mode) ? config?.live2dModel || defaultMascotModel : "";
+const preview = mascotPreview(model);
+const files = sampleTextureFiles(model);
 ---
+{preview && <>
+  <template data-mascot-hints>
+    <link rel="preload" href={preview.src} as="image" fetchpriority="high" />
+  </template>
+  <script is:inline data-preview-mode={mode}>
+    (() => {
+      const script = document.currentScript;
+      const hints = script.previousElementSibling;
+      if (document.prerendering || !hints?.matches("template[data-mascot-hints]")) return;
+      try {
+        if (sessionStorage.getItem("shirine_mascot_visible_" + script.dataset.previewMode) === "false") return;
+      } catch {}
+      // Only the small local image belongs on the first network turn.
+      hints.replaceWith(hints.content);
+    })();
+  </script>
+</>}
 {files.length > 0 && <script is:inline data-model-connection={mode} data-sample-url={config?.live2dModel} data-sample-images={files.join(" ")}>
   (() => {
     const script = document.currentScript;
@@ -34,38 +53,45 @@ const files = isMascotEnabled(config, mode) ? sampleTextureFiles(config?.live2dM
     // Avoid competing with the main page for bandwidth on slower links.
     if (["slow-2g", "2g", "3g"].includes(navigator.connection?.effectiveType)) return;
     if (!script.dataset.sampleImages) return;
-    // Only the two exact built-in sample URLs reach this script. The frame
-    // checks the descriptor again before consuming the in-flight response.
-    const url = sampleUrl.replace(/\.model3\.json$/, ".moc3");
-    const assets = { ...options, signal: controller.signal };
-    // An abort after the headers arrive can still interrupt the body. Return
-    // only complete model bytes so an interrupted transfer can be retried.
-    script.shirineSample.binary = {
-      url,
-      response: fetch(url, assets).then(async response =>
-        response.ok ? new Response(await response.arrayBuffer()) : null
-      ).catch(() => null),
+    // The inline frame bootstrap runs after the blocking stylesheet.
+    // Let the preview and user menu get ahead of multi-megabyte textures.
+    const sample = script.shirineSample;
+    sample.warm = () => {
+      delete sample.warm;
+      if (controller.signal.aborted) return;
+      // Only the two exact built-in sample URLs reach this script. The frame
+      // checks the descriptor again before consuming the in-flight response.
+      const url = sampleUrl.replace(/\.model3\.json$/, ".moc3");
+      const assets = { ...options, signal: controller.signal };
+      // An abort after the headers arrive can still interrupt the body. Return
+      // only complete model bytes so an interrupted transfer can be retried.
+      sample.binary = {
+        url,
+        response: fetch(url, assets).then(async response =>
+          response.ok ? new Response(await response.arrayBuffer()) : null
+        ).catch(() => null),
+      };
+      // Assigning a remote src here can hold the entire page's load event
+      // until the last texture arrives. Read the bytes in the background and
+      // decode locally, without leaving an object URL alive after the upload.
+      async function texture(src) {
+        let objectUrl;
+        try {
+          const response = await fetch(src, assets);
+          if (!response.ok) return null;
+          const image = new Image();
+          image.decoding = "async";
+          objectUrl = URL.createObjectURL(await response.blob());
+          image.src = objectUrl;
+          await image.decode();
+          return image;
+        } catch { return null; }
+        finally { if (objectUrl) URL.revokeObjectURL(objectUrl); }
+      }
+      for (const file of script.dataset.sampleImages.split(" ")) {
+        const src = new URL(file, sampleUrl).href;
+        images.set(src, { src, ready: texture(src) });
+      }
     };
-    // Assigning a remote src here can hold the entire page's load event
-    // until the last texture arrives. Read the bytes in the background and
-    // decode locally, without leaving an object URL alive after the upload.
-    async function texture(src) {
-      let objectUrl;
-      try {
-        const response = await fetch(src, assets);
-        if (!response.ok) return null;
-        const image = new Image();
-        image.decoding = "async";
-        objectUrl = URL.createObjectURL(await response.blob());
-        image.src = objectUrl;
-        await image.decode();
-        return image;
-      } catch { return null; }
-      finally { if (objectUrl) URL.revokeObjectURL(objectUrl); }
-    }
-    for (const file of script.dataset.sampleImages.split(" ")) {
-      const src = new URL(file, sampleUrl).href;
-      images.set(src, { src, ready: texture(src) });
-    }
   })();
 </script>}

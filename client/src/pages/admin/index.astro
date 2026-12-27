@@ -30,6 +30,8 @@ const currentAdminLang = normalizePermissionLang(queryLang || cookieLang);
 const htmlLang = currentAdminLang.replace("_", "-");
 // The Pages build resolves the entry's hashed filenames after bundling.
 const loginModules = import.meta.env.PROD ? "@@SHIRINE_ADMIN_PRELOAD@@".split(",").filter(Boolean) : [];
+const shellStyle = import.meta.env.PROD ? "@@SHIRINE_ADMIN_CSS@@" : "";
+if (shellStyle) Astro.response.headers.append("Link", "<" + url(shellStyle) + ">; rel=preload; as=style");
 // Only these shared labels are needed to switch languages on the admin page.
 const labels = Object.fromEntries(SUPPORTED_LANGUAGES.map(({ code }) => [code, {
 	switchLanguage: i18n(I18nKey.switchLanguage, code),

@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-27 First paint and responsive images
+
+- The blog and admin panel announce their main stylesheets in response headers. The [Live2D preview](./live2d) gets priority over large textures.
+- The browser picks a built-in banner for the current screen width and pixel density. It skips hidden banners on mobile article pages and when banners are off.
+- The music sidebar uses small cover images. Built-in banners and covers fall back to the original if a thumbnail fails. Media library files and external images keep their existing access rules.
+
 ## 2026-12-26 First visit and character controls
 
 - The blog and admin panel group common scripts so the account menu can open sooner. Build checks limit initial script count and size.

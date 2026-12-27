@@ -56,8 +56,8 @@ export const siteConfig: SiteConfig = withUserConfig("site", {
 		allowMotion: true, // 是否允许背景微动效（开启 reduced-motion 时自动静止）
 	},
 	banner: {
-		// 推荐将图片放入 src/assets，并填写相对 src 的路径，以启用构建期 AVIF/WebP 响应式优化。
-		// 以 "/" 开头的 public 路径与远程 URL 仍可用，但会保留原图、不生成候选。
+		// 构建时为 src/assets/images/banner/{desktop,mobile} 下的静态 WebP 生成多种尺寸。
+		// 后台上传和远程图片继续使用配置的地址。
 		// desktop 用于 >= 1024px；mobile 仅用于 < 1024px 的首页，手机非首页不显示壁纸。
 		// 数组顺序就是轮播顺序；只需要静态 Banner 时，每组保留一张图片即可。
 		src: {
