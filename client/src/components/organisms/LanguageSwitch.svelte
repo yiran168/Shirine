@@ -1,70 +1,34 @@
 <script lang="ts">
   import { browserStorage } from "@utils/browser-storage";
-  import { onMount } from "svelte";
   import { menuFade } from "@utils/motion";
   import { navigationMenu } from "@utils/navigation-menu";
   import { SUPPORTED_LANGUAGES, type LanguageOption } from "@i18n/language-options";
-  import { getCurrentLang, i18n, setSiteLang } from "../../i18n/translation";
+  import { dictionaryCode, getCurrentLang, i18n } from "../../i18n/translation";
   import I18nKey from "@i18n/i18nKey";
-  import { normalizePermissionLang } from "@i18n/permission";
-
   let open = $state(false);
-  let currentLang = $state("zh_CN");
-
-  onMount(() => {
-    if (typeof window !== "undefined") {
-      currentLang = normalizePermissionLang(getCurrentLang());
-      setSiteLang(currentLang);
-
-      const onLangChange = (e: Event) => {
-        const detail = (e as CustomEvent).detail;
-        if (detail?.lang && detail.lang !== currentLang) {
-          currentLang = detail.lang;
-        }
-      };
-      window.addEventListener("shirine-lang-change", onLangChange);
-      return () => {
-        window.removeEventListener("shirine-lang-change", onLangChange);
-      };
-    }
-  });
-
-  const currentOption = $derived(
-    SUPPORTED_LANGUAGES.find((l) => l.code === currentLang) || SUPPORTED_LANGUAGES[0]
-  );
+  const currentLang = dictionaryCode(getCurrentLang());
+  // Additional reader locales can be selected through the URL or site config.
+  // Never mark Simplified Chinese as active on a page rendered in another language.
+  const currentOption = SUPPORTED_LANGUAGES.find(option => option.code === currentLang)
+    ?? { label: currentLang.toUpperCase(), name: currentLang.toUpperCase() };
 
   function toggleDropdown() {
     open = !open;
   }
 
   function selectLanguage(option: LanguageOption) {
-    currentLang = option.code;
     open = false;
 
-    if (typeof window !== "undefined") {
-      // 1. LocalStorage persistence
-      browserStorage.setItem("shirine_lang", option.code);
-
-      // 2. Cookie persistence for SSR
+    browserStorage.setItem("shirine_lang", option.code);
+    try {
       document.cookie = `shirine_lang=${option.code}; path=/; max-age=31536000; SameSite=Lax`;
+    } catch { /* The query still works in browsers with cookies disabled. */ }
+    if (option.code === currentLang) return;
 
-      // 3. Document attribute
-      document.documentElement.lang = option.code.replace("_", "-");
-      document.documentElement.dataset.uiLang = option.code;
-
-      // 4. Update memory runtime
-      setSiteLang(option.code);
-
-      // 5. Custom event for client-side components
-      window.dispatchEvent(
-        new CustomEvent("shirine-lang-change", { detail: { lang: option.code } })
-      );
-
-      // 6. Reload to update SSR and static components smoothly
-      const url = new URL(window.location.href);
-      url.searchParams.set("lang", option.code);
-      window.location.href = url.toString();
-    }
+    // Keep all labels in the current language until the new document is ready.
+    const url = new URL(window.location.href);
+    url.searchParams.set("lang", option.code);
+    window.location.assign(url);
   }
 </script>
 
@@ -101,7 +65,8 @@
       {#each SUPPORTED_LANGUAGES as lang}
         <button
           type="button"
-          role="menuitem"
+          role="menuitemradio"
+          aria-checked={currentLang === lang.code}
           data-active={currentLang === lang.code ? "true" : undefined}
           onclick={() => selectLanguage(lang)}
           class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-left transition-colors !border-0 !shadow-none {currentLang === lang.code ? '!bg-primary/15 !text-primary font-bold' : '!text-zinc-900 dark:!text-zinc-100 hover:!bg-[var(--surface-container)] hover:!text-primary'}"

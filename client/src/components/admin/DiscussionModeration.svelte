@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import { getAdminText } from "@i18n/adminI18n";
   import { getDiscussionText } from "@i18n/discussion";
   import { commentLink } from "../../../../shared/discussion";

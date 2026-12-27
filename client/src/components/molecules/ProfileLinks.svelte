@@ -4,10 +4,14 @@ import Icon from "@components/atoms/display/Icon.svelte";
 import Tooltip from "@components/atoms/overlay/Tooltip.svelte";
 import type { ProfileConfig } from "@/types/config";
 import type { Snippet } from "svelte";
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 
 // All links share a single hydration boundary. The Feishu artwork comes
 // from the site's own SVG slot, never from a URL in the profile settings.
-let { links, children }: { links: ProfileConfig["links"]; children?: Snippet } = $props();
+let { links, children, icons }: { links: ProfileConfig["links"]; children?: Snippet; icons?: IconSet[] } = $props();
+// Island props are fixed for the lifetime of this profile.
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 </script>
 
 {#each links as item}

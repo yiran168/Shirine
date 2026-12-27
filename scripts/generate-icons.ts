@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { currentIconName, getIconsSubset, legacyIconNames } from "../client/src/utils/icon-subset.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,10 +7,8 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 const allIcons = new Map<string, Set<string>>();
 const overviewIcons = new Set<string>();
-const legacyIconNames: Record<string, Record<string, string>> = {
-	"material-symbols": { "push-pin-rounded": "keep-rounded", "smartphone-rounded": "smartphone" },
-	"simple-icons": { java: "openjdk" },
-};
+const readerIcons = new Set<string>();
+const workspaceIcons = new Set<string>();
 
 function addIcon(iconStr: string) {
 	if (!iconStr || typeof iconStr !== "string") return;
@@ -17,7 +16,7 @@ function addIcon(iconStr: string) {
 	const match = cleaned.match(/^([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)$/);
 	if (!match) return;
 	const [, set, originalName] = match;
-	const name = legacyIconNames[set]?.[originalName] ?? originalName;
+	const name = currentIconName(set, originalName);
 	const validSets = [
 		"material-symbols",
 		"fa6-brands",
@@ -33,10 +32,18 @@ function addIcon(iconStr: string) {
 function scanFile(filePath: string) {
 	const content = fs.readFileSync(filePath, "utf8");
 	const overview = path.basename(filePath) === "AdminOverview.svelte";
+	const relative = path.relative(projectRoot, filePath).split(path.sep).join("/");
+	// The shared shell must be able to hydrate without the library used for
+	// arbitrary icons in editable collections. Astro-only icons render on the server.
+	const reader = /^(?:client\/src\/(?:components\/(?!admin\/).*\.svelte|(?:config|utils)\/.*\.ts)|shared\/profile-links\.ts|server\/src\/core\/oauth-config\.ts)$/.test(relative);
+	const workspace = relative === "server/src/core/oauth-config.ts"
+		|| (relative.startsWith("client/src/components/admin/") && content.includes('from "./workspace-icons"'));
 	const regex =
 		/["']((?:material-symbols|fa6-brands|fa6-regular|fa6-solid|simple-icons):[a-zA-Z0-9_-]+)["']/g;
 	for (const m of content.matchAll(regex)) {
 		addIcon(m[1]);
+		if (reader) readerIcons.add(m[1]);
+		if (workspace) workspaceIcons.add(m[1]);
 		if (overview && m[1].startsWith("material-symbols:")) overviewIcons.add(m[1].split(":")[1]);
 	}
 }
@@ -216,37 +223,19 @@ for (const name of commonSimple) {
 	addIcon(`simple-icons:${name}`);
 }
 
-function getIconsSubset(data: any, names: string[]) {
-	const icons: Record<string, any> = {};
-	const aliases: Record<string, any> = {};
-	for (const name of names) {
-		if (data.icons && data.icons[name]) {
-			icons[name] = data.icons[name];
-		} else if (data.aliases && data.aliases[name]) {
-			aliases[name] = data.aliases[name];
-			let parent = aliases[name].parent;
-			while (parent) {
-				if (data.icons && data.icons[parent]) {
-					icons[parent] = data.icons[parent];
-					break;
-				}
-				if (data.aliases && data.aliases[parent]) {
-					aliases[parent] = data.aliases[parent];
-					parent = data.aliases[parent].parent;
-				} else {
-					break;
-				}
-			}
-		}
-	}
-	return {
-		prefix: data.prefix,
-		icons,
-		aliases: Object.keys(aliases).length > 0 ? aliases : undefined,
-		width: data.width,
-		height: data.height,
-	};
-}
+// Names only. The browser build partitions the existing offline library without
+// committing duplicate SVGs or adding a second copy to the Pages Worker.
+fs.writeFileSync(
+	path.join(projectRoot, "client/src/generated/reader-icon-manifest.json"),
+	JSON.stringify([...readerIcons].sort(), null, 2),
+	"utf8",
+);
+
+fs.writeFileSync(
+	path.join(projectRoot, "client/src/generated/workspace-icon-manifest.json"),
+	JSON.stringify([...workspaceIcons].sort(), null, 2),
+	"utf8",
+);
 
 const manifest: Record<string, string[]> = {};
 for (const [set, names] of allIcons.entries()) {

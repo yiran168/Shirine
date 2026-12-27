@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { checkAdminBundles, checkAdminStyles, checkHomeBundles } from "./check-admin-bundles.mjs";
+import { dictionaryCode, getTranslation } from "../client/src/i18n/translation.ts";
 import { lockedScenes } from "../client/moment-previews.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -18,6 +19,22 @@ const config = unstable_readConfig({ config: join(client, "wrangler.toml") });
 const worker = readFileSync(join(dist, "_worker.js", "index.js"), "utf8");
 const publicScenes = new Set(await lockedScenes());
 let checkedAdminBundles = false;
+
+// Check the inert language payload separately so a label present only in the
+// dictionary can never make a permission prompt appear to pass or fail.
+function verifyReaderLabels(html, locale) {
+  const code = dictionaryCode(locale);
+  const payloads = [...html.matchAll(/<script\b[^>]*data-reader-messages="([^"]+)"[^>]*>([\s\S]*?)<\/script>/g)];
+  assert.equal(payloads.length, code === "zh_CN" ? 0 : 1, locale + " reader dictionary count");
+  for (const [tag, name, content] of payloads) {
+    assert.match(tag, /^<script\b[^>]*type="application\/json"/);
+    assert.equal(name, code);
+    assert.ok(!content.includes("<"), "dictionary must be safe in a raw script element");
+    assert.deepEqual(JSON.parse(content), getTranslation(code), locale + " must receive only its own UI text");
+    html = html.replace(tag, "");
+  }
+  return html;
+}
 function verifyLockedPreview(html, kind, locked) {
   const preview = html.match(new RegExp('<span[^>]*data-locked-preview="' + kind + '"[^>]*>'))?.[0];
   assert.equal(Boolean(preview), locked, kind + " preview must follow the access decision");
@@ -92,6 +109,8 @@ const contentOrigins = new Set();
 const profileLinks = [
   { name: "QA Feishu", icon: "feishu", url: "https://www.feishu.cn/" },
   { name: "QA Bilibili", icon: "fa6-brands:bilibili", url: "https://www.bilibili.com/" },
+  { name: "QA Rust", icon: "simple-icons:rust", url: "https://example.org/rust" },
+  { name: "QA Java", icon: "simple-icons:java", url: "https://example.org/java" },
   { name: "QA Other", icon: "missing-icon", url: "https://example.org/other" },
 ];
 
@@ -124,6 +143,15 @@ async function api(request) {
         id: "cover", title: "Cover fixture", cover: "/assets/images/music/dazbee.webp", source: "/assets/music/url/dazbee.mp3",
       }] },
     } });
+  }
+  if (snapshot && path === "/api/pages") {
+    return Response.json({ success: true, data: snapshot === "a" ? [
+      { slug: "about", title: "QA Author", icon: "fa6-solid:star" },
+      { slug: "github", title: "QA Local Github", icon: "fa6-brands:github" },
+      { slug: "notebook", title: "QA Notebook", icon: "simple-icons:windows11" },
+      { slug: "phone", title: "QA Phone", icon: "material-symbols:smartphone-rounded" },
+      { slug: "hidden", title: "QA Hidden page", icon: "simple-icons:rust", draft: 1 },
+    ] : [] });
   }
   if (snapshot && path === "/api/config/site") {
     return Response.json({ success: true, data: {
@@ -560,6 +588,7 @@ try {
     assert.match(response.headers.get("vary") || "", /\bCookie\b/i);
     assert.match(response.headers.get("cache-control") || "", /private, no-store/);
     const html = await response.text();
+    assert.doesNotMatch(html, /data-reader-messages=/, "Swup must reuse the shell dictionary");
     for (const selector of [/<main\b/g, /\bid="toc"/g, /\bid="config-carrier"/g]) {
       assert.equal(html.match(selector)?.length, 1, route + " expected one navigation target " + selector);
     }
@@ -635,11 +664,12 @@ try {
       headers: { cookie: member ? "qaIndex=reader" : "qaIndex=guest" },
     });
     assert.equal(response.status, 200);
-    const html = await response.text();
+    const full = await response.text();
+    const html = verifyReaderLabels(full, "en");
     verifyLockedPreview(html, "post", !member);
     assert.equal(html.includes("Sign in to continue reading this post."), !member, "combined notice should lead with login");
     assert.doesNotMatch(html, /This post is password-protected\./, "no premature password instruction");
-    assert.equal(html.includes("qa-card-cover.webp"), member, "locked cards must drop even legacy image fields");
+    assert.equal(full.includes("qa-card-cover.webp"), member, "locked cards must drop even legacy image fields");
     if (member) assert.match(html, /id="post-list"[^>]*data-protected-content="true"[^>]*data-no-swup-cache="true"/);
   }
   console.log("Member and guest album and article permissions verified");
@@ -666,6 +696,7 @@ try {
     });
     assert.equal(response.status, 200);
     const html = await response.text();
+    verifyReaderLabels(html, locale);
     assert.ok(html.includes('data-ui-lang="' + locale + '"') && html.includes('id="navbar"'), locale);
     if (html.includes("m3-calendar__weekdays")) {
       const weekdays = html.match(/<div class="m3-calendar__weekdays\b[^>]*>([\s\S]*?)<\/div>/)?.[1];
@@ -675,7 +706,19 @@ try {
     if (locale === cookie) assert.doesNotMatch(setCookie, /shirine_lang=/);
     else assert.ok(setCookie.includes("shirine_lang=" + locale), "language preference not saved");
   }
-  console.log("Calendar locales, language cookies and normal XMLHttpRequest navigation verified");
+  for (const lang of ["en-GB", "ja-JP", "es", "ko-KR", "th", "id", "tr", "vi-VN"]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/?lang=" + lang);
+    assert.equal(response.status, 200);
+    verifyReaderLabels(await response.text(), lang);
+  }
+  const visit = await runtime.dispatchFetch("https://shirine.example/archive/", {
+    headers: { "X-Requested-With": "swup", cookie: "shirine_lang=ja" },
+  });
+  assert.equal(visit.status, 200);
+  const visitBody = await visit.text();
+  assert.match(visitBody, /<html\b[^>]*data-ui-lang="ja"/);
+  assert.doesNotMatch(visitBody, /data-reader-messages=|id="navbar"/, "Japanese visits must reuse the reader shell");
+  console.log("Ten reader dictionaries, calendar locales, language cookies and normal XMLHttpRequest navigation verified");
   // Render different profile layouts and publication indexes on one Worker.
   // Only the formatting rules may survive between requests.
   for (const snapshot of ["a", "b", "a"]) {
@@ -713,14 +756,25 @@ try {
     const stats = html.match(/<ul\b[^>]*class="m3-site-stats\b[^>]*>[\s\S]*?<\/ul>/)?.[0];
     assert.ok(stats?.includes(snapshot === "a" ? ">2,034<" : ">103<"), "stale word count");
     const links = html.match(/<div\b[^>]*class="profile-links\b[^>]*>[\s\S]*?<\/div>/)?.[0];
-    const expected = snapshot === "a" ? 3 : 1;
+    const expected = snapshot === "a" ? profileLinks.length : 1;
     assert.ok(links, "missing profile links");
     assert.equal(links.match(/<astro-island\b/g)?.length || 0, expected > 1 ? 1 : 0);
     assert.equal(links.match(/<a\b/g)?.length, expected);
     assert.equal(links.match(/<svg\b/g)?.length, expected);
     assert.ok(links.includes('data-icon="feishu"') && links.includes('href="https://www.feishu.cn/"'));
     assert.equal(links.includes('data-icon="fa6-brands:bilibili"'), expected > 1);
-    assert.equal(links.includes('data-icon="material-symbols:link-rounded"'), expected > 1);
+    for (const icon of ["material-symbols:link-rounded", "simple-icons:rust", "simple-icons:openjdk"]) {
+      assert.equal(links.includes('data-icon="' + icon + '"'), expected > 1, icon + " in current profile");
+    }
+    assert.doesNotMatch(html, /QA Hidden page/, "draft titles must never reach either navigation menu");
+    for (const [key, title] of [["about", "QA Author"], ["page-github", "QA Local Github"], ["page-notebook", "QA Notebook"], ["page-phone", "QA Phone"]]) {
+      const item = html.match(new RegExp('<a\\b[^>]*data-nav-key="' + key + '"[^>]*>[\\s\\S]*?</a>'))?.[0];
+      assert.equal(html.includes(title), snapshot === "a", title + " cannot leak into a different request");
+      if (snapshot === "a") {
+        assert.ok(item?.includes(title), title + " needs its published title in the desktop menu");
+        assert.equal(item.match(/<svg\b/g)?.length, 1, title + " needs one local icon");
+      }
+    }
   }
   console.log("Shared profile island, offline icons, per-request stats, categories, tags, calendar and glass mode verified");
   const workspaces = ["/admin/", "/admin/write/post/new/", "/admin/write/moment/42/", "/admin/ai/"];

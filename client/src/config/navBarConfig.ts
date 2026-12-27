@@ -1,5 +1,6 @@
 import I18nKey from "@i18n/i18nKey";
-import { i18n } from "@i18n/translation";
+import { getCurrentLang, getTranslation, i18n } from "@i18n/translation";
+import type { NavigationLabels } from "@i18n/navigation-labels";
 import { devicesConfig } from "@/config/devicesConfig";
 import { projectsConfig } from "@/config/projectsConfig";
 import { skillsConfig } from "@/config/skillsConfig";
@@ -22,87 +23,91 @@ import { getUserConfig } from "../utils/config-overlay.ts";
  * 内容仓可用 `config/nav-bar.yaml` 整体替换 `links`，写法见 `NavBarLinkOverride`。
  */
 export function getLinkPresets(lang?: string): Record<string, NavBarLink> {
+	return makeLinkPresets(getTranslation(lang || getCurrentLang()));
+}
+
+function makeLinkPresets(labels: NavigationLabels): Record<string, NavBarLink> {
 	return {
 		Home: {
-			name: i18n(I18nKey.home, lang),
+			name: labels.home,
 			url: "/",
 			icon: "material-symbols:home-outline-rounded",
 			pageKey: "home",
 		},
 		Archive: {
-			name: i18n(I18nKey.archive, lang),
+			name: labels.archive,
 			url: "/archive/",
 			icon: "material-symbols:archive-outline-rounded",
 			pageKey: "archive",
 		},
 		Friends: {
-			name: i18n(I18nKey.friends, lang),
+			name: labels.friends,
 			url: "/friends/",
 			icon: "material-symbols:handshake-outline-rounded",
 			pageKey: "friends",
 		},
 		Moments: {
-			name: i18n(I18nKey.moments, lang),
+			name: labels.moments,
 			url: "/moments/",
 			icon: "material-symbols:auto-awesome-outline-rounded",
 			pageKey: "moments",
 		},
 		Anime: {
-			name: i18n(I18nKey.anime, lang),
+			name: labels.anime,
 			url: "/anime/",
 			icon: "material-symbols:live-tv-outline-rounded",
 			pageKey: "anime",
 		},
 		Compass: {
-			name: i18n(I18nKey.compass, lang),
+			name: labels.compass,
 			url: "/compass/",
 			icon: "material-symbols:explore-rounded",
 			pageKey: "compass",
 		},
 		Skills: {
-			name: i18n(I18nKey.skills, lang),
+			name: labels.skills,
 			url: "/skills/",
 			icon: "material-symbols:workspaces-outline-rounded",
 			pageKey: "skills",
 		},
 		Projects: {
-			name: i18n(I18nKey.projects, lang),
+			name: labels.projects,
 			url: "/projects/",
 			icon: "material-symbols:deployed-code-outline-rounded",
 			pageKey: "projects",
 		},
 		Devices: {
-			name: i18n(I18nKey.devices, lang),
+			name: labels.devices,
 			url: "/devices/",
 			icon: "material-symbols:devices-rounded",
 			pageKey: "devices",
 		},
 		Timeline: {
-			name: i18n(I18nKey.timeline, lang),
+			name: labels.timeline,
 			url: "/timeline/",
 			icon: "material-symbols:timeline-rounded",
 			pageKey: "timeline",
 		},
 		Albums: {
-			name: i18n(I18nKey.albums, lang),
+			name: labels.albums,
 			url: "/albums/",
 			icon: "material-symbols:photo-library-outline-rounded",
 			pageKey: "albums",
 		},
 		Categories: {
-			name: i18n(I18nKey.categories, lang),
+			name: labels.categories,
 			url: "/categories/",
 			icon: "material-symbols:folder-outline-rounded",
 			pageKey: "categories",
 		},
 		Tags: {
-			name: i18n(I18nKey.tags, lang),
+			name: labels.tags,
 			url: "/tags/",
 			icon: "material-symbols:tag-rounded",
 			pageKey: "tags",
 		},
 		About: {
-			name: i18n(I18nKey.about, lang),
+			name: labels.about,
 			url: "/about/",
 			icon: "material-symbols:info-outline-rounded",
 			pageKey: "about",
@@ -119,8 +124,9 @@ export function getLinkPresets(lang?: string): Record<string, NavBarLink> {
 
 export const LinkPresets: Record<string, NavBarLink> = getLinkPresets();
 
-export function getDynamicNavBarConfig(lang?: string, githubUrl = "https://github.com/yiran168/Shirine"): NavBarConfig {
-	const presets = getLinkPresets(lang);
+export function getDynamicNavBarConfig(lang?: string | NavigationLabels, githubUrl = "https://github.com/yiran168/Shirine"): NavBarConfig {
+	const labels = typeof lang === "object" ? lang : getTranslation(lang || getCurrentLang());
+	const presets = makeLinkPresets(labels);
 	presets.GitHub.url = /^https:\/\//i.test(githubUrl) ? githubUrl : "https://github.com/yiran168/Shirine";
 	return {
 		links: [
@@ -132,7 +138,7 @@ export function getDynamicNavBarConfig(lang?: string, githubUrl = "https://githu
 			presets.Compass,
 			presets.Albums,
 			{
-				name: i18n(I18nKey.more, lang),
+				name: labels.more,
 				icon: "material-symbols:apps-rounded",
 				pageKey: "more",
 				children: [

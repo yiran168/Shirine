@@ -1,4 +1,5 @@
 <script lang="ts">
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 /**
  * 时间线页主体（有机体）：
  * - 页面大标题 + 分类过滤 Chips + 时间线卡片流 + 空状态处理；
@@ -15,12 +16,17 @@ import Icon from "@iconify/svelte";
 import type { TimelineCategory, TimelineItem } from "@/types/timelineConfig";
 
 let {
+	icons,
 	categories = [] as TimelineCategory[],
 	items = [] as TimelineItem[],
 }: {
+	icons?: IconSet[];
 	categories?: TimelineCategory[];
 	items?: TimelineItem[];
 } = $props();
+
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 let selectedCategory = $state("");
 

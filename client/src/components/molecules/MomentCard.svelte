@@ -7,6 +7,7 @@
  */
 import Avatar from "@components/atoms/display/Avatar.svelte";
 import Icon from "@components/atoms/display/Icon.svelte";
+import { loadContentIcons, missingPageIcon } from "@utils/page-icons";
 import WriterLink from "@components/molecules/WriterLink.svelte";
 import { momentGroups } from "../../../../shared/moment-video";
 import MomentVideo from "@components/molecules/MomentVideo.svelte";
@@ -97,9 +98,15 @@ async function shareMoment() {
 		</a>
 
 		<div class="moment-card__badges">
-			{#if moment.mood}
+			{#if typeof moment.mood === "string" && moment.mood}
 				<span class="moment-card__badge" aria-hidden="true">
-					{#if moment.mood.includes(":")}
+					{#if missingPageIcon(moment.mood)}
+						{#await loadContentIcons()}
+							<Icon icon="material-symbols:star-rounded" />
+						{:then}
+							<Icon icon={missingPageIcon(moment.mood) ? "material-symbols:star-rounded" : moment.mood} />
+						{/await}
+					{:else if moment.mood.includes(":")}
 						<Icon icon={moment.mood} />
 					{:else}
 						<span class="text-sm leading-none">{moment.mood}</span>

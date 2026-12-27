@@ -1,4 +1,5 @@
 <script lang="ts">
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 /** 技能页主体（有机体）：配置数据筛选与技能卡片编排。 */
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
@@ -9,9 +10,13 @@ import { i18n } from "@i18n/translation";
 import type { SkillCategory, SkillItem } from "@/types/skillsConfig";
 
 let {
+	icons,
 	categories = [] as SkillCategory[],
 	items = [] as SkillItem[],
-}: { categories?: SkillCategory[]; items?: SkillItem[] } = $props();
+}: { icons?: IconSet[]; categories?: SkillCategory[]; items?: SkillItem[] } = $props();
+
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 let selectedCategory = $state("");
 const enabledItems = $derived(items.filter((item) => item.enable !== false));

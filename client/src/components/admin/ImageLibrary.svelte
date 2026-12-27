@@ -1,7 +1,7 @@
 <script lang="ts">
   import { selectionMotion } from "@utils/selection-motion";
   import { onDestroy, untrack } from "svelte";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import { mediaApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";

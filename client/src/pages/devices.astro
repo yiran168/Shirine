@@ -5,6 +5,7 @@ export const prerender = false;
 import DeviceSection from "@components/organisms/DeviceSection.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { extraReaderIcons } from "@utils/configured-icons";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { devicesConfig } from "@/config/devicesConfig";
 import { resolveDevicesData } from "@/utils/feature-data";
@@ -26,6 +27,7 @@ const items = resolveDevicesData(devicesConfig, dynamicItems);
 	<DeviceSection
 		categories={devicesConfig.categories}
 		items={items}
+		icons={extraReaderIcons([...devicesConfig.categories, ...items])}
 		client:visible
 	/>
 </MainGridLayout>

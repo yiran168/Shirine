@@ -10,6 +10,10 @@ import SiteNavigationDrawer from "@components/organisms/SiteNavigationDrawer.sve
 import TopAppBar from "@components/organisms/TopAppBar.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { getDynamicNavBarConfig } from "@/config/navBarConfig";
+import { navigationWithPages, type ResolvedNavBarLink } from "@utils/nav-utils";
+import { url } from "@utils/url-utils";
+import { extraReaderIcons } from "@utils/configured-icons";
 import { getNavigationPages } from "@utils/content-utils";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 import {
@@ -68,6 +72,22 @@ const [{ site }, navigationPages] = await Promise.all([
 	isVisit ? [] : getNavigationPages(Astro.request),
 ]);
 
+// Resolve the labels, published pages and administrator's order once. Both
+// navigation surfaces keep this snapshot until the next full document.
+function resolveHrefs(items: ResolvedNavBarLink[]) {
+	for (const item of items) {
+		if (item.url && !item.external) item.url = url(item.url);
+		if (item.children) resolveHrefs(item.children);
+	}
+}
+const links = isVisit ? [] : navigationWithPages(
+	getDynamicNavBarConfig(Astro.locals.lang, site.githubUrl).links,
+	navigationPages,
+	site.navigation,
+);
+resolveHrefs(links);
+const drawerIcons = extraReaderIcons(links.flatMap(item => [item, ...(item.children ?? [])]));
+
 // 响应式侧栏配置（数据驱动布局）
 const layout = readLayout(site.readingLayout);
 const layoutStyle = [
@@ -90,7 +110,7 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 {!isVisit && <>
 <header id="top-row" class="z-50 pointer-events-none relative transition-all duration-700 max-w-[var(--page-width)] px-0 md:px-4 mx-auto" class:list={[""]}>
     <div id="navbar-wrapper" class="pointer-events-auto sticky top-0 transition-all">
-        <TopAppBar pages={navigationPages} />
+        <TopAppBar {links} siteConfig={site} />
     </div>
 </header>
 
@@ -152,7 +172,7 @@ const mainContentClasses = generateMainContentClasses(sidebarResponsive);
 </div>
 
 {/* These overlays are closed until a client event. Keep the visible top bar server-rendered. */}
-{!isVisit && <SiteNavigationDrawer client:only="svelte" pages={navigationPages} navigation={site.navigation} title={site.title} subtitle={site.subtitle} githubUrl={site.githubUrl} />}
+{!isVisit && <SiteNavigationDrawer client:only="svelte" icons={drawerIcons} {links} title={site.title} subtitle={site.subtitle} navigationLabel={i18n(I18nKey.navigationMenu)} />}
 {!isVisit && contextMenuConfig.enable && (
 	<ContextMenu
 		actions={contextMenuConfig.actions}

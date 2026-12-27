@@ -3,7 +3,7 @@
   import "./writing-page.css";
   import { growText, readingOffset, readingPoint, sourceOffset, withLayout, type ReadingPoint } from "@utils/writing-position";
   import type { Editor, JSONContent } from "@tiptap/core";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { memberContent, hasMemberContent, publicSelection } from "../../../../shared/member-content";

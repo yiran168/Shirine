@@ -1,4 +1,5 @@
 <script lang="ts">
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 /**
  * 动态页主体（有机体）：页头 + 搜索/标签筛选 + 动态流 + 加载更多。
  * 首屏服务端渲染，后续动态分批获取。筛选、分享和评论定位共用同一个列表。
@@ -26,12 +27,16 @@ import Discussion from "@components/organisms/comment/Discussion.svelte";
 import MemberContentAccess from "@components/auth/MemberContentAccess.svelte";
 
 let {
+	icons,
 	moments: initial = [] as MomentItem[],
 	nextOffset = null,
 	filters,
 	detail = false,
 	author = { name: "", avatar: "", url: "/about/" } as MomentAuthor,
-}: { detail?: boolean; moments?: MomentItem[]; nextOffset?: number | null; filters?: MomentFilters; author?: MomentAuthor } = $props();
+}: { icons?: IconSet[]; detail?: boolean; moments?: MomentItem[]; nextOffset?: number | null; filters?: MomentFilters; author?: MomentAuthor } = $props();
+
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 const MOMENTS_PAGE_SIZE = 10;
 let moments = $state.raw<MomentItem[]>(untrack(() => initial));

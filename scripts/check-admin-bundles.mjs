@@ -55,11 +55,11 @@ export function checkHomeBundles(dir, html) {
     assert.ok(loaded.some(file => file.startsWith(name + ".")), "Missing home script " + name);
   }
   for (const name of loaded) {
-    assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary)\./);
+    assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary|NavigationSettings|content-icons|workspace-icons|admin-(?:zh_CN|zh_TW|en|ja))\./);
   }
   console.log("Home static module count and bytes", loaded.length, bytes);
   assert.ok(loaded.length <= 50, "The homepage needs more than 50 initial modules");
-  assert.ok(bytes < 900 * 1024, "Initial homepage scripts exceeded 900 KiB");
+  assert.ok(bytes < 600 * 1024, "Initial homepage scripts exceeded 600 KiB");
 }
 
 export function checkAdminStyles(dir, html, inspect) {
@@ -98,7 +98,7 @@ export function checkAdminBundles(dir, hints) {
     assert.equal(loaded.has(dashboard), expected === 1, "Dashboard leaked into another workspace");
     assert.equal(loaded.has(workbench), entry === ai, "AI workspace must only load after selection");
     for (const name of loaded) {
-      assert.doesNotMatch(name, /^(?:AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|SystemSettings|MediaLibrary|DiscussionModeration|writing-tools|MarkdownImport|WritingGuide)\./);
+      assert.doesNotMatch(name, /^(?:AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|SystemSettings|MediaLibrary|DiscussionModeration|writing-tools|MarkdownImport|WritingGuide|NavigationSettings|content-icons|workspace-icons|reader)\./);
     }
   }
   const overviewBytes = Math.max(...overviews.map(entry => entry.bytes));

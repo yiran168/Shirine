@@ -5,6 +5,7 @@ export const prerender = false;
 import TimelineSection from "@components/organisms/TimelineSection.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { extraReaderIcons } from "@utils/configured-icons";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { timelineConfig } from "@/config/timelineConfig";
 import { resolveTimelineData } from "@/utils/feature-data";
@@ -26,6 +27,7 @@ const items = resolveTimelineData(timelineConfig, dynamicItems);
 	<TimelineSection
 		categories={timelineConfig.categories}
 		items={items}
+		icons={extraReaderIcons([...timelineConfig.categories, ...items, ...items.flatMap(item => item.links ?? [])])}
 		client:visible
 	/>
 </MainGridLayout>

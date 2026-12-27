@@ -5,7 +5,7 @@
   import { momentVideo, suggestedVideo, maxMomentVideos } from "../../../../shared/moment-video";
   import { orderedMedia,splitMedia,type MediaVideo,type MomentForm } from "@utils/moment-form";
   import { getAdminText } from "@i18n/adminI18n";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import DraftShelf, { type WorkDoc } from "./DraftShelf.svelte";
   import WritingEditor from "./WritingEditor.svelte";
   import { imageAddress } from "@utils/media-library";

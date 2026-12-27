@@ -5,6 +5,7 @@ export const prerender = false;
 import SkillSection from "@components/organisms/SkillSection.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { extraReaderIcons } from "@utils/configured-icons";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { skillsConfig } from "@/config/skillsConfig";
 import { resolveSkillsData } from "@/utils/feature-data";
@@ -26,6 +27,7 @@ const items = resolveSkillsData(skillsConfig, dynamicItems);
 	<SkillSection
 		categories={skillsConfig.categories}
 		items={items}
+		icons={extraReaderIcons([...skillsConfig.categories, ...items])}
 		client:visible
 	/>
 </MainGridLayout>

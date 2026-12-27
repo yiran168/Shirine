@@ -1,4 +1,5 @@
 <script lang="ts">
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 /**
  * 站点罗盘页主体（有机体）：页头 + 搜索/分组筛选 + 分组陈列。
  * 数据由页面层构建期传入（本地数据源，零运行时请求）。
@@ -22,7 +23,10 @@ import Icon from "@iconify/svelte";
 import { onMount } from "svelte";
 import type { CompassShelf } from "../../data/compass";
 
-let { shelves = [] as CompassShelf[] }: { shelves?: CompassShelf[] } = $props();
+let { shelves = [] as CompassShelf[], icons }: { shelves?: CompassShelf[]; icons?: IconSet[] } = $props();
+
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 let query = $state("");
 let selectedGroup = $state("");

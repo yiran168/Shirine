@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import { oauthApi, type OAuthSetting } from "../../services/oauth";
   let origin = $state("");
   let providers = $state<OAuthSetting[]>([]);

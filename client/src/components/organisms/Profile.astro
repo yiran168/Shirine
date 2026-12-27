@@ -7,6 +7,7 @@ import UmamiStats from "@components/organisms/UmamiStats.astro";
 import { profileImage } from "@utils/profile-image";
 import { Icon } from "astro-icon/components";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
+import { extraReaderIcons } from "@utils/configured-icons";
 import { resolveSiteIcon } from "@utils/nav-utils";
 import type { ProfileWidget } from "@/types/sidebarConfig";
 import { url } from "../../utils/url-utils";
@@ -64,7 +65,7 @@ const avatar = await profileImage(config.avatar ?? "", "card");
         <div class="text-center text-50 mb-2.5 transition">{config.bio}</div>
         <div class:list={["profile-links flex flex-wrap gap-2 justify-center mb-1", { "six-links": socialLinks.length === 6 }]}>
             {socialLinks.length > 1 && (
-                <ProfileLinks links={socialLinks} client:load>
+                <ProfileLinks links={socialLinks} icons={extraReaderIcons(socialLinks)} client:load>
                     {socialLinks.some(item => item.icon === "feishu") && (
                         <Icon is:inline name="feishu" class="text-[1.5rem]" />
                     )}

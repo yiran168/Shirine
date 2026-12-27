@@ -2,78 +2,39 @@
 /**
  * 全站导航抽屉（M3 ModalNavigationDrawer 应用，自包含实现，不改原子）。
  * 接管顶部栏菜单按钮及首次加载时尚未完成的打开操作。
- *   一级导航（navBarConfig）+ 可折叠「分类」分组（多级扩展点）。
+ * 与顶栏共用服务端已解析的导航标题、顺序和图标。
  * 链接由 Swup 自动接管，点击后收起抽屉；高亮与当前路由/分类筛选同步。
  */
 import Icon from "@iconify/svelte";
-import { navigationWithPages, resolvePageKey, type NavigationPage } from "@utils/nav-utils";
-import { url } from "@utils/url-utils";
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
+import type { ResolvedNavBarLink } from "@utils/nav-utils";
+import { resolvePageKey } from "@utils/active-page";
 import { onMount, tick } from "svelte";
 import { collapse } from "@utils/motion";
-import { getDynamicNavBarConfig } from "@/config/navBarConfig";
-import { getCurrentLang } from "../../i18n/translation";
 
-let { title, subtitle, githubUrl, pages, navigation }: {
+let { title, subtitle, navigationLabel, links, icons }: {
+	icons?: IconSet[];
 	title: string;
 	subtitle: string;
-	githubUrl?: string;
-	navigation?: import("../../../../shared/navigation").NavigationEntry[];
-	pages: NavigationPage[];
+	navigationLabel: string;
+	links: ResolvedNavBarLink[];
 } = $props();
+
+// Custom page icons must be registered before the drawer first renders.
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 let open = $state(false);
 let drawerEl: HTMLElement | undefined = $state();
 let trigger: HTMLElement | null = null;
 let activePrimary = $state("");
 const openGroups = $state<Record<string, boolean>>({});
-let currentLang = $state(getCurrentLang());
-
-const primaryItems = $derived.by(() => {
-	const activeConfig = getDynamicNavBarConfig(currentLang, githubUrl);
-	const links = navigationWithPages(activeConfig.links, pages, navigation);
-	return links.map((link) => {
-		const key = (link.pageKey || link.name).toLowerCase();
-		const children = link.children?.map((child) => ({
-			value: (child.pageKey || child.name).toLowerCase(),
-			label: child.name,
-			icon: child.icon,
-			href: child.url
-				? child.external
-					? child.url
-					: url(child.url)
-				: undefined,
-			external: !!child.external,
-			newWindow: child.newWindow,
-			pageKey: child.pageKey ?? "",
-		}));
-
-		return {
-			value: key,
-			label: link.name,
-			icon: link.icon,
-			href: link.url ? (link.external ? link.url : url(link.url)) : undefined,
-			external: !!link.external,
-			newWindow: link.newWindow,
-			pageKey: link.pageKey ?? "",
-			children,
-		};
-	});
-});
 
 function syncFromRoute() {
-	const pageKey = resolvePageKey(new URL(window.location.href));
-	activePrimary = "";
-	for (const item of primaryItems) {
-		if (item.pageKey && item.pageKey === pageKey) {
-			activePrimary = item.value;
-			break;
-		}
-		const activeChild = item.children?.find(
-			(child) => child.pageKey && child.pageKey === pageKey,
-		);
-		if (activeChild) {
-			activePrimary = activeChild.value;
-			openGroups[item.value] = true;
+	activePrimary = resolvePageKey(new URL(window.location.href));
+	for (const item of links) {
+		if (item.children?.some(child => child.pageKey === activePrimary)) {
+			openGroups[item.pageKey || item.name] = true;
 			break;
 		}
 	}
@@ -118,24 +79,28 @@ onMount(() => {
 			(e.shiftKey ? last : first).focus();
 		}
 	};
-	const onLangChange = (e: Event) => {
-		const detail = (e as CustomEvent).detail;
-		if (detail?.lang) currentLang = detail.lang;
+	// The trigger also appears on desktop if the custom menu cannot fit.
+	// Dismiss the drawer when a resize makes the desktop menu available.
+	const onResize = () => {
+		if (open && !trigger?.getClientRects().length) handleNavClick();
 	};
+	const size = new ResizeObserver(onResize);
+	if (trigger) size.observe(trigger);
 	const pending = trigger?.getAttribute("aria-busy") === "true";
 	trigger?.dispatchEvent(new Event("site-drawer:ready"));
 	trigger?.addEventListener("click", onToggle);
 	if (pending && trigger?.getClientRects().length) onToggle();
 	document.addEventListener("swup:visit:start", handleNavClick);
-	document.addEventListener("swup:content:replace", syncFromRoute);
+	document.addEventListener("swup:page:view", syncFromRoute);
+	window.addEventListener("popstate", syncFromRoute);
 	window.addEventListener("keydown", onKey);
-	window.addEventListener("shirine-lang-change", onLangChange);
 	return () => {
+		size.disconnect();
 		trigger?.removeEventListener("click", onToggle);
 		document.removeEventListener("swup:visit:start", handleNavClick);
-		document.removeEventListener("swup:content:replace", syncFromRoute);
+		document.removeEventListener("swup:page:view", syncFromRoute);
 		window.removeEventListener("keydown", onKey);
-		window.removeEventListener("shirine-lang-change", onLangChange);
+		window.removeEventListener("popstate", syncFromRoute);
 	};
 });
 </script>
@@ -159,31 +124,32 @@ onMount(() => {
 			<div class="site-drawer__subtitle">{subtitle}</div>
 		</div>
 
-		<nav class="site-drawer__nav" aria-label="Navigation drawer">
-			{#each primaryItems as item, index (item.value)}
+		<nav class="site-drawer__nav" aria-label={navigationLabel}>
+			{#each links as item, index (item.pageKey || item.name)}
+				{@const itemKey = item.pageKey || item.name}
 				{#if item.children}
 					<div class="site-drawer__group">
-						<button type="button" class="site-drawer__group-head m3-state-layer" aria-controls={`drawer-group-${index}`} class:site-drawer__item--active={item.children.some((child) => activePrimary === child.value)} onclick={() => toggleGroup(item.value)} aria-expanded={openGroups[item.value] ?? false}>
+						<button type="button" class="site-drawer__group-head m3-state-layer" aria-controls={`drawer-group-${index}`} class:site-drawer__item--active={item.children.some((child) => activePrimary === child.pageKey)} onclick={() => toggleGroup(itemKey)} aria-expanded={openGroups[itemKey] ?? false}>
 							{#if item.icon}<span class="site-drawer__group-icon" aria-hidden="true"><Icon icon={item.icon} /></span>{/if}
-							<span class="site-drawer__group-label">{item.label}</span>
-							<span class="site-drawer__group-arrow" class:site-drawer__group-arrow--open={openGroups[item.value]} aria-hidden="true"><Icon icon="material-symbols:keyboard-arrow-down" /></span>
+							<span class="site-drawer__group-label">{item.name}</span>
+							<span class="site-drawer__group-arrow" class:site-drawer__group-arrow--open={openGroups[itemKey]} aria-hidden="true"><Icon icon="material-symbols:keyboard-arrow-down" /></span>
 						</button>
-						<div id={`drawer-group-${index}`} inert={!openGroups[item.value]}
-							use:collapse={{ open: !!openGroups[item.value], animate: open }}>
+						<div id={`drawer-group-${index}`} inert={!openGroups[itemKey]}
+							use:collapse={{ open: !!openGroups[itemKey], animate: open }}>
 							<div class="site-drawer__group-body">
-								{#each item.children as child (child.value)}
-									<a href={child.href} class="site-drawer__item site-drawer__item--child m3-state-layer" class:site-drawer__item--active={activePrimary === child.value} aria-current={activePrimary === child.value ? "page" : undefined} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
+								{#each item.children as child (child.pageKey || child.name)}
+									<a href={child.url} class="site-drawer__item site-drawer__item--child m3-state-layer" class:site-drawer__item--active={activePrimary === child.pageKey} aria-current={activePrimary === child.pageKey ? "page" : undefined} target={child.external && child.newWindow !== false ? "_blank" : undefined} rel={child.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
 										{#if child.icon}<span class="site-drawer__item-icon" aria-hidden="true"><Icon icon={child.icon} /></span>{/if}
-										<span class="site-drawer__item-label">{child.label}</span>
+										<span class="site-drawer__item-label">{child.name}</span>
 									</a>
 								{/each}
 							</div>
 						</div>
 					</div>
-				{:else if item.href}
-					<a href={item.href} class="site-drawer__item m3-state-layer" class:site-drawer__item--active={activePrimary === item.value} aria-current={activePrimary === item.value ? "page" : undefined} target={item.external && item.newWindow !== false ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
+				{:else if item.url}
+					<a href={item.url} class="site-drawer__item m3-state-layer" class:site-drawer__item--active={activePrimary === itemKey} aria-current={activePrimary === itemKey ? "page" : undefined} target={item.external && item.newWindow !== false ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} onclick={handleNavClick}>
 						{#if item.icon}<span class="site-drawer__item-icon" aria-hidden="true"><Icon icon={item.icon} /></span>{/if}
-						<span class="site-drawer__item-label">{item.label}</span>
+						<span class="site-drawer__item-label">{item.name}</span>
 					</a>
 				{/if}
 			{/each}
@@ -238,6 +204,7 @@ onMount(() => {
 		transition: transform var(--m3e-duration-medium) var(--m3e-easing-emphasized-decelerate)
 
 	&__brand
+		overflow-wrap: anywhere
 		padding: 20px 28px 12px
 		flex: none
 
@@ -318,6 +285,8 @@ onMount(() => {
 
 	&__group-label
 		flex: 1
+		min-width: 0
+		overflow-wrap: anywhere
 		text-align: left
 		font: var(--m3e-type-label-large)
 		color: var(--on-surface-variant)

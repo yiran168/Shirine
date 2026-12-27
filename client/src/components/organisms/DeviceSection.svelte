@@ -1,4 +1,5 @@
 <script lang="ts">
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 /**
  * 设备展示主体（有机体）：实时搜索 + 场景分类筛选
  * + 瀑布流柔性网格。
@@ -18,9 +19,13 @@ import { onMount } from "svelte";
 import type { DeviceCategory, DeviceItem } from "@/types/devicesConfig";
 
 let {
+	icons,
 	categories = [] as DeviceCategory[],
 	items = [] as DeviceItem[],
-}: { categories?: DeviceCategory[]; items?: DeviceItem[] } = $props();
+}: { icons?: IconSet[]; categories?: DeviceCategory[]; items?: DeviceItem[] } = $props();
+
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 let query = $state("");
 let selectedCategory = $state("");

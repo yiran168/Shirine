@@ -1,4 +1,5 @@
 ---
+import { dictionaryCode, getTranslation } from "@i18n/translation";
 import Snackbar from "@components/atoms/overlay/Snackbar.svelte";
 import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
@@ -114,6 +115,7 @@ const favicons: Favicon[] =
 
 const uiLang = Astro.locals.lang || siteConfig.lang || "zh_CN";
 const siteLang = (lang || uiLang).replace("_", "-");
+const readerLanguage = dictionaryCode(uiLang);
 const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 ---
 
@@ -241,6 +243,10 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 	>
 		{!isVisit && <>
 		<EntryLoader lang={uiLang} />
+		{readerLanguage !== "zh_CN" && <script
+			is:inline type="application/json" data-reader-messages={readerLanguage}
+			set:html={JSON.stringify(getTranslation(readerLanguage)).replaceAll("<", "\\u003c")}
+		/>}
 		<!-- One persistent indicator for all Swup visits. -->
 		<div
 			id="furina-top-progress-bar"
@@ -350,6 +356,7 @@ const setup = () => {
 	const swup = window.swup;
 	if (!swup || window.__shirineNavigationBound) return;
 	window.__shirineNavigationBound = true;
+	const initialLanguage = document.documentElement.dataset.uiLang;
 	const progress = createNavigationProgress(
 		document.getElementById('furina-top-progress-bar'),
 		document.getElementById('furina-top-progress-line'),
@@ -361,7 +368,15 @@ const setup = () => {
 		progress.start(visit, document.getElementById('swup-container'));
 	});
 	swup.hooks.before('content:replace', (visit: { to: { document?: Document } }) => {
-		visit.to.document?.getElementById('swup-container')?.setAttribute('data-swapped', '');
+		const next = visit.to.document;
+		const nextLanguage = next?.documentElement.dataset.uiLang;
+		if (nextLanguage && nextLanguage !== initialLanguage) {
+			// A link or a preference saved in another tab changed the language.
+			// Swup has updated history, but would leave the old shell in place.
+			window.location.reload();
+			return;
+		}
+		next?.getElementById('swup-container')?.setAttribute('data-swapped', '');
 	});
 	swup.hooks.on('visit:end', progress.finish);
 	swup.hooks.on('visit:abort', progress.finish);

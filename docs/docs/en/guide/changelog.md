@@ -2,6 +2,13 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-27 Navigation and offline icons
+
+- The desktop menu and mobile drawer use the same saved order, titles and icons. Opening a moment, filtering the archive or going back to a list keeps the right section highlighted. A page with the slug `github` keeps its own link alongside the external GitHub link.
+- The reader loads translations for the current interface. Switching language keeps menus, search and the calendar in sync, even on an article written in another language.
+- Moments, skills, devices, projects, the timeline and the directory now load only the additional icons used on the current page. Older phone, pin and Java icon names still work.
+- The admin panel loads the navigation editor when you expand **Site navigation**. Collapsing the section or switching the admin language preserves unsaved groups and ordering on the current page.
+
 ## 2026-12-27 First paint and responsive images
 
 - The blog and admin panel announce their main stylesheets in response headers. The [Live2D preview](./live2d) gets priority over large textures.

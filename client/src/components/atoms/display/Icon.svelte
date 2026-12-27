@@ -1,6 +1,6 @@
 <script module lang="ts">
 import { addCollection } from "@iconify/svelte/dist/offline-functions";
-import { localIconCollections } from "@/generated/local-icon-collections";
+import localIconCollections from "virtual:shirine-reader-icons";
 
 // The offline registry is module-scoped. Register each bundled collection
 // once per browser or Worker isolate, not once per rendered icon.

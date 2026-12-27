@@ -4,6 +4,7 @@ export const prerender = false;
 import MomentSection from "@components/organisms/MomentSection.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
+import { extraReaderIcons } from "@utils/configured-icons";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { momentAuthor } from "@utils/moment-author";
 import { getSortedMoments } from "@utils/content-utils";
@@ -18,5 +19,5 @@ const [{ moments, nextOffset, filters }, author] = await Promise.all([
     <link slot="head" rel="alternate" type="application/rss+xml" href={url("/moments/rss.xml")} title={i18n(I18nKey.moments)} />
     <!-- History can restore a scroll offset below the first ten server-rendered cards.
          Mount immediately so the timeline can recover its place even off screen. -->
-    <MomentSection {moments} {nextOffset} {filters} {author} client:load />
+    <MomentSection icons={extraReaderIcons(moments.map(item => ({ icon: item.mood })))} {moments} {nextOffset} {filters} {author} client:load />
 </MainGridLayout>

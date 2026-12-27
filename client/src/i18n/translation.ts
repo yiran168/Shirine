@@ -1,42 +1,33 @@
 import { getCurrentLang } from "./current-language.ts";
 import type I18nKey from "./i18nKey.ts";
-import { en } from "./languages/en.ts";
-import { es } from "./languages/es.ts";
-import { id } from "./languages/id.ts";
-import { ja } from "./languages/ja.ts";
-import { ko } from "./languages/ko.ts";
-import { th } from "./languages/th.ts";
-import { tr } from "./languages/tr.ts";
-import { vi } from "./languages/vi.ts";
-import { zh_CN } from "./languages/zh_CN.ts";
-import { zh_TW } from "./languages/zh_TW.ts";
+import { getDictionary } from "./dictionaries.ts";
 
 export type Translation = {
 	[K in I18nKey]: string;
 };
 
-const defaultTranslation = zh_CN;
+const map = {
+	es: "es",
+	en: "en",
+	en_us: "en",
+	en_gb: "en",
+	en_au: "en",
+	zh_cn: "zh_CN",
+	zh_tw: "zh_TW",
+	ja: "ja",
+	ja_jp: "ja",
+	ko: "ko",
+	ko_kr: "ko",
+	th: "th",
+	th_th: "th",
+	vi: "vi",
+	vi_vn: "vi",
+	id: "id",
+	tr: "tr",
+	tr_tr: "tr",
+} as const;
 
-const map: { [key: string]: Translation } = {
-	es: es,
-	en: en,
-	en_us: en,
-	en_gb: en,
-	en_au: en,
-	zh_cn: zh_CN,
-	zh_tw: zh_TW,
-	ja: ja,
-	ja_jp: ja,
-	ko: ko,
-	ko_kr: ko,
-	th: th,
-	th_th: th,
-	vi: vi,
-	vi_vn: vi,
-	id: id,
-	tr: tr,
-	tr_tr: tr,
-};
+export type DictionaryCode = (typeof map)[keyof typeof map];
 
 export { getCurrentLang, setServerLanguageResolver, setSiteLang } from "./current-language.ts";
 
@@ -49,15 +40,19 @@ export function normalizeUiLanguage(lang?: string | null): string | undefined {
 	return region ? `${language}_${region.toUpperCase()}` : language;
 }
 
-export function getTranslation(lang: string): Translation {
+export function dictionaryCode(lang: string): DictionaryCode {
 	const key = lang.toLowerCase().replace("-", "_");
-	return Object.hasOwn(map, key) ? map[key] : defaultTranslation;
+	return Object.hasOwn(map, key) ? map[key as keyof typeof map] : "zh_CN";
+}
+
+export function getTranslation(lang: string): Translation {
+	return getDictionary(dictionaryCode(lang));
 }
 
 export function albumPhotoCount(count: number, lang = getCurrentLang()): string {
-	const labels = getTranslation(lang);
-	const unit = count === 1 && labels === en ? "photo"
-		: count === 1 && labels === es ? "foto" : labels.albumsPhotos;
+	const code = dictionaryCode(lang);
+	const unit = count === 1 && code === "en" ? "photo"
+		: count === 1 && code === "es" ? "foto" : getDictionary(code).albumsPhotos;
 	return `${count} ${unit}`;
 }
 

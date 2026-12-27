@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import { getAdminText } from "@i18n/adminI18n";
   import { workText } from "@i18n/workbench";
   import { workspaceText } from "@i18n/workspace";

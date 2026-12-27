@@ -5,7 +5,7 @@
 </script>
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { changedLines } from "@utils/editor-tools";

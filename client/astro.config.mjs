@@ -13,6 +13,8 @@ import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
 import { adminStyles } from "./admin-styles.mjs";
 import { browserChunks } from "./browser-chunks.mjs";
+import { adminNavigationLabels } from "./src/i18n/navigation-labels.ts";
+import { readerIcons } from "./reader-icons.mjs";
 import { readingImages } from "./reading-images.mjs";
 import { lockedScenes, momentPreviews } from "./moment-previews.mjs";
 import { ownerPreviews, packagedMascot, presetMedia } from "./public-assets.mjs";
@@ -401,6 +403,7 @@ export default defineConfig({
 			__SHIRINE_READING_IMAGES__: JSON.stringify(images.manifest),
 			__SHIRINE_PACKED_MASCOT__: JSON.stringify(mascot.src),
 			__SHIRINE_MASCOT_HOST__: JSON.stringify(mascot.host),
+			__SHIRINE_ADMIN_NAV_LABELS__: JSON.stringify(adminNavigationLabels()),
 			__SHIRINE_PRESET_MEDIA__: JSON.stringify(presetMedia()),
 		},
 		resolve: {
@@ -423,6 +426,7 @@ export default defineConfig({
 		plugins: [
 			workspaceStyles.plugin,
 			browserChunks,
+			readerIcons(iconCollections),
 			adminPreloadPlugin,
 			optionalMusicSidebarPlugin,
 			prismVirtualPlugin,

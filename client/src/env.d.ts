@@ -1,6 +1,7 @@
 /// <reference types="astro/client" />
 /// <reference path="../.astro/types.d.ts" />
 
+declare const __SHIRINE_ADMIN_NAV_LABELS__: ReturnType<typeof import("./i18n/navigation-labels").adminNavigationLabels>;
 declare const __SHIRINE_PRESET_MEDIA__: import("./utils/media-library").PresetFile[];
 declare const __SHIRINE_PACKED_MASCOT__: string;
 declare const __SHIRINE_MASCOT_HOST__: string;
@@ -9,6 +10,19 @@ declare namespace App {
 	interface Locals {
 		lang?: string;
 	}
+}
+
+declare module "virtual:shirine-reader-icons" {
+	const icons: import("./utils/icon-subset").IconSet[];
+	export default icons;
+}
+declare module "virtual:shirine-workspace-icons" {
+	const icons: import("./utils/icon-subset").IconSet[];
+	export default icons;
+}
+declare module "virtual:shirine-content-icons" {
+	const icons: import("./utils/icon-subset").IconSet[];
+	export default icons;
 }
 
 declare module "virtual:shirine-music-sidebar" {

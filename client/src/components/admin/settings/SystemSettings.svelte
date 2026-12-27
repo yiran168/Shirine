@@ -119,6 +119,8 @@
   let aiFetchingModels = $state(false);
 
   let settingsReady = $state(false);
+  // Keep the mounted editor and unsaved ordering when the section closes.
+  let navigationOpened = $state(false);
   let settingsFailed = $state(false);
   let settingsRequest = 0;
   const currentSettings = () => settingsSnapshot(siteConfigState, systemConfigState, clearAiApiKey);
@@ -944,13 +946,18 @@
   </div>
 
   {#if settingsReady}
-    {#await import("../NavigationSettings.svelte")}
-      {@render moduleStatus(at.composer.navTitle)}
-    {:then { default: NavigationSettings }}
-      <NavigationSettings lang={adminLang} githubUrl={siteConfigState.githubUrl} />
-    {:catch}
-      {@render moduleStatus(at.composer.navTitle, true)}
-    {/await}
+    <details data-navigation-settings ontoggle={e => { if (e.currentTarget.open) navigationOpened = true; }}>
+      <summary>{at.composer.navTitle}</summary>
+      {#if navigationOpened}
+        {#await import("../NavigationSettings.svelte")}
+          {@render moduleStatus(at.composer.navTitle)}
+        {:then { default: NavigationSettings }}
+          <NavigationSettings lang={adminLang} githubUrl={siteConfigState.githubUrl} />
+        {:catch}
+          {@render moduleStatus(at.composer.navTitle, true)}
+        {/await}
+      {/if}
+    </details>
   {/if}
   <!-- Site Core Settings -->
   <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -1590,3 +1597,8 @@
     {/if}
   </button>
 </div>
+
+<style>
+  [data-navigation-settings] { border: 1px solid color-mix(in srgb,var(--outline-variant) 35%,transparent); border-radius: 1.5rem; padding: 1rem 1.3rem; background: var(--surface); font-size: .89rem; }
+  [data-navigation-settings] > summary { font-weight: 650; font-size: 1.12rem; cursor: pointer; padding-block: .55rem; }
+</style>

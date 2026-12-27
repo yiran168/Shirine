@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { loadContentIcons, missingPageIcon } from "@utils/page-icons";
+  import { onMount } from "svelte";
+  import { normalizePermissionLang } from "@i18n/permission";
   import Icon from "@iconify/svelte";
   import AdminProgress from "./AdminProgress.svelte";
   import { getAdminText } from "@i18n/adminI18n";
@@ -6,13 +9,14 @@
   import { getDynamicNavBarConfig } from "@/config/navBarConfig";
   import { configApi, request } from "@/services/api";
   import { navCustom, navGroup, navigationIssue, moveNavigation, safeNavigation, type NavigationEntry } from "../../../../shared/navigation";
-  import { arrangeNavigation, navigationEntries, navigationWithPages, type NavigationPage } from "@utils/nav-utils";
+  import { arrangeNavigation, navigationEntries, navigationWithPages, resolveSiteIcon, type NavigationPage } from "@utils/nav-utils";
 
   let { lang, githubUrl }: { lang: string; githubUrl: string } = $props();
   const t = $derived(getAdminText(lang).composer);
   const ui = $derived(getUserMenuText(lang));
   let pages = $state.raw<NavigationPage[]>([]);
-  const defaults = $derived(navigationWithPages(getDynamicNavBarConfig(lang, githubUrl).links, pages));
+  const menuLabels = $derived(__SHIRINE_ADMIN_NAV_LABELS__[normalizePermissionLang(lang)]);
+  const defaults = $derived(navigationWithPages(getDynamicNavBarConfig(menuLabels, githubUrl).links, pages));
   const labels = $derived(new Map(defaults.flatMap(item => [item, ...(item.children || [])]).map(link => [link.pageKey, link])));
   let previous = $state.raw<NavigationEntry[]>([]);
   let entries = $state<NavigationEntry[]>([]);
@@ -43,7 +47,9 @@
     changed();
     const [site, pageList] = await Promise.all([configApi.getSite("navigation"), request<NavigationPage[]>("/pages?view=navigation")]);
     if (site.success && pageList.success && Array.isArray(pageList.data)) {
-      pages = pageList.data;
+      const published = pageList.data.map(page => ({ ...page, icon: resolveSiteIcon(page.icon, "") }));
+      if (published.some(page => missingPageIcon(page.icon))) await loadContentIcons();
+      pages = published.map(page => missingPageIcon(page.icon) ? { ...page, icon: "" } : page);
       previous = safeNavigation(site.data?.site?.navigation);
       entries = previous.length ? clean(previous.map(row => ({ ...row }))) : navigationEntries(defaults);
       ready = true;
@@ -86,6 +92,7 @@
     busy = false;
   }
   const roots = $derived(entries.filter(e => !e.group));
+  onMount(() => { void load(); });
 </script>
 
 {#snippet row(entry: NavigationEntry, index: number, total: number)}
@@ -138,8 +145,7 @@
   </div>
 {/snippet}
 
-<details data-navigation-settings ontoggle={e => { if (e.currentTarget.open && !ready) void load(); }}>
-  <summary>{t.navTitle}</summary>
+<div>
   <p>{t.navExplain}</p>
   {#if ready}
     <fieldset disabled={busy}>
@@ -182,11 +188,9 @@
   {/if}
   {#if error}<p role="alert">{error} <button type="button" onclick={load}>{ui.retry}</button></p>{/if}
   {#if saved}<p role="status">{t.navSaved}</p>{/if}
-</details>
+</div>
 
 <style>
-  details { border: 1px solid color-mix(in srgb,var(--outline-variant) 35%,transparent); border-radius: 1.5rem; padding: 1rem 1.3rem; background: var(--surface); font-size: .89rem; }
-  summary { font-weight: 650; font-size: 1.12rem; cursor: pointer; padding-block: .55rem; }
   fieldset { min-width: 0; container-type: inline-size; }
   p { color: var(--on-surface-variant); font-size: .82rem; margin-block: .45rem; line-height: 1.6; }
   .preview-header, .preview, .tools, .options, .entry, .actions, label, strong, button, .submenu, .submenu span { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }

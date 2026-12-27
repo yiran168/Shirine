@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   import { getAdminText } from "@i18n/adminI18n";
   import { inputTags } from "../../../../shared/content-tags";
   import { documentFields } from "@utils/editor-tools";

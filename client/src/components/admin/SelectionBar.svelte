@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { sourceCaret } from "@utils/writing-position";
-  import Icon from "@components/atoms/display/Icon.svelte";
+  import Icon from "./workspace-icons";
   let {lang,canvas,body,toolbar,action,disabled,enabled}:{
     lang:string;canvas:HTMLElement;body:HTMLElement;toolbar:HTMLElement;
     action:(which:"bold"|"link"|"ai"|"hide")=>void; disabled:boolean; enabled:boolean;

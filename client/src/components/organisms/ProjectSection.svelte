@@ -1,4 +1,5 @@
 <script lang="ts">
+import { registerPageIcons, type IconSet } from "@utils/page-icons";
 /** 项目页主体（有机体）：实时搜索 + 按分类筛选 + 瀑布流瓷砖网格。 */
 import Chips from "@components/atoms/action/Chips.svelte";
 import Card from "@components/atoms/display/Card.svelte";
@@ -13,9 +14,13 @@ import { onMount } from "svelte";
 import type { ProjectCategory, ProjectItem } from "@/types/projectsConfig";
 
 let {
+	icons,
 	categories = [] as ProjectCategory[],
 	items = [] as ProjectItem[],
-}: { categories?: ProjectCategory[]; items?: ProjectItem[] } = $props();
+}: { icons?: IconSet[]; categories?: ProjectCategory[]; items?: ProjectItem[] } = $props();
+
+// svelte-ignore state_referenced_locally
+registerPageIcons(icons);
 
 let query = $state("");
 let selectedCategory = $state("");

@@ -5,12 +5,14 @@ const groups = [
   { name: "client", test: /\/(?:svelte\/src\/(?:internal\/(?:client|disclose-version)|constants)|vite\/preload-helper|rolldown\/runtime)/ },
   {
     name: "auth",
-    test: /\/(?:src\/(?:stores\/auth(?:\.svelte)?|utils\/(?:protected-history|browser-storage|motion|navigation-menu|writing-page|modal-dialog|media-refresh|interaction-feedback|glass)|i18n\/(?:current-language|permission|userMenu|language-options))|shared\/(?:appearance|workspace-access|cursor-effect))\.ts$/,
+    test: /\/(?:src\/(?:stores\/auth(?:\.svelte)?|utils\/(?:protected-history|browser-storage|motion|navigation-menu|writing-page|modal-dialog|media-refresh|interaction-feedback|glass)|i18n\/(?:current-language|permission|userMenu|language-options))|shared\/(?:appearance|workspace-access|cursor-effect))\.ts$|\/i18n\/i18nKey-runtime\.mjs$/,
   },
+  // Keep the offline registry independent of both reader and admin labels.
+  { name: "OfflineIcon", test: /\/(?:src\/utils\/page-icons\.ts|@iconify\/svelte\/dist\/(?:offline-functions\.js|OfflineIcon\.svelte))$/ },
   { name: "selection-motion", test: /\/(?:src\/utils\/selection-motion|shared\/page-path)\.ts$/ },
   {
     name: "reader",
-    test: /\/(?:src\/(?:utils\/(?:content-date|copy-page-link|date-utils|fancybox-config|fancybox-runtime|layout-mode|masonry|permalink-utils|url-utils|snackbar|nav-utils)|i18n\/i18nKey|config\/(?:navBar|devices|projects|skills|timeline|postList|permalink)Config)|shared\/(?:navigation|profile-links))\.ts$/,
+    test: /\/(?:src\/(?:utils\/(?:active-page|content-date|copy-page-link|date-utils|fancybox-config|fancybox-runtime|layout-mode|masonry|permalink-utils|url-utils|snackbar)|i18n\/i18nKey|config\/(?:postList|permalink)Config)|shared\/profile-links)\.ts$/,
   },
   {
     name: "mascot",
@@ -25,6 +27,13 @@ const groups = [
 export const browserChunks = {
   name: "shirine-browser-chunks",
   apply: "build",
+  load(id) {
+    // Keep Node tooling and SSR multilingual. A reader only needs its own
+    // interface. The admin preview has its own small set of menu labels.
+    if (this.environment.name === "client" && id.replaceAll("\\", "/").endsWith("/src/i18n/dictionaries.ts")) {
+      return 'export { getDictionary } from "./page-dictionary.ts";';
+    }
+  },
   outputOptions(options) {
     if (this.environment.name !== "client" || options.codeSplitting === false) return;
     const existing = options.codeSplitting || {};
