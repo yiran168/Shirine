@@ -47,12 +47,21 @@ export function isCollectionList(value: unknown, key: CollectionKey): value is R
   return Array.isArray(value) && value.every(item => validItem(item, key));
 }
 
-/** Older lists may omit optional nested structures. Only supply them in a
- * view model, leaving stored JSON, edit versions and unrelated fields intact. */
+/** Fill missing form values before the editor takes its initial snapshot.
+ * Otherwise mounting a bound checkbox or select writes a default into an
+ * unchanged row. Keep the stored JSON, edit version and extra fields intact. */
 export function collectionRows(key: CollectionKey, items: unknown[]) {
   return items.filter(item => validItem(item, key)).map(item => {
     if (key === "compass") return { ...item, entries: item.entries ?? [] };
-    if (key !== "anime") return item;
+    if (key === "timeline") return { ...item, featured: item.featured ?? false, enable: item.enable ?? true };
+    if (key === "projects") return {
+      ...item, phase: item.phase ?? "building", pinned: item.pinned ?? false,
+      featured: item.featured ?? false, enable: item.enable ?? true,
+    };
+    if (key === "devices") return {
+      ...item, status: item.status ?? "active", featured: item.featured ?? false, enable: item.enable ?? true,
+    };
+    if (key === "skills") return { ...item, level: item.level ?? "expert", enable: item.enable ?? true };
     const progress = isSettingsObject(item.progress) ? item.progress : {};
     return {
       ...item,

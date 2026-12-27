@@ -1,3 +1,5 @@
+import { animateProgressWave } from "./progress-wave";
+
 type ProgressClock = Pick<Window, "requestAnimationFrame" | "cancelAnimationFrame" | "setTimeout" | "clearTimeout">;
 
 // Never delay the visit itself. A cached response should not flash the line
@@ -12,7 +14,14 @@ export function createNavigationProgress(
 	let reveal: number | undefined;
 	let frame: number | undefined;
 	let hide: number | undefined;
+	let stopWave: (() => void) | undefined;
 	let visible = false;
+
+	function dismiss() {
+		container?.classList.add("opacity-0");
+		stopWave?.();
+		stopWave = undefined;
+	}
 
 	function show() {
 		reveal = undefined;
@@ -25,6 +34,7 @@ export function createNavigationProgress(
 		line.style.transform = "translateX(max(-94%, 28px - 100%))";
 		container.classList.remove("progress-finishing");
 		container.classList.remove("opacity-0");
+		stopWave = animateProgressWave(line, clock);
 		frame = clock.requestAnimationFrame(() => {
 			frame = undefined;
 			line.style.transition = "transform 6s cubic-bezier(.1,.5,.1,1)";
@@ -39,7 +49,7 @@ export function createNavigationProgress(
 		if (hide !== undefined) {
 			clock.clearTimeout(hide);
 			hide = undefined;
-			container?.classList.add("opacity-0");
+			dismiss();
 		}
 		if (visible) outgoing?.setAttribute("data-leaving", "");
 		else if (reveal === undefined) reveal = clock.setTimeout(show, 95);
@@ -57,7 +67,7 @@ export function createNavigationProgress(
 		// never delays navigation or the incoming content.
 		hide = clock.setTimeout(() => {
 			hide = undefined;
-			container.classList.add("opacity-0");
+			dismiss();
 		}, 250);
 	}
 
@@ -74,7 +84,7 @@ export function createNavigationProgress(
 
 	function reset() {
 		clear();
-		container?.classList.add("opacity-0");
+		dismiss();
 		// Stop an in-flight 6s CSS transition as well as its JS callbacks.
 		// A page restored from history must not resume an old visit.
 		if (line) {

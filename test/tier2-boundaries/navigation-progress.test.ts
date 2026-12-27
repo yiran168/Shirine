@@ -1,5 +1,37 @@
 import { expect, test } from "bun:test";
 import { createNavigationProgress } from "../../client/src/utils/navigation-progress";
+import { createProgressWave } from "../../client/src/utils/progress-wave";
+
+test("the wave joins the portrait at its middle and travels left as the head advances", () => {
+  const wave = createProgressWave();
+  const peak = wave(190, 200, 800);
+  expect(peak.y).toBeCloseTo(14, 2);
+  expect(peak.d).toStartWith("M0 14.00H12");
+  const after = wave(378, 300, 800);
+  expect(after.y).toBeCloseTo(24, 1);
+  expect(after.d).toStartWith("M0 24.00H12");
+  // Follow the old crest in viewport coordinates while the head moves right.
+  const crest = (path: string, right: number) => {
+    const [, x, y] = path.match(/Q([\d.]+) ([\d.]+) [\d.]+ 19H/) ?? [];
+    return { x: right - Number(x), y: Number(y) };
+  };
+  const first = crest(after.d, 300);
+  const second = crest(wave(570, 630, 800).d, 630);
+  expect(first.x).toBeLessThan(200 - 12);
+  expect(second.x).toBeLessThan(first.x);
+  expect(first.y).toBeLessThan(second.y);
+  expect(second.y).toBeLessThan(19);
+});
+
+test("old ripples settle, history is bounded and a narrower window resets the path", () => {
+  const wave = createProgressWave();
+  for (let t = 0; t < 6000; t += 4) wave(t, 1100, 1440);
+  const busy = wave(6000, 1100, 1440).d;
+  expect(busy.match(/Q/g)?.length).toBeLessThan(80);
+  expect(busy).toEndWith("19H1440");
+  expect(wave(6100, 280, 320).d).toBe(createProgressWave()(6100, 280, 320).d);
+  expect(wave(9000, 300, 320).d).toBe(createProgressWave()(9000, 300, 320).d);
+});
 
 function preview() {
   let seq = 0;
@@ -8,7 +40,7 @@ function preview() {
   const delays: number[] = [];
   const classes = new Set(["opacity-0"]);
   const bar = { classList: { add: (name: string) => classes.add(name), remove: (name: string) => classes.delete(name) } };
-  const line = { style: { transform: "", transition: "" } };
+  const line = { style: { transform: "", transition: "" }, querySelector: () => null };
   const clock = {
     requestAnimationFrame: (cb: () => void) => { frames.set(++seq, cb); return seq; },
     cancelAnimationFrame: (id: number) => frames.delete(id),
@@ -21,7 +53,7 @@ function preview() {
     ready.forEach(cb => cb());
   };
   return {
-    ...createNavigationProgress(bar as unknown as HTMLElement, line as HTMLElement, clock as unknown as Window),
+    ...createNavigationProgress(bar as unknown as HTMLElement, line as unknown as HTMLElement, clock as unknown as Window),
     frame: () => flush(frames),
     timeout: () => flush(timers),
     state: () => [classes.has("opacity-0"), line.style.transform, frames.size, timers.size],

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { collectionKeys, collectionRows, layoutConfigPath, pageSection } from "../../shared/site-sections";
+import { collectionSnapshot, moveItem } from "../../client/src/utils/collection-editor";
 import { TestEnvironment } from "../helpers/test-env";
 
 let env: TestEnvironment;
@@ -162,6 +163,45 @@ test("flat, grouped and legacy settings writes preserve concurrent fields and re
   expect((await read("site?view=settings")).data.data.site).toMatchObject({
     title: "New title", custom: { other: "one", field: "two" },
   });
+});
+
+test("opening a collection with missing checkbox or select values leaves the form clean", async () => {
+  const defaults = {
+    timeline: { enable: true, featured: false },
+    projects: { enable: true, featured: false, pinned: false, phase: "building" },
+    devices: { enable: true, featured: false, status: "active" },
+    skills: { enable: true, level: "expert" },
+  };
+  for (const key of Object.keys(defaults) as (keyof typeof defaults)[]) {
+    const items = [
+      { name: "Missing", extra: { keep: true } },
+      { name: "Null", ...Object.fromEntries(Object.keys(defaults[key]).map(field => [field, null])) },
+      { name: "Explicit", enable: false, featured: true, pinned: true, phase: "archived", status: "backup", level: "beginner" },
+    ];
+    const path = "collections/" + key;
+    expect((await save("site", { [key]: items })).status).toBe(200);
+    const before = (await read(path)).data.data;
+    const rows: Record<string, unknown>[] = collectionRows(key, before.items);
+    const original = collectionSnapshot(rows);
+    expect(rows[0]).toEqual({ ...items[0], ...defaults[key] });
+    expect(rows[1]).toEqual({ ...items[1], ...defaults[key] });
+    expect(rows[2]).toEqual(items[2]);
+    // Initializing a bound control must not add a value after the snapshot.
+    for (const row of rows) {
+      for (const [field, value] of Object.entries(defaults[key])) row[field] ??= value;
+    }
+    expect(collectionSnapshot(rows)).toBe(original);
+    rows[0].enable = false;
+    expect(collectionSnapshot(rows)).not.toBe(original);
+    rows[0].enable = true;
+    expect(collectionSnapshot(rows)).toBe(original);
+    moveItem(rows, 0, 1);
+    expect(collectionSnapshot(rows)).not.toBe(original);
+    moveItem(rows, 1, 0);
+    expect(collectionSnapshot(rows)).toBe(original);
+    expect(before.items).toEqual(items);
+    expect((await read(path)).data.data).toEqual(before);
+  }
 });
 
 test("legacy anime and compass entries are safe to open without changing their stored versions", async () => {

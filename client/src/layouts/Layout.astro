@@ -259,7 +259,19 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 				id="furina-top-progress-line"
 				class="h-full relative"
 			>
-				<span class="progress-trail"></span>
+				<svg class="progress-trail" width="100%" height="30" fill="none" focusable="false">
+					<defs>
+						<linearGradient id="shirine-progress-color" gradientUnits="userSpaceOnUse" x2="100%">
+							<stop stop-color="var(--primary)" />
+							<stop offset=".5" stop-color="var(--secondary)" />
+							<stop offset="1" stop-color="var(--primary)" />
+						</linearGradient>
+						<path id="shirine-progress-wave" class="progress-wave" pathLength="100" />
+					</defs>
+					<use href="#shirine-progress-wave" stroke="url(#shirine-progress-color)" />
+					<use class="progress-shine" href="#shirine-progress-wave" />
+					{siteConfig.progressIndicator.style === "dual" && <use class="progress-shine reverse" href="#shirine-progress-wave" />}
+				</svg>
 				<img src={ownerImage("loading").src} alt="" width="24" height="24" class="progress-mascot rounded-full object-cover border border-white/60 shadow-sm" loading="eager" decoding="async" />
 			</div>
 		</div>
