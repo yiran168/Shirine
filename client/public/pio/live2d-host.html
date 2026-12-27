@@ -72,7 +72,10 @@
   const pending = new Map();
   const warmImages = new Map();
   let cancelEarly;
+  let transfers;
   function releaseSample() {
+    transfers?.abort();
+    transfers = undefined;
     cancelEarly?.();
     cancelEarly = undefined;
     pending.clear();
@@ -97,10 +100,32 @@
     parent.postMessage({ type: "l2d-error" }, location.origin);
   }
 
+  function sampleLimit(source) {
+    const link = window.navigator?.connection;
+    if (link?.saveData || ["slow-2g", "2g", "3g"].includes(link?.effectiveType)) return 5;
+    try {
+      if (window.localStorage.getItem("shirine:network") === "save") return 5;
+    } catch { /* Storage can be blocked while the page is still usable. */ }
+    try {
+      if (parent.document.documentElement?.classList.contains("save-data")) return 5;
+      // Only expand the batch for a known multiplexed connection. Mao's
+      // 18 small JSONs can then finish alongside its single large texture.
+      const timing = source.performance.getEntriesByName(sample, "resource").at(-1);
+      if (timing?.nextHopProtocol === "h2" || timing?.nextHopProtocol === "h3") return 18;
+    } catch { /* Resource timing can be unavailable or privacy-filtered. */ }
+    return 12;
+  }
+
+  function sampleRequest(url, signal) {
+    return request(url, {
+      signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "force-cache", priority: "low",
+    });
+  }
+
   // Cubism normally waits for expressions, physics, pose and then motions
   // in sequence. Only the two pinned sample manifests opt into prefetch.
   // Consume each response once, even if the renderer catches the queue.
-  function prepareSample(files, binary) {
+  function prepareSample(files, early) {
     if (!files || !knownSample || sample !== manifest) return;
     const base = new URL(".", manifest).href;
     const paths = [files.Moc, files.Physics, files.Pose, files.UserData,
@@ -114,25 +139,21 @@
     }
     // The page may already be downloading the binary, even before the
     // renderer is available. Only take it for this exact descriptor.
+    const binary = early?.binary;
     if (binary?.url === new URL(files.Moc, base).href && urls.delete(binary.url)) {
       pending.set(binary.url, binary.response);
     }
-    // Both pinned samples need many tiny JSON files before first paint.
-    // Overlap the batches on fast networks without adding any requests.
-    const link = window.navigator?.connection;
-    const limited = link?.saveData || ["slow-2g", "2g", "3g"].includes(link?.effectiveType);
-    const parallel = limited ? 5 : 12;
+    const parallel = sampleLimit(early ? parent : window);
+    const { signal } = transfers;
     let inFlight = 0;
     const queue = [...urls];
     function pump() {
-      if (failed || !manifest.startsWith(base)) return;
+      if (signal.aborted) return;
       while (queue.length && inFlight < parallel) {
         const url = queue.shift();
         if (!pending.has(url)) continue;
         inFlight++;
-        pending.set(url, request(url, {
-          credentials: "omit", referrerPolicy: "no-referrer", cache: "force-cache",
-        }).catch(() => null).finally(() => { inFlight--; pump(); }));
+        pending.set(url, sampleRequest(url, signal).catch(() => null).finally(() => { inFlight--; pump(); }));
       }
     }
     for (const url of queue) pending.set(url, null);
@@ -168,7 +189,7 @@
         hint.fetchPriority = "low";
         document.head.append(hint);
       }
-      prepareSample(files, early?.binary);
+      prepareSample(files, early);
     }
   }
   // Consume the parent page's pinned manifest at most once. A manual retry,
@@ -191,9 +212,12 @@
   async function readDescriptor(url) {
     try {
       const early = takeSample(url);
-      const text = early ? await early.text : await request(url).then(response => response.ok ? response.text() : null);
+      if (knownSample && url === sample) transfers = new AbortController();
+      const signal = transfers?.signal;
+      const text = early ? await early.text
+        : await (signal ? sampleRequest(url, signal) : request(url)).then(response => response.ok ? response.text() : null);
       if (typeof text !== "string") return null;
-      if (manifest !== url) return null;
+      if (signal?.aborted || manifest !== url) return null;
       checkReferences(JSON.parse(text), early);
       return text;
     } catch {
@@ -220,20 +244,28 @@
     if (!manifest || init || typeof input !== "string") return request(input, init);
     const url = absolute(input);
     if (url === manifest) {
-      descriptor ??= readDescriptor(url);
-      const text = await descriptor;
+      const current = descriptor ??= readDescriptor(url);
+      const text = await current;
+      if (current !== descriptor || url !== manifest) return new Response(null, { status: 503 });
       if (text !== null) return new Response(text, { headers: { "Content-Type": "application/json" } });
-      if (url === manifest) fail();
+      fail();
       return new Response(null, { status: 502 });
     }
+    if (!pending.has(url) && !required.has(url)) return request(input);
     const prepared = pending.get(url);
     pending.delete(url);
-    if (!prepared && !required.has(url)) return request(input);
+    const signal = transfers?.signal;
     try {
-      const response = (prepared && await prepared) || await request(input);
+      const ready = prepared && await prepared;
+      // An aborted preload belongs to a former frame. Do not retry it
+      // against the network or signal an error to its replacement.
+      if (signal?.aborted) return new Response(null, { status: 503 });
+      const response = ready || await (signal ? sampleRequest(url, signal) : request(input));
+      if (signal?.aborted) return new Response(null, { status: 503 });
       if (!response.ok && required.has(url)) fail();
       return response;
     } catch (error) {
+      if (signal?.aborted) return new Response(null, { status: 503 });
       if (required.has(url)) fail();
       throw error;
     }

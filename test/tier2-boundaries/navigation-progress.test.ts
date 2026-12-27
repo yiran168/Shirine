@@ -24,6 +24,8 @@ function preview() {
     frame: () => flush(frames),
     timeout: () => flush(timers),
     state: () => [classes.has("opacity-0"), line.style.transform, frames.size, timers.size],
+    finishing: () => classes.has("progress-finishing"),
+    transition: () => line.style.transition,
   };
 }
 
@@ -46,7 +48,7 @@ test("rapid visits share a running transform and late responses cannot finish a 
   page.start(second);
   expect(page.state()).toEqual([true, "", 0, 1]);
   page.timeout();
-  expect(page.state()).toEqual([false, "translateX(-94%)", 1, 0]);
+  expect(page.state()).toEqual([false, "translateX(max(-94%, 28px - 100%))", 1, 0]);
   page.frame();
   page.start(third);
   page.finish(second);
@@ -71,6 +73,35 @@ test("pagehide and a visit ending between reveal and paint leave no animation ca
   expect(page.state()).toEqual([true, "translateX(0)", 0, 1]);
   page.reset();
   page.timeout();
+  expect(page.state()).toEqual([true, "translateX(-100%)", 0, 0]);
+});
+
+test("pagehide stops horizontal movement even after the first paint", () => {
+  const page = preview();
+  page.start({});
+  page.timeout();
+  page.frame();
+  expect(page.transition()).toContain("6s");
+  page.reset();
+  expect(page.transition()).toBe("none");
+  expect(page.state()).toEqual([true, "translateX(-100%)", 0, 0]);
+});
+
+test("the portrait fades during the last hop and returns on the next visible visit", () => {
+  const page = preview();
+  const a = {}, b = {};
+  page.start(a);
+  page.timeout();
+  expect(page.finishing()).toBe(false);
+  page.finish(a);
+  expect(page.finishing()).toBe(true);
+  page.start(b);
+  page.timeout();
+  expect(page.finishing()).toBe(false);
+  page.finish(a);
+  expect(page.finishing()).toBe(false);
+  page.finish(b);
+  page.timeout();
   expect(page.state()).toEqual([true, "translateX(0)", 0, 0]);
 });
 
@@ -93,5 +124,5 @@ test("leaving state follows the most recent document, including cancelled and re
   page.frame();
   page.timeout();
   expect(active.size).toBe(0);
-  expect(page.state()).toEqual([true, "translateX(-94%)", 0, 0]);
+  expect(page.state()).toEqual([true, "translateX(-100%)", 0, 0]);
 });

@@ -21,7 +21,9 @@ export function createNavigationProgress(
 		outgoing?.setAttribute("data-leaving", "");
 		if (!container || !line) return;
 		line.style.transition = "none";
-		line.style.transform = "translateX(-94%)";
+		// Leave the entire 24px portrait and its inset on screen on narrow devices.
+		line.style.transform = "translateX(max(-94%, 28px - 100%))";
+		container.classList.remove("progress-finishing");
 		container.classList.remove("opacity-0");
 		frame = clock.requestAnimationFrame(() => {
 			frame = undefined;
@@ -48,6 +50,7 @@ export function createNavigationProgress(
 		const complete = visible;
 		clear();
 		if (!complete || !container || !line) return;
+		container.classList.add("progress-finishing");
 		line.style.transition = "transform 150ms ease-out";
 		line.style.transform = "translateX(0)";
 		hide = clock.setTimeout(() => {
@@ -70,6 +73,12 @@ export function createNavigationProgress(
 	function reset() {
 		clear();
 		container?.classList.add("opacity-0");
+		// Stop an in-flight 6s CSS transition as well as its JS callbacks.
+		// A page restored from history must not resume an old visit.
+		if (line) {
+			line.style.transition = "none";
+			line.style.transform = "translateX(-100%)";
+		}
 	}
 	return { start, finish, reset };
 }

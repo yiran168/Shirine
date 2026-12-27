@@ -82,24 +82,45 @@ const sampleData = {
   },
 };
 
-function modelFrame(sample: boolean, respond: (url: string) => Response | Promise<Response>, initial?: string,
-  script?: object, connection?: { saveData?: boolean; effectiveType?: string }) {
+interface SampleNetwork {
+  saveData?: boolean;
+  effectiveType?: string;
+  frameProtocol?: string;
+  parentProtocol?: string;
+  preference?: string;
+  saveClass?: boolean;
+}
+
+function modelFrame(sample: boolean, respond: (url: string, options?: RequestInit) => Response | Promise<Response>, initial?: string,
+  script?: object, connection?: SampleNetwork) {
   const calls: string[] = [];
   const errors: string[] = [];
   const hints: string[] = [];
   const listeners = new Map<string, (event: object) => void>();
-  const parent = { document: { querySelector: () => script }, postMessage(data: { type: string }, target: string) {
+  const timing = (protocol?: string) => ({
+    getEntriesByName: (url: string, type: string) => protocol && type === "resource" && url === (initial ?? manifest)
+      ? [{ nextHopProtocol: "http/1.1" }, { nextHopProtocol: protocol }] : [],
+  });
+  const parent = { performance: timing(connection?.parentProtocol), document: {
+    querySelector: () => script,
+    documentElement: { classList: { contains: (name: string) => name === "save-data" && connection?.saveClass } },
+  }, postMessage(data: { type: string }, target: string) {
     expect(target).toBe(origin);
     errors.push(data.type);
   } };
   const window = {
     navigator: { connection },
+    performance: timing(connection?.frameProtocol),
+    localStorage: { getItem(key: string) {
+      if (connection?.preference === "blocked") throw Error("Blocked storage");
+      return key === "shirine:network" ? connection?.preference : undefined;
+    } },
     frameElement: { dataset: { sample: initial ?? (sample ? manifest : undefined) }, hasAttribute: () => false },
     addEventListener: (type: string, listener: (event: object) => void) => listeners.set(type, listener),
-    fetch: async (url: string) => { calls.push(url); return respond(url); },
+    fetch: async (url: string, options?: RequestInit) => { calls.push(url); return respond(url, options); },
   };
   runInNewContext(resources, {
-    window, parent, Response, URL, location: { origin, href: origin + "/pio/live2d-host" },
+    window, parent, AbortController, Response, URL, location: { origin, href: origin + "/pio/live2d-host" },
     document: { createElement: () => ({}), head: { append: (hint: { href: string }) => hints.push(hint.href) } },
   });
   const init = (path = manifest) =>
@@ -115,7 +136,7 @@ test("a visible sample starts in the page head, frames reuse it once and retries
       const calls: string[] = [];
       const script = { dataset: { modelConnection: mode, sampleUrl: manifest } };
       runInNewContext(connection, {
-        AbortController, Response, window: {},
+        AbortController, Response, window: { setTimeout, clearTimeout },
         document: { currentScript: script, prerendering: held === "prerender" },
         navigator: { connection: { saveData: held === "save" } },
         sessionStorage: { getItem: (key: string) => key === "shirine_mascot_visible_" + mode && held === "hide" ? "false" : null },
@@ -144,6 +165,44 @@ test("a visible sample starts in the page head, frames reuse it once and retries
   }
 });
 
+test("manifest timeout stops at the end of the response body while replacement cancels even a pending body", async () => {
+  for (const action of ["timeout", "replace", "complete"]) {
+    const script = { dataset: { modelConnection: "guest", sampleUrl: manifest } } as {
+      dataset: object;
+      shirineSample?: { text: Promise<string | null>; cancel: () => void };
+    };
+    let timer: (() => void) | undefined;
+    let signal!: AbortSignal;
+    let done!: () => void;
+    const body = new Promise<string>((resolve, reject) => {
+      done = () => resolve("model");
+      runInNewContext(connection, {
+        AbortController, Response,
+        window: {
+          setTimeout(fn: () => void, ms: number) { expect(ms).toBe(12000); timer = fn; return 3; },
+          clearTimeout(id: number) { expect(id).toBe(3); timer = undefined; },
+        },
+        document: { currentScript: script }, navigator: {},
+        fetch: async (_url: string, options: RequestInit) => {
+          signal = options.signal!;
+          signal.addEventListener("abort", () => reject(Error("retired")), { once: true });
+          return { ok: true, text: () => body };
+        },
+      });
+    });
+    await Promise.resolve();
+    const sample = script.shirineSample!;
+    expect(signal.aborted).toBe(false);
+    expect(timer).toBeDefined();
+    if (action === "timeout") timer!();
+    else if (action === "replace") sample.cancel();
+    else done();
+    expect(await sample.text).toBe(action === "complete" ? "model" : null);
+    expect(signal.aborted).toBe(action !== "complete");
+    expect(timer).toBeUndefined();
+  }
+});
+
 test("only visible preset textures warm on unconstrained connections and pass to the matching frame once", async () => {
   for (const { name, url } of [mao, hiyori]) {
     const files = sampleTextureFiles(url);
@@ -163,7 +222,7 @@ test("only visible preset textures warm on unconstrained connections and pass to
         async decode() { if (!this.src.startsWith("blob:")) throw Error("Blocking request"); }
       }
       runInNewContext(connection, {
-        AbortController, Response, window: {}, URL: ImageURL, Image: EarlyImage,
+        AbortController, Response, window: { setTimeout, clearTimeout }, URL: ImageURL, Image: EarlyImage,
         document: { currentScript: script, prerendering: state === "prerender" },
         navigator: { connection: { saveData: state === "save", effectiveType: state } },
         sessionStorage: { getItem: () => state === "hide" ? "false" : null },
@@ -279,6 +338,10 @@ test("sample prefetch is bounded and respects constrained connections without du
   };
   for (const [network, expected] of [
     [undefined, 12], [{ effectiveType: "4g" }, 12], [{ effectiveType: "3g" }, 5],
+    [{ frameProtocol: "h2" }, 18], [{ frameProtocol: "h3", preference: "blocked" }, 18],
+    [{ frameProtocol: "http/1.1" }, 12], [{ parentProtocol: "h3" }, 12],
+    [{ frameProtocol: "h2", preference: "save" }, 5], [{ frameProtocol: "h2", saveClass: true }, 5],
+    [{ frameProtocol: "h3", effectiveType: "3g" }, 5], [{ frameProtocol: "h3", saveData: true }, 5],
     [{ effectiveType: "2g" }, 5], [{ effectiveType: "slow-2g" }, 5], [{ saveData: true }, 5],
   ] as const) {
     let release!: () => void;
@@ -300,6 +363,74 @@ test("sample prefetch is bounded and respects constrained connections without du
     expect(frame.calls.length).toBe(20);
     expect(new Set(frame.calls).size).toBe(20);
   }
+});
+
+test("the page's multiplexed sample starts all 18 JSONs without waiting for its texture or an earlier response", async () => {
+  const files = Array.from({ length: 18 }, (_, i) => ({ File: "file" + i + ".json" }));
+  const data = { FileReferences: { Moc: "one.moc3", Textures: ["one.png"], Expressions: files } };
+  const binary = { url: sampleBase + "one.moc3", response: Promise.resolve(new Response("early")) };
+  for (const network of [{ parentProtocol: "h2" }, { parentProtocol: "h3" }]) {
+    const script = { shirineSample: { url: manifest, text: Promise.resolve(JSON.stringify(data)), binary } };
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const frame = modelFrame(true, async (url, options) => {
+      expect(options).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer", cache: "force-cache", priority: "low" });
+      await gate;
+      return new Response(url);
+    }, manifest, script, network);
+    await frame.fetch(manifest);
+    expect(frame.calls).toEqual(files.map(file => sampleBase + file.File));
+    release();
+    for (const file of files) expect(await (await frame.fetch(sampleBase + file.File)).text()).toBe(sampleBase + file.File);
+    expect(frame.calls.length).toBe(18);
+  }
+});
+
+test("retiring a sample cancels in-flight transfers, drains no queue and cannot fail a replacement", async () => {
+  const files = Array.from({ length: 24 }, (_, i) => ({ File: "file" + i + ".json" }));
+  const data = { FileReferences: { Moc: "one.moc3", Textures: ["one.png"], Expressions: files } };
+  for (const reason of ["replace", "error", "close"]) {
+    const signals: AbortSignal[] = [];
+    const frame = modelFrame(true, (url, options) => {
+      if (url === manifest) return Response.json(data);
+      if (!options?.signal) return new Response("unexpected retry");
+      const signal = options.signal;
+      signals.push(signal);
+      return new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(Error("retired")), { once: true }));
+    }, manifest, undefined, { frameProtocol: "h2", preference: "save" });
+    await frame.fetch(manifest);
+    expect(signals).toHaveLength(5);
+    const inFlight = frame.fetch(sampleBase + "one.moc3");
+    const requested = frame.fetch(sampleBase + "file23.json");
+    expect(signals).toHaveLength(6);
+    frame.listeners.get("pagehide")!({ persisted: true });
+    expect(signals.every(s => !s.aborted)).toBe(true);
+    if (reason === "replace") frame.init(hiyori.url);
+    if (reason === "error") frame.listeners.get("shirine-texture-error")!({});
+    if (reason === "close") frame.listeners.get("pagehide")!({ persisted: false });
+    expect(signals.every(s => s.aborted)).toBe(true);
+    expect((await inFlight).status).toBe(503);
+    expect((await requested).status).toBe(503);
+    expect(frame.calls).toHaveLength(7);
+    expect(frame.errors).toEqual(reason === "error" ? ["l2d-error"] : []);
+  }
+});
+
+test("a late load from a previous instance cannot prime a newly selected copy of the same model", async () => {
+  let resolve!: (value: Response) => void;
+  const old = new Promise<Response>(done => { resolve = done; });
+  let count = 0;
+  const frame = modelFrame(true, url => url !== manifest ? new Response("ok")
+    : ++count === 1 ? old : Response.json(sampleData), manifest);
+  const previous = frame.fetch(manifest);
+  frame.init(hiyori.url);
+  frame.init(manifest);
+  expect(await (await frame.fetch(manifest)).json()).toEqual(sampleData);
+  resolve(Response.json(sampleData));
+  expect((await previous).status).toBe(503);
+  expect(frame.hints).toEqual([sampleBase + "one.png"]);
+  expect(frame.calls.filter(url => url === manifest)).toHaveLength(2);
+  expect(frame.errors).toHaveLength(0);
 });
 
 test("custom URLs and older sample markers never trigger a speculative request", async () => {

@@ -734,6 +734,8 @@ try {
         "Compiled glass needs the standard backdrop-filter declaration");
       assert.ok(css.includes("-webkit-backdrop-filter:blur(var(--glass-blur))"), "Missing glass fallback for older WebKit");
       assert.ok(css.includes("--lens-reflection:") && css.includes("var(--lens-map,"), "Missing liquid lens in public styles");
+      assert.match(css, /@keyframes progress-hop\s*\{[^@]*?translateY\(-\d+px\)/, "Missing vertical progress motion");
+      assert.match(css, /#furina-top-progress-bar:not\(\.opacity-0\)\s+\.progress-mascot\s*\{[^}]*progress-hop/, "Only animate the visible portrait");
       for (const [mode, blur] of [["subtle", 12], ["vibrant", 22], ["crystal", 8], ["liquid", 18]]) {
         const rule = css.match(new RegExp('body\\[data-liquid-glass="?'+ mode +'"?\\]\\s*\\{([^}]+)\\}'))?.[1];
         assert.ok(rule?.replaceAll(" ", "").includes("--glass-blur:" + blur + "px"), "Missing glass mode " + mode);
@@ -756,6 +758,7 @@ try {
     assert.ok(nav?.includes('data-icon="material-symbols:home-outline-rounded"'), route + " missing inline home icon");
     assert.equal(full.match(/id="furina-top-progress-line"/g)?.length, 1, route + " needs a single navigation indicator");
     assert.match(full, /data-progress-style="(?:dual|single)"/, route + " missing progress style");
+    assert.equal(full.match(/<img\b[^>]*\bprogress-mascot\b/g)?.length, 1, route + " needs one progress portrait");
     assert.doesNotMatch(full, /component-url="[^"]*\/RouteProgress\./, route + " duplicate route progress");
     for (const [button] of nav.matchAll(/<button\b[^>]*aria-haspopup="menu"[^>]*>/g)) {
       const id = button.match(/id="(nav-trigger-\d+)"/)?.[1];

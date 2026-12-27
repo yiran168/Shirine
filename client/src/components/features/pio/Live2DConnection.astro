@@ -43,12 +43,14 @@ const files = sampleTextureFiles(model);
     // These URLs refer to a specific sample revision. Reuse its cached files
     // across visits, never credentials or the URL of the current page.
     const options = { credentials: "omit", priority: "low", referrerPolicy: "no-referrer", cache: "force-cache" };
+    // Bound only the manifest wait. A slow but healthy texture can finish
+    // after the descriptor is ready, even without AbortSignal.any support.
+    const timer = window.setTimeout(() => controller.abort(), 12000);
     script.shirineSample = {
       url: sampleUrl, images, cancel: () => controller.abort(),
-      text: fetch(sampleUrl, {
-        ...options,
-        signal: window.AbortSignal?.timeout?.(12000),
-      }).then(response => response.ok ? response.text() : null).catch(() => null),
+      text: fetch(sampleUrl, { ...options, signal: controller.signal })
+        .then(response => response.ok ? response.text() : null).catch(() => null)
+        .finally(() => window.clearTimeout(timer)),
     };
     // Avoid competing with the main page for bandwidth on slower links.
     if (["slow-2g", "2g", "3g"].includes(navigator.connection?.effectiveType)) return;

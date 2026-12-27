@@ -24,7 +24,9 @@ The blog and admin panel show a transparent preview of the selected character. T
 
 On faster connections, the browser requests the preview and manifest first. Once the main stylesheet loads, it fetches the model data and textures in parallel. Mao uses one texture and Hiyori uses two. These background downloads let the page finish loading while the large images are still in transit. On 3G or slower connections, model data and textures wait until the renderer starts. Data Saver also skips the early manifest request.
 
-Reloading with the character hidden or disabled skips model downloads. Admin previews and custom models keep their own loading behavior. Filter the browser’s Network panel by `model3.json`, `.moc3` and `texture_` to check for one request per file on a normal first visit. External models still depend on the image host and network speed.
+Mao and Hiyori prefetch expressions, motions and related files in batches. The limit is 18 concurrent prefetches when the manifest uses HTTP/2 or HTTP/3, and 12 for other or unknown protocols. Data Saver in the palette or browser and connections of 3G or slower lower the limit to 5. The renderer may request a queued file directly when it needs it. The queue then skips that file.
+
+Reloading with the character hidden or disabled skips model downloads. Switching models or closing a preview cancels pending prefetches. Custom models keep their own loading behavior. Filter the browser’s Network panel by `model3.json`, `.moc3` and `texture_` to check for one request per file on a normal first visit. External models still depend on the image host and network speed.
 
 The character renders inside a same-origin iframe. On Cloudflare Pages, `/pio/packed/live2d-host-<hash>` combines the page and renderer in one request. The URL changes with the file contents so the browser can reuse unchanged versions. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
 
