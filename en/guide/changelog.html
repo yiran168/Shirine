@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-45c56e58e9a3.4ce54f1789.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-45c56e58e9a3.9bf0738088.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.c0c4823f9c.js"></script>
+<script defer src="/Shirine/static/js/index.9beb5d25f0.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/changelog.html">
@@ -27,7 +27,7 @@
 <p>Dates use Beijing time (UTC+8). Before updating a site, <a href="/Shirine/en/guide/migration.html" class="rp-link">review the migration guide</a>, check the deployment target and back up D1.</p>
 <h2 class="rp-toc-include" id="2026-12-27-page-transitions-and-sign-in"><a href="#2026-12-27-page-transitions-and-sign-in" class="rp-header-anchor rp-link" aria-hidden="true">#</a>2026-12-27 Page transitions and sign-in</h2>
 <ul>
-<li>The portrait hops along the navigation progress bar, bounces lightly on landing and fades as the page arrives. Fast visits skip the animation. Reduced motion in the palette or your system shows a static bar.</li>
+<li>The progress line now meets the portrait and they hop, bounce and fade together in both navigation styles. Fast visits skip the animation. Reduced motion in the palette or your system shows a static bar.</li>
 <li>Both sign-in forms read the actual input values on submission, including silent browser autofill. Usernames take priority over conflicting email aliases in imported data. If multiple accounts share an email, sign in with a unique username.</li>
 <li>Signing back into an initialized site leaves deleted posts and content ownership alone. Deployment-managed administrators continue to use their current deployment credentials. See <a href="/Shirine/en/guide/deploy.html" class="rp-link">sign-in troubleshooting</a>.</li>
 </ul>

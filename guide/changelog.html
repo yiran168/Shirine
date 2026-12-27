@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.888f8c6a14.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-e1f09c8403a4.2f82508f9a.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.c0c4823f9c.js"></script>
+<script defer src="/Shirine/static/js/index.9beb5d25f0.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/changelog.html">
@@ -27,7 +27,7 @@
 <p>日期按北京时间记录。准备更新已有站点时，先看<a href="/Shirine/guide/migration.html" class="rp-link">升级与迁移</a>，核对部署目标并备份 D1。</p>
 <h2 class="rp-toc-include" id="2026-12-27-页面切换与账号登录"><a href="#2026-12-27-页面切换与账号登录" class="rp-header-anchor rp-link" aria-hidden="true">#</a>2026-12-27 页面切换与账号登录</h2>
 <ul>
-<li>站内跳转时，芙宁娜跟着顶部进度条跳跃，落地时轻轻回弹，加载完成后淡出。快速跳转会跳过动画，系统或调色板开启减少动态效果时只显示静态进度条。</li>
+<li>站内跳转时，顶部进度线接在芙宁娜头像后面，两者一起起跳、落地、回弹和淡出。单线与双线都支持。快速跳转会跳过动画，系统或调色板开启减少动态效果时只显示静态进度条。</li>
 <li>前台和后台登录都读取提交时的实际输入，兼容浏览器静默自动填充。旧数据中用户名优先于同名邮箱别名。多个账号对应同一邮箱时，请使用各自的用户名登录。</li>
 <li>已初始化的站点重复登录时不再重新导入预设文章或更改内容归属。部署管理的超级管理员继续使用当前部署密钥，详见<a href="/Shirine/guide/deploy.html" class="rp-link">登录排查</a>。</li>
 </ul>
