@@ -1,4 +1,5 @@
 ---
+import SaveReading from "@components/molecules/SaveReading.svelte";
 import Discussion from "@components/organisms/comment/Discussion.svelte";
 
 import PageHeader from "@components/atoms/display/PageHeader.astro";
@@ -73,6 +74,7 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 						<span>{albumPhotoCount(resolvedAlbum.photoCount ?? resolvedAlbum.photos.length)}</span>
 					</span>
 				</div>
+				{dbId && !resolvedAlbum.draft && !resolvedAlbum.hidden && <SaveReading client:load kind="album" id={dbId} />}
 				{resolvedAlbum.tags.length > 0 && (
 					<div class="album-detail__tags" aria-label={i18n(I18nKey.tags)}>
 						{resolvedAlbum.tags.map((tag: string) => <span>#{tag}</span>)}

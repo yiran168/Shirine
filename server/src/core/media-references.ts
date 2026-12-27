@@ -77,7 +77,9 @@ export async function mediaReferences(env: Env, requestUrl: string, key: string,
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([key, ids])));
   const revision = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
   const offset = page === undefined ? 0 : (page-1)*8;
-  return { count: ids.length, examples: ids.slice(offset, offset+(page === undefined ? 25 : 8)).map(id => found.get(id)!), revision };
+  const totals: NonNullable<MediaReport["totals"]> = {};
+  for(const {kind} of found.values()) totals[kind]=(totals[kind]??0)+1;
+  return { count: ids.length, totals, examples: ids.slice(offset, offset+(page === undefined ? 25 : 8)).map(id => found.get(id)!), revision };
 }
 
 /** Batch matching uses the same sources and same URL identity test as deletion.

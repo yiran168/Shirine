@@ -6,6 +6,8 @@ Review [workspace access](./permissions) before appointing collaborators. Each p
 
 ## Common tasks
 
+- Open [Publishing](./publishing) to schedule drafts, arrange series, check posts, restore deleted content, export backups and configure alerts.
+
 - In the overview, check [database usage](./capacity) and open the 12-week writing calendar. Select a day to see entries. Sort posts and moments by comment count.
 - Manage [categories, tags, cover focus and video cards](./writing) in the relevant content section. Preview bulk changes before applying them.
 - Open the [AI workbench](./workbench) for confirmation, automatic moderation and full access modes. Staff roles and workbench execution settings are separate.

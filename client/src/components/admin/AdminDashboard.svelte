@@ -14,6 +14,9 @@
   import { onDestroy, onMount, tick } from "svelte";
   import { readerPath, writingPage, writingPath, type WritingPage } from "@utils/writing-page";
   import { editorMediaPath, stableEditorMedia, type MediaFile } from "@utils/media-library";
+  import {provideChecks} from "./editions/preflight";
+  import type PublicationChecks from "./editions/PublicationChecks.svelte";
+  import {toPostCheck} from "../../../../shared/publication-check";
   import AdminProgress from "./AdminProgress.svelte";
   import WritingPending from "./WritingPending.svelte";
   import type PostStudioComponent from "./PostStudio.svelte";
@@ -36,6 +39,7 @@
   import { getDiscussionText } from "@i18n/discussion";
   import { getAdminText } from "@i18n/adminI18n";
   import { isCollectionKey } from "../../../../shared/site-sections";
+  import { editionEntryText } from "@i18n/editionEntry";
   import AdminNavigation from "./AdminNavigation.svelte";
   import { canOpenTab, type AdminTab as TabType } from "./admin-tabs";
   import { editingUploads, type RecentUpload } from "@services/session-uploads";
@@ -107,7 +111,13 @@
     commentStart = unanswered ? "unanswered" : "published";
     switchTab("comments");
   }
-  const accessible = (tab: TabType) => canOpenTab(tab, manager);
+  const accessible = (tab: TabType) => canOpenTab(tab, manager,editor);
+  const editions = $derived(editionEntryText(adminLang));
+  function editEdition(kind:"post"|"moment",id:number,resume=false) {
+    const tab=kind==="post"?"posts":"moments";
+    switchTab(tab,kind==="moment");
+    if(currentTab===tab){if(resume)resumeSlot=String(id);void loadWriting({kind,id});}
+  }
 
   import { commentTotal, dayDate, type WritingKind, type WritingFilter } from "../../../../shared/writing-calendar";
   import type { PostDetailDto } from "../../../../shared/dto";
@@ -658,6 +668,17 @@
     if (!destination && currentTab==="overview") void overview?.refresh();
   }
 
+  let checkPanel=$state<PublicationChecks>();
+  let checkModule=$state.raw<typeof import("./editions/PublicationChecks.svelte")>();
+  const check=provideChecks(async input=>{
+    try {
+      checkModule??=await import("./editions/PublicationChecks.svelte");
+      await tick();
+      if (!checkPanel) return false;
+      return await checkPanel.check(input);
+    } catch {showMessage(copy.readFailure,true);return false;}
+  });
+
   async function savePost() {
     if (!postForm.title.trim()) return showMessage(copy.enterTitle, true);
     const tagsArr = inputTags(postForm.tags);
@@ -685,6 +706,7 @@
 
     try {
       const current = postForm;
+      if (!payload.draft && !await check(toPostCheck(payload))) return;
       const res = payload.id
         ? await postsApi.update(payload.id, payload)
         : await postsApi.create({ ...payload, commentPolicy: postCommentPolicy });
@@ -712,7 +734,7 @@
   async function deleteContent(tab: "posts" | "moments", id: number) {
     if (rowsLocked || currentTab !== tab) return;
     const post = tab === "posts";
-    if (!confirm(post ? copy.confirmPost : copy.confirmMoment)) return;
+    if (!confirm(editions.confirmTrash)) return;
     editorRequest++;
     deletingContent = true;
     try {
@@ -774,6 +796,8 @@
         images: photos.map(({ src, alt }) => ({ src, alt: alt.trim() })),
         pinned: form.pinned, draft: form.draft, tags: inputTags(form.tags),
       };
+      if (!payload.draft && !await check({kind:"moment",id:form.id||0,content:payload.content,
+          media:[...photos.map(p=>p.src),...videos.map(v=>v.cover).filter(Boolean)]}))return;
       const res = editing
         ? await momentsApi.update(form.id, { ...payload, editToken: editingMoment?.editToken })
         : await momentsApi.create({ ...payload, commentPolicy: momentCommentPolicy });
@@ -795,9 +819,9 @@
   }
 
   // --- Clipboard & Upload Helpers ---
-  async function uploadFile(file: File, destination = mediaStorage) {
+  async function uploadFile(file: File, destination = mediaStorage, transfer?:import("@services/resumable").TransferUI) {
     const bucket = await requireUploadStorage(destination);
-    const result = await uploadMediaFile(file, bucket);
+    const result = await uploadMediaFile(file, bucket, undefined, transfer ?? {actor:authStore.user?.id??0});
     if (library && result.success && result.url && result.key) {
       const uploadedStorage = result.key.startsWith("_storage/") ? result.key.split("/")[1] : "r2";
       // A user may switch the browser's media bucket while an upload is in flight.
@@ -922,14 +946,14 @@
   function closeEditor() { return requestExit(false); }
 
   function settingsChanged() {
-    if (quickAlbum || isRecordTab(currentTab)) return !!recordPanel?.changed();
+    if (quickAlbum || currentTab==="editions" || isRecordTab(currentTab)) return !!recordPanel?.changed();
     if (currentTab === "settings") return !!settings?.changed();
     return isCollectionKey(currentTab) && !!collections?.changed();
   }
 
   const pendingTransfer = $derived(importingArticle || editorBusy || deletingContent || tagBusy || library?.transferring() || commentSending);
   $effect(() => {
-    if (!isAdmin || signingOut || !(activeEditor || quickAlbum || pendingTransfer || pendingReply || isRecordTab(currentTab) || isCollectionKey(currentTab) || currentTab === "settings")) return;
+    if (!isAdmin || signingOut || !(activeEditor || quickAlbum || pendingTransfer || pendingReply || currentTab==="editions" || isRecordTab(currentTab) || isCollectionKey(currentTab) || currentTab === "settings")) return;
     const warn = (event: BeforeUnloadEvent) => {
       if (authStore.reauthorizing || leavingForReader || (!pendingTransfer && !pendingReply && !editorChanged() && !isSavingAllSettings && !settingsChanged())) return;
       event.preventDefault();
@@ -977,6 +1001,11 @@
     }
   }
 </script>
+
+{#if checkModule}
+  {@const Checks=checkModule.default}
+  <Checks bind:this={checkPanel} lang={adminLang}/>
+{/if}
 
 {#snippet moduleReload()}
   <button type="button" data-asset-retry disabled={pendingTransfer || signingOut}
@@ -1058,7 +1087,7 @@
     <!-- Main Admin Layout -->
     <div class="admin-workspace flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden"
       hidden={!!writing} inert={!!writing}>
-      <AdminNavigation {currentTab} {manager} {adminLang} {unreadComments} {navigate} select={switchTab} />
+      <AdminNavigation {currentTab} {manager} {editor} {adminLang} {unreadComments} {navigate} select={switchTab} />
 
       <!-- Main Workspace -->
       <main bind:this={listElement} use:panelChange={writing ? "" : currentTab}
@@ -1075,6 +1104,22 @@
           </div>
         {/if}
         {#if currentTab === "overview"}
+          {#if editor}
+            <nav aria-label={editions.quick} class="mobile-fast-track">
+              <button type="button" class="m3-state-layer" onclick={()=>loadWriting({kind:"moment",id:0})}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4zm4 6h8m-4-4v8"/></svg>
+                {at.overviewPanel.newMoment}
+              </button>
+              <button type="button" class="m3-state-layer" onclick={()=>loadWriting({kind:"post",id:0})}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L17 3l4 4-12 12zm11-15 4 4"/></svg>
+                {at.overviewPanel.newPost}
+              </button>
+              <button type="button" class="m3-state-layer" onclick={()=>visitOverviewItem(manager?"pending":"unanswered")}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v13H9l-5 4zm4 6 3 3 5-6"/></svg>
+                {manager?editions.review:at.inbox.title}
+              </button>
+            </nav>
+          {/if}
           <AdminOverview {manager} {editor} {owner} {openComments} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
             navigate={visitOverviewItem} onday={visitWritingDay} resume={resumeWriting} onunread={updateUnread} />
 
@@ -1159,6 +1204,14 @@
           </div>
           {/if}
 
+        {:else if currentTab === "editions" && editor}
+          {#await import("./editions/EditionCenter.svelte")}
+            {@render moduleStatus(editions.workspace)}
+          {:then {default:EditionCenter}}
+            <EditionCenter bind:this={recordPanel} {manager} lang={adminLang} message={showMessage} edit={editEdition} />
+          {:catch}
+            {@render moduleStatus(editions.workspace,true)}
+          {/await}
         {:else if currentTab === "posts"}
           <!-- Posts List & Controls -->
           <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
@@ -1508,7 +1561,7 @@
             {#if currentTab === "media"}{@render moduleStatus(at.media)}{/if}
           {:then { default: Library }}
             <Library bind:this={library} active={currentTab === "media"} {adminLang} {manager} {editor}
-              bind:mediaStorage {uploadFile} {copyToClipboard} {showMessage} {errorMsg} {successMsg} />
+              bind:mediaStorage actor={authStore.user?.id??0} {uploadFile} {copyToClipboard} {showMessage} {errorMsg} {successMsg} />
           {:catch}
             {#if currentTab === "media"}{@render moduleStatus(at.media, true)}{/if}
           {/await}
@@ -1610,6 +1663,13 @@
   button.content-filter { color: var(--primary); }
   .pending-dialog { width: min(94vw, 26rem); }
   .pending-dialog button[data-dialog-close] { background: var(--surface-container); }
+  .mobile-fast-track { display:none; }
+  @media (max-width:767px) {
+    .mobile-fast-track { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;margin:0 0 1rem; }
+    .mobile-fast-track button { display:grid; justify-items:center; gap:.25rem; border-radius:1.1rem; background:var(--secondary-container); color:var(--on-secondary-container); min-height:64px; padding:.65rem .25rem; font-size:.8rem; font-weight:600; overflow-wrap:anywhere; }
+    .mobile-fast-track button:first-child { background:var(--primary); color:var(--on-primary); }
+    .mobile-fast-track svg { height:20px; width:20px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; }
+  }
   .admin-workspace[hidden] { display: none; }
   .writing-page {
     flex: 1; min-height: 0; width: 100%; background: var(--surface); color: var(--on-surface);

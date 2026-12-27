@@ -16,7 +16,7 @@ export function coverSource(limit: number) {
   const budget = Math.floor(6_000_000 / Math.max(1, limit));
   const path = sql`replace(substr(${image},1,instr(${image} || '?','?')-1),'/api/upload/blob/','/api/blob/')`;
   return sql<string | null>`CASE
-    WHEN coalesce(${image}, '') = '' OR instr(${content}, ':::') = 0 OR instr(${content}, 'login') = 0 THEN ''
+    WHEN coalesce(${image}, '') = '' OR instr(${content}, ':::') = 0 OR instr(lower(${content}), 'login') = 0 THEN ''
     WHEN length(cast(${content} AS blob)) <= ${budget} THEN ${content}
     WHEN instr(replace(${content},'/api/upload/blob/','/api/blob/'),
       CASE WHEN instr(${path},'/api/blob/') THEN substr(${path},instr(${path},'/api/blob/')) ELSE ${path} END) > 0

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { TestEnvironment, type CreatedUser } from "../helpers/test-env";
 import { defaultEmailConfig, writeEmailConfig } from "../../server/src/core/email-config";
-import { notifyReplies, validBot } from "../../server/src/core/notifications";
+import { reportIncident } from "../../server/src/core/operations";
+import { notifyReplies, validBot, writeBot } from "../../server/src/core/notifications";
 
 let env: TestEnvironment, reader: CreatedUser, other: CreatedUser, admin: CreatedUser;
 const original = globalThis.fetch;
@@ -42,6 +43,38 @@ beforeEach(async()=>{
 });
 afterEach(()=>{globalThis.fetch=original;env.close();});
 
+test("incident notifications are opt-in, redacted, deduplicated and bound to verified managers",async()=>{
+  const configure=(actor:CreatedUser,email:boolean,feishu:boolean)=>
+    call("admin/editions/incidents",actor,{email,feishu},"PUT");
+  const status=async(category:string)=>(await call("admin/editions/incidents",admin)).data.data
+    .find((row:{category:string})=>row.category===category);
+  await reportIncident(env.env,"storage");
+  expect(output).toHaveLength(0);
+  expect((await status("storage")).delivery).toBe("local");
+  expect((await configure(reader,true,true)).status).toBe(403);
+  expect((await configure(admin,true,false)).status).toBe(400);
+  verify(admin);
+  expect((await configure(admin,true,true)).status).toBe(400);
+  await writeBot(env.env,{hook,secret:"",comments:false,friends:false});
+  expect((await configure(admin,true,true)).status).toBe(200);
+  await Promise.all([reportIncident(env.env,"schedule"),reportIncident(env.env,"schedule")]);
+  expect(output).toHaveLength(2);
+  expect(output.find(mail=>mail.to)?.to).toBe(admin.id+"@example.com");
+  for (const entry of output) {
+    expect(entry.raw).toContain("定时发布失败");
+    expect(entry.raw).not.toContain("PRIVATE TITLE");
+    expect(entry.raw).not.toContain(hook);
+  }
+  expect(await status("schedule")).toMatchObject({count:2,delivery:"sent"});
+  env.d1.sqlite.query("UPDATE users SET email='new@example.com' WHERE id=?").run(admin.id);
+  expect((await call("admin/editions/incidents",admin)).data.email).toBe(false);
+  await reportIncident(env.env,"upload");
+  expect(output).toHaveLength(3);
+  expect(output[2].to).toBeUndefined();
+  globalThis.fetch=(async()=>Response.json({code:1})) as typeof fetch;
+  await reportIncident(env.env,"maintenance");
+  expect((await status("maintenance")).delivery).toBe("failed");
+});
 test("only visible replies count, reads are per recipient, duplicate clicks are safe",async()=>{
   const parent=(await comment(reader)).data.id;
   await comment(reader,parent);

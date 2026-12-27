@@ -6,6 +6,7 @@ import { previewParent } from "./thumbnails";
 import { mediaMatcher, objectCandidates } from "./media-matcher";
 import { memberContent } from "../../../shared/member-content";
 import { albumAccess, extractPostGrant, resolvePostAccess } from "./content-access";
+import { mediaSource } from "./content-lifecycle";
 import { requiresPassword } from "./content-policy";
 
 // Read complete candidate rows in bounded groups. A single article can be
@@ -72,12 +73,12 @@ async function checkReferences(c: MediaContext, decodedKey: string) {
   const photoMatches = scan((after: number | undefined, limit) => db
     .select({ id: photos.id, url: photos.url, album: fields, bought })
     .from(photos).innerJoin(albums, eq(albums.id, photos.albumId)).leftJoin(au, purchased)
-    .where(and(objectCandidates(photos.url, decodedKey), after === undefined ? undefined : gt(photos.id, after)))
+    .where(and(mediaSource("album",albums.id,albums.draft),objectCandidates(photos.url, decodedKey), after === undefined ? undefined : gt(photos.id, after)))
     .orderBy(photos.id).limit(limit), row => row.id);
   const coverMatches = scan((after: number | undefined, limit) => db
     .select({ id: albums.id, url: albums.cover, album: fields, bought })
     .from(albums).leftJoin(au, purchased)
-    .where(and(objectCandidates(albums.cover, decodedKey), after === undefined ? undefined : gt(albums.id, after)))
+    .where(and(mediaSource("album",albums.id,albums.draft),objectCandidates(albums.cover, decodedKey), after === undefined ? undefined : gt(albums.id, after)))
     .orderBy(albums.id).limit(limit), row => row.id);
   for (const matches of [photoMatches, coverMatches]) {
     for await (const row of matches) {
@@ -107,7 +108,7 @@ async function checkReferences(c: MediaContext, decodedKey: string) {
       bought: pu.postId,
     })
     .from(p).leftJoin(pu, and(eq(pu.postId, p.id), user ? eq(pu.userId, user.id) : sql`0`))
-    .where(and(or(objectCandidates(p.image, decodedKey), objectCandidates(p.content, decodedKey)),
+    .where(and(mediaSource("post",p.id,p.draft),or(objectCandidates(p.image, decodedKey), objectCandidates(p.content, decodedKey)),
       after === undefined ? undefined : gt(p.id, after)))
     .orderBy(p.id).limit(limit), row => row.id);
 
@@ -131,12 +132,14 @@ async function checkReferences(c: MediaContext, decodedKey: string) {
   // Check Custom Pages referencing this asset key
   const pageMatches = scan((after: number | undefined, limit) => db.query.pages.findMany({
     columns:{id:true,content:true,draft:true},
-    where: and(objectCandidates(schema.pages.content, decodedKey), after === undefined ? undefined : gt(schema.pages.id, after)),
+    where: and(mediaSource("page",schema.pages.id,schema.pages.draft),objectCandidates(schema.pages.content, decodedKey), after === undefined ? undefined : gt(schema.pages.id, after)),
     orderBy: schema.pages.id, limit,
   }), row => row.id);
 
   for await (const page of pageMatches) {
     if (!referencesObject(page.content, decodedKey)) continue;
+    if (!user && !referencesObject(memberContent(page.content,false,false),decodedKey))
+      return c.text("Authentication required for member-only media",401);
     if (page.draft === 1) {
       return c.text("Forbidden: Draft page media is unpublished", 403);
     } else {
@@ -147,7 +150,7 @@ async function checkReferences(c: MediaContext, decodedKey: string) {
   // Check Moments referencing this asset key
   const momentMatches = scan((after: number | undefined, limit) => db.query.moments.findMany({
     columns:{id:true,content:true,images:true,video:true,draft:true},
-    where: and(or(
+    where: and(mediaSource("moment",schema.moments.id,schema.moments.draft),or(
       objectCandidates(schema.moments.content, decodedKey),
       objectCandidates(schema.moments.images, decodedKey),
       objectCandidates(schema.moments.video, decodedKey)

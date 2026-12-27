@@ -121,7 +121,9 @@ export const ALL: APIRoute = async ({ request, params, locals }) => {
     init.duplex = "half";
   }
   // Long-form workbench generation can take 90 seconds before returning JSON.
-  const timeout = cleanPath === "admin/ai/generate" || cleanPath === "upload" ? 180000
+  const timeout = cleanPath === "admin/ai/generate" || cleanPath === "upload" || cleanPath.startsWith("upload/resume") ? 180000
+    : cleanPath.startsWith("admin/editions/health/") ? 105000
+    : cleanPath === "admin/editions/check" ? 90000
     : cleanPath === "admin/workbench/jobs" && request.method === "POST" ? 105000
     : /^auth\/oauth\/[a-z]+\/callback$/.test(cleanPath) ? 60000 : cleanPath === "auth/email/send" ? 25000 : 15000;
   // Bound time to first response without terminating long-running media streams.

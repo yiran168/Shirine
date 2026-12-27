@@ -1,13 +1,14 @@
-import { audioTypes, audioSizeLimit, streamAudioAt, validateAudioMagicBytes } from "../../../shared/audio-format";
+import { audioSizeLimit, streamAudioAt } from "../../../shared/audio-format";
 import { audioLength, streamAudio } from "../core/audio-stream";
-import { rasterTypes, imageName, imageType, imageLimit, validateImageMagicBytes } from "../../../shared/image-type";
+import { imageLimit } from "../../../shared/image-type";
 import { storageAdapter, storageObjectKey, parseStorageObjectKey, StorageError } from "../core/storage";
 import { Hono, type Context } from "hono";
 import type { Replacement, ReplacementResult } from "../../../shared/media-references";
 import { planReplacement, replacementBatch, replacementTargets, validImageKey } from "../core/media-replacement";
 import type { Env, Variables } from "../types";
 import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
-import { stripExifFromBuffer } from "../utils/exif";
+import { permittedUpload, prepareMedia } from "../core/media-payload";
+import { resumeRouter } from "./resume";
 import { handleBlobStream } from "../core/blob-handler";
 import { encodeMediaKey } from "../core/media-access";
 import { mediaNames, presetNames, renameMedia, forgetMediaName } from "../core/media-names";
@@ -16,17 +17,9 @@ import { mediaReferences, unreferenced } from "../core/media-references";
 
 export const uploadRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
+uploadRouter.route("/resume",resumeRouter);
+
 export { getPublicR2Url } from "../core/r2-config";
-
-const ALLOWED_MIME_TYPES: Record<string, string> = {
-  ...rasterTypes,
-  "image/jpg": "jpg",
-  ...audioTypes,
-};
-
-function buf2hex(buffer: ArrayBuffer): string {
-  return [...new Uint8Array(buffer)].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
 
 // GET /api/upload (List files in the selected media library)
 uploadRouter.get("/", requireReader, async (c) => {
@@ -118,7 +111,10 @@ uploadRouter.get("/references", requireAdmin, async (c) => {
   if (!key) return c.json({ success: false, error: "请选择要检查的文件" }, 400);
   try {
     parseStorageObjectKey(key);
-    return c.json({ success: true, report: await mediaReferences(c.env, c.req.url, key) });
+    const page=c.req.query("page")===undefined ? undefined : Number(c.req.query("page"));
+    if (page!==undefined && (!Number.isSafeInteger(page) || page<1 || page>100))
+      return c.json({ success:false,error:"无效页码" },400);
+    return c.json({ success: true, report: await mediaReferences(c.env, c.req.url, key,page) });
   } catch {
     return c.json({ success: false, error: "暂时无法检查引用，请稍后再试" }, 503);
   }
@@ -163,8 +159,7 @@ async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:b
 
     const declared = file.type?.toLowerCase() || "";
     const isAudio = declared.startsWith("audio/");
-    const unknownImage = (!declared || declared==="application/octet-stream") && /\.(jpe?g|webp|gif|png|avif)$/i.test(file.name);
-    if (!Object.hasOwn(ALLOWED_MIME_TYPES,declared) && !unknownImage)
+    if (!permittedUpload(declared,file.name))
       return c.json({success:false,code:"UPLOAD_FORMAT",error:"不支持此格式。图片可用 JPEG、PNG、WebP、GIF、AVIF，音频可用 MP3、FLAC、WAV、OGG、M4A、AAC。"},400);
     if (file.size > (isAudio ? audioSizeLimit : imageLimit))
       return c.json({success:false,code:"UPLOAD_SIZE",error:isAudio?"音频不能超过 50 MiB":"图片不能超过 10 MiB"},400);
@@ -191,36 +186,17 @@ async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:b
       if (body.thumbnail !== undefined) return c.json({success:false,error:"音频不支持缩略图"},400);
       return c.json(await streamAudio(c.env,file.stream(),file.size,declared,file.name,typeof body.storage==="string" ? body.storage : undefined));
     }
-    const rawBuffer=await file.arrayBuffer();
-    const actual=isAudio ? undefined : imageType(rawBuffer);
-    if (isAudio ? !validateAudioMagicBytes(rawBuffer,declared) : !actual)
-      return c.json({success:false,code:"UPLOAD_SIGNATURE",error:isAudio?"音频数据无效或与格式不符，请重新导出":"图片数据无效，请检查文件是否损坏或重新导出"},400);
-    const mime=actual ?? declared;
-    const safeExt=ALLOWED_MIME_TYPES[mime];
-
-    // Strip EXIF metadata to protect user privacy (GPS, camera info, serial numbers) for images only
-    const fileBuffer = isAudio ? rawBuffer : stripExifFromBuffer(rawBuffer, mime);
-
-    let preview: ArrayBuffer | undefined;
-    if (body.thumbnail !== undefined && !(mime==="image/gif" && declared!==mime)) {
-      if (isAudio || mime === "image/gif" || !(body.thumbnail instanceof File) ||
-        body.thumbnail.type !== "image/webp" || body.thumbnail.size > 262144)
-        return c.json({ success: false, error: "请上传 256 KiB 以内的 WebP 缩略图" }, 400);
-      const bytes = await body.thumbnail.arrayBuffer();
-      if (!validateImageMagicBytes(bytes, "image/webp") || bytes.byteLength < 30)
-        return c.json({ success: false, error: "缩略图格式无效" }, 400);
-      preview = stripExifFromBuffer(bytes, "image/webp");
+    let payload: Awaited<ReturnType<typeof prepareMedia>>;
+    try { payload=await prepareMedia(await file.arrayBuffer(),declared,file.name,body.thumbnail); }
+    catch (error) {
+      if (!(error instanceof StorageError)) throw error;
+      return c.json({success:false,code:"UPLOAD_SIGNATURE",error:error.message},error.status);
     }
-
-    const hashBuffer = await crypto.subtle.digest("SHA-1", fileBuffer);
-    const hash = buf2hex(hashBuffer);
-    const prefix = isAudio ? "audio" : "uploads";
+    const { fileBuffer, preview, mime, originalName, keyFor }=payload;
     const adapter = await storageAdapter(c.env,typeof body.storage === "string" ? body.storage : undefined);
 
-    const filename = file.name.split(/[\\/]/).pop() || `file.${safeExt}`;
-    const originalName = actual ? imageName(filename,actual) : filename.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 200);
     async function store(target: typeof plan) {
-      const rawKey = `${prefix}/${hash}-${crypto.randomUUID()}.${safeExt}`;
+      const rawKey = keyFor(crypto.randomUUID());
       const key = storageObjectKey(adapter.id, rawKey);
       const stored = await adapter.bucket.put(rawKey, batch ? fileBuffer.slice(0) : fileBuffer, {
         httpMetadata: { contentType: mime },

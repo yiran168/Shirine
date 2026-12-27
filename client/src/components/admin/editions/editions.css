@@ -1,0 +1,169 @@
+.editions {
+  container-type: inline-size;
+  min-width: 0;
+  max-width: 75rem;
+  margin-inline: auto;
+  color: var(--on-surface);
+  font-size: 0.91rem;
+}
+.editions h1 {
+  font-size: 1.55rem;
+  font-weight: 760;
+  letter-spacing: -0.02em;
+}
+.editions h2 {
+  font-size: 1.15rem;
+  font-weight: 710;
+}
+.editions :is(h1, h2, h3, strong, span, p, small, b, summary) {
+  overflow-wrap: anywhere;
+}
+.editions small,
+.editions .note {
+  color: var(--on-surface-variant);
+  line-height: 1.65;
+}
+.editions .note {
+  margin: 0.6rem 0;
+  font-size: 0.86rem;
+}
+.editions .edition-tabs,
+.editions .row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.editions .edition-tabs {
+  position: relative;
+  margin: 0.85rem 0 1.2rem;
+  gap: 0.35rem;
+}
+.editions :is(button, input, textarea, select, .action) {
+  border-radius: 0.85rem;
+  padding: 0.55rem 0.9rem;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+}
+.editions :is(button, .action) {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 630;
+  color: var(--primary);
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+}
+.editions .edition-tabs button {
+  background: var(--surface-container);
+  color: var(--on-surface-variant);
+  border-radius: 2rem;
+}
+.editions .edition-tabs button[aria-pressed="true"],
+.editions button.primary {
+  color: var(--on-primary);
+  background: var(--primary);
+}
+.editions :is(input:not([type="checkbox"]), textarea, select) {
+  background: var(--surface-container-high);
+  border: 1px solid color-mix(in srgb, var(--outline) 25%, transparent);
+  color: var(--on-surface);
+  width: 100%;
+}
+.editions label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  font-weight: 550;
+}
+.editions input[type="checkbox"] {
+  width: 1.15rem;
+  min-height: 1.15rem;
+  accent-color: var(--primary);
+}
+.editions input[type="datetime-local"] {
+  width: auto;
+  max-width: 100%;
+}
+.editions .panel {
+  min-width: 0;
+  padding: 1rem 1.2rem;
+  border: 1px solid color-mix(in srgb, var(--outline-variant) 38%, transparent);
+  border-radius: 1.25rem;
+  background: var(--surface);
+}
+.editions .stack {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.editions .fill {
+  flex: 1 1 13rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+.editions .pill {
+  font-size: 0.76rem;
+  font-weight: 650;
+  border-radius: 2rem;
+  padding: 0.24rem 0.65rem;
+  color: var(--on-secondary-container);
+  background: var(--secondary-container);
+}
+.editions .error,
+.editions [role="alert"] {
+  color: var(--error);
+}
+.editions .line {
+  padding: 0.55rem 0.2rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--outline-variant) 35%, transparent);
+}
+.editions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.editions :is(a, button, summary, input, textarea):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.editions details > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0.55rem;
+  font-weight: 620;
+}
+.editions .muted {
+  color: var(--on-surface-variant);
+}
+@container (max-width:42rem) {
+  .editions .panel {
+    padding: 0.8rem;
+  }
+  .editions .row > .fill {
+    flex-basis: 100%;
+  }
+  .editions :is(input, select, textarea) {
+    font-size: 1rem;
+  }
+  .editions .edition-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+    align-items: stretch;
+    gap: 0.35rem;
+  }
+  .editions .edition-tabs button {
+    padding: 0.45rem;
+    border-radius: 0.9rem;
+    line-height: 1.32;
+  }
+}

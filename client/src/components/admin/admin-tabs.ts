@@ -1,6 +1,7 @@
 /** Route order, offline icon paths and the minimum workspace level for each panel. */
 export const adminTabs = [
   { key: "overview", management: false, paths: ["M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"] },
+  { key: "editions", management: false, paths: ["M5 4h14a2 2 0 012 2v13a2 2 0 01-2 2H5a2 2 0 01-2-2V6a2 2 0 012-2Zm2-2v4m10-4v4M3 9h18M8 14h3m-3 3h5"] },
   { key: "posts", management: false, paths: ["M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z"] },
   { key: "albums", management: false, paths: ["M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"] },
   { key: "moments", management: false, paths: ["M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"] },
@@ -21,6 +22,7 @@ export const adminTabs = [
 ] as const;
 
 export type AdminTab = Exclude<(typeof adminTabs)[number]["key"], "ai">;
-export function canOpenTab(key: AdminTab, manager: boolean) {
+export function canOpenTab(key: AdminTab, manager: boolean, editor=manager) {
+  if(key==="editions")return editor;
   return adminTabs.some(tab => tab.key === key && (manager || !tab.management));
 }

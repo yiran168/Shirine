@@ -1,11 +1,11 @@
 import { matchLabels } from "../../../shared/writing-labels";
 import { isMemberAction, isWriting, validAmount, type WritingLabels, type WorkMoment, type WorkAction, type WorkArticle, type WorkInput, type WorkReason } from "../../../shared/workbench";
-import { readBoundedJson } from "./response-json";
+import { InvalidAnswer, structuredAnswer } from "./structured-answer";
 import type { resolveAI } from "./ai-config";
 
 type Service = Awaited<ReturnType<typeof resolveAI>>;
 type Fields = Record<string, unknown>;
-export class InvalidAnswer extends Error {}
+export {InvalidAnswer};
 export interface Proposal {
   action: WorkAction;
   reason: WorkReason;
@@ -111,22 +111,7 @@ export function parseProposal(input: WorkInput, value: unknown, known?: WritingL
 
 export async function propose(service: Service, input: WorkInput, comment?: string, known?: WritingLabels): Promise<Proposal> {
   const spec = requestFor(input, comment, known);
-  const response = await fetch(service.apiUrl + "/chat/completions", {
-    method: "POST", redirect: "manual",
-    signal: AbortSignal.timeout(isWriting(input.kind) ? 90000 : 15000),
-    headers: { Authorization: "Bearer " + service.apiKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: service.model, stream: false, temperature: isWriting(input.kind) ? .55 : 0,
-      max_tokens: spec.limit, messages: [{ role: "system", content: spec.system },
-        { role: "user", content: JSON.stringify(spec.data) }] }),
-  });
-  if (!response.ok) { await response.body?.cancel(); throw new Error(); }
-  const answer = await readBoundedJson(response, 160000);
-  const choice = answer?.choices?.[0];
-  const result = choice?.message?.content;
-  if (typeof result !== "string" || (choice.finish_reason && choice.finish_reason !== "stop")
-    || choice.message.tool_calls || choice.message.function_call) throw new InvalidAnswer();
-  try {
-    const json = result.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
-    return parseProposal(input, JSON.parse(json), known);
-  } catch { throw new InvalidAnswer(); }
+  const result=await structuredAnswer(service,spec,isWriting(input.kind));
+  try {return parseProposal(input,result,known);}
+  catch {throw new InvalidAnswer();}
 }

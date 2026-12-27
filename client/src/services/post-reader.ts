@@ -50,7 +50,8 @@ export async function getPostForPage(request: Request, slug: string, route: "slu
 		return false;
 	});
 	if (!dynamicDetail && !localEntry) return null;
-	return { slug, dynamicDetail, localEntry };
+	return { slug, dynamicDetail, localEntry, redirect: payload?.redirected && dynamicDetail?.slug && dynamicDetail.slug !== slug
+		? "/posts/" + encodeURIComponent(dynamicDetail.slug) + "/" : null };
 }
 
 type DirectoryEntry = {

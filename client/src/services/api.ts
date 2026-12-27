@@ -4,6 +4,9 @@
  */
 
 import { collectWindows } from "../utils/content-window";
+import { imageLimit } from "../../../shared/image-type";
+import { partBytes } from "../../../shared/transfer";
+import type { TransferUI } from "./resumable";
 import { audioSizeLimit, streamAudioAt } from "../../../shared/audio-format";
 
 import type { Replacement, ReplacementResult } from "../../../shared/media-references";
@@ -332,8 +335,8 @@ export const mediaApi = {
   list: (cursor?: string, signal?: AbortSignal, storage?: string) => request(`/upload?${new URLSearchParams({...(cursor?{cursor}:{}),...(storage?{storage}:{})})}`, { signal }),
   replacements: (key:string,page:number,signal:AbortSignal) =>
     request("/upload/replacement?"+new URLSearchParams({key,page:String(page)}),{signal,cache:"no-store"}),
-  references: (key: string, signal?: AbortSignal) =>
-    request(`/upload/references?${new URLSearchParams({ key })}`, { signal, cache: "no-store" }),
+  references: (key: string, signal?: AbortSignal,page?:number) =>
+    request(`/upload/references?${new URLSearchParams({ key,...(page?{page:String(page)}:{}) })}`, { signal, cache: "no-store" }),
   delete: (key: string, revision?: string) => {
     const confirmation = revision ? "?confirmedReferences=" + encodeURIComponent(revision) : "";
     return request(`/upload/${encodeURIComponent(key)}${confirmation}`, { method: "DELETE" });
@@ -354,11 +357,13 @@ export const aiApi = {
 // Upload API (R2 and S3)
 // -------------------------------------------------------------
 export async function uploadFile(file: File, storage?: string,
-  replacement?: { original:string } & ({ reference:Replacement } | { references:Replacement[]; preview?:Blob })
+  replacement?: { original:string } & ({ reference:Replacement } | { references:Replacement[]; preview?:Blob }),
+  transfer?:TransferUI,
 ): Promise<{ success:boolean; results?:ReplacementResult[]; url?: string; key?: string; size?: number; type?: string; thumbnail?: string; thumbnailBytes?: number; uploaded?: string; originalName?: string; error?: string }> {
   const recordUpload=trackUpload();
   const audio = file.type.startsWith("audio/");
   if (audio && file.size > audioSizeLimit) return {success:false,error:"音频不能超过 50 MiB"};
+  if (!audio && file.size > imageLimit) return {success:false,error:"图片不能超过 10 MiB"};
   const stream = audio && file.size >= streamAudioAt;
   const formData = new FormData();
   if (!stream) formData.append("file", file);
@@ -378,8 +383,12 @@ export async function uploadFile(file: File, storage?: string,
   const url = `${base}/upload${replacement?"/replacement":""}`;
 
   try {
-    const res = await fetch(url, {
+    const chunked = !replacement && storage && file.size >= partBytes && typeof window!=="undefined"
+      && window.crypto?.subtle && typeof window.crypto.randomUUID==="function";
+    const res = chunked ? await (await import("./resumable")).resumeFile(url,file,storage!,formData.get("thumbnail"),
+      transfer ?? {actor:0}) : await fetch(url, {
       method: "POST",
+      signal: transfer?.signal,
       ...(stream ? {
         body: file,
         headers: {

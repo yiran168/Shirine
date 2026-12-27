@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { batchHistory, duplicateImages, localImageIdentity } from "@utils/media-duplicates";
+  import { transfersText } from "@i18n/transfers";
+  import { fileManifest, type TransferUI } from "@services/resumable";
+  import { audioSizeLimit } from "../../../../shared/audio-format";
+  import { imageLimit } from "../../../../shared/image-type";
+  import { digest } from "../../../../shared/transfer";
   import { untrack } from "svelte";
   import { workspaceText } from "@i18n/workspace";
   import { browserStorage } from "@utils/browser-storage";
@@ -17,20 +23,22 @@
   import { getAdminText } from "@i18n/adminI18n";
   import { mediaApi } from "@services/api";
 
-  let { active, adminLang, manager, editor, mediaStorage = $bindable(), uploadFile, copyToClipboard,
+  let { active, actor, adminLang, manager, editor, mediaStorage = $bindable(), uploadFile, copyToClipboard,
     showMessage, errorMsg, successMsg }: {
     active: boolean;
+    actor:number;
     adminLang: string;
     manager: boolean;
     editor: boolean;
     mediaStorage: string;
-    uploadFile: (file: File, destination: string) => Promise<{ success: boolean; error?: string }>;
+    uploadFile: (file: File, destination: string, transfer?:TransferUI) => Promise<{ success: boolean; key?:string; error?: string }>;
     copyToClipboard: (text: string) => Promise<void>;
     showMessage: (message: string, isError?: boolean) => void;
     errorMsg: string;
     successMsg: string;
   } = $props();
   const at = $derived(getAdminText(adminLang));
+  const tx=$derived(transfersText(adminLang));
   const levels = $derived(workspaceText(adminLang));
   const PRESET_MEDIA = __SHIRINE_PRESET_MEDIA__;
 
@@ -53,7 +61,8 @@
   let presetError = $state(false);
   const mediaFiles = $derived([...bucketFiles, ...namedPresets(PRESET_MEDIA, presetLabels)]);
   let mediaVisibleCount = $state(100);
-  let mediaFilter = $state<"all" | "image" | "audio" | "preset" | "uploaded">("all");
+  const duplicates=$derived(duplicateImages(bucketFiles));
+  let mediaFilter = $state<"duplicates" | "all" | "image" | "audio" | "preset" | "uploaded">("all");
   let mediaSearch = $state("");
   let mediaOrder = $state<MediaOrder>("recent");
   let mediaUploading = $state(false);
@@ -167,6 +176,8 @@
       const q = mediaSearch.trim().toLowerCase();
       list = list.filter(f => matchesMedia(f, q) || oldName(f).toLowerCase().includes(q));
     }
+    if (mediaFilter === "duplicates") return list.filter(f=>duplicates.index.has(f.key))
+      .sort((a,b)=>duplicates.index.get(a.key)!-duplicates.index.get(b.key)!);
     return mediaOrder === "recent" ? list : orderMedia(list, mediaOrder);
   });
 
@@ -268,7 +279,17 @@
     return `${(bytes / Math.pow(k, i)).toFixed(1)} ${sizes[i]}`;
   }
 
-  type BatchStatus = { done: number; total: number; skipped: number; failures: FailedUpload[] };
+  let allowCopies=$state(false), fraction=$state(0), historyToken=$state(0);
+  let abortBatch:AbortController|undefined;
+  const interrupted=$derived.by(()=>{
+    void historyToken;
+    return active && !!mediaStorage && !batchBusy && Object.keys(batchHistory(actor,mediaStorage).read()).length>0;
+  });
+  function forgetHistory() {
+    batchHistory(actor,mediaStorage).reset();
+    historyToken++;
+  }
+  type BatchStatus = { paused:boolean; done: number; total: number; skipped: number; failures: FailedUpload[] };
   let batchResults = $state.raw<Record<string, BatchStatus>>({});
   let batchProgress = $state<{ destination: string; index: number; name: string; total: number } | null>(null);
   let mediaSyncing = $state(false);
@@ -296,20 +317,55 @@
       showMessage("请先完整加载当前存储桶，再同步预设。", true);
       return;
     }
+    const separate=allowCopies;
+    if (!presets && !separate && (mediaLoading||mediaLoadError)) {
+      showMessage(tx.loaded,true);
+      return;
+    }
     const previous = currentBatch;
     const toSync = new Set(missingPresets(sources.filter((file): file is PresetFile => "key" in file), bucketFiles));
     const pending = sources.filter(source => !("key" in source) || toSync.has(source));
-    const skipped = sources.length - pending.length;
+    let skipped = sources.length - pending.length;
+    const controller=new AbortController();
+    abortBatch=controller;
+    const known=new Set(duplicates.known),existing=new Set(bucketFiles.map(file=>file.key));
+    const recovery=batchHistory(actor,destination);
+    const tracked=recovery.read();
+    const account=actor;
+    const saved=new Map<string,string>();
+    const progress=(value:number)=>{fraction=value;};
+    const uploadOne=async(file:File,storage:string)=>{
+      const stopped=()=>controller.signal.aborted || account!==actor;
+      if (stopped()) throw new Error(tx.paused);
+      if (presets || file.size>(file.type.startsWith("audio/")?audioSizeLimit:imageLimit)) return uploadFile(file,storage,{actor:account,signal:controller.signal,progress});
+      const identity=!separate && globalThis.crypto?.subtle ? await localImageIdentity(file) : undefined;
+      const duplicate=identity && known.has(identity);
+      if (duplicate && !Object.keys(tracked).length) { skipped++; return {success:true}; }
+      const hash=globalThis.crypto?.subtle && (pending.length>1 || Object.keys(tracked).length)
+        ? await digest(new TextEncoder().encode(JSON.stringify(await fileManifest(file,controller.signal))).buffer) : "";
+      if (hash && existing.has(tracked[hash]?.key)) { skipped++; saved.set(hash,tracked[hash].key); return {success:true}; }
+      if (duplicate) { skipped++; return {success:true}; }
+      if (stopped()) throw new Error(tx.paused);
+      const result=await uploadFile(file,storage,{actor:account,signal:controller.signal,progress});
+      if (stopped() && !result.success) throw new Error(tx.paused);
+      if (result.success && result.key) {
+        if (identity) known.add(identity);
+        if (hash) { recovery.save(hash,result.key); saved.set(hash,result.key); }
+      }
+      return result;
+    };
     mediaSyncing = presets;
     mediaUploading = !presets;
     try {
-      const failures = await runMediaBatch(pending, destination, uploadFile, (index, name) => {
+      const failures = await runMediaBatch(pending, destination, uploadOne, (index, name) => {
+        fraction=0;
         batchProgress = { destination, index, name, total: pending.length };
       });
-      const done = pending.length - failures.length;
+      const done = sources.length - failures.length - skipped;
       const retained = retry ? [] : (previous?.failures || []).filter(f => !("key" in f.source) || !presets);
       const remaining = [...retained, ...failures];
-      batchResults = { ...batchResults, [destination]: { done, total: pending.length, skipped, failures: remaining } };
+      if (!presets && !remaining.length) recovery.complete(saved);
+      batchResults = { ...batchResults, [destination]: { paused:controller.signal.aborted, done, total:sources.length-skipped, skipped, failures: remaining } };
       if (!active || mediaStorage !== destination) return;
       if (done) {
         // Reveal successful uploads even when the list was filtered to presets.
@@ -318,6 +374,7 @@
         await loadMediaLibrary();
       }
     } finally {
+      abortBatch=undefined;
       batchProgress = null;
       mediaSyncing = false;
       mediaUploading = false;
@@ -375,6 +432,18 @@
     </div>
   </div>
 
+  {#if editor && mediaStorage}
+    <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--on-surface-variant)]">
+      <label class="inline-flex min-h-11 items-center gap-2 text-[var(--on-surface)]">
+        <input type="checkbox" bind:checked={allowCopies} disabled={batchBusy} class="accent-primary" />{tx.independent}
+      </label>
+      <span>{tx.hint}</span>
+      {#if interrupted}
+        <span class="text-primary">{tx.continueBatch}</span>
+        <button type="button" class="m3-state-layer px-3 min-h-10 rounded-full text-primary" onclick={forgetHistory}>{tx.forget}</button>
+      {/if}
+    </div>
+  {/if}
   {#if editor && importing}
     <div class="mb-4 p-4 rounded-2xl bg-[var(--surface-container)]">
       <UrlTransfer lang={adminLang} storage={mediaStorage} bind:busy={savingLink} onstored={()=>refresh()}/>
@@ -382,8 +451,10 @@
   {/if}
   {#if batchProgress && batchProgress.destination === mediaStorage}
     <div role="status" class="mb-4 p-4 rounded-2xl bg-[var(--surface-container)] text-sm">
-      <div class="truncate">正在上传 {batchProgress.index} / {batchProgress.total} · {batchProgress.name}</div>
-      <progress aria-label="已完成的文件数" class="mt-2 w-full h-2 accent-primary" value={batchProgress.index - 1} max={batchProgress.total}></progress>
+      <div class="flex items-center gap-2"><span class="grow truncate">正在上传 {batchProgress.index} / {batchProgress.total} · {batchProgress.name}</span>
+        {#if !mediaSyncing}<button type="button" class="m3-state-layer px-3 min-h-10 rounded-full text-primary shrink-0" onclick={()=>abortBatch?.abort()}>{tx.pause}</button>{/if}
+      </div>
+      <progress aria-label="已完成的文件数" class="mt-2 w-full h-2 accent-primary" value={batchProgress.index - 1+fraction} max={batchProgress.total}></progress>
     </div>
   {:else if batchProgress}
     <p role="status" class="mb-4 text-sm">其他存储桶正在上传文件，完成后可继续上传。</p>
@@ -391,14 +462,14 @@
     <div class="mb-4 grid gap-2 p-4 rounded-2xl bg-[var(--surface-container)] text-sm">
       <div class="flex flex-wrap gap-2 items-center">
         <span role="status" class="grow">
-          {#if currentBatch.total}本次上传成功 {currentBatch.done} / {currentBatch.total}{:else}预设已全部同步{/if}
-          {#if currentBatch.skipped} · 已跳过 {currentBatch.skipped} 个已有预设{/if}
+          {#if currentBatch.total}本次上传成功 {currentBatch.done} / {currentBatch.total}{:else}{tx.allSkipped}{/if}
+          {#if currentBatch.skipped} · {tx.skipped} {currentBatch.skipped}{/if}
           {#if currentBatch.failures.length} · 有 {currentBatch.failures.length} 个文件待重试{/if}
         </span>
         {#if currentBatch.failures.length}
           <button type="button" class="px-4 min-h-11 rounded-xl bg-primary text-on-primary disabled:opacity-50"
             disabled={!mediaCanUpload || batchBusy || mediaLoading}
-            onclick={() => submitMedia(currentBatch.failures.map(item => item.source), true)}>只重试失败项</button>
+            onclick={() => submitMedia(currentBatch.failures.map(item => item.source), true)}>{currentBatch.paused?tx.resume:"只重试失败项"}</button>
         {/if}
         <button type="button" class="px-3 min-h-11 text-primary" onclick={() => clearBatch(mediaStorage)}>
           {currentBatch.failures.length ? "清除失败记录" : "关闭"}
@@ -469,6 +540,11 @@
         >
           全站预设 ({mediaFiles.length - bucketFiles.length})
         </button>
+        <button type="button" aria-pressed={mediaFilter==="duplicates"}
+          onclick={()=>{clearScan();mediaFilter="duplicates";mediaVisibleCount=100;}}
+          class="m3-state-layer px-2.5 py-1 rounded-lg {mediaFilter==='duplicates'?'bg-primary text-on-primary font-bold':'text-[var(--on-surface-variant)]'}">
+          {tx.duplicates} ({duplicates.count})
+        </button>
       </div>
 
       <select aria-label={at.library.order} bind:value={mediaOrder} onchange={() => mediaVisibleCount = 100}
@@ -512,6 +588,9 @@
       {:else if unused}<p role="status" class="mt-2 text-primary">{at.composer.unused} · {filteredMediaFiles.length} · {at.composer.estimated} {formatFileSize(unusedSize)}</p>{/if}
     </section>
   {/if}
+  {#if mediaFilter==="duplicates"}
+    <p class="text-sm mb-3 text-[var(--on-surface-variant)]"><strong class="text-primary">{tx.space} {formatFileSize(duplicates.extra)}</strong> · {tx.review}</p>
+  {/if}
   {#if presetError}<p role="alert" class="text-sm mb-3">{at.library.nameUnavailable}</p>{/if}
   {#if editor && hasLocalNames}
     <p class="text-xs mb-3 text-primary">{at.library.namesAvailable}</p>
@@ -527,6 +606,7 @@
         {@const isImage = /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("image/")}
         {@const isAudio = /\.(mp3|flac|wav|ogg|m4a|aac)$/i.test(file.key) || file.httpMetadata?.contentType?.startsWith("audio/")}
         <div class="rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] overflow-hidden shadow-sm flex flex-col group hover:shadow-md transition-shadow">
+          {#if mediaFilter==="duplicates"}<div class="text-primary text-xs font-bold px-3 py-2">{tx.group} {duplicates.index.get(file.key)}</div>{/if}
           <div class="h-32 bg-[var(--surface-container)] relative overflow-hidden flex items-center justify-center">
             {#if isImage}
               <button
@@ -737,11 +817,16 @@
   }
   .media-input:has(input:disabled) { opacity: .55; cursor: not-allowed; }
   @media (pointer: coarse), (max-width: 767px) {
-    .media-panel button, .media-panel .media-input, .media-panel input[type="search"] {
+    /* Keep the final row scrollable above the default character, three
+       controls and two lines of speech. Never move the owner's mascot. */
+    :global(body:has(#shirine-mascot[aria-hidden="false"])) .media-panel:has(.media-grid) {
+      padding-block-end: calc(clamp(12.5rem, 25vw + 5rem, 15rem) + env(safe-area-inset-bottom, 0px));
+    }
+    .media-panel button, .media-panel .media-input, .media-panel input[type="search"], .media-panel select {
       min-height: 44px;
       min-width: 44px;
     }
-    .media-panel input[type="search"] { font-size: 16px; }
+    .media-panel input[type="search"], .media-panel select { font-size: 16px; max-width: 100%; }
     .media-panel button[data-rename-media] { display: grid; place-items: center; }
   }
 </style>

@@ -12,6 +12,15 @@
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Native WebKit pickers draw their own control surface. Match the active
+   site theme even when the device preference differs. */
+body[data-admin-shell] :where(select, input, textarea) {
+    color-scheme: light;
+}
+html.dark body[data-admin-shell] :where(select, input, textarea) {
+    color-scheme: dark;
+}
+
 html:has(dialog:is(.account-modal,.media-preview)[open]) {
     overflow: hidden;
     scrollbar-gutter: stable;

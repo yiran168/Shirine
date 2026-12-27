@@ -25,11 +25,12 @@ Shirine is a personal blog built with Astro 7 and Svelte 5 on Cloudflare Pages, 
 ## What you can do
 
 - **Write and publish** posts, moments, albums and custom pages. Use visual and Markdown editing, live previews, private autosave, post history and optional AI assistance. Insert images or playable audio from the media library. Protect selected paragraphs, posts or albums.
+- **[Publishing and reading history](https://yiran168.github.io/Shirine/en/guide/publishing.html)** covers scheduled drafts, series, publication checks, AI maintenance, trash, backups, alerts and change history. Readers can save items, follow updates, resume posts and check points and unlocks.
 - **Review AI proposals** in the [admin workbench](https://yiran168.github.io/Shirine/en/guide/workbench.html). It starts paused. Choose manual confirmation, automated comment review or authorized actions for publishing and account management. Review categories and tags for both posts and moments.
 - **Moderate discussions** on each post, moment and album. Readers can like the original and individual replies, link to comments and revisit their conversations. Review and filter messages by source, batch-process, reply or pin from the dashboard.
 - **Choose storage at upload time** in the editors, profile settings and media library. Use the bound R2 bucket or add private S3-compatible destinations. The Worker serves protected files through short-lived same-origin URLs.
 - **Configure accounts** with email, optional phone signup, Turnstile and 11 OAuth providers. Assign read-only, editor or manager access in the dashboard. The avatar menu adapts to guests, readers and staff.
-- **Personalize the blog** with 50 anime avatars, a hue slider, three glass effects, Live2D and synchronized sidebar and floating music controls. Switch between Simplified Chinese, Traditional Chinese, English and Japanese.
+- **Personalize the blog** with 50 anime avatars, a hue slider, four glass effects, Live2D and synchronized sidebar and floating music controls. Switch between Simplified Chinese, Traditional Chinese, English and Japanese.
 
 ## Run locally
 

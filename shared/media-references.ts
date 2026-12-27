@@ -16,6 +16,7 @@ export interface MediaReference {
 export interface MediaReport {
   count: number;
   examples: MediaReference[];
+  totals?: Partial<Record<MediaReferenceKind, number>>;
   revision: string;
 }
 

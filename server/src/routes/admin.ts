@@ -1,3 +1,4 @@
+import { recordChange } from "../core/journal";
 import { calendarSpan, dayStart, siteDay, weekStart, type WritingCount } from "../../../shared/writing-calendar";
 import { Hono } from "hono";
 import { eq, desc, sql, or } from "drizzle-orm";
@@ -6,11 +7,13 @@ import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
 import { canEdit, canManage, validWorkspaceAccess, workspaceAccess } from "../../../shared/workspace-access";
 import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
+import { editions } from "./editions";
 import { editorRouter } from "./editor";
 import { pendingPublicText } from "../core/post-search";
 import { inboxBadge } from "../core/inbox-groups";
 import { deploymentStatus } from "../core/deployment-status";
 import { metrics, performanceRows, setCounting } from "../core/content-performance";
+import { activeAutosave,activeReview } from "../core/content-lifecycle";
 import { inboxStats } from "../core/inbox";
 import { workbenchRouter } from "./workbench";
 import { writingRouter } from "./writing";
@@ -86,10 +89,10 @@ adminRouter.get("/stats", async (c) => {
 
     const db = c.env.DB;
     const counts = db.prepare(`
-      SELECT (SELECT count(*) FROM posts) AS postsCount,
+      SELECT (SELECT count(*) FROM posts WHERE NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='post' AND target_id=posts.id)) AS postsCount,
              (SELECT count(*) FROM users) AS usersCount,
-             (SELECT count(*) FROM albums) AS albumsCount,
-             (SELECT count(*) FROM moments) AS momentsCount,
+             (SELECT count(*) FROM albums WHERE NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='album' AND target_id=albums.id)) AS albumsCount,
+             (SELECT count(*) FROM moments WHERE NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='moment' AND target_id=moments.id)) AS momentsCount,
              (SELECT coalesce(sum(points), 0) FROM users WHERE role='user') AS totalPoints,
              (SELECT count(*) FROM checkin_records WHERE checkin_date=?) AS checkinToday
     `).bind(today);
@@ -100,15 +103,15 @@ adminRouter.get("/stats", async (c) => {
     const viewer = c.get("user")!;
     const queries = [counts];
     if (detailed) queries.push(
-      db.prepare(`SELECT inbox.*, (SELECT count(*) FROM posts WHERE draft=1) AS drafts,
+      db.prepare(`SELECT inbox.*, (SELECT count(*) FROM posts WHERE draft=1 AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='post' AND target_id=posts.id)) AS drafts,
         (${pendingPublicText}) AS searchPending,
-        (SELECT count(*) FROM post_reviews WHERE state='pending' AND (reviewer_id IS NULL OR reviewer_id=?) AND ?=1) AS assigned,
-        (SELECT count(*) FROM post_reviews WHERE state='returned' AND user_id=? AND ?=1) AS returned,
+        (SELECT count(*) FROM post_reviews WHERE ${activeReview} AND state='pending' AND (reviewer_id IS NULL OR reviewer_id=?) AND ?=1) AS assigned,
+        (SELECT count(*) FROM post_reviews WHERE ${activeReview} AND state='returned' AND user_id=? AND ?=1) AS returned,
         (SELECT count(*) FROM friends WHERE accepted=0 AND return_reason='') AS friends FROM (${inboxStats}) inbox`)
         .bind(viewer.id,Number(canManage(viewer)),viewer.id,Number(canEdit(viewer))),
       db.prepare(`SELECT slot,updated_at AS updatedAt,
         substr(coalesce(nullif(json_extract(document,'$.title'),''),json_extract(document,'$.content'),''),1,70) AS title
-        FROM editor_drafts WHERE user_id=? AND updated_at>unixepoch()-2592000
+        FROM editor_drafts WHERE ${activeAutosave} AND user_id=? AND updated_at>unixepoch()-2592000
         ORDER BY updated_at DESC,slot LIMIT 6`).bind(c.get("user")!.id),
       db.prepare(`SELECT 'posts' kind, (coalesce(published_at,created_at)+28800)/86400 day, count(*) total FROM posts
           WHERE draft=0 AND coalesce(published_at,created_at)>=? GROUP BY day
@@ -259,7 +262,11 @@ const handleAdjustUserPoints = async (c: any) => {
     const stmtUser = c.env.DB.prepare(
       "UPDATE users SET points = (SELECT balance_after FROM point_transactions WHERE idempotency_key = ?), updated_at = unixepoch() WHERE id = ? AND role = 'user' AND EXISTS (SELECT 1 FROM point_transactions WHERE idempotency_key = ?)"
     ).bind(key, id, key);
-    await c.env.DB.batch([stmtLedger, stmtUser]);
+    await c.env.DB.batch([stmtLedger, stmtUser,
+      c.env.DB.prepare(`INSERT INTO change_journal(actor,kind,target_id,action,changes_json)
+        SELECT ?,'user',user_id,'edit',json_array(json_object('key','points','before',balance_after-amount,'after',balance_after))
+        FROM point_transactions WHERE idempotency_key=?`).bind(currentUser.id,key),
+    ]);
 
     const updatedUser = await db.query.users.findFirst({
       where: eq(schema.users.id, id),
@@ -341,6 +348,7 @@ adminRouter.put("/users/:id/role", async (c) => {
     }).where(sameAccount(targetUser))
       .returning({ id: schema.users.id });
     if (!updated) return c.json({ success: false, error: "User changed. Please refresh." }, 409);
+    await recordChange(c,"user",id,"edit",targetUser,{role,workspaceAccess:access});
     return c.json({ success: true, message: `User role changed to ${role}` });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to change role" }, 500);
@@ -396,6 +404,7 @@ adminRouter.put("/users/:id/status", async (c) => {
       .where(sameAccount(targetUser)).returning({ id: schema.users.id });
     if (!updated) return c.json({ success: false, error: "User changed. Please refresh." }, 409);
 
+    await recordChange(c,"user",id,"edit",targetUser,{status});
     return c.json({ success: true, message: `User account status changed to ${status}` });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to change status" }, 500);
@@ -452,6 +461,7 @@ adminRouter.delete("/users/:id", async (c) => {
 
     const [removed] = await db.delete(schema.users).where(sameAccount(targetUser)).returning({ id: schema.users.id });
     if (!removed) return c.json({ success: false, error: "User changed. Please refresh." }, 409);
+    await recordChange(c,"user",id,"remove",targetUser,{status:null,role:null});
     return c.json({ success: true, message: `用户 ${targetUser.username} 已成功删除` });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete user" }, 500);
@@ -461,3 +471,4 @@ adminRouter.delete("/users/:id", async (c) => {
 adminRouter.route("/ai", writingRouter);
 adminRouter.route("/workbench", workbenchRouter);
 adminRouter.route("/editor", editorRouter);
+adminRouter.route("/editions", editions);

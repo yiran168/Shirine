@@ -2,6 +2,13 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-27 Publishing and reading history
+
+- [Publishing](./publishing) adds scheduling, series, maintenance, trash, activity history, alerts and backups. Deploy the API Worker, D1 schema and scheduled trigger together.
+- The editor supports find and replace, writing goals and publication checks. Former post paths redirect to the current post. Mobile shortcuts open the editor and the comment queue.
+- Readers can organize saved items, continue reading, follow updates and check purchases and points.
+- The media library supports interrupted transfers, duplicate image detection and paginated reference checks before deletion.
+
 ## 2026-12-27 Page transitions and sign-in
 
 - The progress line meets the midpoint of the portrait’s left edge. Each hop sends a ripple to the left that gradually settles in both navigation styles. Fast visits skip the animation. Reduced motion in the palette or your system shows a static bar.

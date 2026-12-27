@@ -1,3 +1,5 @@
+import { live, moveToTrash } from "../core/content-lifecycle";
+import { recordChange } from "../core/journal";
 import { coverSource, postCover, postGrant } from "../core/post-visibility";
 import { reviewMarkers } from "../core/review-access";
 import { contentWindow } from "../core/content-window";
@@ -10,12 +12,13 @@ import { contentInteraction } from "../core/interaction";
 import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
-import { eq, desc, and, sql, or, lt, gt, asc } from "drizzle-orm";
+import { eq, desc, and, sql, or, lt, gt, asc, inArray } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { editToken, updateWithRevision } from "../core/editor";
 import { hasTag, indexPublicText, searchExcerpt, searchFilters, searchPosts } from "../core/post-search";
 import { readerSummary } from "../../../shared/content-summary";
+import { postPaths } from "../core/post-paths";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
 import { canEdit, canManage } from "../../../shared/workspace-access";
@@ -47,6 +50,7 @@ postsRouter.get("/", async (c) => {
     // Only admins can see drafts
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
     const dashboard = isAdmin && c.req.query("public") !== "1";
+    if (dashboard) conditions.push(live("post", schema.posts.id));
     if (!dashboard) {
       conditions.push(eq(schema.posts.draft, 0));
     }
@@ -99,7 +103,7 @@ postsRouter.get("/", async (c) => {
               WHERE dc.thread_key = 'post:' || "posts"."id" AND dc.deleted = 0)`.as("comment_count") } : {}),
             coverSource: user ? sql<string>`''`.as("cover_source") : coverSource(options.limit),
             memberBlock: sql<number>`instr(${schema.posts.content}, ':::') > 0
-              AND instr(${schema.posts.content}, 'login') > 0`.as("member_block"),
+              AND instr(lower(${schema.posts.content}), 'login') > 0`.as("member_block"),
             preview: sql<string>`substr(${schema.posts.content}, 1, 220)`.as("preview"),
             wordCount: postWordCount,
           },
@@ -219,27 +223,34 @@ postsRouter.get("/", async (c) => {
 async function resolvePost(db: ReturnType<typeof getDb>, key = "", by?: string) {
   if (!key) return undefined;
   const exactId = positiveId(key);
-  const findId = (id: number) => db.query.posts.findFirst({ where: eq(schema.posts.id, id) });
+  const findId = (id: number) => db.query.posts.findFirst({ where: and(eq(schema.posts.id, id), live("post", schema.posts.id)) });
   if (by === "id") return exactId ? findId(exactId) : undefined;
 
-  // Hono has already decoded the path parameter.
-  const clean = key.trim().replace(/^\/+|\/+$/g, "").replace(/\.(md|mdx|html)$/i, "");
+  const { raw, clean, id, paths } = postPaths(key);
   if (!clean) return undefined;
-  const id = positiveId(clean);
   if (by !== "slug" && id) {
     const match = await findId(id);
     if (match) return match;
   }
+  const variations = paths.flatMap(path => [path, path + "/", "/" + path, "/" + path + "/"]);
   const match = await db.query.posts.findFirst({
-    where: or(
-      eq(schema.posts.slug, clean), eq(schema.posts.slug, key),
-      eq(schema.posts.alias, clean), eq(schema.posts.alias, key),
-      eq(schema.posts.permalink, clean), eq(schema.posts.permalink, `/${clean}`),
-      eq(schema.posts.permalink, key),
-    ),
-    orderBy: [sql`CASE WHEN ${schema.posts.slug} = ${clean} THEN 0 ELSE 1 END`, schema.posts.id],
+    where: and(live("post", schema.posts.id), or(
+      inArray(schema.posts.slug, [raw, clean, key]),
+      inArray(schema.posts.alias, variations),
+      inArray(schema.posts.permalink, variations),
+    )),
+    orderBy: [sql`CASE WHEN ${schema.posts.slug} = ${raw} THEN 0 WHEN ${schema.posts.slug} = ${clean} THEN 1 ELSE 2 END`, schema.posts.id],
   });
-  return !match && by === "slug" && id ? findId(id) : match;
+  if (match) return match;
+  const previous = await db.query.posts.findFirst({
+    where: and(live("post", schema.posts.id),
+      sql`${schema.posts.id} = (SELECT r.post_id FROM json_each(${JSON.stringify(paths)}) v
+        JOIN post_redirects r ON r.path=v.value WHERE NOT EXISTS
+          (SELECT 1 FROM content_trash t WHERE t.kind='post' AND t.target_id=r.post_id)
+        ORDER BY v.key LIMIT 1)`),
+  });
+  if (previous) return { ...previous, fromPreviousPath: true };
+  return by === "slug" && id ? findId(id) : undefined;
 }
 
 async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = false) {
@@ -268,7 +279,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
     const isAdmin = Boolean(user && (user.role === "superadmin" || user.role === "admin"));
 
     // Use the id as a stable tie-breaker for posts published in the same second.
-    const visible = isAdmin ? undefined : eq(schema.posts.draft, 0);
+    const visible = isAdmin ? live("post", schema.posts.id) : eq(schema.posts.draft, 0);
     const sameTime = eq(schema.posts.createdAt, post.createdAt);
     const [prevPost, nextPost, author, viewer, interaction] = await Promise.all([
       db.query.posts.findFirst({
@@ -350,6 +361,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
 
     return c.json({
       success: true,
+      ...("fromPreviousPath" in post ? { redirected: true } : {}),
       data: postDetail,
       post: postDetail, // Backward compatibility alias
     });
@@ -649,6 +661,7 @@ postsRouter.post("/", requireEditor, async (c) => {
       }
     }
 
+    if (inserted[0]) await recordChange(c,"post",inserted[0].id,"create",{},inserted[0]);
     const result = { ...inserted[0], password: undefined };
     return c.json({ success: true, data: result, post: result }, 201);
   } catch (err: any) {
@@ -671,7 +684,7 @@ postsRouter.put("/:id", requireEditor, async (c) => {
     const body = await c.req.json().catch(() => null);
     if (!validPostFields(body)) return c.json(invalidFields, 400);
     const existing = await db.query.posts.findFirst({
-      where: eq(schema.posts.id, id),
+      where: and(eq(schema.posts.id, id), live("post", schema.posts.id)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Post not found" }, 404);
@@ -770,6 +783,7 @@ postsRouter.put("/:id", requireEditor, async (c) => {
     }
 
     if (!updated) return c.json(conflict, 409);
+    await recordChange(c,"post",id,"edit",existing,updates);
     if (body.taxonomyOnly === true) return c.json({ success: true });
     const result = { ...updated, password: undefined };
     return c.json({ success: true, data: result, post: result });
@@ -791,14 +805,13 @@ postsRouter.delete("/:id", requireAdmin, async (c) => {
     }
 
     const existing = await db.query.posts.findFirst({
-      where: eq(schema.posts.id, id),
+      where: and(eq(schema.posts.id, id), live("post", schema.posts.id)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Post not found" }, 404);
     }
 
-    await db.delete(schema.posts).where(eq(schema.posts.id, id));
-    return c.json({ success: true, message: "Post deleted successfully" });
+    return await moveToTrash(c, "post", id, existing.draft);
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete post" }, 500);
   }

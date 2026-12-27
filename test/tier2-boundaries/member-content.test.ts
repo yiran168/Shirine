@@ -22,6 +22,21 @@ test("unclosed and nested member blocks stay private, including nested Markdown 
   expect(memberContent(nested, true)).toContain(":::tip[提示]\n隐藏提示\n:::\n提示后的私密正文");
 });
 
+test("malformed login markers cannot expose private paragraphs, covers or standalone page bodies",async()=>{
+  const secret="NO_PUBLIC_EXCERPT";
+  const url="/api/blob/uploads/locked-access.png";
+  const content="intro\n::: LOGIN\n"+secret+"\n![]("+url+")\n:::\nend";
+  const row=await env.createPost({content,description:content,image:url});
+  await env.d1.prepare("INSERT INTO pages(title,slug,content) VALUES('sample','sample',?)").bind(content).run();
+  for(const key of ["/posts/"+row.id,"/posts?view=cards","/posts","/pages","/pages/sample"]){
+    const res=await env.requestJson("/api"+key);
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.data)).not.toContain(secret);
+    expect(JSON.stringify(res.data)).not.toContain("locked-access.png");
+  }
+  expect(memberContent(content.replace("::: LOGIN",":::login"),false)).not.toContain(secret);
+  expect(memberContent(content,true)).toContain(secret);
+});
 test("literal examples keep their original whitespace without a false sign-in prompt", async () => {
   const example = "~~~markdown\r\n::: login\r\n演示语法\r\n:::\r\n~~~";
   expect(memberContent(example, false)).toBe(example);

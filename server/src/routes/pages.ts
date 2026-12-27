@@ -1,8 +1,10 @@
+import { live, moveToTrash } from "../core/content-lifecycle";
+import { recordChange } from "../core/journal";
 import { isPageSlug, normalizePageSlug } from "../../../shared/page-path";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { legalSettings } from "../core/legal-pages";
-import { managedPageSlugs as MANAGED_SLUGS, publicNavigation, publishedPages, type PublishedPage } from "../core/reader-index";
+import { managedPageSlugs as MANAGED_SLUGS, reservedPageSlugs as RESERVED_SLUGS, publicNavigation, publishedPages, type PublishedPage } from "../core/reader-index";
 import { legalIds, legalSlug } from "../../../shared/legal-pages";
 import { canManage } from "../../../shared/workspace-access";
 import { Hono } from "hono";
@@ -13,27 +15,6 @@ import { requireAdmin, requireEditor } from "../core/middleware";
 import type { PageDto } from "../types/dto";
 
 export const pagesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-
-const RESERVED_SLUGS = new Set([
-  "admin",
-  "api",
-  "posts",
-  "albums",
-  "moments",
-  "friends",
-  "tags",
-  "categories",
-  "archive",
-  "rss",
-  "atom",
-  "pages",
-  "page",
-  "404",
-  "timeline",
-  "anime",
-  "compass",
-  ...MANAGED_SLUGS,
-]);
 
 // List all pages
 pagesRouter.get("/", async (c) => {
@@ -50,7 +31,7 @@ pagesRouter.get("/", async (c) => {
       return c.json({ success: true, data: publicNavigation(items.results, policies) });
     }
 
-    const where = and(isAdmin ? undefined : eq(schema.pages.draft, 0), notInArray(schema.pages.slug,[...MANAGED_SLUGS]));
+    const where = and(isAdmin ? live("page",schema.pages.id) : eq(schema.pages.draft, 0), notInArray(schema.pages.slug,[...MANAGED_SLUGS]));
     const orderBy = [desc(schema.pages.createdAt), desc(schema.pages.id)];
     const {offset,limit,nextOffset} = await contentWindow(db,schema.pages,where,orderBy,c.req.query("offset"));
     const allPages = limit ? await db.query.pages.findMany({where, orderBy, limit, offset}) : [];
@@ -87,7 +68,7 @@ pagesRouter.get("/:slug", async (c) => {
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
     const page = await db.query.pages.findFirst({
-      where: eq(schema.pages.slug, slug),
+      where: and(eq(schema.pages.slug, slug), live("page", schema.pages.id)),
     });
 
     if (!page) {
@@ -171,6 +152,7 @@ pagesRouter.post("/", requireEditor, async (c) => {
       })
       .returning();
 
+    await recordChange(c,"page",inserted[0].id,"create",{},inserted[0]);
     return c.json({
       success: true,
       data: inserted[0],
@@ -197,12 +179,12 @@ pagesRouter.put("/:idOrSlug", requireEditor, async (c) => {
     let existing = null;
     if (isId) {
       existing = await db.query.pages.findFirst({
-        where: eq(schema.pages.id, parseInt(idOrSlug, 10)),
+        where: and(eq(schema.pages.id, parseInt(idOrSlug, 10)), live("page", schema.pages.id)),
       });
     }
     if (!existing) {
       existing = await db.query.pages.findFirst({
-        where: eq(schema.pages.slug, idOrSlug),
+        where: and(eq(schema.pages.slug, idOrSlug), live("page", schema.pages.id)),
       });
     }
 
@@ -249,6 +231,7 @@ pagesRouter.put("/:idOrSlug", requireEditor, async (c) => {
       .where(eq(schema.pages.id, existing.id))
       .returning();
 
+    await recordChange(c,"page",updated[0].id,"edit",existing,updated[0]);
     return c.json({
       success: true,
       data: updated[0],
@@ -275,12 +258,12 @@ pagesRouter.delete("/:idOrSlug", requireAdmin, async (c) => {
     let existing = null;
     if (isId) {
       existing = await db.query.pages.findFirst({
-        where: eq(schema.pages.id, parseInt(idOrSlug, 10)),
+        where: and(eq(schema.pages.id, parseInt(idOrSlug, 10)), live("page", schema.pages.id)),
       });
     }
     if (!existing) {
       existing = await db.query.pages.findFirst({
-        where: eq(schema.pages.slug, idOrSlug),
+        where: and(eq(schema.pages.slug, idOrSlug), live("page", schema.pages.id)),
       });
     }
 
@@ -290,8 +273,7 @@ pagesRouter.delete("/:idOrSlug", requireAdmin, async (c) => {
 
     if (legalIds(await legalSettings(c.env)).includes(existing.id) && c.req.query("confirmLegalPage") !== String(existing.id))
       return c.json({success:false,code:"LEGAL_PAGE_IN_USE",error:"页面已用于注册与页脚，删除后会隐藏相关链接"},409);
-    await db.delete(schema.pages).where(eq(schema.pages.id, existing.id));
-    return c.json({ success: true, message: "Page deleted successfully" });
+    return await moveToTrash(c, "page", existing.id, existing.draft);
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete page" }, 500);
   }

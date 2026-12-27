@@ -1,3 +1,4 @@
+import { liveThreadFor } from "./content-lifecycle";
 import { isReview, isWriting, workLifetime, workPage, type WorkComment, type WorkDetail, type WorkJob, type WorkKind, type WorkMember } from "../../../shared/workbench";
 import { momentSummary } from "../../../shared/content-summary";
 import { parseArticle, parseMoment } from "./workbench-model";
@@ -11,7 +12,7 @@ export const memberWhere = "u.role='user'";
 export const reviewTable = (kind: WorkKind) => kind === "queue" ? "discussion_queue" : "discussion_comments";
 export const reviewStamp = "json_array(c.thread_key,c.user_id,c.created_at,c.parent_id)";
 export const reviewWhere = (kind: WorkKind) => `(c.user_id IS NULL OR EXISTS(SELECT 1 FROM users WHERE id=c.user_id AND role='user'))
-  AND length(trim(c.content))>0 ${kind === "queue" ? "" : "AND c.deleted=0 AND c.pinned=0 AND NOT EXISTS(SELECT 1 FROM discussion_handled WHERE comment_id=c.id)"}`;
+  AND ${liveThreadFor()} AND length(trim(c.content))>0 ${kind === "queue" ? "" : "AND c.deleted=0 AND c.pinned=0 AND NOT EXISTS(SELECT 1 FROM discussion_handled WHERE comment_id=c.id)"}`;
 const memberQuery = `SELECT u.id,COALESCE(NULLIF(u.nickname,''),u.username) name,u.points,u.status,
   COALESCE((SELECT until_at FROM discussion_mutes WHERE user_id=u.id AND until_at>unixepoch()),0) mutedUntil`;
 const source = `coalesce(p.title,a.title,substr(m.content,1,94),c.thread_key)`;

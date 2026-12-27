@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { authStore } from "@/stores/auth";
   import { onDestroy } from "svelte";
   import { mediaUpgradeText } from "@i18n/mediaUpgrade";
   import { getAdminText } from "@i18n/adminI18n";
@@ -25,7 +26,7 @@
     busy=true; issue=""; saved=false;
     try {
       const {transferImage}=await import("@utils/session-media");
-      const url=await transferImage(address.trim(),destination,controller.signal);
+      const url=await transferImage(address.trim(),destination,controller.signal,authStore.user?.id??0);
       if (controller.signal.aborted) return;
       if (!url) {issue=t.failed; return;}
       onstored(url); saved=true; address="";

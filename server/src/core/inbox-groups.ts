@@ -1,3 +1,4 @@
+import { liveThreadFor } from "./content-lifecycle";
 import { momentSummary } from "../../../shared/content-summary";
 import { adviceJoin } from "./queue-review";
 import { replied, unanswered } from "./inbox";
@@ -7,7 +8,7 @@ export const inboxViews = ["all","unanswered","handled","answered","pending","pu
 export const inboxKinds = ["all","post","moment","album"];
 
 export function inboxFilter(view:string, kind:string, search:string, thread = "", focus = "") {
-  const where: string[] = [];
+  const where: string[] = [liveThreadFor()];
   const params: Array<number|string> = [];
   if (thread) { where.push("c.thread_key=?"); params.push(thread); }
   if (focus === "unread") where.push(isUnread(view === "pending"));
@@ -57,19 +58,19 @@ export function inboxBadge(db:D1Database, userId:number) {
     (SELECT count(*) FROM discussion_comments c LEFT JOIN users u ON u.id=c.user_id
       ${threadReceipt}
       WHERE c.id>limits.published AND c.id>coalesce(seen.published,0)
-        AND c.deleted=0 AND ${staffExcluded}
+        AND c.deleted=0 AND ${staffExcluded} AND ${liveThreadFor()}
         AND NOT EXISTS(SELECT 1 FROM discussion_approvals WHERE comment_id=c.id)) +
     (SELECT count(*) FROM discussion_approvals a JOIN discussion_comments c ON c.id=a.comment_id
       LEFT JOIN users u ON u.id=c.user_id ${threadReceipt}
       WHERE a.queue_id>limits.pending AND a.queue_id>coalesce(seen.pending,0)
-        AND c.deleted=0 AND ${staffExcluded}) +
+        AND c.deleted=0 AND ${staffExcluded} AND ${liveThreadFor()}) +
     (SELECT count(*) FROM discussion_queue c LEFT JOIN users u ON u.id=c.user_id
       ${threadReceipt}
       WHERE c.id>limits.pending AND c.id>coalesce(seen.pending,0)
-        AND ${staffExcluded}) AS unread,
+        AND ${staffExcluded} AND ${liveThreadFor()}) AS unread,
     coalesce((SELECT max(id) FROM discussion_comments),0) AS published,
     max(coalesce((SELECT max(id) FROM discussion_queue),0),coalesce((SELECT max(queue_id) FROM discussion_approvals),0)) AS pending,
-    (SELECT count(*) FROM discussion_queue) AS waiting
+    (SELECT count(*) FROM discussion_queue c WHERE ${liveThreadFor()}) AS waiting
     FROM (SELECT ? AS uid,max(start.published,coalesce(overall.published,0)) published,
         max(start.pending,coalesce(overall.pending,0)) pending
       FROM discussion_inbox_start start
@@ -81,15 +82,15 @@ export function inboxBadge(db:D1Database, userId:number) {
 // Read and moderation remain independent even when a staff member has no write access.
 export function threadCounts(db:D1Database, userId:number, target:string) {
   return db.prepare(`SELECT
-    (SELECT count(*) FROM discussion_queue WHERE thread_key=?) AS pending,
+    (SELECT count(*) FROM discussion_queue c WHERE c.thread_key=? AND ${liveThreadFor()}) AS pending,
     (SELECT count(*) FROM discussion_queue c LEFT JOIN users u ON u.id=c.user_id
-       ${readJoins(true)} WHERE c.thread_key=? AND ${isUnread(true)}) AS unreadQueue,
+       ${readJoins(true)} WHERE c.thread_key=? AND ${liveThreadFor()} AND ${isUnread(true)}) AS unreadQueue,
     count(*) AS published,
     coalesce(sum(${isUnread(false)}),0) AS unreadPublished,
     coalesce(sum(c.pinned=1),0) AS pinned,
     coalesce(sum(${unanswered}),0) AS unanswered
     FROM discussion_comments c LEFT JOIN users u ON u.id=c.user_id
-    ${readJoins(false)} WHERE c.thread_key=? AND c.deleted=0`).bind(target,userId,target,userId,target);
+    ${readJoins(false)} WHERE c.thread_key=? AND c.deleted=0 AND ${liveThreadFor()}`).bind(target,userId,target,userId,target);
 }
 
 export function markInboxRead(db:D1Database, userId:number, scope:string, published:number, pending:number) {
@@ -98,7 +99,7 @@ export function markInboxRead(db:D1Database, userId:number, scope:string, publis
   return db.prepare(`INSERT INTO discussion_inbox_reads(user_id,scope,published,pending)
     SELECT ?,?,min(?,coalesce((SELECT max(id) FROM discussion_comments),0)),
       min(?,max(coalesce((SELECT max(id) FROM discussion_queue),0),coalesce((SELECT max(queue_id) FROM discussion_approvals),0)))
-    WHERE ?='*' OR EXISTS(SELECT 1 FROM discussion_threads WHERE key=?)
+    WHERE ?='*' OR EXISTS(SELECT 1 FROM discussion_threads WHERE key=? AND ${liveThreadFor("key")})
     ON CONFLICT(user_id,scope) DO UPDATE SET published=max(published,excluded.published),
       pending=max(pending,excluded.pending)`).bind(userId,scope,published,pending,scope,scope);
 }

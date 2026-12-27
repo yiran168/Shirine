@@ -1,3 +1,4 @@
+import { liveThreadFor } from "./content-lifecycle";
 import { workLifetime } from "../../../shared/workbench";
 import { stalledAfter } from "./workbench-data";
 import { reviewWhere } from "./workbench-records";
@@ -21,7 +22,7 @@ const eligible = `(${reviewWhere("queue")}) AND (suggestion.id IS NULL OR
 
 export function reviewCounts(db:D1Database,target:string) {
   const query=db.prepare(`SELECT count(*) FILTER (WHERE ${eligible}) AS eligible,
-      count(*) FILTER (WHERE suggestion.action='remove' AND ${current}) AS flagged
+      count(*) FILTER (WHERE ${liveThreadFor()} AND suggestion.action='remove' AND ${current}) AS flagged
     FROM discussion_queue c ${latest} ${target ? "WHERE c.thread_key=?" : ""}`);
   return target ? query.bind(target) : query;
 }

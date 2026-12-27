@@ -1,3 +1,4 @@
+import { activeAutosave } from "../core/content-lifecycle";
 import { reviewRouter } from "./post-review";
 import { momentVideo, momentVideos } from "../../../shared/moment-video";
 import { storedTags } from "../../../shared/content-tags";
@@ -29,7 +30,7 @@ editorRouter.get("/history/:id", async c => {
   const id = positiveId(c.req.param("id"));
   if (!id) return c.json(invalid, 400);
   const versions = await c.env.DB.prepare(`SELECT id, substr(title,1,120) title, length(content) size, created_at AS createdAt
-    FROM post_revisions WHERE post_id = ? ORDER BY id DESC LIMIT 10`).bind(id).all();
+    FROM post_revisions WHERE post_id = ? AND NOT EXISTS (SELECT 1 FROM content_trash WHERE kind='post' AND target_id=post_id) ORDER BY id DESC LIMIT 10`).bind(id).all();
   return c.json({ success: true, versions: versions.results });
 });
 
@@ -38,7 +39,7 @@ editorRouter.get("/history/:id/:version", async c => {
   const version = positiveId(c.req.param("version"));
   if (!id || !version) return c.json(invalid, 400);
   const row = await c.env.DB.prepare(`SELECT title,content,description,category,tags,image,cover_focus AS coverFocus,created_at AS createdAt
-    FROM post_revisions WHERE post_id = ? AND id = ?`).bind(id, version).first<{ tags: string }>();
+    FROM post_revisions WHERE post_id = ? AND NOT EXISTS (SELECT 1 FROM content_trash WHERE kind='post' AND target_id=post_id) AND id = ?`).bind(id, version).first<{ tags: string }>();
   if (!row) return c.json(invalid, 404);
   const tags = storedTags(row.tags).join(", ");
   return c.json({ success: true, document: { ...row, tags } });
@@ -48,7 +49,7 @@ editorRouter.get("/draft/:slot", async c => {
   const slot = c.req.param("slot");
   if (!validSlot(slot)) return c.json(invalid, 400);
   const row = await c.env.DB.prepare(`SELECT version,document,updated_at AS updatedAt FROM editor_drafts
-    WHERE user_id=? AND slot=? AND updated_at > unixepoch()-?`)
+    WHERE ${activeAutosave} AND user_id=? AND slot=? AND updated_at > unixepoch()-?`)
     .bind(c.get("user")!.id, slot, ttl).first<{ version: string; document: string; updatedAt: number }>();
   return c.json({ success: true, draft: row ? { ...row, document: JSON.parse(row.document) } : null });
 });
@@ -97,10 +98,10 @@ editorRouter.put("/draft/:slot", authAttemptBudget(80, 60, "editor-drafts"), asy
   const version = crypto.randomUUID();
   const write = body.version
     ? db.prepare(`UPDATE editor_drafts SET document=?, version=?, updated_at=unixepoch()
-        WHERE user_id=? AND slot=? AND version=?`).bind(serialized, version, userId, slot, body.version)
+        WHERE ${activeAutosave} AND user_id=? AND slot=? AND version=?`).bind(serialized, version, userId, slot, body.version)
     : db.prepare(`INSERT OR IGNORE INTO editor_drafts(user_id,slot,post_id,moment_id,version,document)
-        SELECT ?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM posts WHERE id=?))
-        AND (? IS NULL OR EXISTS(SELECT 1 FROM moments WHERE id=?))`)
+        SELECT ?,?,?,?,?,? WHERE (? IS NULL OR EXISTS(SELECT 1 FROM posts WHERE id=? AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='post' AND target_id=posts.id)))
+        AND (? IS NULL OR EXISTS(SELECT 1 FROM moments WHERE id=? AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='moment' AND target_id=moments.id)))`)
         .bind(userId, slot, postId, momentId, version, serialized, postId, postId, momentId, momentId);
   const result = await db.batch([
     db.prepare("DELETE FROM editor_drafts WHERE updated_at <= unixepoch()-?").bind(ttl),
@@ -114,7 +115,7 @@ editorRouter.delete("/draft/:slot", async c => {
   const slot = c.req.param("slot");
   const version = c.req.query("version");
   if (!validSlot(slot) || !version || version.length > 40) return c.json(invalid, 400);
-  const result = await c.env.DB.prepare("DELETE FROM editor_drafts WHERE user_id=? AND slot=? AND version=?")
+  const result = await c.env.DB.prepare(`DELETE FROM editor_drafts WHERE ${activeAutosave} AND user_id=? AND slot=? AND version=?`)
     .bind(c.get("user")!.id, slot, version).run();
   return result.meta.changes ? c.json({ success: true }) : c.json(conflict, 409);
 });

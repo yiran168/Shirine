@@ -319,6 +319,9 @@ async function fixture(path,request,searchParams) {
     } });
   }
   if (path === "/api/auth/me") return Response.json({ success: false }, { status: 401 });
+  if (path === "/api/posts/slug/qa-previous" || path === "/api/posts/slug/qa-old.html") {
+    return Response.json({success:true,redirected:true,data:{id:1,slug:"qa-locked",isUnlocked:false,content:""}});
+  }
   if (/^\/api\/posts\/slug\/qa-(enabled|disabled|locked)$/.test(path)) {
     const slug = path.split("/").pop();
     const locked = slug === "qa-locked";
@@ -892,6 +895,15 @@ try {
   assert.equal(alternate.status, 200);
   assert.deepEqual([...contentOrigins], ["https://alternate.example"], "Use each page's origin on a second hostname");
   console.log("Request-specific content origins verified");
+  for (const old of ["/posts/qa-previous/", "/qa-old.html/"]) {
+    const legacy = await runtime.dispatchFetch("https://shirine.example"+old+"?lang=ja&from=reader",
+      {redirect:"manual"});
+    assert.equal(legacy.status,302);
+    const destination = new URL(legacy.headers.get("location"), "https://shirine.example");
+    assert.equal(destination.href,"https://shirine.example/posts/qa-locked/?lang=ja&from=reader");
+    await legacy.body?.cancel();
+  }
+  console.log("Historical article paths keep query parameters on same-origin redirects");
   for (const [query, cookie, locale, weekday] of [
     ["en", "zh_CN", "en", "Mon"], ["zh-TW", "ja", "zh_TW", "週一"],
     ["not_a_locale", "ja", "ja", "月"], ["", "zh_CN", "zh_CN", "周一"],

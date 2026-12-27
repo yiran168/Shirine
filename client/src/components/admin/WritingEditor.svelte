@@ -18,6 +18,9 @@
   import StoragePicker from "./StoragePicker.svelte";
   import { audioMarkdown, type AudioClip } from "@utils/audio-embed";
   import ImageLibrary from "./ImageLibrary.svelte";
+  import FindTools from "./FindTools.svelte";
+  import { browserStorage } from "@utils/browser-storage";
+  import { findToolsText } from "@i18n/findText";
   import WritingAssistant from "./WritingAssistant.svelte";
 
   let {
@@ -43,6 +46,46 @@
   const hint = $derived(placeholder ?? (compact ? cp.moment : cp.shortcut));
   let stats = $state.raw<ReturnType<typeof editorStats>>({ chars: 0, minutes: 1, headings: [] });
   const headings = $derived(stats.headings);
+  const findLabels=$derived(findToolsText(lang));
+  const goalKey=$derived("shirine:writing-goal:"+surface);
+  let goal=$state(0),finding=$state(false),initialQuery=$state("");
+  let findTools=$state<FindTools>();
+  onMount(()=>{goal=Math.min(1000000,Math.max(0,Number(browserStorage.getItem(goalKey))||0));});
+  function setGoal(value:number) {
+    goal=value;
+    browserStorage.setItem(goalKey,String(value));
+  }
+  function openFind() {
+    if (finding) { findTools?.focus();return; }
+    const selected=isVisual && rich ? rich.state.doc.textBetween(rich.state.selection.from,rich.state.selection.to,"\n")
+      :input?.value.slice(input.selectionStart,input.selectionEnd);
+    initialQuery=selected && selected.length<=1024 && !selected.includes("\n") ? selected : "";
+    slash=linkPanel=videoPanel=false;
+    finding=true;
+  }
+  function findShortcut(event:KeyboardEvent) {
+    if ((event.ctrlKey||event.metaKey) && !event.altKey && !event.isComposing && event.key.toLowerCase()==="f") {
+      event.preventDefault();openFind();return true;
+    }
+    if (event.key==="Escape" && finding && !slash && !linkPanel) {
+      event.preventDefault();event.stopPropagation();finding=false;return true;
+    }
+    return false;
+  }
+  async function moveToMatch(start:number,end:number,text?:string) {
+    if (mode!=="source" && mode!=="split") setMode("source");
+    if (text!==undefined) {
+      if (busy || sending) return;
+      snapshot(content);typing=false;content=text;
+    }
+    await select(start,end);
+    if (!input) return;
+    const y=sourceOffset(input,start);
+    if (scrollRoot) {
+      scrollRoot.scrollTop+=input.getBoundingClientRect().top+y-toolbarBottom()-12;
+      userScroll=scrollRoot.scrollTop;
+    } else input.scrollTop=Math.max(0,y-24);
+  }
   $effect(() => {
     const source = content;
     const timer = setTimeout(() => { stats = editorStats(source); }, 180);
@@ -194,7 +237,7 @@
         files: files => !compact && files.length === 1 && /\.(?:md|markdown|txt)$/i.test(files[0].name) ? void importText(files[0]) : void accept(files),
         slash: e => {
           if (slash && shortcut(e)) return true;
-          if (commitFromBody(e)) return true;
+          if (findShortcut(e) || commitFromBody(e)) return true;
           if (e.key === "/" && rich?.state.selection.empty && rich.state.selection.$from.parent.isTextblock &&
             !rich.state.selection.$from.parent.textContent && !rich.isActive("codeBlock")) {
             startSlash(rich.state.selection.from); return false;
@@ -427,7 +470,7 @@
   }
   function keyboard(e: KeyboardEvent) {
     if (!input || e.isComposing) return;
-    if ((slash && shortcut(e)) || commitFromBody(e)) { e.preventDefault(); return; }
+    if ((slash && shortcut(e)) || findShortcut(e) || commitFromBody(e)) { e.preventDefault(); return; }
     if (e.key === "/" && input.selectionStart === input.selectionEnd &&
       !content.slice(0, input.selectionStart).split("\n").at(-1)?.trim()) {
       startSlash(input.selectionStart); return;
@@ -743,6 +786,10 @@
       {/each}
     </div>
     <div class="actions">
+      <button type="button" class="m3-state-layer" class:chosen={finding} aria-expanded={finding}
+        title={findLabels.tools+" (Ctrl+F)"} aria-label={findLabels.tools} onclick={()=>finding?finding=false:openFind()}>
+        <Icon icon="material-symbols:search-rounded" width="20"/>
+      </button>
       {#if mode === "split"}
         <button type="button" class="m3-state-layer" class:chosen={follow} aria-pressed={follow}
           aria-label={ui.editorView.follow} title={ui.editorView.follow}
@@ -772,6 +819,11 @@
       {/if}
     </div>
   </div>
+  {#if finding}
+    <FindTools bind:this={findTools} {lang} {content} initial={initialQuery} {goal} {setGoal}
+      busy={busy||sending} closeLabel={tr.close} close={()=>finding=false} move={moveToMatch}
+      apply={(value,start,end)=>moveToMatch(start,end,value)} />
+  {/if}
   {#if !allowedRich && !isVisual}
     <p class="note">{preserveSource === content ? tr.preserved : cp.advanced}</p>
   {/if}
@@ -889,7 +941,8 @@
     <span>
       {#if sending}{cp.inserting} · {/if}
       {#if selectionLength}{cp.selection} {selectionLength} · {/if}
-      {stats.chars} {tr.chars}{#if !compact} · {stats.minutes} {tr.read}{/if}
+      {stats.chars}{#if goal} / {goal}{/if} {tr.chars} · {stats.minutes} {tr.read}
+      {#if goal}<progress class="goal" aria-label={findLabels.goal} value={Math.min(stats.chars,goal)} max={goal}></progress>{/if}
     </span>
   </div>
 </div>
@@ -909,6 +962,10 @@
 {/if}
 
 <style>
+  .goal { width:5rem;height:.38rem;margin-inline-start:.3rem;accent-color:var(--primary);vertical-align:middle;border:0;border-radius:1rem;background:var(--surface-container-highest);overflow:hidden; }
+  .goal::-webkit-progress-bar { background:var(--surface-container-highest); }
+  .goal::-webkit-progress-value { background:var(--primary);border-radius:1rem; }
+  .goal::-moz-progress-bar { background:var(--primary);border-radius:1rem; }
   .writing { display: flex; flex-direction: column; min-width: 0; min-height: 0; font-size: .83rem; color: var(--on-surface); }
   .heading, .bar, .meta, .modes, .actions, .link, button, .upload { display: flex; align-items: center; gap: .38rem; flex-wrap: wrap; }
   .heading, .meta { justify-content: space-between; gap: .65rem; padding-block: .55rem; }

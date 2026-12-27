@@ -5,6 +5,7 @@
   import { getUserMenuText, pointUnit } from "@i18n/userMenu";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import AccountSecurity from "./AccountSecurity.svelte";
+  import ReadingShelf from "./ReadingShelf.svelte";
   import CommentActivity from "./CommentActivity.svelte";
   import { authStore } from "../../stores/auth";
 
@@ -208,6 +209,7 @@
       {/if}
 
       {#key authStore.user.id}
+        <ReadingShelf uid={authStore.user.id} member={authStore.user.role==="user"} />
         <AccountSecurity userId={authStore.user.id} />
         <CommentActivity />
       {/key}

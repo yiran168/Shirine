@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
-import { eq, sql } from "drizzle-orm";
+import { live, liveThreadFor } from "../core/content-lifecycle";
+import { and, eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
@@ -57,7 +58,7 @@ async function target(c: Ctx, key = c.req.param("key") ?? ""): Promise<Target | 
   let slug: string | null | undefined;
 
   if (kind === "post") {
-    const post = await db.query.posts.findFirst({ where: eq(schema.posts.id, id), columns: {
+    const post = await db.query.posts.findFirst({ where: and(eq(schema.posts.id, id),live("post",schema.posts.id)), columns: {
       id: true, title: true, slug: true, uid: true, permissionType: true, draft: true, encrypted: true,
       password: true, passwordVersion: true, commentEnabled: true,
     } });
@@ -68,13 +69,13 @@ async function target(c: Ctx, key = c.req.param("key") ?? ""): Promise<Target | 
     slug = post.slug;
     fallback = post.commentEnabled ? "public" : "off";
   } else if (kind === "album") {
-    const album = await db.query.albums.findFirst({ where: eq(schema.albums.id, id) });
+    const album = await db.query.albums.findFirst({ where: and(eq(schema.albums.id, id),live("album",schema.albums.id)) });
     if (!album || (album.draft && !isAdmin(c)) || !(await albumAccess(c, album)).isUnlocked) return null;
     title = album.title;
     slug = album.slug;
   } else {
     const moment = await db.query.moments.findFirst({
-      where: eq(schema.moments.id, id),
+      where: and(eq(schema.moments.id, id),live("moment",schema.moments.id)),
       columns: { draft: true },
       extras: { excerpt: sql<string>`substr(${schema.moments.content},1,96)`.as("excerpt") },
     });
@@ -298,7 +299,7 @@ discussionsRouter.get("/moderation", requireReader, async c => {
     if (!id || !thread || view!=="published" || kind!=="all" || focus || search) return fail(c,"无效的评论定位");
     const position=await c.env.DB.prepare(`SELECT (SELECT count(*) FROM discussion_comments n
       WHERE n.thread_key=c.thread_key AND n.deleted=0 AND n.id>c.id) ahead
-      FROM discussion_comments c WHERE c.id=? AND c.thread_key=? AND c.deleted=0`)
+      FROM discussion_comments c WHERE c.id=? AND c.thread_key=? AND c.deleted=0 AND ${liveThreadFor()}`)
       .bind(id,thread).first<{ahead:number}>();
     if (!position) return fail(c,"评论已删除或不属于这条内容",404,"DISCUSSION_CHANGED");
     page=Math.floor(position.ahead/ADMIN_PAGE_SIZE)+1;
@@ -345,7 +346,7 @@ discussionsRouter.put("/moderation/:id", requireAdmin, async c => {
   if (!id) return fail(c, "评论编号无效");
   const body = await parseBody(c);
   if (typeof body?.pinned !== "boolean") return fail(c, "置顶参数无效");
-  const result = await c.env.DB.prepare("UPDATE discussion_comments SET pinned=? WHERE id=? AND deleted=0")
+  const result = await c.env.DB.prepare(`UPDATE discussion_comments SET pinned=? WHERE id=? AND deleted=0 AND ${liveThreadFor("thread_key")}`)
     .bind(body.pinned ? 1 : 0, id).run();
   return result.meta.changes ? c.json({ success: true }) : fail(c, "评论不存在", 404);
 });

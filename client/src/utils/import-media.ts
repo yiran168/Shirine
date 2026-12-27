@@ -1,3 +1,4 @@
+import {externalWebAddress} from "../../../shared/external-web-address";
 import { imageLimit, imageName, imageType } from "../../../shared/image-type";
 
 export type ImportIssue = "mdNone" | "mdLimit" | "mdEncoding" | "mdEmpty" | "mdHeader" |
@@ -81,16 +82,7 @@ export async function inlineImage(raw:string,name:string) {
 }
 
 export function publicImageUrl(raw:string) {
-  try {
-    const url=new URL(raw);
-    const host=url.hostname.toLowerCase();
-    if (url.protocol!=="https:" || url.port || url.username || url.password || !host.includes(".")
-      || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host) || /^\d+(?:\.\d+)*$/.test(host)
-      || /(?:^|\.)(?:internal|localhost|local|test|invalid|lan|home|onion|localdomain|arpa)$/.test(host)
-      || /\/api\/(?:upload\/)?blob\//i.test(url.pathname)
-      || (typeof location!=="undefined" && url.origin===location.origin)) return null;
-    return url;
-  } catch { return null; }
+  return externalWebAddress(raw,typeof location==="undefined" ? undefined : location.origin);
 }
 
 /** Fetch only on explicit opt-in, from the browser, never with server

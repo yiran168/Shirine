@@ -1,3 +1,5 @@
+import { live, moveToTrash } from "../core/content-lifecycle";
+import { recordChange } from "../core/journal";
 import { readerSummary } from "../../../shared/content-summary";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
@@ -24,11 +26,11 @@ export const albumsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 // Operations with a database ID must never fall through to another album.
 async function resolveAlbum(db: ReturnType<typeof getDb>, key: string, byId: boolean) {
   if (!byId) {
-    const match = await db.query.albums.findFirst({ where: eq(schema.albums.slug, key) });
+    const match = await db.query.albums.findFirst({ where: and(eq(schema.albums.slug, key), live("album", schema.albums.id)) });
     if (match) return match;
   }
   const id = positiveId(key);
-  return id ? db.query.albums.findFirst({ where: eq(schema.albums.id, id) }) : undefined;
+  return id ? db.query.albums.findFirst({ where: and(eq(schema.albums.id, id), live("album", schema.albums.id)) }) : undefined;
 }
 
 function albumTags(raw: unknown): string[] {
@@ -71,7 +73,7 @@ albumsRouter.get("/", async (c) => {
     const db = getDb(c.env.DB);
     const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
-    const where = isAdmin && c.req.query("public")!=="1" ? undefined : and(eq(schema.albums.draft,0),eq(schema.albums.hidden,0));
+    const where = isAdmin && c.req.query("public")!=="1" ? live("album", schema.albums.id) : and(eq(schema.albums.draft,0),eq(schema.albums.hidden,0));
     const orderBy = [desc(schema.albums.createdAt),desc(schema.albums.id)];
     const {offset,limit,nextOffset} = await contentWindow(db,schema.albums,where,orderBy,c.req.query("offset"));
     const allAlbums = limit ? await db.query.albums.findMany({where,orderBy,limit,offset}) : [];
@@ -348,6 +350,23 @@ function albumConflict(err: unknown): string | undefined {
   if (cause.includes("UNIQUE constraint failed: album_photos.")) return "同一相册中有重复的照片地址";
 }
 
+// Use the same ordering, tag encoding and empty field defaults on create,
+// replace, and history comparisons. Never journal a raw photo address.
+function albumPhoto(value: unknown, sortOrder: number) {
+  const fields = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const address = typeof value === "string" ? value : fields.src || fields.url;
+  if (typeof address !== "string" || !address.trim()) return null;
+  return {
+    url: address.trim(), alt: String(fields.alt || ""), title: String(fields.title || ""),
+    description: String(fields.description || ""),
+    tags: JSON.stringify(Array.isArray(fields.tags) ? fields.tags : []), sortOrder,
+  };
+}
+type PhotoValue = NonNullable<ReturnType<typeof albumPhoto>>;
+function photoSnapshot(photos: {url: string; alt: string|null; title: string|null; description: string|null; tags: string|null}[]) {
+  return JSON.stringify(photos.map(p => [p.url, p.alt || "", p.title || "", p.description || "", p.tags || "[]"]));
+}
+
 // Admin: Create Album (with transactional photos support #17)
 albumsRouter.post("/", requireEditor, async (c) => {
   try {
@@ -419,25 +438,19 @@ albumsRouter.post("/", requireEditor, async (c) => {
     };
 
     if (!fitsContentRow(valuesToInsert) || (Array.isArray(photos) && photos.some(p=>!fitsContentRow({p})))) return c.json(tooLarge,413);
+    const incoming = Array.isArray(photos) ? photos.map(albumPhoto).filter((p): p is PhotoValue => !!p) : [];
     const createAlbum = async () => {
       const insert = db.insert(schema.albums).values(valuesToInsert).toSQL();
       const statements = [c.env.DB.prepare(insert.sql).bind(...insert.params)];
       if (commentPolicy !== undefined) {
         statements.push(initialDiscussion(c.env.DB, "album", commentPolicy));
       }
-      for (const [i, p] of (Array.isArray(photos) ? photos : []).entries()) {
-        const photoUrl = typeof p === "string" ? p : p?.src || p?.url;
-        if (typeof photoUrl !== "string" || !photoUrl.trim()) continue;
+      for (const fields of incoming) {
         const photo = db.insert(schema.albumPhotos).values({
           // D1 executes the batch atomically: no other album can be inserted
           // between the parent insert and these photo inserts.
           albumId: sql`(SELECT max(id) FROM albums)`,
-          url: photoUrl.trim(),
-          alt: typeof p === "object" ? String(p.alt || "") : "",
-          title: typeof p === "object" ? String(p.title || "") : "",
-          description: typeof p === "object" ? String(p.description || "") : "",
-          tags: JSON.stringify(Array.isArray(p?.tags) ? p.tags : []),
-          sortOrder: i,
+          ...fields,
         }).toSQL();
         statements.push(c.env.DB.prepare(photo.sql).bind(...photo.params));
       }
@@ -457,6 +470,8 @@ albumsRouter.post("/", requireEditor, async (c) => {
       }
     }
 
+    if (newAlbum) await recordChange(c,"album",newAlbum.id,"create",{},
+      {...newAlbum, photos: photoSnapshot(incoming)});
     return c.json({
       success: true,
       data: { ...newAlbum, password: undefined },
@@ -479,7 +494,7 @@ albumsRouter.put("/:id", requireEditor, async (c) => {
     }
 
     const existing = await db.query.albums.findFirst({
-      where: eq(schema.albums.id, id),
+      where: and(eq(schema.albums.id, id), live("album", schema.albums.id)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Album not found" }, 404);
@@ -544,6 +559,19 @@ albumsRouter.put("/:id", requireEditor, async (c) => {
 
     if (!fitsContentRow({...existing,...updates}) || (Array.isArray(body.photos) && body.photos.some((p:unknown)=>!fitsContentRow({p}))))
       return c.json(tooLarge,413);
+    const incoming: PhotoValue[] = [];
+    if (Array.isArray(body.photos)) {
+      for (const [i, value] of body.photos.entries()) {
+        const row = albumPhoto(value, i);
+        if (!row) return c.json({success:false,error:"Invalid photo URL"},400);
+        incoming.push(row);
+      }
+    }
+    const previous = Array.isArray(body.photos) ? await db.query.albumPhotos.findMany({
+      where: eq(schema.albumPhotos.albumId, id),
+      columns: {url:true,alt:true,title:true,description:true,tags:true},
+      orderBy: [schema.albumPhotos.sortOrder, schema.albumPhotos.id],
+    }) : undefined;
     // Replace metadata and photos in one transaction: a failed insert must
     // never erase the previous gallery or leave a partially saved album.
     const statements = () => {
@@ -552,18 +580,8 @@ albumsRouter.put("/:id", requireEditor, async (c) => {
       ];
       if (Array.isArray(body.photos)) {
         queries.push(db.delete(schema.albumPhotos).where(eq(schema.albumPhotos.albumId, id)));
-        for (let i = 0; i < body.photos.length; i++) {
-          const p = body.photos[i];
-          const photoUrl = typeof p === "string" ? p : p?.src || p?.url;
-          if (typeof photoUrl !== "string" || !photoUrl.trim()) throw new Error("Invalid photo URL");
-          queries.push(db.insert(schema.albumPhotos).values({
-            albumId: id, url: photoUrl.trim(),
-            alt: typeof p === "object" ? String(p.alt || "") : "",
-            title: typeof p === "object" ? String(p.title || "") : "",
-            description: typeof p === "object" ? String(p.description || "") : "",
-            tags: JSON.stringify(Array.isArray(p?.tags) ? p.tags : []),
-            sortOrder: i,
-          }));
+        for (const fields of incoming) {
+          queries.push(db.insert(schema.albumPhotos).values({albumId: id, ...fields}));
         }
       }
       return queries.map(query => {
@@ -580,7 +598,10 @@ albumsRouter.put("/:id", requireEditor, async (c) => {
         await c.env.DB.batch(statements());
       } else throw err;
     }
-    const updated = await db.query.albums.findFirst({ where: eq(schema.albums.id, id) });
+    await recordChange(c,"album",id,"edit",
+      previous ? {...existing,photos:photoSnapshot(previous)} : existing,
+      previous ? {...updates,photos:photoSnapshot(incoming)} : updates);
+    const updated = await db.query.albums.findFirst({ where: and(eq(schema.albums.id, id), live("album", schema.albums.id)) });
 
     return c.json({
       success: true,
@@ -604,14 +625,13 @@ albumsRouter.delete("/:id", requireAdmin, async (c) => {
     }
 
     const existing = await db.query.albums.findFirst({
-      where: eq(schema.albums.id, id),
+      where: and(eq(schema.albums.id, id), live("album", schema.albums.id)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Album not found" }, 404);
     }
 
-    await db.delete(schema.albums).where(eq(schema.albums.id, id));
-    return c.json({ success: true, message: "Album deleted successfully" });
+    return await moveToTrash(c, "album", id, existing.draft);
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete album" }, 500);
   }
@@ -627,7 +647,7 @@ albumsRouter.post("/:id/photos", requireEditor, async (c) => {
     }
 
     const album = await db.query.albums.findFirst({
-      where: eq(schema.albums.id, albumId),
+      where: and(eq(schema.albums.id, albumId), live("album", schema.albums.id)),
     });
     if (!album) {
       return c.json({ success: false, error: "Album not found" }, 404);
@@ -655,6 +675,7 @@ albumsRouter.post("/:id/photos", requireEditor, async (c) => {
       })
       .returning();
 
+    await recordChange(c,"album",albumId,"edit",{}, {photos:photoSnapshot(inserted)});
     return c.json({ success: true, data: inserted[0], photo: inserted[0] });
   } catch (err: any) {
     const conflict = albumConflict(err);
@@ -673,13 +694,14 @@ albumsRouter.delete("/photos/:photoId", requireAdmin, async (c) => {
     }
 
     const existing = await db.query.albumPhotos.findFirst({
-      where: eq(schema.albumPhotos.id, photoId),
+      where: and(eq(schema.albumPhotos.id, photoId),live("album",schema.albumPhotos.albumId)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Photo not found" }, 404);
     }
 
     await db.delete(schema.albumPhotos).where(eq(schema.albumPhotos.id, photoId));
+    await recordChange(c,"album",existing.albumId,"edit",{photos:photoSnapshot([existing])}, {photos:null});
     return c.json({ success: true, message: "Photo deleted successfully" });
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete photo" }, 500);

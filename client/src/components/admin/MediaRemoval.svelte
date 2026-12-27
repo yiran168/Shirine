@@ -3,6 +3,7 @@
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import type { MediaReport } from "../../../../shared/media-references";
   import { getAdminText } from "../../i18n/adminI18n";
+  import { editionsText } from "@i18n/editions";
   import { mediaApi } from "../../services/api";
 
   let { objectKey, name, bucket, lang, inspectOnly, onclose, onremoved, removing = $bindable(false) }: {
@@ -38,6 +39,23 @@
     } finally {
       checking = false;
     }
+  }
+
+  async function moreReferences() {
+    if (!report || checking || removing) return;
+    const previous=report;
+    checking=true; accepted=false;
+    const request=controller=new AbortController();
+    const nextPage=Math.floor(previous.examples.length/8)+1;
+    try {
+      const result=await mediaApi.references(objectKey,request.signal,nextPage);
+      if(request.signal.aborted)return;
+      const latest:MediaReport=result.report;
+      if(!result.success || !latest){report=null;error=t.referenceFailure;return;}
+      if(latest.revision!==previous.revision){report=null;error=t.referencesChanged;return;}
+      const fresh=latest.examples.slice(previous.examples.length%8);
+      report={...previous,examples:[...previous.examples,...fresh]};
+    } finally { checking=false; }
   }
 
   async function remove() {
@@ -81,6 +99,15 @@
     {#if report}
       {#if report.count}
         <p role="status" class="font-semibold">{t.referenceCount.replace("{count}", String(report.count))}</p>
+        {#if report.totals}
+          <div class="flex flex-wrap gap-2 text-xs">
+            {#each Object.entries(report.totals) as [kind,count]}
+              <span class="rounded-full px-3 py-1 bg-[var(--secondary-container)] text-[var(--on-secondary-container)]">
+                {t.referenceTypes[kind as keyof typeof t.referenceTypes]} · {count}
+              </span>
+            {/each}
+          </div>
+        {/if}
         <ul class="max-h-[30dvh] overflow-y-auto divide-y divide-[var(--outline-variant)]/40">
           {#each report.examples as ref}
             <li class="py-2 [overflow-wrap:anywhere]">
@@ -90,7 +117,10 @@
             </li>
           {/each}
         </ul>
-        {#if report.count > report.examples.length}<p class="text-xs">{t.referenceLimit}</p>{/if}
+        {#if report.count > report.examples.length}
+          <button type="button" disabled={checking||removing} class="m3-state-layer rounded-xl px-3 min-h-11 text-primary"
+            onclick={moreReferences}>{editionsText(lang).more} · {report.examples.length} / {report.count}</button>
+        {/if}
       {:else}
         <p role="status">{t.noReferences}</p>
       {/if}
@@ -110,7 +140,7 @@
         <button type="button" class="min-h-11 rounded-full px-4 bg-primary text-on-primary" onclick={refresh}>{t.retryCheck}</button>
       {:else if report && !inspectOnly}
         <button type="button" class="min-h-11 rounded-full px-4 bg-[var(--error)] text-[var(--on-error)] disabled:opacity-50"
-          disabled={removing || (report.count > 0 && !accepted)} onclick={remove}>{removing ? t.removing : t.removeMedia}</button>
+          disabled={removing || checking || (report.count > 0 && !accepted)} onclick={remove}>{removing ? t.removing : t.removeMedia}</button>
       {/if}
     </div>
   </section>

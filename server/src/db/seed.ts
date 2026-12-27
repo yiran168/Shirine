@@ -68,10 +68,14 @@ export async function seedPresetData(
     const changes=overwrite ? fields.filter(field=>field!==key && field!=="created_at")
       .map(field=>`"${field}"=excluded."${field}"`) : [];
     changes.push("uid=coalesce(uid,excluded.uid)","updated_at=unixepoch()");
+    const guard = overwrite ? [] : ["uid IS NULL AND excluded.uid IS NOT NULL"];
+    if (table !== "friends") {
+      guard.push(`NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='${table.slice(0,-1)}' AND target_id=${table}.id)`);
+    }
     const sql=`INSERT INTO ${table} (${fields.map(k=>'"'+k+'"').join(",")},uid)
       VALUES (${fields.map(()=>"?").join(",")},?)
       ON CONFLICT("${key}") DO UPDATE SET ${changes.join(",")}
-      ${overwrite ? "" : "WHERE uid IS NULL AND excluded.uid IS NOT NULL"}`;
+      ${guard.length ? "WHERE "+guard.join(" AND ") : ""}`;
     add(conn.prepare(sql).bind(...Object.values(row),uid),table);
   }
   for (const f of PRESET_FRIENDS) {
@@ -88,7 +92,7 @@ export async function seedPresetData(
       tags:JSON.stringify(a.tags),hidden:a.hidden,permission_type:a.permissionType,required_points:a.requiredPoints,draft:a.draft};
     if (overwrite) {
       preset("albums","slug",values);
-      add(conn.prepare("DELETE FROM album_photos WHERE album_id=(SELECT id FROM albums WHERE slug=?)").bind(a.slug));
+      add(conn.prepare("DELETE FROM album_photos WHERE album_id=(SELECT id FROM albums WHERE slug=?) AND changes()>0").bind(a.slug));
     } else {
       // Only add photos to an album created in this batch. Claiming an
       // unowned album must not repopulate photos that its editor removed.
@@ -100,10 +104,11 @@ export async function seedPresetData(
       SELECT a.id,json_extract(p.value,'$.url'),json_extract(p.value,'$.alt'),json_extract(p.value,'$.title'),
         json_extract(p.value,'$.description'),json_extract(p.value,'$.tags'),json_extract(p.value,'$.sortOrder')
       FROM albums a, json_each(?) p WHERE a.slug=? AND (?=1 OR changes()>0)
+      AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='album' AND target_id=a.id)
       ON CONFLICT(album_id,url) DO UPDATE SET alt=excluded.alt,title=excluded.title,description=excluded.description,
         tags=excluded.tags,sort_order=excluded.sort_order`).bind(JSON.stringify(a.photos),a.slug,Number(overwrite)),"photos");
     if (!overwrite && uid!=null) add(conn.prepare(`UPDATE albums SET uid=?,updated_at=unixepoch()
-      WHERE slug=? AND uid IS NULL`).bind(uid,a.slug),"albums");
+      WHERE slug=? AND uid IS NULL AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='album' AND target_id=albums.id)`).bind(uid,a.slug),"albums");
   }
   for (const p of PRESET_POSTS) {
     preset("posts","slug",{

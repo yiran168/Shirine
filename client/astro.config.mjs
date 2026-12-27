@@ -146,13 +146,16 @@ function dedupeComponentStyles(manifest, dir) {
 		if (!sources.has(file)) sources.set(file, readFileSync(join(fileURLToPath(dir), file), "utf8").trim());
 		return sources.get(file);
 	};
-	// AccountDialogs loads the sign-in form on demand. Astro can also add
-	// that form's CSS to the documents that only render the closed host.
-	// Keep the link if the dynamic importer or its CSS dependency is missing.
+	// AccountDialogs initially renders no panel. Only defer CSS when the
+	// matching panel is lazy and Vite schedules that exact asset on import.
 	const host = manifest.entryModules["@components/auth/AccountDialogs.svelte"];
-	const authStyles = host && lazyImports.get(host)?.some(file => /^_astro\/AuthModal\.[\w-]+\.js$/.test(file))
-		? new Set(read(host).match(/_astro\/AuthModal\.[\w-]+\.css/g) ?? [])
-		: new Set();
+	const authStyles = new Set();
+	if (host && lazyImports.has(host)) {
+		const panels = new Set(lazyImports.get(host).map(file => file.split(".")[0]));
+		for (const name of read(host).match(/_astro\/(?:AuthModal|AvatarModal|UserDrawer)\.[\w-]+\.css/g) ?? []) {
+			if (panels.has(name.split(".")[0])) authStyles.add(name);
+		}
+	}
 	for (const page of manifest.routes) {
 		if (!page.styles?.length) continue;
 		let shared = "";

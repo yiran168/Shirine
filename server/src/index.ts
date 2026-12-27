@@ -1,9 +1,13 @@
 import { Hono } from "hono";
+import { inBackground } from "./core/background";
+import { canEdit } from "../../shared/workspace-access";
+import { reportIncident, scheduledMaintenance } from "./core/operations";
 import { cors } from "hono/cors";
 import { audioLength } from "./core/audio-stream";
 import { bodyLimit } from "hono/body-limit";
 import type { Env, Variables } from "./types";
 import { canManage } from "../../shared/workspace-access";
+import { partBytes } from "../../shared/transfer";
 import { imageLimit } from "../../shared/image-type";
 import { authMiddleware, requireAdmin, requireEditor } from "./core/middleware";
 import { handleBlobStream } from "./core/blob-handler";
@@ -15,6 +19,7 @@ import { notificationsRouter } from "./routes/notifications";
 import { securityRouter } from "./routes/security";
 import { emailRouter } from "./routes/email";
 import { userRouter } from "./routes/user";
+import { readingRouter } from "./routes/reading";
 import { postsRouter } from "./routes/posts";
 import { albumsRouter } from "./routes/albums";
 import { momentsRouter } from "./routes/moments";
@@ -92,19 +97,30 @@ app.use("/api/*", async (c, next) => {
 // Global JWT Extraction Middleware
 app.use("/api/*", authMiddleware);
 
+app.use("/api/*", async (c,next) => {
+  await next();
+  if (c.res.status < 500 || !canEdit(c.get("user"))) return;
+  const {path,method}=c.req;
+  if (method==="POST" && /^\/api\/upload(?:\/|$)/.test(path))
+    await inBackground(c,reportIncident(c.env,"upload"));
+  else if (/^\/api\/storage(?:\/|$)/.test(path) || path==="/api/upload")
+    await inBackground(c,reportIncident(c.env,"storage"));
+});
+
 // Admit uploads only after authentication. A request with no Content-Length
 // would be fully buffered by bodyLimit, so byte-count audio in the stream.
 app.use("/api/*", async (c, next) => {
   const upload = c.req.method === "POST" && c.req.path === "/api/upload";
   const replacement = c.req.method === "POST" && c.req.path === "/api/upload/replacement";
+  const resume = c.req.method === "POST" && c.req.path.startsWith("/api/upload/resume");
   // Allow space for the WebP thumbnail and multipart envelope. The handler
   // still enforces the exact limit on the image bytes, independently.
   const limit = bodyLimit({
-    maxSize: upload ? 51 * 1024 * 1024 : replacement ? imageLimit + 512 * 1024
+    maxSize: resume ? (/\/\d+$/.test(c.req.path) ? partBytes : 512 * 1024) : upload ? 51 * 1024 * 1024 : replacement ? imageLimit + 512 * 1024
       : c.req.path.startsWith("/api/discussions") ? 16 * 1024 : 10 * 1024 * 1024,
     onError: c => c.json({ success: false, error: "Payload Too Large" }, 413),
   });
-  if (upload || replacement) return (replacement ? requireAdmin : requireEditor)(c, async () => {
+  if (upload || replacement || resume) return (replacement ? requireAdmin : requireEditor)(c, async () => {
     if (upload && /^audio\//i.test(c.req.header("Content-Type") || "")) {
       if (!audioLength(c.req.raw)) {
         c.res = c.json({ success:false, code:"UPLOAD_SIZE", error:"音频大小无效，最多 50 MiB" },413);
@@ -136,7 +152,7 @@ app.use("/api/*", async (c, next) => {
   const body = await original.text();
   const user = c.get("user");
   const admin = user?.role === "admin" || user?.role === "superadmin";
-  const filterMembers = !admin && /^\/api\/posts(?:\/|$)/.test(c.req.path) && body.includes(":::");
+  const filterMembers = !admin && /^\/api\/(?:posts|pages)(?:\/|$)/.test(c.req.path) && body.includes(":::");
   const signMedia = body.includes("http") || body.includes("/api/blob/") || body.includes("/api/upload/blob/") || body.includes("avatar_") || body.includes("publicR2Url");
   if (!filterMembers && !signMedia) {
     c.res = new Response(body, {status:original.status, headers:original.headers});
@@ -173,6 +189,7 @@ app.route("/api/auth/email", emailRouter);
 app.route("/api/auth/security", securityRouter);
 app.route("/api/notifications", notificationsRouter);
 app.route("/api/user", userRouter);
+app.route("/api/reading", readingRouter);
 app.route("/api/posts", postsRouter);
 app.route("/api/albums", albumsRouter);
 app.route("/api/moments", momentsRouter);
@@ -221,4 +238,9 @@ app.onError((err, c) => {
   );
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  async scheduled(event: ScheduledController, env: Env) {
+    await scheduledMaintenance(env, event.scheduledTime);
+  },
+};

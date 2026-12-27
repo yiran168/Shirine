@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { migrationStatements } from "./d1-statement-check.mjs";
 
 const require = createRequire(import.meta.url);
@@ -128,6 +128,78 @@ async function checkManagedLogin() {
 }
 
 await checkManagedLogin();
+async function checkEditions({ db, api, read, save, runtime, cookie, account, bucket }) {
+  // Exercise triggers, changes() across a D1 batch and the deployed scheduled
+  // entry point. These semantics are not covered by a SQLite stand-in.
+  const editions = "admin/editions/";
+  const firstDraft = await db.prepare("INSERT INTO posts(title,slug,content,draft) VALUES(?,?,?,1) RETURNING id")
+    .bind("On time","on-time","A test post with an [internal link](/posts/photo-1/)").first();
+  const drafts = (await read(editions+"schedule")).data;
+  const draft = drafts.find(d=>d.kind==="post" && d.id===firstDraft.id);
+  assert.ok(draft);
+  const check = (await api(editions+"check",{...draft,stored:true})).data.data;
+  assert.equal(check.links,1);
+  const dueAt = Math.floor(Date.now()/1000)+90;
+  await save(editions+"schedule",{...draft,dueAt});
+  const service = await runtime.getWorker();
+  await service.scheduled({scheduledTime:dueAt*1000,cron:"* * * * *"});
+  const state = () => db.prepare("SELECT draft FROM posts WHERE id=?").bind(firstDraft.id).first("draft");
+  assert.equal(await state(),0);
+  assert.ok((await read(editions+"health")).data.some(item=>item.id===firstDraft.id));
+  assert.equal((await api("posts/"+firstDraft.id,undefined,"DELETE")).data.inTrash,true);
+  const item = (await read(editions+"trash")).data.find(d=>d.id===firstDraft.id && d.kind==="post");
+  assert.ok(item);
+  await api(editions+"trash/restore",item);
+  assert.equal(await state(),1);
+  const {records} = (await read(editions+"backup?kind=post&after="+(firstDraft.id-1))).data;
+  assert.equal(records[0].id,firstDraft.id);
+  const preview = (await api(editions+"backup/preview",{version:1,records})).data;
+  assert.equal(preview.data.items[0].status,"existing");
+  await api(editions+"backup?kind=post",undefined,"GET",403,account);
+
+  const imported = {
+    ...records[0], id:firstDraft.id+807,
+    record:{...records[0].record,slug:"imported-note",title:"Imported note",image:"/api/blob/imported-photo.jpg"},
+  };
+  const plan = (await api(editions+"backup/preview",{version:1,records:[imported]})).data.data.items[0];
+  assert.equal(plan.status,"ready");
+  const restore = () => api(editions+"backup/restore",{version:1,item:imported,ticket:plan.ticket});
+  assert.equal((await restore()).data.data.status,"restored");
+  assert.equal((await restore()).data.data.status,"existing");
+  const recreated = await db.prepare(`SELECT draft,title,content,policy FROM posts p
+    JOIN discussion_threads t ON t.post_id=p.id WHERE p.id=?`).bind(imported.id).first();
+  assert.deepEqual(recreated,{draft:1,title:imported.record.title,content:imported.record.content,policy:imported.policy});
+  assert.equal(await db.prepare("SELECT count(*) n FROM change_journal WHERE action='import' AND kind='post' AND target_id=?")
+    .bind(imported.id).first("n"),1);
+
+  // Simulate a disconnected client and a lost final response. Use a silent
+  // fixture large enough to drive FixedLengthStream and an actual local R2.
+  const part = 4 * 1024 * 1024;
+  const chunks = [Buffer.alloc(part),Buffer.alloc(part),Buffer.alloc(part/2+64)];
+  chunks[0].write("RIFF0000WAVE");
+  const uploadPath = "upload/resume";
+  const manifest = {
+    name:"silence.wav",type:"audio/wav",storage:"r2",ticket:randomUUID(),
+    size:chunks.reduce((n,b)=>n+b.length,0),
+    hashes:chunks.map(bytes=>createHash("sha256").update(bytes).digest("hex")),
+  };
+  const session = (await api(uploadPath,manifest)).data;
+  const base = uploadPath+"/"+session.id+"/";
+  for (const i of [1,0,2]) {
+    const sent = await runtime.dispatchFetch(site+"/api/"+base+i,{
+      method:"POST",headers:{cookie,origin:site,"content-type":"application/octet-stream"},body:chunks[i],
+    });
+    assert.equal(sent.status,200,(await sent.json()).error);
+    if (i===1) assert.equal((await api(uploadPath,manifest)).data.received,2);
+  }
+  const receipt = (await api(base+"finish",{})).data;
+  assert.equal((await api(uploadPath,manifest)).data.key,receipt.key);
+  const stored = await bucket.get(receipt.key);
+  assert.equal(stored.size,manifest.size);
+  assert.ok(Buffer.from(await stored.arrayBuffer()).equals(Buffer.concat(chunks)));
+  console.log("Scheduled publication, trash, archive checks and resumable R2 upload verified");
+}
+
 const runtime = createRuntime();
 let cookie = "";
 const api = apiClient(runtime, () => cookie);
@@ -443,6 +515,8 @@ try {
     const copy=await bucket.get(image.slice("/api/blob/".length));
     assert.deepEqual(Buffer.from(await copy.arrayBuffer()),png);
   }
+
+  await checkEditions({ db, api, read, save, runtime, cookie, account, bucket });
 
   // A redirect from a provider must never forward an access key or verification form.
   redirect = true;

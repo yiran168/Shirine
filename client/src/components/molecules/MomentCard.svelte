@@ -8,6 +8,7 @@
 import Avatar from "@components/atoms/display/Avatar.svelte";
 import Icon from "@components/atoms/display/Icon.svelte";
 import { loadContentIcons, missingPageIcon } from "@utils/page-icons";
+import SaveReading from "@components/molecules/SaveReading.svelte";
 import WriterLink from "@components/molecules/WriterLink.svelte";
 import { momentGroups } from "../../../../shared/moment-video";
 import MomentVideo from "@components/molecules/MomentVideo.svelte";
@@ -129,7 +130,7 @@ async function shareMoment() {
 			{:else}
 				<time datetime={moment.published}>{timeText}</time>
 			{/if}
-			{#if moment.dbId}<WriterLink kind="moment" id={moment.dbId} />{/if}
+			{#if moment.dbId}<SaveReading compact kind="moment" id={moment.dbId} /><WriterLink kind="moment" id={moment.dbId} />{/if}
 		</div>
 	</header>
 

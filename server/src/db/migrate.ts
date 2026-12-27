@@ -6,6 +6,7 @@ import { securitySchema } from "./security-schema";
 import { notificationSchema } from "./notification-schema";
 import { workbenchSchema } from "./workbench-schema";
 import { editorSchema } from "./editor-schema";
+import { editionSchema } from "./edition-schema";
 
 /**
  * Ensures all required tables and columns exist in Cloudflare D1 database.
@@ -66,6 +67,7 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
       created_at INTEGER NOT NULL DEFAULT (unixepoch()),
       UNIQUE(user_id, checkin_date)
     );`,
+    ...editionSchema,
   ];
 
   const conn = d1 ?? db?.$client;

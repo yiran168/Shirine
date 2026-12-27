@@ -31,6 +31,10 @@ export async function writeBot(env: Env, data: Settings) {
 }
 
 async function sendBot(env: Env, type: AdminEvent, bot: Settings, test=false) {
+  return sendBotText(env,bot,noticeMessage(type,"feishu",test).text);
+}
+
+export async function sendBotText(env:Env, bot:Settings, text:string) {
   const now = Math.floor(Date.now() / 1000);
   await claimSmsBudget(env, "feishu:" + Math.floor(now / 60), 5, now + 60);
   const timestamp = String(now);
@@ -39,7 +43,7 @@ async function sendBot(env: Env, type: AdminEvent, bot: Settings, test=false) {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(4500),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      msg_type: "text", content: { text: noticeMessage(type,"feishu",test).text },
+      msg_type: "text", content: { text },
       ...(sign ? { timestamp, sign } : {}),
     }),
   });
@@ -55,8 +59,8 @@ type Manual = { test:boolean; retry?:Retry };
 const nextEvent=(event:string,previous?:Retry)=>previous ? previous.event.split("~")[0]+"~"+previous.id : event;
 const canManage = "(u.role='superadmin' OR (u.role='admin' AND u.workspace_access='manage'))";
 
-async function deliver(env: Env, config: EmailConfig, kind: NoticeKind, subscribers: Notice[], manual?:Manual) {
-  if (!subscribers.length) return;
+async function reserveMail(env: Env, config: EmailConfig, kind: NoticeKind | "incident", subscribers: Notice[], manual?:Manual) {
+  if (!subscribers.length) return [];
   const day = Math.floor(Date.now() / 86400000);
   const expires = (day + 1) * 86400;
   const notices = await Promise.all(subscribers.map(async user => {
@@ -67,15 +71,15 @@ async function deliver(env: Env, config: EmailConfig, kind: NoticeKind, subscrib
     return { ...user, email, recipient, receipt:nextEvent(user.event+":"+user.id,manual?.retry), bucket: "notice-to:" + recipient + ":" + day };
   }));
   const valid = notices.filter(row => row !== null);
-  if (!valid.length) return;
+  if (!valid.length) return [];
   const site = "email-total:" + day, shared = "notice-total:" + day;
   // Keep every receipt next to its three counters in one D1 transaction.
   // changes() is scoped to the previous INSERT, including an ignored duplicate.
   // Recheck verified address, subscription and workspace access at reservation.
   const receipt = env.DB.prepare(`INSERT OR IGNORE INTO notification_receipts(event)
-    SELECT ? FROM users u ${manual?.test ? "JOIN verified_emails v ON v.user_id=u.id AND v.email=lower(u.email)" : verified}
+    SELECT ? FROM users u ${manual?.test || kind==="incident" ? "JOIN verified_emails v ON v.user_id=u.id AND v.email=lower(u.email)" : verified}
     WHERE u.id=? AND v.email=? AND u.status='active'
-    AND ${manual?.test ? canManage : "n."+kind+"=1"+(kind==="replies"?"":" AND "+canManage)}
+    AND ${kind==="incident" ? canManage+" AND EXISTS (SELECT 1 FROM incident_mail WHERE user_id=u.id)" : manual?.test ? canManage : "n."+kind+"=1"+(kind==="replies"?"":" AND "+canManage)}
     AND unixepoch() < ? AND NOT EXISTS (
       SELECT 1 FROM sms_rate_limits WHERE expires_at>unixepoch() AND
       ((bucket=? AND attempts>=?) OR (bucket=? AND attempts>=?) OR (bucket=? AND attempts>=?)))`);
@@ -88,7 +92,22 @@ async function deliver(env: Env, config: EmailConfig, kind: NoticeKind, subscrib
       row.bucket, config.recipientDaily, shared, Math.ceil(config.totalDaily / 2), site, config.totalDaily),
     budget.bind(expires, JSON.stringify([row.bucket, shared, site])),
   ]));
-  const queue = valid.filter((_, i) => results[2*i].meta.changes === 1 && results[2*i+1].meta.changes === 3);
+  return valid.filter((_, i) => results[2*i].meta.changes === 1 && results[2*i+1].meta.changes === 3);
+}
+
+export async function incidentMail(env:Env,event:string, text:string) {
+  const config=await readEmailConfig(env);
+  if (!config.notificationsEnabled) return false;
+  const {results}=await env.DB.prepare(`SELECT u.id,u.email FROM users u JOIN incident_mail i ON i.user_id=u.id
+    WHERE u.status='active' AND ${canManage} ORDER BY u.id LIMIT 5`).all<Subscriber>();
+  const queue=await reserveMail(env,config,"incident",results.map(user=>({...user,event})));
+  const resultsSent=await Promise.allSettled(queue.map(row=>sendEmail(config,row.email,{subject:"Shirine · 运行提醒",text})));
+  return !!queue.length && resultsSent.every(r=>r.status==="fulfilled");
+}
+
+async function deliver(env: Env, config: EmailConfig, kind: NoticeKind, subscribers: Notice[], manual?:Manual) {
+  const queue=await reserveMail(env,config,kind,subscribers,manual);
+  if (!queue.length) return;
   const message=noticeMessage(kind,"email",manual?.test);
   const deliveries:Attempt[]=[];
   // Leave room for other connections and finish the queue even if a provider rejects one message.

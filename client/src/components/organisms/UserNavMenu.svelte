@@ -7,6 +7,7 @@
   import { navigationMenu } from "@utils/navigation-menu";
   import { authStore } from "../../stores/auth";
   import { configApi } from "../../services/api";
+  import { readingText } from "@i18n/reading";
   import { getUserMenuText, pointUnit } from "../../i18n/userMenu";
 
   let menuOpen = $state(false);
@@ -41,7 +42,7 @@
 
   $effect(() => {
     if (!authStore.user?.id) return;
-    const refresh = () => { if (!document.hidden) void authStore.refreshReplies(); };
+    const refresh = () => { if (!document.hidden) {void authStore.refreshReplies();void authStore.refreshUpdates();} };
     const timer = setTimeout(refresh, 250);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("pageshow", refresh);
@@ -53,7 +54,7 @@
   });
   function toggleMenu() {
     menuOpen = !menuOpen;
-    if (menuOpen && !isGuest) void authStore.refreshReplies();
+    if (menuOpen && !isGuest) { void authStore.refreshReplies();void authStore.refreshUpdates(); }
   }
 
   // A tab can stay open while the owner changes registration settings.
@@ -130,7 +131,7 @@
     type="button"
     onclick={toggleMenu}
     class="relative w-11 h-11 rounded-full overflow-hidden flex items-center justify-center border border-[var(--outline-variant)]/30 hover:border-primary/50 shadow-xs hover:shadow-md transition-all duration-200 active:scale-95 focus:outline-none focus:ring-2 focus:ring-primary/40 group bg-transparent text-[var(--on-surface)]"
-    aria-label={authStore.unreadReplies ? t.userMenu + " · " + t.unreadReplies : t.userMenu}
+    aria-label={[t.userMenu,authStore.unreadReplies && t.unreadReplies,authStore.unreadUpdates && readingText(currentLang).alert].filter(Boolean).join(" · ")}
     aria-haspopup="menu"
     aria-expanded={menuOpen}
   >
@@ -157,7 +158,7 @@
     {/if}
   </button>
 
-  {#if authStore.unreadReplies && !isGuest}
+  {#if (authStore.unreadReplies || authStore.unreadUpdates) && !isGuest}
     <span aria-hidden="true" data-unread-replies class="pointer-events-none absolute right-0 top-0 w-3 h-3 rounded-full bg-error border-2 border-surface"></span>
   {/if}
 
@@ -207,6 +208,7 @@
           <span class="block text-[11px] text-purple-600 dark:text-purple-400 font-semibold">{authStore.user?.points ?? 0} {pointUnit(currentLang, authStore.user?.points ?? 0)}</span>
           <span class="absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true">›</span>
           <span class="sr-only">{t.profile}</span>
+          {#if authStore.unreadUpdates}<span class="block text-xs font-semibold text-primary">● {readingText(currentLang).alert}</span>{/if}
         </button>
 
         <!-- ① Daily checkin -->
@@ -270,6 +272,7 @@
           <span class="block text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider">{authStore.user?.role === "superadmin" ? t.superadmin : t.admin}</span>
           <span class="absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true">›</span>
           <span class="sr-only">{t.profile}</span>
+          {#if authStore.unreadUpdates}<span class="block text-xs font-semibold text-primary">● {readingText(currentLang).alert}</span>{/if}
         </button>
 
         <!-- ① Admin panel -->

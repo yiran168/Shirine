@@ -2,11 +2,13 @@
   import { selectionMotion } from "@utils/selection-motion";
   import { workspaceText } from "@i18n/workspace";
   import { getAdminText } from "@i18n/adminI18n";
+  import { editionEntryText } from "@i18n/editionEntry";
   import { adminTabs, type AdminTab } from "./admin-tabs";
 
-  let { currentTab, manager, adminLang, unreadComments, navigate, select }: {
+  let { currentTab, manager, editor, adminLang, unreadComments, navigate, select }: {
     currentTab: AdminTab;
     manager: boolean;
+    editor: boolean;
     adminLang: string;
     unreadComments: number;
     navigate: (event: MouseEvent) => void;
@@ -21,7 +23,7 @@
 <aside use:selectionMotion={currentTab} class="admin-navigation w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
   {#each adminTabs as tab (tab.key)}
     {@const key = tab.key}
-    {#if manager || !tab.management}
+    {#if manager || (!tab.management && (key!=="editions" || editor))}
       {#if tab.key === "ai"}
         <a data-no-swup onclick={navigate} href={`/admin/ai/?lang=${adminLang}`} class="m3-state-layer flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap text-[var(--on-surface-variant)]">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" aria-hidden="true">
@@ -38,7 +40,7 @@
           <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
             {#each tab.paths as d}<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" {d} />{/each}
           </svg>
-          <span>{tab.key === "comments" ? at.inbox.title : at[tab.key]}</span>
+          <span>{tab.key === "comments" ? at.inbox.title : tab.key==="editions" ? editionEntryText(adminLang).workspace : at[tab.key]}</span>
           {#if reviews}
             <span aria-hidden="true" class="review-count">{unreadComments > 99 ? "99+" : unreadComments}</span>
             <span hidden id="sidebar-review-count">{reviewCount}</span>

@@ -17,6 +17,7 @@ const slug = permalink;
 
 const post = await getPostForPage(Astro.request, slug, "permalink");
 if (!post) return Astro.redirect("/404");
+if (post.redirect) return Astro.redirect(post.redirect + Astro.url.search, 302);
 ---
 
 <PostDetail {...post} />

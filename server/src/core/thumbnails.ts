@@ -3,6 +3,7 @@ import { encodeMediaKey, mediaKeyFromUrl } from "./media-access";
 import { parseStorageObjectKey, storageAdapter, storageObjectKey } from "./storage";
 
 const prefix = "_shirine-preview/v1/";
+export const stagingPrefix = prefix + "staging/";
 export const reservedPreview = (key: string) => key.startsWith(prefix);
 export type Preview = { preview_key: string; byte_size: number };
 type Row = Preview & { object_key: string };
@@ -35,6 +36,7 @@ export async function albumPreviews(env: Env, sources: string[]) {
 export async function previewParent(env: Env, key: string) {
   const dest = parseStorageObjectKey(key);
   if (!reservedPreview(dest.key)) return key;
+  if (dest.key.startsWith(stagingPrefix)) return null;
   const row = await env.DB.prepare("SELECT object_key FROM media_thumbnails WHERE preview_key=?")
     .bind(key).first<{ object_key: string }>();
   if (!row) return null;

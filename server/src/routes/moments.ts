@@ -1,3 +1,5 @@
+import { live, moveToTrash } from "../core/content-lifecycle";
+import { recordChange } from "../core/journal";
 import { momentSummary } from "../../../shared/content-summary";
 import { parseMemberContent } from "../../../shared/member-content";
 import { hiddenMedia } from "../core/post-visibility";
@@ -180,7 +182,7 @@ momentsRouter.get("/", async (c) => {
     }
 
     const staffCounts = isAdmin ? new Map<string,number>() : undefined;
-    const where = isAdmin ? undefined : eq(schema.moments.draft, 0);
+    const where = isAdmin ? live("moment",schema.moments.id) : eq(schema.moments.draft, 0);
     const orderBy = [desc(schema.moments.createdAt), desc(schema.moments.id)];
     if (!feed) orderBy.unshift(desc(schema.moments.pinned));
     const {offset,limit,nextOffset} = await contentWindow(db,schema.moments,where,orderBy,c.req.query("offset"),
@@ -252,6 +254,7 @@ momentsRouter.post("/", requireEditor, async (c) => {
       moment = await db.query.moments.findFirst({ where: eq(schema.moments.id, created.meta.last_row_id) });
     }
 
+    if (moment) await recordChange(c,"moment",moment.id,"create",{},moment);
     return c.json({
       success: true,
       data: moment ? { ...moment, ...videoFields(moment.video) } : moment,
@@ -273,7 +276,7 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
     }
 
     const existing = await db.query.moments.findFirst({
-      where: eq(schema.moments.id, id),
+      where: and(eq(schema.moments.id, id), live("moment", schema.moments.id)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Moment not found" }, 404);
@@ -333,6 +336,7 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
       .where(and(eq(schema.moments.id, id), ...momentFields.map(key => sql`${schema.moments[key]} IS ${existing[key]}`)))
       .returning();
     if (!updated[0]) return c.json(conflict, 409);
+    await recordChange(c,"moment",id,"edit",existing,updates);
     if (body.taxonomyOnly === true) return c.json({ success: true });
 
     return c.json({
@@ -356,14 +360,13 @@ momentsRouter.delete("/:id", requireAdmin, async (c) => {
     }
 
     const existing = await db.query.moments.findFirst({
-      where: eq(schema.moments.id, id),
+      where: and(eq(schema.moments.id, id), live("moment", schema.moments.id)),
     });
     if (!existing) {
       return c.json({ success: false, error: "Moment not found" }, 404);
     }
 
-    await db.delete(schema.moments).where(eq(schema.moments.id, id));
-    return c.json({ success: true, message: "Moment deleted successfully" });
+    return await moveToTrash(c, "moment", id, existing.draft);
   } catch (err: any) {
     return c.json({ success: false, error: "Failed to delete moment" }, 500);
   }

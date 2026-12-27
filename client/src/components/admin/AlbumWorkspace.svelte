@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { publicationCheck } from "./editions/preflight";
+  const check=publicationCheck();
   import { onDestroy, onMount } from "svelte";
   import type { AlbumDetailDto, AlbumPhotoDto, AlbumIndexDto } from "../../../../shared/dto";
   import type { AlbumProps } from "./record-panel";
@@ -17,6 +19,7 @@
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
   import InitialCommentPolicy from "./InitialCommentPolicy.svelte";
   import { getDiscussionText } from "@i18n/discussion";
+  import { editionEntryText } from "@i18n/editionEntry";
   import { getAdminText } from "@i18n/adminI18n";
 
   let {
@@ -182,6 +185,8 @@
 
     try {
       const current = albumForm;
+      if (!payload.draft && !await check({kind:"album",id:payload.id,content:"",title:payload.title,
+        cover:payload.cover,description:payload.description,media:photos.map(p=>p.url),restricted:hasPassword || payload.permissionType!=="public"})) return;
       const res = payload.id
         ? await albumsApi.update(payload.id, payload)
         : await albumsApi.create({ ...payload, commentPolicy: albumCommentPolicy });
@@ -198,7 +203,7 @@
   }
 
   async function deleteAlbum(id: number) {
-    if (!confirm(ui.albumDeleteConfirm)) return;
+    if (!confirm(editionEntryText(adminLang).confirmTrash)) return;
     try {
       const res = await albumsApi.delete(id);
       if (res.success) {

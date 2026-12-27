@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { publicationCheck } from "./editions/preflight";
+  import {toPostCheck} from "../../../../shared/publication-check";
+  const check=publicationCheck();
   import { onMount } from "svelte";
   import { request } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
@@ -103,6 +106,7 @@
     sending=true;
     onbusy(true);
     try {
+      if (action==="approve" && !await check(toPostCheck(proposal)))return;
       const res=await request(url,{method,body:body ? JSON.stringify(body) : undefined});
       if (abort.signal.aborted) return;
       if (!res.success) {

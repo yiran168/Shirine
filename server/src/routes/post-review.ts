@@ -1,5 +1,6 @@
 import { Hono } from "hono";
-import { eq } from "drizzle-orm";
+import { activeReview,live } from "../core/content-lifecycle";
+import { and,eq } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
@@ -29,7 +30,7 @@ const displayName = `CASE WHEN length(trim(nickname)) BETWEEN 1 AND 64 AND instr
 const read = (db:D1Database,id:number) => db.prepare(`SELECT r.version,r.state,
     r.user_id AS userId,r.reviewer_id AS reviewerId,coalesce(${displayName},'') AS author,r.updated_at AS updatedAt,
     r.note,r.document,r.base_token AS baseToken
-  FROM post_reviews r LEFT JOIN users u ON u.id=r.user_id WHERE r.post_id=?`).bind(id).first<Row>();
+  FROM post_reviews r LEFT JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND ${activeReview}`).bind(id).first<Row>();
 
 async function reviewers(db:D1Database, selected?:number|null) {
   const rows = await db.prepare(`SELECT id,${displayName} AS name,role='superadmin' AS owner
@@ -52,7 +53,7 @@ reviewRouter.get("/:id", async c => {
   if (row && !canRead(row,user)) return c.json(assigned,403);
   const people = await reviewers(c.env.DB,row?.reviewerId);
   if (!row) return c.json({success:true,review:null,reviewers:people});
-  const current = await getDb(c.env.DB).query.posts.findFirst({where:eq(schema.posts.id,id)});
+  const current = await getDb(c.env.DB).query.posts.findFirst({where:and(eq(schema.posts.id,id),live("post",schema.posts.id))});
   if (!current) return c.json(changed,409);
   const {userId,baseToken,document,...info} = row;
   return c.json({success:true,reviewers:people,review:{...info, mine:userId===user.id,
@@ -68,7 +69,7 @@ reviewRouter.put("/:id",budget, async c => {
   const serialized = JSON.stringify(document);
   if (!fitsContentRow({serialized},draftDocumentBudget)) return c.json(tooLarge,413);
   const db = getDb(c.env.DB);
-  const post = await db.query.posts.findFirst({where:eq(schema.posts.id,id)});
+  const post = await db.query.posts.findFirst({where:and(eq(schema.posts.id,id),live("post",schema.posts.id))});
   if (!post || post.draft || body.editToken !== await editToken(post)) return c.json(changed,409);
   const user = c.get("user")!;
   const previous = body.version ? await read(c.env.DB,id) : null;
@@ -103,7 +104,7 @@ reviewRouter.post("/:id/assign",budget,async c=>{
   if (to===undefined || to===row.reviewerId) return c.json(unavailable,400);
   const version=crypto.randomUUID();
   const result=await c.env.DB.prepare(`UPDATE post_reviews SET reviewer_id=?,version=?,updated_at=unixepoch()
-    WHERE post_id=? AND version=? AND (user_id=? OR ?=1) AND ${validChoice}`)
+    WHERE ${activeReview} AND post_id=? AND version=? AND (user_id=? OR ?=1) AND ${validChoice}`)
     .bind(to,version,id,body.version,user.id,Number(user.role==="superadmin"),to,to).run();
   return result.meta.changes ? c.json({success:true,version}) : c.json(changed,409);
 });
@@ -118,7 +119,7 @@ reviewRouter.post("/:id/return",requireAdmin,budget, async c => {
   if (!row || row.version!==body.version) return c.json(changed,409);
   if (!canDecide(row,user)) return c.json(assigned,403);
   const result = await c.env.DB.prepare(`UPDATE post_reviews SET state='returned',note=?,version=?,updated_at=unixepoch()
-    WHERE post_id=? AND version=? AND state='pending' AND (reviewer_id IS NULL OR reviewer_id=?)
+    WHERE ${activeReview} AND post_id=? AND version=? AND state='pending' AND (reviewer_id IS NULL OR reviewer_id=?)
     AND EXISTS(SELECT 1 FROM users WHERE id=? AND ${manager})`)
     .bind(body.note.trim(),crypto.randomUUID(),id,body.version,user.id,user.id).run();
   return result.meta.changes ? c.json({success:true}) : c.json(changed,409);
@@ -129,7 +130,7 @@ reviewRouter.delete("/:id",budget,async c => {
   const version = c.req.query("version");
   if (!id || !version || version.length>40) return c.json(invalid,400);
   const user = c.get("user")!;
-  const result = await c.env.DB.prepare(`DELETE FROM post_reviews WHERE post_id=? AND version=?
+  const result = await c.env.DB.prepare(`DELETE FROM post_reviews WHERE ${activeReview} AND post_id=? AND version=?
     AND (user_id=? OR ?=1 OR (reviewer_id IS NULL AND ?=1))`)
     .bind(id,version,user.id,Number(user.role==="superadmin"),Number(canManage(user))).run();
   return result.meta.changes ? c.json({success:true}) : c.json(changed,409);
@@ -143,7 +144,7 @@ reviewRouter.post("/:id/approve",requireAdmin,budget,async c => {
   const row = await read(c.env.DB,id);
   if (!row || row.state !== "pending" || row.version !== body?.version) return c.json(changed,409);
   if (!canDecide(row,c.get("user")!)) return c.json(assigned,403);
-  const current = await db.query.posts.findFirst({where:eq(schema.posts.id,id)});
+  const current = await db.query.posts.findFirst({where:and(eq(schema.posts.id,id),live("post",schema.posts.id))});
   if (!current || current.draft || row.baseToken !== body.editToken ||
       row.baseToken !== await editToken(current)) return c.json(changed,409);
   const doc = reviewDocument(JSON.parse(row.document));

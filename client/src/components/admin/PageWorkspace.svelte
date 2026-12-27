@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { publicationCheck } from "./editions/preflight";
+  const check=publicationCheck();
   import { untrack } from "svelte";
   import type { PageProps, RecordPage } from "./record-panel";
   import { isPageSlug, normalizePageSlug, pagePath } from "../../../../shared/page-path";
@@ -7,6 +9,7 @@
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import AdminProgress from "./AdminProgress.svelte";
   import { getUserMenuText } from "@i18n/userMenu";
+  import { editionEntryText } from "@i18n/editionEntry";
   import { getAdminText } from "@i18n/adminI18n";
   import LegalSettingsPanel from "./LegalSettings.svelte";
   import { legalIds, type LegalSettings } from "../../../../shared/legal-pages";
@@ -135,6 +138,7 @@
       status: pageForm.status,
     };
     try {
+      if (!isDraft && !await check({kind:"page",id:editingPage?.id||0,title:payload.title,content:payload.content}))return;
       let res;
       if (editingPage) {
         const id = editingPage.id;
@@ -160,7 +164,7 @@
 
   async function deletePage(id: number) {
     const linked = linkedPages.includes(id);
-    if (!confirm(linked ? at.composer.legalConfirm : ui.pageDeleteConfirm)) return;
+    if (!confirm(linked ? at.composer.legalConfirm : editionEntryText(adminLang).confirmTrash)) return;
     try {
       let res = await pagesApi.delete(id,linked);
       if (!linked && res.code === "LEGAL_PAGE_IN_USE" && confirm(at.composer.legalConfirm)) res = await pagesApi.delete(id,true);

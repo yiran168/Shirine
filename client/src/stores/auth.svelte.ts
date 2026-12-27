@@ -29,7 +29,17 @@ class StoreManager {
   authModalTab = $state<"login" | "register">("login");
   userDrawerOpen = $state(false);
   unreadReplies = $state(false);
+  unreadUpdates = $state(false);
+  private updatesRevision = 0;
   private replyRevision = 0;
+
+  async refreshUpdates() {
+    const userId=this.user?.id,revision=++this.updatesRevision;
+    if(!userId){this.unreadUpdates=false;return;}
+    const result=await request("/reading/unread");
+    if(revision===this.updatesRevision && this.user?.id===userId && result.success)
+      this.unreadUpdates=!!result.unread;
+  }
 
   async refreshReplies() {
     const userId = this.user?.id;
@@ -97,7 +107,8 @@ class StoreManager {
   setUser(user: UserState | null) {
     this.sessionRevision++;
     if (user?.id !== this.user?.id) {
-      this.unreadReplies = false;
+      this.unreadReplies = this.unreadUpdates = false;
+      this.updatesRevision++;
       this.replyRevision++;
       this.userDrawerOpen = false;
       this.editingNickname = false;

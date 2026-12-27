@@ -47,7 +47,9 @@ async function inspect(db:D1Database,key:string,ref:Pick<MediaReference,"kind"|"
   // identical projection in the write, including the ordered album photos.
   const passwordFlag = kind==="post" || kind==="album" ? ",coalesce(password,'')<>''" : "";
   const version=`json_array(${cols.join(",")}${kind==="album"?","+photos:""}${passwordFlag})`;
-  const original=await db.prepare(`SELECT ${version} snapshot FROM ${table} WHERE ${pk}=?`)
+  const live = ["page","album","post","moment"].includes(kind)
+    ? ` AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='${kind}' AND target_id=${table}.id)` : "";
+  const original=await db.prepare(`SELECT ${version} snapshot FROM ${table} WHERE ${pk}=?${live}`)
     .bind(id).first<string>("snapshot");
   if (!original) return;
   const values=JSON.parse(original);

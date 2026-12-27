@@ -33,7 +33,7 @@ export interface EditorProps {
 export interface AlbumProps extends RecordProps<"albums">, EditorProps {
   openComments: (target: string, title: string) => void;
   copyToClipboard: (text: string) => Promise<void>;
-  uploadFile: typeof uploadFile;
+  uploadFile: (file:File,destination?:string)=>ReturnType<typeof uploadFile>;
   handleGenericUpload: (event: Event, uploaded: (url: string) => void) => Promise<void>;
 }
 export interface PageProps extends RecordProps<"pages">, EditorProps {

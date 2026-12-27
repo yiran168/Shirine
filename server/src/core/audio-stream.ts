@@ -49,7 +49,7 @@ export function audioLength(request: Request) {
 }
 
 export async function streamAudio(env: Env, body: ReadableStream<Uint8Array>, size: number,
-  mime: string, filename: string, storage?: string) {
+  mime: string, filename: string, storage?: string, uploadId: string = crypto.randomUUID()) {
   if (!Object.hasOwn(audioTypes, mime) || !Number.isSafeInteger(size) || size < 4 || size > audioSizeLimit)
     throw new StorageError("请检查音频格式与文件大小", 400);
   const reader = body.getReader();
@@ -58,7 +58,7 @@ export async function streamAudio(env: Env, body: ReadableStream<Uint8Array>, si
     if (!validateAudioMagicBytes(head.buffer, mime)) throw new StorageError("音频数据无效或与格式不符，请重新导出", 400);
     const adapter = await storageAdapter(env, storage);
     const ext = audioTypes[mime];
-    const rawKey = "audio/" + crypto.randomUUID() + "." + ext;
+    const rawKey = "audio/" + uploadId + "." + ext;
     const key = storageObjectKey(adapter.id, rawKey);
     const originalName = (filename.split(/[\\/]/).pop() || "").replace(/[\x00-\x1f\x7f]/g, "")
       .slice(0, 200).replace(/[\uD800-\uDBFF]$/, "") || "audio." + ext;

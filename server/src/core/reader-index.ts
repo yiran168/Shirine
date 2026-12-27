@@ -3,6 +3,27 @@ import type { NavigationPage } from "../../../shared/reader";
 import { legalKey } from "./legal-pages";
 
 export const managedPageSlugs = new Set(["skills", "projects", "devices"]);
+export const reservedPageSlugs = new Set([
+  "admin",
+  "api",
+  "posts",
+  "albums",
+  "moments",
+  "friends",
+  "tags",
+  "categories",
+  "archive",
+  "rss",
+  "atom",
+  "pages",
+  "page",
+  "404",
+  "timeline",
+  "anime",
+  "compass",
+  ...managedPageSlugs,
+]);
+
 export type PublishedPage = NavigationPage & { id: number; hasBody?: number };
 
 export function publishedMoments(db: D1Database) {
