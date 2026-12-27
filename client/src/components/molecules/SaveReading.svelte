@@ -5,7 +5,7 @@
   import { shelf, type ItemKind } from "@/stores/reading.svelte";
   import { authStore } from "@/stores/auth";
   import { showModalDialog } from "@utils/modal-dialog";
-  import { showSnackbar } from "@utils/snackbar";
+  import { readingAction } from "@utils/reading-action";
 
   let {
     kind,
@@ -26,11 +26,7 @@
     if (!uid) opened = false;
     if (uid && kind !== "post") void untrack(() => shelf.load(uid));
   });
-  async function open() {
-    const uid = authStore.user?.id;
-    if (!uid) return authStore.openAuthModal("login");
-    if (!shelf.ready) await shelf.load(uid);
-    if (!shelf.ready) return showSnackbar(t.error);
+  function open() {
     folder = current?.folder ?? "";
     opened = true;
     error = false;
@@ -47,7 +43,7 @@
 </script>
 
 <button class="save m3-state-layer" type="button" aria-label={title} {title} aria-pressed={!!current}
-  onclick={open} data-pagefind-ignore>
+  onclick={event=>readingAction(event.currentTarget,t.error,open)} data-reading-intent="save" data-pagefind-ignore>
   <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill={current?"currentColor":"none"}
     stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>
   {#if !compact}{title}{/if}

@@ -5,6 +5,7 @@
   import { authStore } from "@/stores/auth";
   import { shelf, reading, type Column } from "@/stores/reading.svelte";
   import { showSnackbar } from "@utils/snackbar";
+  import { readingAction } from "@utils/reading-action";
   import { progressEnabled, trackReading, resumeReading } from "@utils/reading-progress";
   import SaveReading from "@components/molecules/SaveReading.svelte";
 
@@ -61,17 +62,22 @@
       dispose?.();
     };
   });
-  async function follow(kind: "post" | "series", target: number, current: boolean) {
-    const uid = authStore.user?.id;
-    if (!uid) return authStore.openAuthModal("login");
-    if (!shelf.ready) await shelf.load(uid, id);
-    if (!(await shelf.subscribe(kind, target, !current))) showSnackbar(t.error);
+  function follow(button: HTMLButtonElement, kind: "post" | "series", target: number, current: boolean) {
+    return readingAction(button, t.error, () => {
+      // A late response may already satisfy the click. Never invert the
+      // refreshed value or undo a subscription the reader hasn't seen yet.
+      if (shelf.follows.some(s => s.kind === kind && s.id === target) !== current) return;
+      void shelf.subscribe(kind, target, !current).then(ok => {
+        if (!ok && button.isConnected) showSnackbar(t.error);
+      });
+    });
   }
 </script>
 
 {#snippet subscription(kind:"post"|"series",target:number)}
   {@const selected=shelf.follows.some(s=>s.kind===kind && s.id===target)}
-  <button type="button" class="m3-state-layer" onclick={()=>follow(kind,target,selected)} disabled={shelf.busy}
+  <button type="button" class="m3-state-layer" data-reading-intent="follow"
+    onclick={event=>follow(event.currentTarget,kind,target,selected)} disabled={shelf.busy}
     aria-pressed={selected} title={selected?t.unfollow:t.readHint}>
     <svg viewBox="0 0 24 24" aria-hidden="true" width="17" height="17" fill={selected?"currentColor":"none"}
       stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">

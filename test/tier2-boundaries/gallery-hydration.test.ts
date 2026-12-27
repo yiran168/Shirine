@@ -22,15 +22,17 @@ function gallery() {
   runInNewContext(script, context);
   const calls: number[] = [];
   const buttons = [0, 1, 2].map(index => ({
-    isConnected: true, busy: false, disabled: false,
+    isConnected: true, busy: false, disabled: false, pressed: null as null | string,
+    getAttribute(key: string) { return key === "aria-pressed" ? this.pressed : null; },
     closest: () => ssr ? island : null,
     matches: () => true,
     setAttribute(key: string) { if (key === "aria-busy") this.busy = true; },
     removeAttribute(key: string) { if (key === "aria-busy") this.busy = false; },
     click: () => calls.push(index),
   }));
-  const click = (index: number) => {
-    Object.assign(document, { closest: () => buttons[index] });
+  const click = (index: number, selector?: string) => {
+    Object.assign(document, { closest: (target: string) =>
+      !selector || target.split(", ").includes(selector) ? buttons[index] : null });
     const event = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
     document.dispatchEvent(event);
     return event.defaultPrevented;
@@ -51,6 +53,25 @@ test("only the latest pre-hydration gallery click is replayed, once, on its own 
   expect(g.timers.size).toBe(0);
   expect(g.buttons[2].busy).toBe(false);
   expect(g.click(1)).toBe(false);
+});
+
+test("early clicks are limited to opening favorites and following the displayed target", () => {
+  for (const intent of ["save", "follow"]) {
+    const g = gallery();
+    expect(g.click(0, 'button[data-reading-intent="' + intent + '"]')).toBe(true);
+    expect(g.buttons[0].busy).toBe(true);
+    g.hydrate();
+    expect(g.calls).toEqual([0]);
+    expect(g.buttons[0].busy).toBe(false);
+  }
+  const g = gallery();
+  expect(g.click(0, 'button[data-reading-intent="remove"]')).toBe(false);
+  g.buttons[1].pressed = "false";
+  expect(g.click(1, 'button[data-reading-intent="follow"]')).toBe(true);
+  g.buttons[1].pressed = "true";
+  g.hydrate();
+  expect(g.calls).toEqual([]);
+  expect(g.buttons[1].busy).toBe(false);
 });
 
 test("a delayed grid cannot steal focus after dismissal, failure, navigation or removal", () => {

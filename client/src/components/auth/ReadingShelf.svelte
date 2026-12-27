@@ -63,8 +63,18 @@
       else params.set("offset", String(rows.length));
     }
     const path = (next === "unlocks" || next === "ledger" ? "account/" : "") + next;
-    if (!shelf.ready) await shelf.load(uid);
-    if (token !== generation || uid !== authStore.user?.id) return;
+    // Lists need the result of any save made immediately before opening
+    // the drawer. An unavailable list must not block the ledger or progress.
+    if (next === "saved" || next === "following") {
+      const ready = await shelf.settled(uid);
+      if (token !== generation || uid !== authStore.user?.id) return;
+      if (!ready) {
+        pending = undefined;
+        working = false;
+        failed = true;
+        return;
+      }
+    }
     const result = await reading<ShelfEntry[]>(
       path + (params.size ? "?" + params : ""),
       undefined,

@@ -110,12 +110,14 @@ html.motion-reduced .selection-trace { display: none; }
     .admin-record-table tbody tr:hover { background: color-mix(in srgb, var(--primary) 5%, transparent); }
 }
 :where(button, [role="button"])[aria-busy="true"] { cursor: progress; }
+button[data-reading-intent][aria-busy="true"],
 :where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .interaction .tools, [data-writing-page], [data-ai-workspace])
     button[aria-busy="true"]:not(.absolute, .fixed, .sticky) {
     position: relative;
     overflow: hidden;
     cursor: progress;
 }
+button[data-reading-intent][aria-busy="true"]::after,
 :where(.admin-workspace, .admin-access, .account-modal, .admin-modal, .discussion, .interaction .tools, [data-writing-page], [data-ai-workspace])
     button[aria-busy="true"]::after, .workspace-progress::before {
     content: "";
@@ -144,7 +146,8 @@ html.motion-reduced .selection-trace { display: none; }
     50% { transform: translateX(2%) scaleX(.48); }
     to { opacity: 0; transform: translateX(36%) scaleX(.22); }
 }
-html.motion-reduced .workspace-progress::before { animation: none; }
+html.motion-reduced .workspace-progress::before,
+html.motion-reduced button[data-reading-intent][aria-busy="true"]::after { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-    .workspace-progress::before { animation: none; }
+    .workspace-progress::before, button[data-reading-intent][aria-busy="true"]::after { animation: none; }
 }

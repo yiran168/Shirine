@@ -1,9 +1,9 @@
-// The first click can arrive while a server-rendered gallery is still waiting
-// for its JS. Record only that button, never a URL or an arbitrary DOM action.
+// Gallery and reading controls can be tapped before their client code arrives.
+// Keep just the last original control. Never replay arbitrary links or forms.
 (() => {
   if (window.__shirineGalleryHydration) return;
   window.__shirineGalleryHydration = true;
-  const selector = "button.album-gallery__item, button.moment-card__tile";
+  const selector = 'button.album-gallery__item, button.moment-card__tile, button[data-reading-intent="save"], button[data-reading-intent="follow"]';
   let cancel;
   document.addEventListener("click", event => {
     cancel?.();
@@ -11,6 +11,7 @@
     const button = event.target?.closest?.(selector);
     const island = button?.closest("astro-island[ssr]");
     if (!island || button.disabled) return;
+    const pressed = button.getAttribute("aria-pressed");
 
     // Do not let this very click also reach a component mid-hydration.
     event.preventDefault();
@@ -30,7 +31,8 @@
       if (e.target !== island) return;
       clear();
       if (button.isConnected && island.contains(button) && !island.hasAttribute("ssr") &&
-          button.matches(selector) && !button.disabled && !document.hidden) button.click();
+          button.matches(selector) && button.getAttribute("aria-pressed") === pressed &&
+          !button.disabled && !document.hidden) button.click();
     }, options);
     island.addEventListener("astro:hydration-error", clear, options);
     for (const type of ["swup:visit:start", "swup:content:replace", "visibilitychange"]) {

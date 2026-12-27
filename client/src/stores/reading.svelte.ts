@@ -45,11 +45,13 @@ class ReadingState {
   private activePost = 0;
   private revision = 0;
   private pending?: Promise<number>;
+  private write?: Promise<boolean>;
 
   reset() {
     this.revision++;
     this.account = this.activePost = 0;
     this.pending = undefined;
+    this.write = undefined;
     this.saved = [];
     this.follows = [];
     this.ready = this.failed = this.busy = false;
@@ -62,15 +64,20 @@ class ReadingState {
     this.activePost = post;
     this.account = uid;
     this.failed = false;
-    this.pending = reading("state?post=" + post).then(r => {
+    // The next article can start its request before a save on the old one
+    // finishes. Each write replaces only its own array, so an older read
+    // can still supply the new position and any untouched collection.
+    const saved = this.saved;
+    const follows = this.follows;
+    this.pending = reading("state?post=" + post, undefined, false, AbortSignal.timeout(12_000)).then(r => {
       if (version !== this.revision || uid !== authStore.user?.id) return 0;
       if (!r.success || r.userId !== uid) {
         this.failed = true;
         this.pending = undefined;
         return 0;
       }
-      this.saved = r.saved;
-      this.follows = r.follows;
+      if (this.saved === saved) this.saved = r.saved;
+      if (this.follows === follows) this.follows = r.follows;
       this.ready = true;
       return Number(r.percent) || 0;
     });
@@ -90,18 +97,31 @@ class ReadingState {
       if (!enabled) void authStore.refreshUpdates();
     });
   }
+  async settled(uid: number) {
+    if (this.write && !(await this.write)) return false;
+    if (uid !== authStore.user?.id) return false;
+    await this.load(uid);
+    return uid === authStore.user?.id && this.ready && !this.failed;
+  }
   private async apply(path: string, body: unknown, commit: () => void) {
     if (this.busy || !this.ready || this.account !== authStore.user?.id) return false;
     this.busy = true;
     const account = this.account;
-    try {
-      // A small explicit save can finish if the reader immediately navigates.
-      const result = await reading(path, body, true);
-      if (!result.success || this.account !== account || account !== authStore.user?.id) return false;
+    // A small explicit save can finish if the reader immediately navigates.
+    const pending: Promise<boolean> = reading(path, body, true).then(result => {
+      if (!result.success || this.write !== pending || this.account !== account || account !== authStore.user?.id)
+        return false;
       commit();
       return true;
+    });
+    this.write = pending;
+    try {
+      return await pending;
     } finally {
-      if (account === this.account) this.busy = false;
+      if (this.write === pending) {
+        this.write = undefined;
+        this.busy = false;
+      }
     }
   }
 }
