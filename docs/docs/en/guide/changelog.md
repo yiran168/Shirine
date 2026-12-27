@@ -2,6 +2,17 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-27 Page transitions and sign-in
+
+- The portrait hops along the navigation progress bar, bounces lightly on landing and fades as the page arrives. Fast visits skip the animation. Reduced motion in the palette or your system shows a static bar.
+- Both sign-in forms read the actual input values on submission, including silent browser autofill. Usernames take priority over conflicting email aliases in imported data. If multiple accounts share an email, sign in with a unique username.
+- Signing back into an initialized site leaves deleted posts and content ownership alone. Deployment-managed administrators continue to use their current deployment credentials. See [sign-in troubleshooting](./deploy).
+
+## 2026-12-27 Live2D loading
+
+- [Live2D](./live2d) now schedules Mao and Hiyori expressions and motions according to the connection. Multiplexed connections can start more files together. Selecting Data Saver in the palette reduces concurrent prefetches.
+- Switching models, retrying or closing a preview cancels pending prefetches. Returning to the same character quickly no longer lets late responses from a previous load replace the new result.
+
 ## 2026-12-27 First visits and the post archive
 
 - The server fetches public settings and the post index in parallel. Navigation, the calendar and sidebar widgets reuse data within each request. The homepage only resolves covers, summaries and permissions for visible cards. The archive and category pages skip recounting words when the sidebar remains mounted.

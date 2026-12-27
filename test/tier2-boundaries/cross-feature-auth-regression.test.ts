@@ -97,6 +97,79 @@ test("a name or alias collision never promotes a reader, restores a banned user 
   expect((await me(reader.cookie)).status).toBe(401);
 });
 
+test("a legacy email alias cannot shadow a managed username or select a different account by password", async () => {
+  const reader = await env.createUser("first_reader", "local-reader-pass");
+  const owner = await env.createSuperadmin("OpsTeam", "local-owner-pass");
+  env.env.ADMIN_USERNAME = "OpsTeam";
+  env.env.ADMIN_PASSWORD = "@QA-" + crypto.randomUUID();
+  await env.d1.prepare("UPDATE users SET email=? WHERE id=?").bind("opsteam", reader.id).run();
+  const signed = await login(" OPSTEAM ", env.env.ADMIN_PASSWORD);
+  expect(signed.status).toBe(200);
+  expect(signed.data.user.id).toBe(owner.id);
+  expect((await login("opsteam", "local-reader-pass")).status).toBe(401);
+  expect((await login("first_reader", "local-reader-pass")).data.user.id).toBe(reader.id);
+  expect((await me(session(signed))).data.user.role).toBe("superadmin");
+});
+
+test("ambiguous imported identifiers reject both passwords and never bootstrap a new administrator", async () => {
+  const first = await env.createUser("import_one", "first-local");
+  const second = await env.createUser("import_two", "second-local");
+  env.env.ADMIN_USERNAME = "shared@example.com";
+  env.env.ADMIN_PASSWORD = "local-deployment-pass";
+  env.d1.sqlite.query("UPDATE users SET email=? WHERE id IN (?,?)").run("shared@example.com", first.id, second.id);
+  for (const password of ["first-local", "second-local", env.env.ADMIN_PASSWORD]) {
+    const result = await login("SHARED@example.com", password);
+    expect(result.status).toBe(401);
+    expect(result.headers.get("set-cookie")).toBeNull();
+  }
+  expect((await login("import_one", "first-local")).data.user.id).toBe(first.id);
+  expect((await login("import_two", "second-local")).data.user.id).toBe(second.id);
+  expect(env.d1.sqlite.query("SELECT count(*) AS n FROM users").get()).toEqual({ n: 2 });
+});
+
+test("case-only duplicates cannot redirect managed credentials to either imported account", async () => {
+  await env.createUser("mixed_case");
+  await env.createSuperadmin("MIXED_CASE");
+  env.env.ADMIN_USERNAME = "mixed_case";
+  env.env.ADMIN_PASSWORD = "@" + crypto.randomUUID();
+  const result = await login("Mixed_Case", env.env.ADMIN_PASSWORD);
+  expect(result.status).toBe(401);
+  expect(result.headers.get("set-cookie")).toBeNull();
+  expect(env.d1.sqlite.query("SELECT role,session_version FROM users ORDER BY id").all()).toEqual([
+    { role: "user", session_version: 1 }, { role: "superadmin", session_version: 1 },
+  ]);
+});
+
+test("an additional managed owner cannot reinitialize a site or claim its content", async () => {
+  await env.createSuperadmin("original_admin");
+  const album = await env.createAlbum({ slug: "retained" });
+  env.env.ADMIN_USERNAME = "next_owner";
+  env.env.ADMIN_PASSWORD = "@" + crypto.randomUUID();
+  expect((await login("next_owner", env.env.ADMIN_PASSWORD)).status).toBe(200);
+  expect(env.d1.sqlite.query("SELECT count(*) AS n FROM posts").get()).toEqual({ n: 0 });
+  expect(env.d1.sqlite.query("SELECT uid FROM albums WHERE id=?").get(album.id)).toEqual({ uid: null });
+});
+
+test("repeat managed login neither restores removed posts nor claims unrelated unowned content", async () => {
+  env.env.ADMIN_USERNAME = "QA_Owner";
+  env.env.ADMIN_PASSWORD = "@QA-" + crypto.randomUUID();
+  const first = await login("qa_owner", env.env.ADMIN_PASSWORD);
+  expect(first.status).toBe(200);
+  expect(env.d1.sqlite.query("SELECT completed FROM setup_state WHERE id=1").get()).toEqual({ completed: 1 });
+  expect(env.d1.sqlite.query("SELECT uid FROM posts LIMIT 1").get()).toEqual({ uid: first.data.user.id });
+  env.d1.sqlite.exec("DELETE FROM posts");
+  const album = await env.createAlbum({ slug: "unassigned" });
+  const statements: string[] = [];
+  const prepare = env.env.DB.prepare.bind(env.env.DB);
+  env.env.DB.prepare = sql => { statements.push(sql); return prepare(sql); };
+  const next = await login("QA_Owner", env.env.ADMIN_PASSWORD);
+  expect(next.status).toBe(200);
+  expect(statements.filter(sql => /\b(setup_state|posts|albums|moments|friends|pages)\b/i.test(sql))).toEqual([]);
+  expect(env.d1.sqlite.query("SELECT count(*) AS n FROM posts").get()).toEqual({ n: 0 });
+  expect(env.d1.sqlite.query("SELECT uid FROM albums WHERE id=?").get(album.id)).toEqual({ uid: null });
+  expect((await me(session(first))).status).toBe(200);
+});
+
 test("only one identity is bootstrapped by simultaneous first administrator logins", async () => {
   env.env.ADMIN_USERNAME = "Initial_Admin";
   env.env.ADMIN_PASSWORD = "deployment-password";

@@ -8,8 +8,9 @@ import { registrationClosed, registrationOpen, registrationOpenSql } from "../co
 import { validDisplayName } from "../core/display-name";
 import { verifyTurnstile } from "../core/turnstile";
 import { requireAuth } from "../core/middleware";
-import { registerWithSms, SmsError, smsHash, verifyRegistrationSms } from "../core/sms-registration";
-import { normalizePhone } from "../core/sms-config";
+import { registerWithSms, SmsError, verifyRegistrationSms } from "../core/sms-registration";
+import { resolveLoginIdentity } from "../core/login-identity";
+import { initializeAdminContent } from "../core/initial-content";
 import { registerWithEmail, verifyRegistrationEmail } from "../core/email-registration";
 import { normalizeEmail } from "../core/email-config";
 import { getCheckinCalendar } from "../core/checkin-calendar";
@@ -302,21 +303,7 @@ authRouter.post("/setup/admin", authAttemptBudget(10, 600), async (c) => {
       throw createErr;
     }
 
-    // Auto-seed presets if database has no posts so admin can manage them immediately
-    try {
-      const anyPost = await db.query.posts.findFirst();
-      if (!anyPost) {
-        const { seedPresetData } = await import("../db/seed");
-        await seedPresetData(db, false, c.env.DB);
-      }
-    } catch {}
-
-    // Claim ownership of seeded orphan records where uid is NULL (V8-P0-23)
-    await db.update(schema.posts).set({ uid: newUser.id }).where(sql`${schema.posts.uid} IS NULL`);
-    await db.update(schema.albums).set({ uid: newUser.id }).where(sql`${schema.albums.uid} IS NULL`);
-    await db.update(schema.moments).set({ uid: newUser.id }).where(sql`${schema.moments.uid} IS NULL`);
-    await db.update(schema.friends).set({ uid: newUser.id }).where(sql`${schema.friends.uid} IS NULL`);
-    await db.update(schema.pages).set({ uid: newUser.id }).where(sql`${schema.pages.uid} IS NULL`);
+    await initializeAdminContent(db, c.env.DB, newUser.id);
 
     const token = await signToken(
       { id: newUser.id, username: newUser.username, role: newUser.role, sessionVersion: newUser.sessionVersion },
@@ -374,17 +361,9 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
     const envAdminUsername = managedAdminName(c.env);
     const envAdminPassword = c.env.ADMIN_PASSWORD?.trim();
 
-    let user = await db.query.users.findFirst({
-      where: sql`lower(${schema.users.username}) = lower(${trimmedUsername}) OR (coalesce(${schema.users.email}, '') != '' AND lower(${schema.users.email}) = lower(${trimmedUsername}))`,
-    });
-    if (!user && /^\+?[\d -]{8,32}$/.test(trimmedUsername)) {
-      let phone = "";
-      try { phone = normalizePhone(trimmedUsername, ["1","2","3","4","5","6","7","8","9"]); } catch {}
-      if (phone) {
-        const owner = await c.env.DB.prepare("SELECT user_id FROM user_phones WHERE phone_hash=?").bind(await smsHash(c.env,"phone",phone)).first<{user_id:number}>();
-        if (owner) user = await db.query.users.findFirst({where:eq(schema.users.id,owner.user_id)});
-      }
-    }
+    const identity = await resolveLoginIdentity(db, c.env, trimmedUsername);
+    if (identity.ambiguous) return c.json({ success: false, error: "Invalid username or password" }, 401);
+    let user = identity.user;
 
     // Never attach deployment credentials to a similarly named reader account
     // or an unrelated account reached through an email or telephone alias.
@@ -403,6 +382,14 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
         if (!created) return c.json({ success: false, error: "账号状态已更新，请重新登录" }, 409);
         user = await db.query.users.findFirst({ where: eq(schema.users.id, created.id) });
         if (!user) return c.json({ success: false, error: "账号初始化失败" }, 503);
+        try {
+          const initial = await c.env.DB.prepare(
+            "INSERT INTO setup_state(id,completed) SELECT 1,1 WHERE NOT EXISTS (SELECT 1 FROM users WHERE role='superadmin' AND id<>?) ON CONFLICT(id) DO UPDATE SET completed=1 WHERE completed=0 RETURNING id"
+          ).bind(user.id).first<{ id: number }>();
+          if (initial) await initializeAdminContent(db, c.env.DB, user.id);
+        } catch {
+          console.warn("[Setup] Could not initialize content for the new administrator");
+        }
       } else if (user.status !== "active") {
         return c.json({ success: false, error: "This account has been banned" }, 403);
       } else if (!await verifyPassword(envAdminPassword, user.salt, user.passwordHash)) {
@@ -423,35 +410,6 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
         if (!updated) return c.json({ success: false, error: "账号状态已更新，请重新登录" }, 409);
         user = updated;
       }
-
-      // Mark setup state as completed
-      try {
-        await db
-          .insert(schema.setupState)
-          .values({ id: 1, completed: 1 })
-          .onConflictDoUpdate({
-            target: schema.setupState.id,
-            set: { completed: 1 },
-          });
-      } catch {}
-
-      // Auto-seed presets if database has no posts so admin can manage them immediately
-      try {
-        const anyPost = await db.query.posts.findFirst();
-        if (!anyPost) {
-          const { seedPresetData } = await import("../db/seed");
-          await seedPresetData(db, false, c.env.DB);
-        }
-      } catch {}
-
-      // Claim orphan records
-      try {
-        await db.update(schema.posts).set({ uid: user.id }).where(sql`${schema.posts.uid} IS NULL`);
-        await db.update(schema.albums).set({ uid: user.id }).where(sql`${schema.albums.uid} IS NULL`);
-        await db.update(schema.moments).set({ uid: user.id }).where(sql`${schema.moments.uid} IS NULL`);
-        await db.update(schema.friends).set({ uid: user.id }).where(sql`${schema.friends.uid} IS NULL`);
-        await db.update(schema.pages).set({ uid: user.id }).where(sql`${schema.pages.uid} IS NULL`);
-      } catch {}
     } else {
       if (!user) {
         return c.json({ success: false, error: "Invalid username or password" }, 401);

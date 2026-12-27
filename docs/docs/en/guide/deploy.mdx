@@ -40,6 +40,7 @@ Under **Variables** you can override `WORKER_NAME`, `PAGES_NAME`, `DB_NAME` and 
 
 ## Troubleshooting
 
+- **Admin sign-in reports invalid credentials.** Check your browser’s saved login first. Both sign-in forms use the same endpoint. A deployment-managed superadmin must use the current deployment password. A previous site password and email recovery cannot replace that credential. If readers can sign in, check the Worker’s D1 binding, compare the configured `ADMIN_USERNAME` with the original superadmin username and check the secret synchronization step of the last successful deployment. A matching reader account retains its existing role. Keep passwords out of logs, tickets and chats.
 - **Missing JWT_SECRET.** Check the target Worker's secret names and the secret synchronization step. Keep the previous key during upgrades.
 - **Admin cannot read configuration.** Check that `/api/auth/setup/status` returns JSON on the blog domain and that `SHIRINE_SERVER` points to the intended Worker in the same account.
 - **Turnstile fails to render.** Check the allowed frontend hostname and matching site and secret keys. Keep an admin window open while testing a new sign-in in a separate browser session.

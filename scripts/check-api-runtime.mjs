@@ -58,7 +58,7 @@ async function outbound(req) {
 }
 
 const setupToken = randomUUID();
-const runtime = new Miniflare({
+const createRuntime = (bindings = {}) => new Miniflare({
   host:"127.0.0.1", cf:false, logRequests:false,
   workers:[{
     config:{
@@ -70,22 +70,67 @@ const runtime = new Miniflare({
         JWT_SECRET:{type:"text",value:randomUUID()}, ENVIRONMENT:{type:"text",value:"production"},
         SETUP_TOKEN:{type:"text",value:setupToken},
         CF_TURNSTILE_SECRET:{type:"text",value:"test-only"},
+        ...bindings,
       },
     },
     dev:{ outboundService:{type:"fetcher",handler:outbound} },
   }],
 });
-let cookie = "";
-async function api(path, body, method = body ? "POST" : "GET", status = 200, session = cookie) {
-  const response = await runtime.dispatchFetch(site + "/api/" + path, {
-    method, headers:{"content-type":"application/json",origin:site,cookie:session,"X-Shirine-Session":"cookie"},
-    body:body && JSON.stringify(body),
-  });
-  const data = await response.json();
-  assert.equal(response.status,status,path.split("?")[0] + " " + response.status + " " + (data.error || ""));
-  return {data, cookie:response.headers.get("set-cookie")?.split(";")[0]};
+function apiClient(runtime, activeCookie = () => "") {
+  return async (path, body, method = body ? "POST" : "GET", status = 200, session = activeCookie()) => {
+    const response = await runtime.dispatchFetch(site + "/api/" + path, {
+      method, headers:{"content-type":"application/json",origin:site,cookie:session,"X-Shirine-Session":"cookie"},
+      body:body && JSON.stringify(body),
+    });
+    const data = await response.json();
+    assert.equal(response.status,status,path.split("?")[0] + " " + response.status + " " + (data.error || ""));
+    return {data, cookie:response.headers.get("set-cookie")?.split(";")[0]};
+  };
 }
 
+// Run the deployed-secret path on a separate fresh D1. Only this local
+// Worker ever sees the randomly generated test deployment password.
+async function checkManagedLogin() {
+  const username = "QA_owner", password = "@" + randomUUID();
+  const runtime = createRuntime({
+    ADMIN_USERNAME:{type:"text",value:username},
+    ADMIN_PASSWORD:{type:"text",value:password},
+  });
+  try {
+    const api = apiClient(runtime);
+    const db = await runtime.getD1Database("DB");
+    await db.batch(migrationStatements(schema).map(sql => db.prepare(sql)));
+    await db.prepare("INSERT INTO system_configs(key,value) VALUES('turnstile',?)")
+      .bind(JSON.stringify({enabled:true})).run();
+    const login = (name, secret, status = 200) =>
+      api("auth/login",{username:name,password:secret,turnstileToken:"demo"},"POST",status);
+    await api("auth/setup/admin",{setupToken, username, password},"POST",403);
+    await api("auth/login",{username,password},"POST",400);
+    assert.equal((await login(username, randomUUID(), 401)).cookie, undefined);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM users").first("n"), 0);
+    const first = await login(username, password);
+    assert.ok(first.cookie && !first.data.token);
+    assert.equal(first.data.user.role, "superadmin");
+    assert.equal(await db.prepare("SELECT completed FROM setup_state WHERE id=1").first("completed"), 1);
+    await db.prepare("DELETE FROM posts").run();
+    const second = await login(" " + username.toUpperCase() + " ", password);
+    assert.equal(second.data.user.id, first.data.user.id);
+    assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM posts").first("n"), 0);
+    await api("auth/me",undefined,"GET",200,first.cookie);
+    await api("admin/workbench/status",undefined,"GET",200,second.cookie);
+    await api("auth/logout",{},"POST",200,second.cookie);
+    await api("auth/me",undefined,"GET",401,second.cookie);
+    assert.deepEqual(calls.splice(0), Array(3).fill("challenges.cloudflare.com"));
+    console.log("Deployment administrator passed local Turnstile, sign-in and session checks.");
+  } finally {
+    await runtime.dispose();
+  }
+}
+
+await checkManagedLogin();
+const runtime = createRuntime();
+let cookie = "";
+const api = apiClient(runtime, () => cookie);
 try {
   const db = await runtime.getD1Database("DB");
   const execute = statements => db.batch(statements.map(sql => db.prepare(sql)));

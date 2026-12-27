@@ -3,6 +3,7 @@
   import { canManage, workspaceAccess } from "../../../../shared/workspace-access";
   import { workspaceText } from "@i18n/workspace";
   import { browserStorage } from "@utils/browser-storage";
+  import { loginFields } from "@utils/login-form";
   import { onMount, onDestroy, tick } from "svelte";
   import { createWorkspaceSwitch, isWorkbench, workspaceLink, workspaceModule } from "@utils/workspace-navigation";
   import type Workbench from "./workbench/Workbench.svelte";
@@ -112,8 +113,7 @@
   );
 
   // Quick login state if visitor not admin
-  let loginUsername = $state("");
-  let loginPassword = $state("");
+  let credentialsRejected = $state(false);
   let loginLoading = $state(false);
   let oauthLoginBusy = $state(false);
   let loginVerificationReady = $state(false);
@@ -171,17 +171,20 @@
     }, isError ? 5000 : 4000);
   }
 
-  async function handleAdminLogin() {
+  async function handleAdminLogin(form: HTMLFormElement) {
     if (loginLoading || oauthLoginBusy) return;
     if (!loginVerificationReady) { showMessage(accountText.captcha, true); return; }
     loginLoading = true;
+    credentialsRejected = false;
     errorMsg = "";
     try {
-      const res = await authApi.login({ username: loginUsername, password: loginPassword, turnstileToken: loginVerificationToken || undefined });
+      const res = await authApi.login({ ...loginFields(form), turnstileToken: loginVerificationToken || undefined });
       if (res.success && res.user) {
-        loginPassword = "";
+        form.reset();
         authStore.setUser(res.user);
         if (!isAdmin) showMessage(at.adminOnly, true);
+      } else if (res.httpStatus === 401) {
+        credentialsRejected = true;
       } else {
         showMessage(res.error || accountText.loginFailed, true);
       }
@@ -623,16 +626,17 @@
           <p class="text-sm text-[var(--on-surface-variant)] mb-6">
             {at.adminOnly}
           </p>
-          <form onsubmit={(e) => { e.preventDefault(); handleAdminLogin(); }} class="space-y-4 text-left">
+          <form method="post" onsubmit={(e) => { e.preventDefault(); handleAdminLogin(e.currentTarget); }} class="space-y-4 text-left">
             <div>
               <label for="admin-account" class="text-xs font-medium block mb-1.5">{accountText.loginName}</label>
               <input
                 id="admin-account"
+                name="username"
+                maxlength="254"
                 autocomplete="username"
                 autocapitalize="none"
                 spellcheck="false"
                 type="text"
-                bind:value={loginUsername}
                 placeholder={accountText.loginHint}
                 required
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
@@ -642,14 +646,21 @@
               <label for="admin-password" class="text-xs font-medium block mb-1.5">{accountText.password}</label>
               <input
                 id="admin-password"
+                name="password"
+                maxlength="128"
                 autocomplete="current-password"
                 type="password"
-                bind:value={loginPassword}
                 placeholder={accountText.passwordHint}
                 required
                 class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/40 bg-[var(--surface-container-low)] text-sm focus:border-primary outline-none"
               />
             </div>
+            {#if credentialsRejected}
+              <div role="alert" class="rounded-xl bg-error/10 px-3 py-2 text-sm leading-relaxed">
+                <p class="font-medium text-error">{accountText.loginFailed}</p>
+                <p class="mt-1 text-xs text-[var(--on-surface-variant)] break-words">{at.managedLoginHint}</p>
+              </div>
+            {/if}
             <TurnstileGate lang={adminLang} bind:token={loginVerificationToken} bind:ready={loginVerificationReady} refreshKey={loginVerificationReset} />
             <OAuthButtons ready={loginVerificationReady && !loginLoading} token={loginVerificationToken} bind:busy={oauthLoginBusy} onfailure={() => { loginVerificationReset++; }} />
             <button

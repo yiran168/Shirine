@@ -4,6 +4,7 @@
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { panelChange } from "@utils/motion";
   import { fitAuthViewport } from "@utils/auth-viewport";
+  import { loginFields } from "@utils/login-form";
   import { RegistrationReceipts } from "@utils/registration-receipts";
   import TurnstileGate from "./TurnstileGate.svelte";
   import EmailChallenge from "./EmailChallenge.svelte";
@@ -105,7 +106,7 @@
     scrollPanel.scrollTop = 0;
   }
 
-  async function handleSubmit(e: Event) {
+  async function handleSubmit(e: SubmitEvent & { currentTarget: HTMLFormElement }) {
     e.preventDefault();
     if (busy) return;
     if (!verificationReady) { errorMsg = t.captcha; return; }
@@ -116,8 +117,7 @@
     try {
       if (authStore.authModalTab === "login") {
         const res = await authApi.login({
-          username,
-          password,
+          ...loginFields(e.currentTarget),
           turnstileToken: turnstileToken || undefined,
         });
 
@@ -125,7 +125,7 @@
           authStore.setUser(res.user);
           dismiss();
         } else {
-          errorMsg = res.error || t.loginFailed;
+          errorMsg = res.httpStatus === 401 ? t.loginFailed : res.error || t.loginFailed;
           resetTurnstile();
         }
       } else {
@@ -233,7 +233,7 @@
           <EmailChallenge ondone={() => recover(false, true)} oncancel={() => recover(false)} />
         {:else}
         {#if recovered}<p role="status" class="text-sm text-primary mb-4">{t.resetDone}</p>{/if}
-        <form use:panelChange={authStore.authModalTab} onsubmit={handleSubmit}>
+        <form method="post" use:panelChange={authStore.authModalTab} onsubmit={handleSubmit}>
           {#if authStore.authModalTab === "register" && phoneAvailable}
             <div class="flex gap-2" role="group" aria-label={t.method}>
               <button type="button" class="flex-1 rounded-xl min-h-11 border border-[var(--outline-variant)] text-sm" class:font-bold={registrationMethod === "email"} aria-pressed={registrationMethod === "email"} disabled={busy} onclick={() => { registrationMethod = "email"; errorMsg = ""; }}>{t.withEmail}</button>
@@ -244,7 +244,7 @@
             <div>
               <label for="auth-loginName" class="block text-xs font-bold text-[var(--on-surface)] mb-1.5">{t.loginName}</label>
               <input
-                id="auth-loginName" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"
+                id="auth-loginName" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="254"
                 type="text"
                 required
                 bind:value={username}
@@ -259,7 +259,7 @@
                 type="password"
                 required
                 bind:value={password}
-                id="auth-password" autocomplete="current-password" maxlength="128"
+                id="auth-password" name="password" autocomplete="current-password" maxlength="128"
                 placeholder={t.passwordHint}
                 class="w-full px-4 py-2.5 rounded-xl border border-black/15 dark:border-white/15 bg-black/5 dark:bg-white/5 text-[var(--on-surface)] text-sm focus:outline-none focus:border-[var(--primary)] focus:bg-white dark:focus:bg-zinc-800 focus:ring-2 focus:ring-primary/20 transition-all placeholder:text-[var(--on-surface-variant)]/60"
               />
