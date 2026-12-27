@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-53d18a7081cd.76b575e28e.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-53d18a7081cd.f55a2b5623.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.ec62ee6d23.js"></script>
+<script defer src="/Shirine/static/js/index.15a991ff32.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/live2d.html">
@@ -69,7 +69,7 @@
 <p>更换模型时请一并提供模型描述引用的纹理、动作、物理文件和模型数据。为自定义模型设置独立的描述文件地址，避免沿用默认模型的预览图。</p>
 <h2 class="rp-toc-include" id="四加载和检查"><a href="#四加载和检查" class="rp-header-anchor rp-link" aria-hidden="true">#</a>四、加载和检查</h2>
 <p>选择 Mao 或 Hiyori 后，前后台都先显示与模型对应的透明预览。预览来自上述官方示例的实际渲染画面，完整模型和贴图仍从外部 CDN 读取。</p>
-<p>网络允许时，浏览器在后台并行下载模型清单、模型数据和贴图。Mao 有一张贴图，Hiyori 有两张。大贴图下载不阻塞页面的加载完成事件，下载期间可以继续阅读和跳转。浏览器报告 3G 或更慢的网络时，模型数据和贴图等渲染器启动后再下载。省流量模式还会跳过提前请求模型清单。</p>
+<p>网络允许时，浏览器先请求轻量预览和模型清单，主样式加载后再并行下载模型数据和贴图。Mao 有一张贴图，Hiyori 有两张。大贴图下载不阻塞页面的加载完成事件，下载期间可以继续阅读和跳转。浏览器报告 3G 或更慢的网络时，模型数据和贴图等渲染器启动后再下载。省流量模式还会跳过提前请求模型清单。</p>
 <p>手动收起或关闭看板娘后，刷新页面不会下载该模型。后台模型预览和自定义模型保留各自的加载方式。检查时，在浏览器的网络面板中搜索 <code>model3.json</code>、<code>.moc3</code> 和 <code>texture_</code>，正常情况下首次显示时每个文件只请求一次。外部模型的实际显示时间还取决于图片服务器和网络状况。</p>
 <p>NOIR、Mao 和 Hiyori 的预览一出现就能拖动。点人物或对话图标可查看台词，回到顶部和收起按钮也能直接使用。拖动途中切换到完整模型时不用松手。眼神跟随和表情在完整模型画好后生效。自定义模型在加载完成后可以拖动。</p>
 <p>外部模型明确加载失败时，页面临时显示 NOIR，已保存的模型地址保持不变。点人物旁的圆箭头重试原模型。网络慢时可以继续等待，也可以手动重试。若预览图也没显示，圆箭头会出现在左下角星形按钮旁。重试只重新加载看板娘，保留未发送的评论和当前页面。星形按钮始终可以手动收起或唤回人物。</p>
