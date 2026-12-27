@@ -13,7 +13,7 @@ import PageHeader from "@components/atoms/display/PageHeader.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
-import { getCategoryList } from "@utils/content-utils";
+import { getCategoryList } from "@services/post-reader";
 
 const categories = await getCategoryList(Astro.request);
 const totalPosts = categories.reduce(

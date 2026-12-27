@@ -10,7 +10,7 @@ import { Icon } from "astro-icon/components";
 import type { TagsWidget } from "@/types/sidebarConfig";
 import I18nKey from "../../i18n/i18nKey";
 import { i18n } from "../../i18n/translation";
-import { getTagList } from "../../utils/content-utils";
+import { getTagList } from "@services/post-reader";
 import { getTagUrl, url } from "../../utils/url-utils";
 import WidgetLayout from "./WidgetLayout.astro";
 

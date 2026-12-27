@@ -6,6 +6,7 @@ import ContextMenu from "@components/organisms/ContextMenu.svelte";
 import FloatingControls from "@components/organisms/FloatingControls.astro";
 import Footer from "@components/organisms/Footer.astro";
 import SideBar from "@components/organisms/SideBar.astro";
+import { isPartialVisit } from "@services/render-plan";
 import SiteNavigationDrawer from "@components/organisms/SiteNavigationDrawer.svelte";
 import TopAppBar from "@components/organisms/TopAppBar.astro";
 import I18nKey from "@i18n/i18nKey";
@@ -66,7 +67,7 @@ const {
 
 // Swup retains the outer layout. Only main, #toc, #config-carrier and the
 // page head are read from a visit response (see astro.config.mjs).
-const isVisit = Astro.request.headers.get("X-Requested-With") === "swup";
+const isVisit = isPartialVisit(Astro.request);
 const [{ site }, navigationPages] = await Promise.all([
 	getDynamicSiteConfig(Astro.request),
 	isVisit ? [] : getNavigationPages(Astro.request),

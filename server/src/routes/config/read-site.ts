@@ -4,8 +4,25 @@ import { getDb } from "../../db";
 import { canManage } from "../../../../shared/workspace-access";
 import { isPageSection } from "../../../../shared/site-sections";
 import { readSiteRows, sitePayload, siteSelection } from "../../core/config/read-site";
+import { readReaderSnapshot } from "../../core/config/reader";
 
 export const siteReader = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+siteReader.get("/reader", async c => {
+  const section = c.req.query("section");
+  const stats = c.req.query("stats");
+  if ((section !== undefined && !isPageSection(section)) || (stats !== undefined && stats !== "1")) {
+    return c.json({ success: false, error: "Invalid reader options" }, 400);
+  }
+  try {
+    const { data, origins } = await readReaderSnapshot(c.env, c.req.url, section, stats === "1");
+    c.set("publicMediaOrigins", origins);
+    return c.json({ success: true, data });
+  } catch {
+    // Permit the frontend to recover unaffected sections independently.
+    return c.json({ success: false, code: "READER_UNAVAILABLE" }, 503);
+  }
+});
 
 siteReader.get("/site", async c => {
   const view = c.req.query("view");

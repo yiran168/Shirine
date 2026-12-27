@@ -146,7 +146,9 @@ app.use("/api/*", async (c, next) => {
   let data: unknown = JSON.parse(body);
   if (filterMembers) data = filterPostPayload(data, Boolean(user));
   if (signMedia) {
-    data = await protectMediaUrls(data, await mediaOrigins(c.env, body.includes("http")), c.env, canManage(user), mediaProxyOrigins(c.env, c.req.url));
+    const publicOrigins = c.get("publicMediaOrigins");
+    const origins = publicOrigins ?? await mediaOrigins(c.env, body.includes("http"));
+    data = await protectMediaUrls(data, origins, c.env, !publicOrigins && canManage(user), mediaProxyOrigins(c.env, c.req.url));
   }
   // Hono carries the previous headers forward when assigning c.res.
   original.headers.delete("Content-Length");

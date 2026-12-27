@@ -12,6 +12,39 @@ const login = (username: string, password: string) => env.requestJson("/api/auth
 const me = (cookie: string) => env.requestJson("/api/auth/me", { headers: { Cookie: cookie } });
 const session = (result: { headers: Headers }) => result.headers.get("set-cookie")!.split(";")[0];
 
+test("each active session uses one fresh database check, including revocations and workspace changes", async () => {
+  const reader = await env.createUser("active_reader");
+  const member = await env.createUser("another_reader");
+  const statements: string[] = [];
+  const prepare = env.env.DB.prepare.bind(env.env.DB);
+  env.env.DB.prepare = sql => { statements.push(sql); return prepare(sql); };
+  const probe = async (cookie:string) => {
+    statements.length = 0;
+    const res = await env.requestJson("/api/health", { headers:{cookie} });
+    expect(res.status).toBe(200);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toContain("revoked_tokens");
+    expect(statements[0]).toContain("users");
+    expect(statements[0]).not.toMatch(/password_hash|salt/);
+  };
+  await probe(reader.cookie);
+  expect(env.peakD1Queries).toBe(1);
+  const settings = () => env.requestJson("/api/config/site?view=settings", {headers:{cookie:reader.cookie}});
+  expect((await settings()).status).toBe(403);
+  env.d1.sqlite.query("UPDATE users SET role='admin',workspace_access='manage' WHERE id=?").run(reader.id);
+  expect((await settings()).status).toBe(200);
+  env.d1.sqlite.query("UPDATE users SET workspace_access='read' WHERE id=?").run(reader.id);
+  expect((await settings()).status).toBe(403);
+  expect((await env.requestJson("/api/auth/logout", {method:"POST",headers:{cookie:reader.cookie}})).status).toBe(200);
+  await probe(reader.cookie);
+  expect((await me(reader.cookie)).status).toBe(401);
+  expect((await me(member.cookie)).status).toBe(200);
+  env.d1.sqlite.exec("DROP TABLE revoked_tokens");
+  const unavailable = await me(member.cookie);
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.data.code).toBe("AUTH_BACKEND_UNAVAILABLE");
+});
+
 test("rotating the managed password invalidates only that administrator's old sessions and credentials", async () => {
   const admin = await env.createSuperadmin("ops", "old-local-password");
   const reader = await env.createUser("ordinary_reader");

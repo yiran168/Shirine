@@ -3,32 +3,10 @@ export const prerender = false;
 
 import Pagination from "@components/molecules/Pagination.astro";
 import PostPage from "@components/organisms/PostPage.astro";
-import { postListConfig } from "@/config/postListConfig";
 import MainGridLayout from "../layouts/MainGridLayout.astro";
-import { getSortedPosts } from "../utils/content-utils";
+import { getPostCardPage } from "@services/post-reader";
 
-const allBlogPosts = await getSortedPosts(Astro.request);
-const pageSize = postListConfig.pageSize || 10;
-const total = allBlogPosts.length;
-const totalPages = Math.max(1, Math.ceil(total / pageSize));
-const page1Posts = allBlogPosts.slice(0, pageSize);
-
-const page = {
-	data: page1Posts,
-	start: 0,
-	end: Math.min(pageSize - 1, total - 1),
-	total,
-	currentPage: 1,
-	size: pageSize,
-	lastPage: totalPages,
-	url: {
-		current: "/",
-		next: totalPages > 1 ? "/page/2/" : undefined,
-		prev: undefined,
-		first: "/",
-		last: `/page/${totalPages}/`,
-	},
-} as any;
+const page = await getPostCardPage(Astro.request);
 
 ---
 

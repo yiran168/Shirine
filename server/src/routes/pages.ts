@@ -2,6 +2,7 @@ import { isPageSlug, normalizePageSlug } from "../../../shared/page-path";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { legalSettings } from "../core/legal-pages";
+import { managedPageSlugs as MANAGED_SLUGS, publicNavigation, publishedPages, type PublishedPage } from "../core/reader-index";
 import { legalIds, legalSlug } from "../../../shared/legal-pages";
 import { canManage } from "../../../shared/workspace-access";
 import { Hono } from "hono";
@@ -12,8 +13,6 @@ import { requireAdmin, requireEditor } from "../core/middleware";
 import type { PageDto } from "../types/dto";
 
 export const pagesRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-
-const MANAGED_SLUGS = new Set(["skills", "projects", "devices"]);
 
 const RESERVED_SLUGS = new Set([
   "admin",
@@ -45,14 +44,10 @@ pagesRouter.get("/", async (c) => {
 
     // Navigation is public, including when rendered on behalf of an administrator.
     if (c.req.query("view") === "navigation") {
-      const [policies,items] = await Promise.all([legalSettings(c.env),db.query.pages.findMany({
-        columns: { id: true, slug: true, title: true, icon: true },
-        where: eq(schema.pages.draft, 0),
-        orderBy: [desc(schema.pages.createdAt), desc(schema.pages.id)],
-      })]);
-      const hidden = new Set(policies.inMenu ? [] : legalIds(policies));
-      return c.json({ success: true, data: items.filter(p => !MANAGED_SLUGS.has(p.slug) && !hidden.has(p.id))
-        .map(({slug,title,icon}) => ({slug,title,icon})) });
+      const [policies, items] = await Promise.all([
+        legalSettings(c.env), publishedPages(c.env.DB).all<PublishedPage>(),
+      ]);
+      return c.json({ success: true, data: publicNavigation(items.results, policies) });
     }
 
     const where = and(isAdmin ? undefined : eq(schema.pages.draft, 0), notInArray(schema.pages.slug,[...MANAGED_SLUGS]));

@@ -29,7 +29,7 @@ import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { discoverArticles } from "@utils/article-discovery";
 import { resolveAsset } from "@utils/asset-utils";
 import { getPublishedInstant, getUpdatedInstant } from "@utils/content-date";
-import { getSortedPostsList } from "@utils/content-utils";
+import { getPostLinks } from "@services/post-reader";
 import { formatDateToYYYYMMDD } from "@utils/date-utils";
 import { dynamicMarkdownSyntaxes, getMarkdownStylesheetAssets } from "@utils/markdown-assets";
 import { getSourceMarkdownSyntaxSnapshot } from "@utils/markdown-source-syntaxes.mjs";
@@ -147,7 +147,7 @@ if (dynamicDetail) {
 }
 
 const discoveryOptions = resolveArticleDiscoveryOptions(articleConfig);
-const discoveryCandidates = discoveryOptions ? await getSortedPostsList(Astro.request) : [];
+const discoveryCandidates = discoveryOptions ? await getPostLinks(Astro.request) : [];
 const current = discoveryCandidates.find(
 	(candidate) => candidate.slug === entry.id,
 );

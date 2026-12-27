@@ -1,6 +1,8 @@
 import { pagePath } from "../../../shared/page-path";
 import { navCustom, navGroup, pageKey, safeNavigation, type NavigationEntry } from "../../../shared/navigation";
 import type { NavBarLink } from "@/types/navBarConfig";
+import type { NavigationPage } from "../../../shared/reader";
+export type { NavigationPage } from "../../../shared/reader";
 import { currentIconName } from "./icon-subset.ts";
 import manifest from "../generated/icon-manifest.json";
 
@@ -19,8 +21,6 @@ export function resolveSiteIcon(name: unknown, fallback = "material-symbols:arti
 	const canonical = set + ":" + currentIconName(set, key);
 	return availableIcons.has(canonical) ? canonical : fallback;
 }
-
-export type NavigationPage = { slug: string; title: string; icon?: string | null };
 
 export type ResolvedNavBarLink = Omit<NavBarLink, "children"> & {
 	children?: ResolvedNavBarLink[];

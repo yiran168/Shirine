@@ -4,6 +4,7 @@
  * 只负责配置数据：版权名称/年份、RSS/Atom/Sitemap 链接、Powered by、FooterConfig.html 文件注入。
  */
 import { getPublicSystemConfig } from "@utils/system-config";
+import { isPartialVisit } from "@services/render-plan";
 import { normalizePermissionLang } from "@i18n/permission";
 import { getUserMenuText } from "@i18n/userMenu";
 import { legalHrefs } from "../../../../shared/legal-pages";
@@ -16,7 +17,7 @@ import packageMetadata from "../../../package.json";
 
 const [{ profile: profileConfig, footer: dynamicFooterConfig, site }, system] = await Promise.all([
 	getDynamicSiteConfig(Astro.request),
-	Astro.request.headers.get("X-Requested-With") === "swup" ? null : getPublicSystemConfig(Astro.request),
+	isPartialVisit(Astro.request) ? null : getPublicSystemConfig(Astro.request),
 ]);
 const lang = normalizePermissionLang(Astro.locals.lang || site.lang);
 const t = getUserMenuText(lang);

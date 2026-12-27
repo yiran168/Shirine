@@ -1,5 +1,5 @@
 import type { APIContext, APIRoute } from "astro";
-import { exportPosts } from "@utils/content-utils";
+import { exportPosts } from "@services/post-reader";
 import { includeInTextIndex, generateLlmsFullTxt } from "@utils/llms-utils";
 import { llmsConfig } from "@/config";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";

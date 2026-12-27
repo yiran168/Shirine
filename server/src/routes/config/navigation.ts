@@ -1,6 +1,7 @@
 import { legalKey, publicLegal, storedLegal } from "../../core/legal-pages";
 import { legalIds, parseLegal } from "../../../../shared/legal-pages";
 import { Hono } from "hono";
+import { managedPageSlugs } from "../../core/reader-index";
 import { eq } from "drizzle-orm";
 import type { Env, Variables } from "../../types";
 import { getDb, schema } from "../../db";
@@ -38,7 +39,7 @@ navigationConfig.put("/navigation", requireAdmin, async c => {
   }
   const db = getDb(c.env.DB);
   const pages = await db.query.pages.findMany({ columns: { slug: true }, where: eq(schema.pages.draft, 0) });
-  const available = new Set(pages.filter(p => !["devices","skills","projects"].includes(p.slug)).map(p => pageKey(p.slug)));
+  const available = new Set(pages.filter(p => !managedPageSlugs.has(p.slug)).map(p => pageKey(p.slug)));
   const issue = navigationIssue(body.entries, available);
   if (issue) return c.json({ success: false, code: issue, error: "请检查导航分组、页面及外链" }, 400);
   try {

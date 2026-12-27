@@ -3,7 +3,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { boundaryIssue, componentImports, typescriptImports } from "./architecture.mjs";
+import { boundaryIssue, browserDependencies, componentImports, typescriptImports } from "./architecture.mjs";
 import { checkProjectManifest } from "./check-manifest.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -25,13 +25,17 @@ for (const dir of ["", "client", "server", "docs"]) {
   paths.push(...fs.readdirSync(path.join(root, dir), { withFileTypes: true }).filter(e => e.isFile() && extensions.has(path.extname(e.name))).map(e => path.join(root, dir, e.name)));
 }
 const results = [];
+const imports = new Map();
 for (const file of [...new Set(paths)].sort()) {
   if (path.relative(root, file).replaceAll("\\", "/") === "server/wrangler.json") continue; // generated deployment output
   const source = fs.readFileSync(file, "utf8");
   const ext = path.extname(file);
   const entry = { path: path.relative(root, file).replaceAll("\\", "/"), sha256: createHash("sha256").update(source).digest("hex"), lines: source.split(/\r?\n/).length, checks: ["inventory", "sensitive-operation scan"], errors: [], operations: [] };
-  const checkImport = (source, browser = false) => {
-    const issue = boundaryIssue(entry.path, source, browser);
+  const edges = [];
+  if (/^(?:client\/src|shared)\//.test(entry.path)) imports.set(entry.path, edges);
+  const checkImport = (source, browser = false, typeOnly = false) => {
+    edges.push({ source, browser, typeOnly });
+    const issue = boundaryIssue(entry.path, source);
     if (issue) entry.errors.push(issue + " (" + source + ")");
   };
   try {
@@ -67,6 +71,11 @@ for (const file of [...new Set(paths)].sort()) {
   });
   results.push(entry);
 }
+const browser = browserDependencies(imports);
+const byPath = new Map(results.map(entry => [entry.path, entry]));
+for (const trace of browser.traces) {
+  byPath.get(trace[0]).errors.push("Browser import reaches server code via " + trace.join(" -> "));
+}
 fs.mkdirSync(path.join(root, ".cache"), { recursive: true });
 fs.writeFileSync(path.join(root, ".cache/source-audit.json"), JSON.stringify(results, null, 2));
 const errors = results.filter(f => f.errors.length);
@@ -75,6 +84,8 @@ console.log(JSON.stringify({
   lines: results.reduce((n, f) => n + f.lines, 0),
   syntaxChecked: results.filter(f => f.checks.some(c => c.endsWith("syntax"))).length,
   importsChecked: results.filter(f => f.checks.includes("import boundaries")).length,
+  browserRoots: browser.roots,
+  browserModules: browser.modules,
   components: checkProjectManifest(),
   errors: errors.map(f => ({ path: f.path, errors: f.errors })),
   operationFiles: results.filter(f => f.operations.length).length,

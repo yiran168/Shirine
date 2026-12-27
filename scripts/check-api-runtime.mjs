@@ -104,6 +104,51 @@ try {
   });
   const postCount = () => db.prepare("SELECT count(*) AS n FROM posts").first("n");
   const initialCount = await postCount();
+  const publicRoute = "config/reader?stats=1&section=anime";
+  const policies = {inMenu:false, pages:Object.fromEntries(["default","en","zh_CN","zh_TW","ja"]
+    .map(lang=>[lang,{terms:lang==="default" ? 7701 : 0,privacy:lang==="en" ? 7702 : 0}]))};
+  await execute([
+    "INSERT INTO pages(id,slug,title,content) VALUES(7701,'policy-test','Policy','policy-secret-body'), (7702,'empty-policy','Incomplete','   ')",
+    "INSERT OR REPLACE INTO system_configs(key,value) VALUES('legalPages','" + JSON.stringify(policies) + "')",
+  ]);
+  const reader = (await api(publicRoute,undefined,"GET",200,"")).data.data;
+  assert.equal(reader.version,1);
+  assert.deepEqual(reader.layout,(await read("config/site?view=layout&section=anime")).data);
+  assert.deepEqual(reader.system,(await read("config/system")).data);
+  assert.deepEqual(reader.navigation,(await read("pages?view=navigation")).data);
+  assert.equal(reader.momentCount,(await read("moments?view=count")).total);
+  assert.equal(JSON.stringify(reader).includes("test-only"),false);
+  assert.equal(JSON.stringify(reader).includes("ai.example"),false);
+  assert.deepEqual(reader.system.legalLinks,{default:{terms:"policy-test"}});
+  assert.doesNotMatch(JSON.stringify(reader),/policy-secret-body|empty-policy/);
+  assert.ok(reader.navigation.every(page=>page.slug!=="policy-test"));
+  await execute(["DELETE FROM system_configs WHERE key='legalPages'","DELETE FROM pages WHERE id IN (7701,7702)"]);
+  assert.equal((await read("config/reader")).data.momentCount,undefined);
+  await api("config/reader?section=system",undefined,"GET",400);
+  console.log("Public reader snapshot and single-purpose reads agree on D1.");
+  await execute([
+    "INSERT INTO posts(slug,title,content,description,image,draft) VALUES ('index-sample','A title','hello world','omit me','unused.webp',0),('hidden-sample','Draft','hidden','','',1)",
+  ]);
+  const directory = (await read("posts?view=metadata&public=1&window=1&projection=directory")).data;
+  const directoryRow = directory.find(post => post.slug==="index-sample");
+  assert.equal(directoryRow.words,10);
+  assert.deepEqual(Object.keys(directoryRow).sort(),
+    ["alias","category","createdAt","id","permalink","pinned","slug","tags","title","updatedAt","words"]);
+  assert.ok(!directory.some(post=>post.slug==="hidden-sample"));
+  await execute(["INSERT INTO posts(slug,title,content,description,image,draft,pinned,permission_type) VALUES ('card-sample','Restricted','private-body','Brief','locked.webp',0,1,'login_required')"]);
+  const firstCard = "posts?view=metadata&public=1&window=1&projection=cards&cardStart=0&cardSize=1&words=0";
+  const guestCard = (await api(firstCard,undefined,"GET",200,"")).data;
+  assert.deepEqual(guestCard.cards.map(post=>post.slug),["card-sample"]);
+  assert.equal(guestCard.cards[0].isUnlocked,false);
+  assert.equal(guestCard.cards[0].words,12);
+  assert.doesNotMatch(JSON.stringify(guestCard),/locked.webp|private-body|unused.webp|omit me|hidden-sample/);
+  assert.ok(guestCard.data.every(row=>!("words" in row) && !("isUnlocked" in row)));
+  const adminCard = await read(firstCard);
+  assert.deepEqual(adminCard.data,guestCard.data);
+  assert.equal(adminCard.cards[0].isUnlocked,true);
+  assert.equal(adminCard.cards[0].image,"locked.webp");
+  await execute(["DELETE FROM posts WHERE slug IN ('index-sample','hidden-sample','card-sample')"]);
+  console.log("D1 directory excludes unneeded fields and drafts for staff and readers.");
   const requestId = randomUUID();
   const job = (await api(ai + "/jobs",{
     kind:"article",prompt:"Write reading notes",publish:true,version:1,requestId,direct:false,

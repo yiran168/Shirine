@@ -7,7 +7,7 @@ import AccentBar from "@components/atoms/display/AccentBar.svelte";
 import Card from "@components/atoms/display/StaticCard.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import { getSortedPosts } from "@utils/content-utils";
+import { getPostCardPage } from "@services/post-reader";
 import { formatDateToYYYYMMDD } from "@utils/date-utils";
 import { getPostUrl, url } from "@utils/url-utils";
 import { Icon } from "astro-icon/components";
@@ -24,8 +24,7 @@ const feedPath = isRss ? "rss.xml" : "atom.xml";
 const feedUrl = url(feedPath);
 const feedAbsoluteUrl = new URL(feedUrl, Astro.url).href;
 
-const allPosts = await getSortedPosts(Astro.request);
-const posts = allPosts.filter(post => !post.data.draft).slice(0, 6);
+const { data: posts } = await getPostCardPage(Astro.request);
 ---
 
 <div class="feed-guide w-full">

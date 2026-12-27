@@ -5,13 +5,16 @@ import ArchivePanel from "@components/organisms/ArchivePanel.svelte";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
-import { getSortedPostsList } from "../utils/content-utils";
+import { getPostLinks } from "@services/post-reader";
+import { archivePosts } from "@utils/post-index";
+import { archiveFilter } from "@utils/url-utils";
 
-const sortedPostsList = await getSortedPostsList(Astro.request);
-const archiveSummary = `${sortedPostsList.length} ${i18n(I18nKey.postsCount)}`;
+const filter = archiveFilter(Astro.url.searchParams);
+const sortedPosts = archivePosts(await getPostLinks(Astro.request), filter);
+const archiveSummary = `${sortedPosts.length} ${i18n(I18nKey.postsCount)}`;
 ---
 
 <MainGridLayout title={i18n(I18nKey.archive)} description={archiveSummary} page="archive">
-    <ArchivePanel sortedPosts={sortedPostsList} client:visible></ArchivePanel>
+    <ArchivePanel {sortedPosts} {filter} client:visible />
 </MainGridLayout>
 

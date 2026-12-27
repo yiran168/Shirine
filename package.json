@@ -21,6 +21,7 @@
     "build": "bun run build:server && bun run build:client && bun run build:docs",
     "generate:icons": "bun run scripts/generate-icons.ts",
     "check:manifest": "bun scripts/check-manifest.mjs",
+    "check:architecture": "bun scripts/audit-source.mjs",
     "deploy:server": "bun run scripts/deploy.ts --server",
     "deploy:client": "bun run scripts/deploy.ts --client",
     "deploy": "bun run scripts/deploy.ts",

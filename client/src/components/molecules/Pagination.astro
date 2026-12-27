@@ -7,11 +7,11 @@ import { i18n } from "@i18n/translation";
  * 页码窗口算法在原子内，这里只做 Astro Page → 原子 props 的映射
  * 与文案 i18n（原子不硬编码文案）。
  */
-import type { Page } from "astro";
+import { postPagePath } from "@utils/post-index";
 import { url } from "../../utils/url-utils";
 
 interface Props {
-	page: Page;
+	page: { currentPage: number; lastPage: number };
 	class?: string;
 	style?: string;
 }
@@ -19,8 +19,7 @@ interface Props {
 const { page, style } = Astro.props;
 const className = Astro.props.class;
 
-const getPageUrl = (p: number) => (p === 1 ? "/" : `/page/${p}/`);
-const buildUrl = (p: number) => url(getPageUrl(p));
+const buildUrl = (p: number) => url(postPagePath(p));
 
 const labels = {
 	prev: i18n(I18nKey.paginationPrev),

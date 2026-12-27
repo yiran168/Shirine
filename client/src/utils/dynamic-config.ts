@@ -8,6 +8,7 @@ import { announcementConfig } from "@/config/announcementConfig";
 import { footerConfig } from "@/config/footerConfig";
 import type { TrackDescriptor } from "@/types/musicConfig";
 import { getRawSiteConfigData } from "./site-sections";
+import { isSettingsObject } from "../../../shared/site-sections";
 import { createRequestCache } from "./request-cache";
 import { deepMerge as mergeConfig } from "../../../shared/config-merge";
 
@@ -31,7 +32,7 @@ export function getDynamicSiteConfig(request?: Request): Promise<DynamicSiteConf
     try {
       const data = await getRawSiteConfigData(request);
       if (data) {
-        const rawSite = data.site || {};
+        const rawSite = isSettingsObject(data.site) ? data.site : {};
         const mergedSite = deepMerge(siteConfig, {
           ...rawSite,
           cursorEffect: readCursorEffect(data.cursorEffect ?? rawSite.cursorEffect ?? siteConfig.cursorEffect),

@@ -1,6 +1,6 @@
 import { canEdit, canManage, workspaceAccess, type WorkspaceAccess } from "../../../shared/workspace-access";
 import type { Context, Next } from "hono";
-import { eq } from "drizzle-orm";
+import { and, eq, notExists } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { isManagedAdmin, verifyToken } from "./auth";
 import { getDb, schema } from "../db";
@@ -33,20 +33,19 @@ export async function authMiddleware(
     const db = getDb(c.env.DB);
     for (const item of candidateTokens) {
       const payload = await verifyToken(item.token, c.env.JWT_SECRET, c.env);
-      if (!payload) continue;
+      if (!payload?.jti) continue;
 
       try {
-        const dbUser = await db.query.users.findFirst({
-          where: eq(schema.users.id, payload.id),
-          columns: {
-            id: true,
-            username: true,
-            role: true,
-            workspaceAccess: true,
-            status: true,
-            sessionVersion: true,
-          },
-        });
+        // Check the live account and this session's revocation in the same
+        // D1 statement. A role change or logout needs no cache invalidation.
+        const { users, revokedTokens } = schema;
+        const revoked = db.select({ id: revokedTokens.id }).from(revokedTokens)
+          .where(eq(revokedTokens.jti, payload.jti));
+        const [dbUser] = await db.select({
+          id: users.id, username: users.username, role: users.role,
+          workspaceAccess: users.workspaceAccess, status: users.status,
+          sessionVersion: users.sessionVersion,
+        }).from(users).where(and(eq(users.id, payload.id), notExists(revoked))).limit(1);
 
         // Strict session version check: sessionVersion must be defined and match DB
         if (
@@ -57,14 +56,6 @@ export async function authMiddleware(
           payload.sessionVersion !== undefined &&
           dbUser.sessionVersion === payload.sessionVersion
         ) {
-          if (payload.jti) {
-            const isRevoked = await db.query.revokedTokens.findFirst({
-              where: eq(schema.revokedTokens.jti, payload.jti),
-            });
-            if (isRevoked) {
-              continue;
-            }
-          }
           c.set("user", {
             id: dbUser.id,
             username: dbUser.username,

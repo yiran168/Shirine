@@ -1,4 +1,5 @@
 import { siteConfig } from "../config/siteConfig.ts";
+import { comparePostSlugs } from "../../../shared/post-listing";
 
 export type PublicationMetadata = {
 	pinned?: boolean;
@@ -164,5 +165,5 @@ export function comparePublicationEntries(
 		getPublishedInstant(a.data).getTime();
 	if (instantDifference !== 0) return instantDifference;
 
-	return a.id.localeCompare(b.id);
+	return comparePostSlugs(a.id, b.id);
 }

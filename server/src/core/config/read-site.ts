@@ -9,10 +9,10 @@ import { safeNavigation } from "../../../../shared/navigation";
 import { readCursorEffect } from "../../../../shared/cursor-effect";
 import { deepMerge } from "../../../../shared/config-merge";
 import { isSettingsObject, type PageSection } from "../../../../shared/site-sections";
+import { isReaderLayout, layoutKeys, type ReaderLayout } from "../../../../shared/reader";
 import { defaultSiteConfig } from "./defaults";
-import { siteValue, type ConfigDb } from "./store";
+import { siteValue, type ConfigDb, type ConfigRow } from "./store";
 
-const layoutKeys = ["site", "profile", "announcement", "music", "footer"] as const;
 const adminKeys = {
   settings: ["site", "profile", "announcement", "music"],
   navigation: ["site"],
@@ -22,13 +22,23 @@ export type SiteKey = keyof typeof defaultSiteConfig;
 export type SiteSelection = readonly SiteKey[] | undefined;
 
 export function siteSelection(view: string | undefined, section?: PageSection): SiteSelection {
-  if (view === "layout") return section ? [...layoutKeys, section] : layoutKeys;
+  if (view === "layout") return readerLayoutKeys(section);
   if (view === "settings" || view === "navigation" || view === "friends") return adminKeys[view];
   // The original public API and music-editor clients expect a full config.
   return undefined;
 }
 
-type ConfigRow = { key: string; value: string };
+export function readerLayoutKeys(section?: PageSection) {
+  return section ? [...layoutKeys, section] : layoutKeys;
+}
+
+export function readerLayout(rows: ConfigRow[], section: PageSection | undefined, url: string, env: Env): ReaderLayout {
+  const keys = readerLayoutKeys(section);
+  const data = sitePayload(rows, keys, url, env, false).data;
+  if (!isReaderLayout(data, section)) throw new Error("Invalid reader layout");
+  return data;
+}
+
 export async function readSiteRows(db: ConfigDb, keys: SiteSelection) {
   const table = schema.siteConfigs;
   return db.select({ key: table.key, value: table.value }).from(table)

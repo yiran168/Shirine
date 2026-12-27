@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { getDynamicNavBarConfig } from "@/config/navBarConfig";
-import { getDynamicAlbums, getNavigationPages, getSortedPostsList } from "@utils/content-utils";
+import { getDynamicAlbums, getNavigationPages } from "@utils/content-utils";
+import { publicPostList } from "@services/post-reader";
 import { navigationWithPages } from "@utils/nav-utils";
 import { sitemapResponse, sitemapUrls } from "@utils/sitemap";
 
@@ -11,7 +12,7 @@ export const GET: APIRoute = async ({ params, url }) => {
 	// Only anonymous metadata belongs in the public sitemap, even when the
 	// person opening the footer link is the blog administrator.
 	const [posts, albums, pages] = await Promise.all([
-		getSortedPostsList(), getDynamicAlbums(), getNavigationPages(),
+		publicPostList(), getDynamicAlbums(), getNavigationPages(),
 	]);
 	const links = navigationWithPages(getDynamicNavBarConfig().links, pages);
 	return sitemapResponse(url, sitemapUrls(url, links, posts, albums), part);

@@ -5,8 +5,12 @@ import { POST_CARD_MIN_WIDTH, postListConfig } from "@/config/postListConfig";
 import PostCard from "./PostCard.astro";
 import { hasProtectedCover } from "@utils/cover-visibility";
 
+interface Props {
+	page: { data: CollectionEntry<"posts">[] };
+}
+
 const { page } = Astro.props;
-const sensitive = page.data.some((entry: CollectionEntry<"posts">) => hasProtectedCover(entry.data));
+const sensitive = page.data.some((entry) => hasProtectedCover(entry.data));
 
 const { mode, cover, cardWidth } = postListConfig.layout;
 ---
@@ -27,7 +31,7 @@ const { mode, cover, cardWidth } = postListConfig.layout;
         data-no-swup-cache={sensitive ? "true" : undefined}
         style={`--post-card-min: ${POST_CARD_MIN_WIDTH[cardWidth]};`}
     >
-        {page.data.map((entry: CollectionEntry<"posts">) => (
+        {page.data.map((entry) => (
             <PostCard
                 entry={entry}
                 title={entry.data.title}

@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-27 First visits and the post archive
+
+- The server fetches public settings and the post index in parallel. Navigation, the calendar and sidebar widgets reuse data within each request. The homepage only resolves covers, summaries and permissions for visible cards. The archive and category pages skip recounting words when the sidebar remains mounted.
+- Category and tag links now open a filtered archive on the first render. The archive receives only titles, links, dates, categories and tags. Similar names no longer highlight multiple categories, an empty category stays distinct from one named “Uncategorized”, and a post with several tags counts once in the tag summary.
+- The server checks account status and session revocation in one database query. Access changes and sign-outs take effect on the next request. Existing endpoints remain available and the database schema stays unchanged.
+
 ## 2026-12-27 Welcome animation and mixed playlists
 
 - Direct visits, bookmarks and external links keep the welcome animation. Changing languages, returning from the admin panel, reloading and moving through browser history skip it. The server omits the illustration when it recognizes a same-origin navigation.

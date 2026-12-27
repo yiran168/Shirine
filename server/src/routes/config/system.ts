@@ -1,4 +1,5 @@
-import { legalKey, publicLegal, storedLegal } from "../../core/legal-pages";
+import { legalKey } from "../../core/legal-pages";
+import { readPublicSystem } from "../../core/config/public-system";
 import { Hono } from "hono";
 import { eq, inArray, sql } from "drizzle-orm";
 import type { Env, Variables } from "../../types";
@@ -8,7 +9,6 @@ import { requireAdmin } from "../../core/middleware";
 import { commentTurnstileEnabled, recoveryTurnstileEnabled } from "../../core/turnstile";
 import { sanitizeR2Url } from "../../utils/url";
 import { defaultR2Origin } from "../../core/r2-config";
-import { readGlass } from "../../../../shared/appearance";
 import { defaultMascotModel, mascotLibraryIssue, mascotPath, readMascotLibrary } from "../../../../shared/mascot-models";
 import { updateConfigRow } from "../../core/config/store";
 import { defaultSystemConfig } from "../../core/config/defaults";
@@ -19,46 +19,7 @@ export const systemConfig = new Hono<{ Bindings: Env; Variables: Variables }>();
 // GET Public System Configs (Safe, no secrets #80)
 systemConfig.get("/system", async (c) => {
   try {
-    const db = getDb(c.env.DB);
-    // Include just the glass mode for the admin shell in the same D1 read.
-    // Never transfer the site document or an arbitrary system key.
-    const rows = await db.all<{key:string; value:string}>(sql`
-      SELECT key,value FROM system_configs WHERE key IN ('registration','turnstile','i18n','live2d','reading_counts_v1',${legalKey})
-      UNION ALL
-      SELECT 'glass', json_quote(CASE WHEN json_valid(value) THEN json_extract(value,'$.liquidGlassMode') END)
-        FROM site_configs WHERE key='site'
-    `);
-
-    const sys = { ...defaultSystemConfig };
-    for (const row of rows) {
-      try {
-        (sys as any)[row.key] = JSON.parse(row.value);
-      } catch {
-        if (row.key === "registration") sys.registration = { enabled: false };
-      }
-    }
-
-    // The public page needs just the displayed model. Never expose the inactive
-    // library or stored addresses from an administrator's unfinished setup.
-    const mascot = readMascotSettings(sys.live2d);
-    const policies = storedLegal(rows.find(row => row.key === legalKey)?.value);
-    const { links } = await publicLegal(c.env,policies);
-    const publicConfig = {
-      liquidGlassMode: readGlass((sys as {glass?:unknown}).glass),
-      ...(Object.keys(links).length ? { legalLinks:links } : {}),
-      readingCountsEnabled: rows.some(row => row.key === "reading_counts_v1" && row.value === "true"),
-      registrationEnabled: sys.registration?.enabled === true,
-      turnstileEnabled: sys.turnstile.enabled,
-      commentTurnstileEnabled: commentTurnstileEnabled(sys.turnstile),
-      recoveryTurnstileEnabled: recoveryTurnstileEnabled(sys.turnstile),
-      turnstileSiteKey: sys.turnstile.siteKey,
-      defaultLang: sys.i18n.defaultLang,
-      live2dGuestEnabled: mascot.guestEnabled,
-      live2dAdminEnabled: mascot.adminEnabled,
-      live2dModel: mascot.model,
-      live2dLang: mascot.lang,
-      live2dQuotes: mascot.quotes,
-    };
+    const publicConfig = await readPublicSystem(c.env);
 
     return c.json({
       success: true,

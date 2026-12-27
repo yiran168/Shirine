@@ -50,12 +50,10 @@ let {
 function createCollapsedState(nextGroups: ArchiveGroup[]) {
 	const collapseAllButFirst =
 		collapsedByDefault === "firstExpanded" && nextGroups.length > 1;
-	const next: Record<string, boolean> = {};
-	nextGroups.forEach((group, index) => {
-		next[group.id] =
-			restoredCollapsed?.[group.id] ?? (collapseAllButFirst && index > 0);
-	});
-	return next;
+	return Object.fromEntries(nextGroups.map((group, index) => {
+		const value = restoredCollapsed?.[group.id];
+		return [group.id, typeof value === "boolean" ? value : collapseAllButFirst && index > 0];
+	}));
 }
 
 let collapsed = $state<Record<string, boolean>>(untrack(() => createCollapsedState(groups)));
@@ -117,7 +115,7 @@ function toggleGroup(id: string) {
 				}}
 			>
 				<ul class="m3-blog-archive__list">
-					{#each g.items as it (it.href)}
+					{#each g.items as it (it)}
 						<li>
 							<a class="m3-blog-archive__item" href={it.href} aria-label={it.title}>
 								<span class="m3-blog-archive__date">{it.date}</span>

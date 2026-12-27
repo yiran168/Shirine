@@ -66,6 +66,8 @@ export async function fetchApi(endpoint: string, request?: Request, init: Reques
         ...init, headers: apiHeaders(request, init, true), signal,
       });
       if (result.status < 500) return result;
+      // Release the failed binding response before a possible HTTP fallback.
+      if (result.body) void result.body.cancel().catch(() => {});
     } catch { /* fall back only within the original request budget */ }
     if (signal.aborted || (init.method && !["GET", "HEAD"].includes(init.method))) return null;
   }

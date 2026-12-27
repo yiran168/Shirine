@@ -2,33 +2,31 @@ import { defineMiddleware } from "astro:middleware";
 import { normalizeUiLanguage } from "./i18n/translation";
 import { withRequestLanguage } from "./utils/request-language";
 import { getDynamicSiteConfig } from "./utils/dynamic-config";
-import { getNavigationPages, getPostMetadata, getPublishedMomentCount } from "./utils/content-utils";
+import { getNavigationPages, getPublishedMomentCount } from "./utils/content-utils";
+import { getPostMetadata } from "./services/post-reader";
 import { getPublicSystemConfig } from "./utils/system-config";
 import { sidebarConfig } from "./config/sidebarConfig";
 import { withRenderApi } from "./services/ssr-api";
+import { startReaderDocument } from "./services/reader-api";
+import { renderPlan } from "./services/render-plan";
 
 export const onRequest = defineMiddleware((context, next) =>
   withRenderApi((context.locals as any)?.runtime?.env, context.url.origin, async () => {
-    // These endpoints neither render the layout nor use a visitor language.
-    if (context.url.pathname.startsWith("/api/") ||
-        /^\/(?:robots\.txt|sitemap-(?:index|\d+)\.xml)$/.test(context.url.pathname)) return next();
-
-    // The first render used to wait for each outer layout in turn. Start the
-    // independent reads together. Each consumer shares only this Request's
-    // promise, including its cookie and access checks, never a cached HTML page.
     const request = context.request;
-    const path = context.url.pathname;
-    const fullPage = request.method === "GET" && request.headers.get("X-Requested-With") !== "swup";
-    const admin = /^\/admin(?:\/|$)/.test(path);
-    if (fullPage && /^\/admin\/?$/.test(path)) void getPublicSystemConfig(request);
-    if (fullPage && (path === "/" || /^\/(?:page|posts|albums|archive|moments|search)(?:\/|$)/.test(path))) {
+    const plan = renderPlan(request);
+    if (plan === "passthrough") return next();
+    const admin = plan === "admin";
+    if (admin && request.method === "GET" && /^\/admin\/?$/.test(context.url.pathname)) void getPublicSystemConfig(request);
+    if (plan === "reader") {
+      // Keep the authenticated index separate and launch both reads before
+      // resolving the language. The full layout consumes the index on every route.
+      const stats = sidebarConfig.enable && sidebarConfig.components.some(item => item.type === "stats" && item.enable);
+      startReaderDocument(request, stats);
       void getDynamicSiteConfig(request);
       void getNavigationPages(request);
       void getPublicSystemConfig(request);
       void getPostMetadata(request);
-      if (sidebarConfig.enable && sidebarConfig.components.some(item => item.type === "stats" && item.enable)) {
-        void getPublishedMomentCount(request);
-      }
+      if (stats) void getPublishedMomentCount(request);
     }
 
     const cookieLang = normalizeUiLanguage(context.cookies.get("shirine_lang")?.value);

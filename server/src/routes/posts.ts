@@ -1,6 +1,8 @@
 import { coverSource, postCover, postGrant } from "../core/post-visibility";
 import { reviewMarkers } from "../core/review-access";
 import { contentWindow } from "../core/content-window";
+import { planPostCards, postWordCount, publicPostDirectory } from "../core/post-directory";
+import { readCardRange } from "../../../shared/post-listing";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
 import { validFocus } from "../../../shared/cover-focus";
 import { publicExcerpt } from "../../../shared/content-excerpt";
@@ -67,10 +69,25 @@ postsRouter.get("/", async (c) => {
       : sorting === "newest" ? [desc(schema.posts.createdAt),desc(schema.posts.id)]
       : [desc(schema.posts.pinned),desc(schema.posts.createdAt),desc(schema.posts.id)];
     if (relevance && sorting !== "oldest" && sorting !== "newest") orderBy.unshift(relevance.order);
-    const window = c.req.query("window")==="1"
-      ? await contentWindow(db,schema.posts,whereClause,orderBy,c.req.query("offset"),metadata ? 500 : 100,metadata)
+    const windowed = c.req.query("window") === "1";
+    const projection = windowed && metadata && c.req.query("public") === "1" && !term && !category && !tag
+      ? c.req.query("projection") : undefined;
+    const includeWords = c.req.query("words") !== "0";
+    if (projection === "directory") {
+      return c.json(await publicPostDirectory(db, orderBy, c.req.query("offset"), includeWords));
+    }
+    const range = projection === "cards" ? readCardRange(c.req.query("cardStart"), c.req.query("cardSize")) : null;
+    if (projection === "cards" && !range) return c.json({ success: false, error: "Invalid card range" }, 400);
+    const selection = range ? await planPostCards(db, orderBy, c.req.query("offset"), range, includeWords) : null;
+    if (selection && !selection.ids.length) {
+      return c.json({ success: true, data: selection.data, cards: [], nextOffset: selection.nextOffset });
+    }
+    const window = windowed && !selection
+      ? await contentWindow(db,schema.posts,whereClause,orderBy,c.req.query("offset"),metadata ? 500 : 100,metadata ? "metadata" : undefined)
       : undefined;
-    const options = { where:whereClause, orderBy, limit:window?.limit ?? limit, offset:window?.offset ?? offset };
+    const options = selection
+      ? { where: selection.where, orderBy, limit: selection.ids.length, offset: 0 }
+      : { where:whereClause, orderBy, limit:window?.limit ?? limit, offset:window?.offset ?? offset };
     // Listing and tag administration do not need hundreds of full Markdown bodies.
     const allPosts = metadata
       ? await db.query.posts.findMany({
@@ -84,13 +101,12 @@ postsRouter.get("/", async (c) => {
             memberBlock: sql<number>`instr(${schema.posts.content}, ':::') > 0
               AND instr(${schema.posts.content}, 'login') > 0`.as("member_block"),
             preview: sql<string>`substr(${schema.posts.content}, 1, 220)`.as("preview"),
-            wordCount: sql<number>`length(replace(replace(replace(replace(${schema.posts.content},
-              ' ', ''), char(9), ''), char(10), ''), char(13), ''))`.as("word_count"),
+            wordCount: postWordCount,
           },
         })
       : await db.query.posts.findMany(options);
 
-    const countRes = window ? [] : await db
+    const countRes = windowed ? [] : await db
       .select({ count: sql<number>`count(*)` })
       .from(schema.posts)
       .where(whereClause);
@@ -178,11 +194,15 @@ postsRouter.get("/", async (c) => {
       };
     }));
 
+    // Keep the flat shape for small sites. Do not send a second copy of
+    // the directory when all rows already have permission-aware cards.
+    const split = selection && selection.data.length !== selection.ids.length;
     return c.json({
       success: true,
-      data: postsWithPerms,
+      data: split ? selection.data : postsWithPerms,
+      ...(split ? { cards: postsWithPerms } : {}),
       ...(filters ? { searchFilters: filters } : {}),
-      ...(window ? {nextOffset:window.nextOffset} : {pagination: {
+      ...(windowed ? {nextOffset:selection?.nextOffset ?? window?.nextOffset ?? null} : {pagination: {
         page: p,
         pageSize: limit,
         total,

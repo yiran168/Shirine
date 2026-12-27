@@ -4,9 +4,8 @@
  * 只复用同一请求的文章索引，避免跨账号或跨版本复用日历。
  * 日期口径与文章卡片一致（formatDateToYYYYMMDD，UTC 字段直取）。
  */
-import { getSortedPostsList } from "./content-utils";
+import { getPostLinks } from "@services/post-reader";
 import { formatDateToYYYYMMDD } from "./date-utils";
-import { getPostUrl } from "./url-utils.ts";
 
 export interface CalendarPost {
 	title: string;
@@ -22,7 +21,7 @@ export interface CalendarData {
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function getCalendarData(request: Request): Promise<CalendarData> {
-	const posts = await getSortedPostsList(request);
+	const posts = await getPostLinks(request);
 	const postsByDate: Record<string, CalendarPost[]> = {};
 
 	for (const post of posts) {
@@ -31,7 +30,7 @@ export async function getCalendarData(request: Request): Promise<CalendarData> {
 		if (!DAY_KEY.test(date)) continue;
 		const item: CalendarPost = {
 			title: post.data.title,
-			url: getPostUrl(post),
+			url: post.url,
 		};
 		(postsByDate[date] ??= []).push(item);
 	}

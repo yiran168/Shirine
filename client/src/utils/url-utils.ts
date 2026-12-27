@@ -1,6 +1,4 @@
 import { permalinkConfig } from "../config/permalinkConfig.ts";
-import type I18nKey from "../i18n/i18nKey.ts";
-import { i18n } from "../i18n/translation.ts";
 import {
 	generatePermalinkSlug,
 	type PostLikeForPermalink,
@@ -90,14 +88,27 @@ export function getTagUrl(tag: string): string {
 }
 
 export function getCategoryUrl(category: string | null): string {
-	if (
-		!category ||
-		category.trim() === "" ||
-		category.trim().toLowerCase() ===
-			i18n("uncategorized" as I18nKey).toLowerCase()
-	)
-		return url("/archive/?uncategorized=true");
+	if (!category?.trim()) return url("/archive/?uncategorized=true");
 	return url(`/archive/?category=${encodeURIComponent(category.trim())}`);
+}
+
+export function archiveFilter(params: URLSearchParams) {
+	return {
+		category: params.get("category")?.trim() || "",
+		tag: params.get("tag")?.trim() || "",
+		uncategorized: params.has("uncategorized"),
+	};
+}
+
+/** The server and the persistent category bar must compare whole names.
+ * A prefix match would select both "Travel" and "Travel notes". */
+export function activeCategoryUrl(location: URL): string {
+	const path = location.pathname;
+	if (pathsEqual(path, url("/"))) return url("/");
+	if (!pathsEqual(path, url("/archive/"))) return "";
+	const filter = archiveFilter(location.searchParams);
+	if (filter.uncategorized) return getCategoryUrl(null);
+	return filter.category ? getCategoryUrl(filter.category) : url("/archive/");
 }
 
 export function getDir(path: string): string {

@@ -2,7 +2,7 @@ import { memberContent } from "../../../shared/member-content";
 import I18nKey from "@i18n/i18nKey";
 import { getCurrentLang, i18n } from "@i18n/translation";
 import { getPublishedInstant, getUpdatedInstant } from "@utils/content-date";
-import { exportPosts } from "@utils/content-utils";
+import { exportPosts } from "@services/post-reader";
 import { isEncryptedPost, privatePostSummary } from "@utils/post-encryption";
 import { getPostUrl } from "@utils/url-utils";
 import MarkdownIt from "markdown-it";

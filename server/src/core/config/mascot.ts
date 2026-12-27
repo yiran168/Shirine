@@ -1,7 +1,7 @@
 import { defaultMascotModel, mascotPath, readMascotLibrary } from "../../../../shared/mascot-models";
 import { defaultSystemConfig } from "./defaults";
 
-export function readMascotSettings(value: any) {
+export function readActiveMascot(value: any) {
   const fallback = defaultSystemConfig.live2d;
   const lines = value?.quotes;
   return {
@@ -11,8 +11,11 @@ export function readMascotSettings(value: any) {
     lang: ["zh_CN", "zh_TW", "en", "ja"].includes(value?.lang) ? String(value.lang) : fallback.lang,
     quotes: Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string")
       : typeof lines === "string" ? lines.split("\n").map(s => s.trim()).filter(Boolean) : fallback.quotes,
-    models: readMascotLibrary(value?.models),
   };
+}
+
+export function readMascotSettings(value: any) {
+  return { ...readActiveMascot(value), models: readMascotLibrary(value?.models) };
 }
 
 // Check the complete model submission before writing any of the other settings.

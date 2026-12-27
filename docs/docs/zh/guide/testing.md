@@ -7,7 +7,7 @@
 在项目根目录依次执行以下命令。
 
 ```bash
-bun scripts/audit-source.mjs
+bun run check:architecture
 bun run check
 bun run build
 node scripts/check-docs-links.mjs
@@ -16,6 +16,8 @@ node scripts/check-pages-render.mjs
 bun test
 ```
 
+架构检查会从 Svelte 组件和 Astro 浏览器脚本出发，沿着本地导入、转出和动态导入检查依赖。如果浏览器代码间接引入服务端请求、数据库绑定或内容集合，日志会列出依赖路径。只用到类型时可以写 `import type`，需要运行时数据时请在服务端读取，只把当前组件用到的字段传入页面。
+
 源码清单检查会统计文件并检查可解析的脚本。它还会核对原子组件目录与清单，报告漏登、重复、文件缺失或元数据不完整的组件。可以单独运行 `bun run check:manifest`。`bun run check` 运行服务端 TypeScript 和前端 Astro 检查，`bun run build` 打包 Worker、Pages 和 Rspress 文档。[容量检查](./capacity)读取新生成的 `server/dist` 和 `client/dist`，因此需要先构建。
 
 单独运行 `node scripts/check-api-runtime.mjs` 可复查 API 的运行时兼容性。脚本使用项目固定的 Wrangler 和 `server/wrangler.jsonc`，将所有外部请求交给本地模拟服务。它会检查 AI 分类和标签、确认前不发布、私有 S3 上传、歌词、OAuth 回调、验证码和 30 条回复的批量通知，也会确认接口收到跳转响应时不会转发密钥。
@@ -23,6 +25,8 @@ bun test
 按 [Pages 免费方案](https://developers.cloudflare.com/pages/platform/limits/)检查静态资源，最多 20,000 个文件，单个文件不超过 25 MiB。`workerUncompressedMiB` 统计 Pages Worker 各模块未压缩的合计大小，[上限为 64 MiB](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/)。`workerGzipMiB` 供跟踪压缩体积变化。
 
 页面渲染检查使用项目锁定的 Wrangler 和本地 Worker 运行时。它读取 `client/wrangler.toml`，用模拟接口打开首页、动态、相册、归档、关于、博文和管理后台，校验 HTML、站内切换所需的容器、图标与看板娘的启用和关闭状态。博文检查覆盖开启评论、关闭评论及正文未解锁三种情况，还会核对 GitHub 仓库卡片的显示。运行时只监听本机，测试无需正式站凭据。
+
+文章列表测试会将同一批内容分别以访客、已登录读者和管理员身份读取，核对封面、积分购买记录和密码保护。它还会检查置顶顺序、同一秒发布的文章、跨 500 篇边界的翻页、超长中文标题和旧版接口回退。可单独运行 `bun test test/tier2-boundaries/post-index.test.ts`。
 
 直接打开链接或刷新时，页面应包含完整导航和侧栏。站内切换时，Swup 发送 `X-Requested-With: swup`，读取页面头部、`main`、`#toc` 和 `#config-carrier`，原有播放器和看板娘保留在浏览器中。调整切换区域时，请同步更新 `client/astro.config.mjs`、主布局和渲染检查。脚本还会交替使用会员与访客身份读取相册、核对四种语言的日历，并验证媒体分段请求能返回正确的字节。
 

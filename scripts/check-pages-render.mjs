@@ -118,10 +118,18 @@ const profileLinks = [
 // Block the layout responses until the full set of independent reads has
 // started. A serialized waterfall will time out without relying on CPU timings.
 const siteViews = [];
-const initialReads = new Set(["/api/config/site", "/api/config/system", "/api/pages", "/api/posts", "/api/moments"]);
+const readerViews = [];
+const initialReads = new Set(["/api/config/reader", "/api/posts"]);
+let layoutFixture;
+let oldWorker = false;
+const leakedHeaders = [];
 let releaseReads;
 let firstVisit;
 let exportMode = false;
+let archiveFixture = false;
+let listingFixture;
+const listingReads = [];
+const archiveWordQueries = [];
 async function api(request) {
   const { pathname: path, origin, searchParams } = new URL(request.url);
   if (path === "/api/config/site") siteViews.push(searchParams.toString());
@@ -132,10 +140,75 @@ async function api(request) {
     await firstVisit;
   }
   if (request.method !== "GET") return new Response(null, { status: 405 });
-  const snapshot = request.headers.get("cookie")?.match(/\bqaLayout=(a|b)\b/)?.[1];
+  if (["/api/config/site", "/api/config/reader", "/api/config/system", "/api/pages"].includes(path)
+      || (path === "/api/moments" && searchParams.get("view") === "count")) {
+    for (const header of ["cookie","authorization","cf-connecting-ip"]) {
+      if (request.headers.has(header)) leakedHeaders.push([path,header]);
+    }
+  }
+  if (path === "/api/config/reader") {
+    readerViews.push(searchParams.toString());
+    if (oldWorker) return Response.json({ success:false }, { status:404 });
+    const section = searchParams.get("section");
+    const data = async key => (await (await fixture(key,request,searchParams)).json()).data;
+    return Response.json({ success:true, data:{
+      version:1,
+      layout:{site:{},profile:{},announcement:{},music:{},footer:{},
+        ...(section ? { [section]:section === "friendApplyInfo" ? {} : [] } : {}),
+        ...await data("/api/config/site")},
+      system:await data("/api/config/system"),
+      navigation:await data("/api/pages"),
+      ...(searchParams.get("stats") === "1" ? {momentCount:0} : {}),
+    }});
+  }
+  return fixture(path, request, searchParams);
+}
+async function fixture(path,request,searchParams) {
+  const snapshot = layoutFixture === "images" ? undefined : layoutFixture;
+  if (listingFixture && path === "/api/posts") {
+    const start = Number(searchParams.get("cardStart"));
+    const size = Number(searchParams.get("cardSize"));
+    const compact = searchParams.get("projection") === "cards";
+    listingReads.push([compact ? start : null,size,searchParams.get("words")]);
+    const member = request.headers.get("cookie") === "listing=member";
+    const data = Array.from({length:19},(_,i)=>({
+      id:i+1,slug:"sample-"+i,title:"Sample "+i,category:"Group "+i,tags:["Tag "+i],
+      createdAt:new Date(1735732800000-86400000*i).toISOString(), words:1234,
+    }));
+    const card = row => ({ ...row, description:"Card summary "+row.id+".",isUnlocked:member,
+      permissionType:"login_required", image:"/images/qa-listing-"+row.id+".webp" });
+    if (!compact || listingFixture === "legacy") return Response.json({success:true,data:data.map(card)});
+    const cards = data.slice(start,start+size).map(card).reverse();
+    if (listingFixture === "changed") cards[0] = { ...cards[0],slug:"stale-address",description:"stale-card-marker" };
+    return Response.json({ success:true, data, cards, nextOffset:null });
+  }
+  if (path === "/api/posts" && searchParams.get("projection") === "directory") {
+    assert.equal(searchParams.get("public"), "1");
+    assert.equal(searchParams.get("view"), "metadata");
+    assert.equal(searchParams.get("window"), "1");
+    for (const name of ["cookie","authorization","cf-connecting-ip"]) assert.equal(request.headers.has(name), false);
+    if (archiveFixture) {
+      archiveWordQueries.push(searchParams.get("words"));
+      const item = {
+        id:44, slug:"qa-directory", alias:"qa-alias", title:"Archive title", category:" Notes ",
+        tags:["sky","sky"], createdAt:"2026-02-01T21:00:00Z", pinned:false,
+        ...(searchParams.get("words") === "0" ? {} : { words:4000 }),
+        // A previous Worker may return the entire row. Even a signed-in
+        // visitor does not need these fields in the archive or calendar.
+        content:"archive-body-marker", passwordHint:"archive-hint-marker", description:"archive-summary-marker",
+        image:"/api/blob/uploads/archive-cover-marker.webp?signature=archive-url-marker",
+        isPurchased:true, lockReason:"archive-permission-marker",
+      };
+      return Response.json({ success:true, data:[
+        item, { ...item, id:45, slug:"qa-other", title:"Another entry", permalink:"/qa-permanent/" },
+        { ...item, id:46, slug:"qa-draft", title:"archive-draft-marker", draft:true },
+        { ...item, id:47, slug:"qa-excluded", title:"Omitted by tag", alias:null, tags:["other"] },
+      ] });
+    }
+  }
   // Use a known built-in set for just this test. A custom banner, an empty
   // playlist or a disabled widget in the real site config must remain valid.
-  if (path === "/api/config/site" && request.headers.get("cookie") === "qaImages=1") {
+  if (path === "/api/config/site" && layoutFixture === "images") {
     return Response.json({ success: true, data: {
       site: { banner: { src: {
         desktop: ["/assets/images/banner/desktop/1.webp"], mobile: ["/assets/images/banner/mobile/1.webp"],
@@ -295,13 +368,80 @@ try {
     assert.equal(serialReads, undefined, "These reads waited on earlier responses: " + serialReads);
     assert.equal(initialReads.size, 0);
     for (const [key, count] of calls) assert.equal(count, 1, key + " was requested twice on the landing page");
+    assert.deepEqual([...calls.keys()].sort(), ["/api/config/reader", "/api/posts"]);
   } finally {
     clearTimeout(timeout);
     releaseReads();
     firstVisit = undefined;
     calls.clear();
   }
-  console.log("Homepage overlaps five independent reads and deduplicates layout requests");
+  console.log("Homepage overlaps a single anonymous reader snapshot and a separately authorized index");
+  oldWorker = true;
+  try {
+    const previous = await runtime.dispatchFetch("https://shirine.example/", {
+      headers:{cookie:"qa=reader", authorization:"Bearer fixture"},
+    });
+    assert.equal(previous.status,200);
+    assert.match(await previous.text(), /id="navbar"/);
+    assert.deepEqual([...calls.keys()].sort(), [
+      "/api/config/reader", "/api/config/site", "/api/config/system", "/api/moments", "/api/pages", "/api/posts",
+    ]);
+    for (const [key,count] of calls) assert.equal(count,1,key+" duplicated on fallback");
+  } finally {
+    oldWorker = false;
+    calls.clear();
+  }
+  archiveFixture = true;
+  try {
+    for (const partial of [false,true]) {
+      calls.clear();
+      const response = await runtime.dispatchFetch("https://shirine.example/archive/?tag=sky", {
+        headers:{cookie:"qaLayout=a",authorization:"Bearer reader",...(partial ? {"X-Requested-With":"swup"} : {})},
+      });
+      assert.equal(response.status,200);
+      const html = await response.text();
+      const props = html.match(/<astro-island\b[^>]*ArchivePanel[^>]*>/)?.[0].match(/\bprops="([^"]+)"/)?.[1];
+      assert.equal(calls.get("/api/posts"),1);
+      assert.deepEqual(archiveWordQueries.splice(0), [partial ? "0" : null]);
+      for (const label of ["Archive title", "Another entry", "/posts/qa-alias/", "/qa-permanent/", "2026-02-01", "sky", "Notes"]) {
+        assert.ok(props?.includes(label), "Missing archive label " + label);
+      }
+      assert.doesNotMatch(html, /archive-(?:draft|summary|body|hint|cover|url|permission)-marker/);
+      assert.doesNotMatch(props, /Omitted by tag|qa-excluded/);
+      assert.doesNotMatch(html, /class="m3-blog-archive__item"[^>]+aria-label="Omitted by tag"/);
+      assert.match(html, /class="archive-panel__crumb-value"[^>]*>#sky</);
+      assert.ok(Buffer.byteLength(props) < 1000, "Two archive rows should not contain the original cards");
+      assert.match(html, /href="\/posts\/qa-alias\/"/);
+      assert.match(html, /href="\/qa-permanent\/"/);
+    }
+  } finally {
+    archiveFixture = false;
+    calls.clear();
+  }
+  console.log("Archive and partial visits receive only labels, dates and canonical paths");
+  try {
+    for (const mode of ["split","legacy","changed"]) {
+      listingFixture = mode;
+      for (const partial of [false,true]) {
+        const response = await runtime.dispatchFetch("https://shirine.example/page/2/", {
+          headers:{cookie:partial?"listing=guest":"listing=member",...(partial ? {"X-Requested-With":"swup"} : {})},
+        });
+        assert.equal(response.status,200);
+        const html = await response.text();
+        assert.deepEqual(listingReads.splice(0),[[8,8,partial ? "0" : null],...(mode==="changed" ? [[null,0,null]] : [])]);
+        assert.doesNotMatch(html,/stale-card-marker|stale-address|Card summary (?:1|8|17|19)\./);
+        assert.match(html,/data-current="2"/);
+        const summaryIds = Array.from(html.matchAll(/Card summary (\d+)\./g),m=>Number(m[1]));
+        assert.deepEqual([...new Set(summaryIds)],[9,10,11,12,13,14,15,16],mode);
+        assert.equal(html.includes("/images/qa-listing-9.webp"),!partial);
+        if (!partial) assert.ok(html.includes("Group 18"),"sidebar must include categories outside this page");
+      }
+    }
+  } finally {
+    listingFixture = undefined;
+    calls.clear();
+  }
+  console.log("Home pagination joins only current authorized cards by ID and recovers from changed or legacy indexes");
   // Compare the same full document so a missing navigation shell cannot
   // masquerade as a successful reduction in the response size.
   const arrival = async headers => {
@@ -328,6 +468,7 @@ try {
     assert.ok(incoming.length - internal.length >= entryArt.length, "The unused entry drawing was still sent");
   }
   console.log("External arrivals keep the welcome, internal full navigations skip its bytes");
+  layoutFixture = "images";
   for (const lang of ["zh_CN", "zh_TW", "en-GB", "ja-JP", "es", "ko-KR", "th", "id", "tr", "vi-VN"]) {
     const response = await runtime.dispatchFetch("https://shirine.example/music/?lang=" + lang, {
       headers: { cookie: "qaImages=1", "sec-fetch-site": "same-origin" },
@@ -348,6 +489,7 @@ try {
   const imagePage = await runtime.dispatchFetch("https://shirine.example/", { headers: { cookie: "qaImages=1" } });
   assert.equal(imagePage.status, 200);
   await verifyReadingImages(await imagePage.text());
+  layoutFixture = undefined;
   calls.clear();
   for (const visible of [true, false]) {
     enabled = visible;
@@ -358,9 +500,11 @@ try {
       const mode = route.startsWith("/admin/") ? "admin" : "guest";
       const configReads = calls.get("/api/config/site") || 0;
       const systemReads = calls.get("/api/config/system") || 0;
+      const readerReads = calls.get("/api/config/reader") || 0;
       const response = await runtime.dispatchFetch("https://shirine.example" + route);
       assert.equal(response.status, 200, route);
       if (mode === "admin") {
+        assert.equal(calls.get("/api/config/reader") || 0,readerReads,route+" must not prefetch the reader layout");
         assert.equal(calls.get("/api/config/site") || 0, configReads, route + " should not fetch public layout data for a login");
         assert.equal(calls.get("/api/config/system") - systemReads, 1, route + " needs a single appearance read");
       }
@@ -555,9 +699,12 @@ try {
   }
   live2dModel = undefined;
   console.log("Mao, Hiyori and custom model preload attributes verified for public and admin pages");
+  calls.clear();
   const feed = await runtime.dispatchFetch("https://shirine.example/moments/rss.xml",{headers:{cookie:"qa=reader"}});
   assert.equal(feed.status,200);
   const xml=await feed.text();
+  assert.deepEqual([...calls.keys()].sort(),["/api/config/site","/api/moments"]);
+  assert.equal(calls.get("/api/moments"),1,"A feed should not read the timeline count");
   assert.match(xml,/A quiet morning/);
   assert.match(xml,/https:\/\/shirine\.example\/moments\/91\//);
   assert.doesNotMatch(xml,/qa-private-note|qa-hidden-draft|signature=|\/api\/blob\//);
@@ -670,6 +817,7 @@ try {
       assert.equal(html.includes(marker), full.includes(marker), route + " lost " + marker);
     }
     assert.equal(calls.get("/api/pages") || 0, 0, route + " loaded the navigation again");
+    assert.equal(calls.get("/api/config/reader") || 0, 0, route + " repeated the full layout on Swup");
     if (kind) assert.equal(verifyLockedPreview(html, kind, true), scene, "Swup should keep the same landscape");
     assert.doesNotMatch(html, /qa-private-(cover|thumbnail|photo|article)/, route + " guest navigation must not serialize locked covers");
     assert.ok((calls.get("/api/posts") || 0) <= 1, route + " fetched the same index twice");
@@ -718,12 +866,15 @@ try {
   }
   console.log("Member and guest album and article permissions verified");
   assert.ok(siteViews.length && siteViews.every(view => view === "view=layout"), "ordinary pages should read only the layout");
+  assert.ok(readerViews.length && readerViews.every(view=>view === "stats=1"),"ordinary documents should not request extra site sections");
   for (const section of ["projects", "devices", "skills", "anime", "compass", "timeline", "friends"]) {
     siteViews.length = 0;
+    readerViews.length = 0;
     const response = await runtime.dispatchFetch("https://shirine.example/" + section + "/");
     await response.text();
     assert.equal(response.status, 200, section);
-    assert.deepEqual(siteViews, ["view=layout&section=" + (section === "friends" ? "friendApplyInfo" : section)], section);
+    assert.deepEqual(readerViews, ["section=" + (section === "friends" ? "friendApplyInfo" : section) + "&stats=1"], section);
+    assert.deepEqual(siteViews, [], "no extra config request for " + section);
   }
   assert.deepEqual([...contentOrigins], ["https://shirine.example"], "SSR must recognize copied same-site media URLs");
   contentOrigins.clear();
@@ -767,6 +918,7 @@ try {
   // Only the formatting rules may survive between requests.
   for (const snapshot of ["a", "b", "a"]) {
     calls.clear();
+    layoutFixture = snapshot;
     const other = snapshot === "a" ? "b" : "a";
     const response = await runtime.dispatchFetch("https://shirine.example/albums/qa/?lang=ja", {
       headers: { cookie: "qaLayout=" + snapshot },
@@ -774,8 +926,10 @@ try {
     assert.equal(response.status, 200);
     const html = await response.text();
     assert.equal(calls.get("/api/posts"), 1, "sidebars and category strip must share a single post index");
-    assert.equal(calls.get("/api/config/site"), 1, "read configuration once per request");
-    assert.equal(calls.get("/api/config/system"), 1, "the registration menu must share the existing system read");
+    assert.equal(calls.get("/api/config/reader"), 1, "read one snapshot per request");
+    for (const path of ["/api/config/site","/api/config/system","/api/pages","/api/moments"]) {
+      assert.equal(calls.get(path) || 0, 0, path+" must share the existing snapshot");
+    }
     assert.equal(html.includes('data-registration-enabled="false"'), snapshot === "b", "registration state must stay current across requests");
     assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "liquid" : "none") + '"'));
     // Style values and sidebar order are request-scoped. Never interpolate invalid CSS from a legacy setting.
@@ -820,6 +974,7 @@ try {
       }
     }
   }
+  layoutFixture = undefined;
   console.log("Shared profile island, offline icons, per-request stats, categories, tags, calendar and glass mode verified");
   const workspaces = ["/admin/", "/admin/write/post/new/", "/admin/write/moment/42/", "/admin/ai/"];
   for (const [lang, back, dashboard, editor, workbench] of [
@@ -878,6 +1033,7 @@ try {
   console.log("Pages MP3 and WAV seek ranges verified against full-file asset responses");
   exportMode=true;
   for (const route of ["rss.xml","atom.xml","llms-full.txt"]) {
+    calls.clear();
     const url="https://shirine.example/"+route;
     const pages=await runtime.dispatchFetch(url,{headers:{Cookie:"qa=staff"}});
     assert.equal(pages.status,200,route);
@@ -890,7 +1046,10 @@ try {
     assert.equal(last.status,200,route);
     assert.equal(last.headers.get("Link"),null);
     assert.match(await last.text(),/Final article/);
+    assert.deepEqual([...calls.keys()].sort(),["/api/config/site","/api/posts"],route);
+    for (const [key, count] of calls) assert.equal(count,2,"one "+key+" per export page");
   }
+  assert.deepEqual(leakedHeaders, [], "Public layout data must not receive the visitor's credentials");
   console.log("RSS, Atom and full text continuation and private fragments verified");
 } finally {
   await runtime.dispose();

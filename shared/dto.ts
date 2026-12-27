@@ -88,6 +88,12 @@ export interface PostListDto {
   updatedAt: WireDate;
 }
 
+/** Dates and labels used by the public archive, discovery and sidebar.
+ * Neither the card's access decision nor a media URL belongs here. */
+export type PostDirectoryDto = Pick<PostListDto,
+  "id" | "slug" | "alias" | "permalink" | "title" | "category" | "tags" |
+  "pinned" | "createdAt" | "updatedAt" | "words">;
+
 export interface PostDetailDto extends PostListDto {
   interaction?: import("./discussion").Interaction;
   editToken?: string;

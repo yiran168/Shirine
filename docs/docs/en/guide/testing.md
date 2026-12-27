@@ -7,7 +7,7 @@ Shirine uses Bun's built-in `bun:test` runner with in-memory SQLite and simulate
 Run these commands from the repository root in order.
 
 ```bash
-bun scripts/audit-source.mjs
+bun run check:architecture
 bun run check
 bun run build
 node scripts/check-docs-links.mjs
@@ -16,11 +16,15 @@ node scripts/check-pages-render.mjs
 bun test
 ```
 
+The architecture check follows local imports, re-exports and literal dynamic imports from Svelte components and Astro browser scripts. It prints the import path if browser code reaches server request handlers, runtime bindings or content collections. Use `import type` for types. Fetch runtime data on the server and pass only the fields the component needs.
+
 The source audit inventories the tree and checks supported script syntax. It also compares the atoms directory with its manifest and reports missing, duplicate or incomplete entries. Run `bun run check:manifest` for that check alone. `bun run check` runs server TypeScript and client Astro checks. `bun run build` packages the Worker, Pages and Rspress documentation. [Capacity checks](./capacity) read the fresh `server/dist` and `client/dist` output.
 
 Run `node scripts/check-api-runtime.mjs` to repeat the API check alone. It uses the pinned Wrangler and `server/wrangler.jsonc` with local handlers for every outbound call. It covers AI categories and tags, pending approval without publication, private S3 uploads, lyrics, OAuth callbacks, verification codes, a batch of 30 reply notifications and rejection of redirects that might forward credentials.
 
 The [Pages Free plan](https://developers.cloudflare.com/pages/platform/limits/) allows up to 20,000 static files and 25 MiB per file. The check compares the combined uncompressed size of Pages Worker modules (`workerUncompressedMiB`) with the [64 MiB limit](https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/). Use `workerGzipMiB` to track changes in compressed size.
+
+Run `bun test test/tier2-boundaries/post-index.test.ts` to compare covers, purchases and password gates for guests, members and administrators. The tests also cover pinning, timestamp ties, the 500-post batch boundary and long multibyte titles. The rendering check exercises older API responses and concurrent edits.
 
 The rendering check runs the bundled Worker locally with the pinned Wrangler runtime and `client/wrangler.toml`. It uses a mock API to render the home page, moments, albums, archive, about page, posts and admin panel. It checks the HTML, navigation containers, icons and both mascot settings. Post checks cover comments on and off, locked content and GitHub repository cards. The runtime listens on loopback and needs no production credentials.
 

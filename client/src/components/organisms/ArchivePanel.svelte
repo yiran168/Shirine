@@ -14,26 +14,12 @@ import SegmentedButton from "@components/atoms/selection/SegmentedButton.svelte"
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
-import { formatCalendarDate } from "@utils/content-date";
-import { getPostUrlBySlug, url } from "@utils/url-utils";
-import { onMount } from "svelte";
+import type { ArchiveFilter, ArchivePost } from "@utils/post-index";
+import { url } from "@utils/url-utils";
 
-interface Post {
-	slug: string;
-	url?: string;
-	data: {
-		title: string;
-		tags: string[];
-		category: string | null;
-		published: Date;
-	};
-}
+let { sortedPosts, filter }: { sortedPosts: ArchivePost[]; filter: ArchiveFilter } = $props();
 
-let { sortedPosts = [] as Post[] }: { sortedPosts?: Post[] } = $props();
-
-let category = $state("");
-let tag = $state("");
-let uncategorized = $state(false);
+const { category, tag, uncategorized } = $derived(filter);
 /** 分组维度（SegmentedButton 驱动）：year / category / tag，string 以匹配 bind:value */
 let groupBy = $state<string>("year");
 let restoredCollapsed = $state<Record<string, boolean> | undefined>(undefined);
@@ -41,10 +27,8 @@ let restoredCollapsed = $state<Record<string, boolean> | undefined>(undefined);
 const COLLAPSED_STORAGE_KEY = "shirine:archive-collapsed";
 
 function collapsedViewKey() {
-	if (uncategorized) return `${groupBy}:uncategorized`;
-	if (category) return `${groupBy}:category:${category}`;
-	if (tag) return `${groupBy}:tag:${tag}`;
-	return groupBy;
+	const group = uncategorized ? `${groupBy}:uncategorized` : category ? `${groupBy}:category:${category}` : groupBy;
+	return tag ? `${group}:tag:${tag}` : group;
 }
 
 function readCollapsedState() {
@@ -102,27 +86,13 @@ const groupOptions = [
 	{ value: "tag", label: i18n(I18nKey.archiveGroupTag) },
 ];
 
-/** 筛选后的文章（分组维度与之正交，均在下方消费） */
-const filtered = $derived(
-	sortedPosts.filter((p) => {
-		if (uncategorized && p.data.category) return false;
-		if (category && p.data.category !== category) return false;
-		if (tag && !p.data.tags.includes(tag)) return false;
-		return true;
-	}),
-);
-
-function formatDate(date: Date) {
-	return formatCalendarDate(date).slice(5);
-}
-
-function toItem(post: Post): ArchiveItem {
+function toItem(post: ArchivePost): ArchiveItem {
 	return {
-		title: post.data.title,
-		href: post.url ?? getPostUrlBySlug(post.slug),
-		date: formatDate(post.data.published),
-		category: post.data.category ?? undefined,
-		tags: post.data.tags,
+		title: post.title,
+		href: post.href,
+		date: post.date.slice(5),
+		category: post.category || undefined,
+		tags: post.tags,
 	};
 }
 
@@ -132,7 +102,7 @@ function countLabel(count: number) {
 
 /** 按当前分组维度构建组；组内保持筛选后顺序（时间倒序）。 */
 const groups = $derived.by((): ArchiveGroup[] => {
-	if (filtered.length === 0) return [];
+	if (sortedPosts.length === 0) return [];
 	const buckets = new Map<string, ArchiveItem[]>();
 	const add = (key: string, item: ArchiveItem) => {
 		const list = buckets.get(key);
@@ -140,21 +110,22 @@ const groups = $derived.by((): ArchiveGroup[] => {
 		else buckets.set(key, [item]);
 	};
 	if (groupBy === "category") {
-		for (const p of filtered) {
-			add(p.data.category ?? i18n(I18nKey.uncategorized), toItem(p));
+		for (const p of sortedPosts) {
+			add(p.category, toItem(p));
 		}
 	} else if (groupBy === "tag") {
-		for (const p of filtered) {
-			for (const t of p.data.tags) add(`#${t}`, toItem(p));
+		for (const p of sortedPosts) {
+			const item = toItem(p);
+			for (const t of p.tags) add(`#${t}`, item);
 		}
 	} else {
-		for (const p of filtered) {
-			add(formatCalendarDate(p.data.published).slice(0, 4), toItem(p));
+		for (const p of sortedPosts) {
+			add(p.date.slice(0, 4), toItem(p));
 		}
 	}
 	const list = [...buckets.entries()].map(([id, items]) => ({
 		id,
-		title: id,
+		title: id || i18n(I18nKey.uncategorized),
 		items,
 	}));
 	if (groupBy === "year") {
@@ -165,19 +136,7 @@ const groups = $derived.by((): ArchiveGroup[] => {
 	);
 });
 
-onMount(() => {
-	const params = new URLSearchParams(window.location.search);
-	category = params.get("category") || "";
-	tag = params.get("tag") || "";
-	uncategorized = params.has("uncategorized");
-	readCollapsedState();
-});
-
 $effect(() => {
-	groupBy;
-	category;
-	tag;
-	uncategorized;
 	if (typeof window !== "undefined") readCollapsedState();
 });
 </script>

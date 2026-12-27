@@ -3,10 +3,8 @@
  * 复用本次请求的文章索引，避免跨请求复用过期统计或管理员的草稿数量。
  */
 import { render } from "astro:content";
-import {
-	getPublishedMomentCount,
-	getPostMetadata,
-} from "./content-utils";
+import { getPublishedMomentCount } from "./content-utils";
+import { getPostSummary } from "@services/post-reader";
 
 export interface SiteStats {
 	posts: number;
@@ -26,42 +24,24 @@ const DAY_MS = 86_400_000;
 export const formatSiteCount = new Intl.NumberFormat("en-US").format;
 
 export async function getSiteStats(request: Request): Promise<SiteStats> {
-	const [entries, moments] = await Promise.all([
-		getPostMetadata(request),
+	const [summary, moments] = await Promise.all([
+		getPostSummary(request),
 		getPublishedMomentCount(request),
 	]);
-	const posts = entries.filter(post => !post.data.draft);
-	const categories = new Set<string>();
-	const tags = new Set<string>();
-
-	// 总字数、最早发布日与最近更新日来自同一批文章，一次遍历
-	let words = 0;
-	let earliest = Number.POSITIVE_INFINITY;
-	let latestActivity = 0;
-	for (const post of posts) {
-		categories.add(post.data.category?.trim() || "");
-		for (const tag of post.data.tags || []) tags.add(tag);
-		const metadata = post.data as { words?: number };
-		if (typeof metadata.words === "number") {
-			words += metadata.words;
-		} else {
-			try {
-				const { remarkPluginFrontmatter } = await render(post);
-				words += remarkPluginFrontmatter.words ?? 0;
-			} catch {
-				words += (post.body || "").length;
-			}
+	const { posts, categories, tags, earliest, latest, missingWords } = summary;
+	let words = summary.words;
+	for (const post of missingWords) {
+		if (!("collection" in post)) continue;
+		try {
+			const { remarkPluginFrontmatter } = await render(post);
+			words += remarkPluginFrontmatter.words ?? 0;
+		} catch {
+			words += (post.body || "").length;
 		}
-		const published = new Date(post.data.published).getTime();
-		if (published < earliest) earliest = published;
-		const updated = post.data.updated
-			? new Date(post.data.updated).getTime()
-			: 0;
-		latestActivity = Math.max(latestActivity, published, updated);
 	}
 
 	return {
-		posts: posts.length,
+		posts,
 		moments,
 		categories: categories.size,
 		tags: tags.size,
@@ -70,6 +50,6 @@ export async function getSiteStats(request: Request): Promise<SiteStats> {
 			? Math.max(0, Math.floor((Date.now() - earliest) / DAY_MS))
 			: 0,
 		lastActivity:
-			latestActivity > 0 ? new Date(latestActivity).toISOString() : null,
+			latest > 0 ? new Date(latest).toISOString() : null,
 	};
 }

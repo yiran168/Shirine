@@ -111,6 +111,7 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/config/site` | `GET` | 公开 | 获取全站视觉与基础配置 |
 | `/api/config/site` | `PUT` | 管理权限 | 更新全站视觉配置 |
 | `/api/config/site?view=layout` | `GET` | 公开 | 读取页面公共配置，可用 `section` 指定一个页面的数据 |
+| `/api/config/reader` | `GET` | 公开 | 获取首屏布局、公开系统设置和导航，可选择附带一个栏目及已发布动态数 |
 | `/api/config/site?view=settings` | `GET` | 管理权限 | 读取可编辑的站点、名片、公告和音乐配置。导航和友链申请分别用 `view=navigation` 和 `view=friends` |
 | `/api/config/collections/:key` | `GET`、`PUT` | 管理权限 | 单独读取和保存一个栏目 |
 | `/api/config/system` | `GET` | 公开 | 返回 `registrationEnabled`、`turnstileEnabled`（登录与注册）和 `commentTurnstileEnabled`（评论与回复）等公开设置 |
@@ -118,6 +119,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `/api/config/system` | `PUT` | 管理员 | 按需提交布尔值 `registrationEnabled`、`turnstileEnable`（登录与注册）或 `commentTurnstileEnabled`，也可保存签到规则、验证密钥和看板娘配置 |
 
 栏目键为 `projects`、`devices`、`skills`、`compass`、`anime`、`timeline`。前台可通过 `GET /api/config/site?view=layout&section=anime` 读取公共布局和追番列表。友链页的 `section` 使用 `friendApplyInfo`。无参数的站点接口继续兼容旧客户端。
+
+完整页面可请求 `GET /api/config/reader?section=anime&stats=1`。响应的 `data` 包含 `version: 1`、`layout`、`system`、`navigation` 和 `momentCount`。省略 `stats=1` 会跳过动态计数。省略 `section` 只读取通用布局。无效的栏目或统计参数返回 `400`。公开配置无需转发读者凭据。前后端分批升级时，前台会在同一次请求的剩余时间内尝试旧版单项接口。
 
 后台先读取栏目响应中的 `data.items` 和 `data.version`，编辑后将 `items` 和原 `version` 一起发回同一地址。保存成功后使用返回的新版本。返回 `409 COLLECTION_CHANGED` 时请保留本地内容，重新读取后合并。若读取时返回 `503`，请稍后重试，避免把默认内容当成原始配置保存。
 
@@ -221,6 +224,13 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 ## 批量读取和整理内容
 
 `GET /api/posts?window=1&public=1&offset=0` 读取首批已发布博文。增加 `view=metadata` 可跳过正文。每批最多 100 篇正文或 500 条元数据，大文稿会提前分批。省略 `window=1` 时使用 `page` 和 `pageSize`，含正文时每页最多 10 条。
+
+归档、日历和相关文章可用 `GET /api/posts?window=1&public=1&view=metadata&projection=directory&offset=0`。目录包含公开标题、路径、日期、分类、标签、置顶状态和字数。它不返回封面、摘要或解锁结果。若保留已有侧栏，无需重新统计字数，可加上 `&words=0`，此时查询跳过正文，响应也省略 `words`。文章列在目录中不代表可阅读正文。搜索、分类和标签查询沿用原接口。
+
+首页保留当前读者的会话，用 `GET /api/posts?window=1&public=1&view=metadata&projection=cards&cardStart=0&cardSize=8` 请求第一屏。起点 `cardStart` 从 0 计算，`cardSize` 支持 1 到 50，下一页使用 8 和 8。翻页时可传 `words=0`，可见卡片仍有字数。每批的 `nextOffset` 只用于继续读取同一份目录，期间保持卡片范围不变。
+
+- 返回 `cards` 数组时，`data` 是目录。按文章 ID 匹配 `cards`，再使用卡片的访问状态。数组为空表示这一批没有当前页的卡片。
+- 小站和旧版接口可能只返回 `data` 中的完整卡片。省略 `projection` 可请求原有完整列表。若文章在读取期间变动或同秒发布的文章跨批排序后未匹配，请重新获取完整列表，不能用目录代替权限检查。
 
 `GET /api/moments`、`GET /api/albums` 和 `GET /api/pages` 的列表也支持 `offset`。请将响应顶层的 `nextOffset` 原样用于下一次请求，直到它为 `null`。不要用返回条数判断是否读完。博文、动态和相册可用 `public=1` 请求前台视图。动态首屏使用 `initial=1&public=1`，最多返回 10 条。后面还有内容时可从 `filters` 获取总数和常用筛选项。导航使用 `GET /api/pages?view=navigation`。
 

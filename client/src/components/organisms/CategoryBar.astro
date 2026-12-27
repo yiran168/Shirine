@@ -9,8 +9,8 @@ import Chip from "@components/atoms/action/Chip.astro";
 import Card from "@components/atoms/display/StaticCard.astro";
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import { getCategoryList } from "@utils/content-utils";
-import { pathsEqual, url } from "@utils/url-utils";
+import { getCategoryList } from "@services/post-reader";
+import { activeCategoryUrl, getCategoryUrl, url } from "@utils/url-utils";
 import { Icon } from "astro-icon/components";
 
 interface Props {
@@ -24,17 +24,8 @@ const categories = await getCategoryList(Astro.request);
 const homeUrl = url("/");
 const archiveUrl = url("/archive/");
 
-const pathname = Astro.url.pathname;
-const isHome = pathsEqual(pathname, homeUrl);
-const isArchive = pathsEqual(pathname, archiveUrl);
-const postCategory = (currentPostCategory || "").trim();
-
-// SSR 初始高亮：
-// - 首页 → home 强高亮；归档 → archive 强高亮；
-// - 文章页 → 所属分类弱高亮（soft）；
-// - 其它（关于等）→ 无高亮。
-// query 分类（?category=）在静态站点构建期不可知，由客户端校正。
-const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
+const selectedUrl = activeCategoryUrl(Astro.url);
+const softUrl = !selectedUrl && currentPostCategory?.trim() ? getCategoryUrl(currentPostCategory) : "";
 ---
 
 <!-- nav landmark：分类栏静态渲染在 Swup 容器外，需要独立 landmark 才能通过
@@ -45,7 +36,7 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 			<Chip
 				variant="tonal"
 				href={homeUrl}
-				selected={isHome}
+				selected={selectedUrl === homeUrl}
 				label={i18n(I18nKey.home)}
 				class="shrink-0"
 			>
@@ -54,7 +45,7 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 			<Chip
 				variant="tonal"
 				href={archiveUrl}
-				selected={isArchive}
+				selected={selectedUrl === archiveUrl}
 				label={i18n(I18nKey.archive)}
 				class="shrink-0 flex items-center gap-1"
 			>
@@ -68,8 +59,8 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 					<Chip
 						variant="tonal"
 						href={cat.url}
-						selected={false}
-						soft={cat.name === softCategory}
+						selected={cat.url === selectedUrl}
+						soft={cat.url === softUrl}
 						class="shrink-0"
 					>
 						{cat.name}
@@ -100,6 +91,8 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 </style>
 
 <script>
+	import { activeCategoryUrl, getCategoryUrl } from "@utils/url-utils";
+
 	// 高亮同步：分类栏静态渲染在 Swup 容器外，导航后不重渲染，
 	// 因此强高亮（首页/归档/分类筛选）与弱高亮（文章页所属分类）都要在这里维护。
 	// 文章页所属分类从 #swup-container 的 data-current-post-category 读取。
@@ -111,48 +104,16 @@ const softCategory = !isHome && !isArchive && postCategory ? postCategory : "";
 		const swupContainer = document.getElementById("swup-container");
 		const postCategory = (swupContainer?.dataset.currentPostCategory || "").trim();
 
-		const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
-		const params = new URLSearchParams(window.location.search);
-		const categoryParam = params.get("category");
-
-		let active: string;
-		if (pathname === "/") {
-			active = "__home__";
-		} else if (categoryParam) {
-			active = `category=${categoryParam}`;
-		} else if (pathname === "/archive") {
-			active = "__archive__";
-		} else {
-			active = "";
+		const selectedUrl = activeCategoryUrl(new URL(window.location.href));
+		const softUrl = !selectedUrl && postCategory ? getCategoryUrl(postCategory) : "";
+		for (const pill of bar.querySelectorAll<HTMLAnchorElement>("a.m3-chip")) {
+			const href = pill.getAttribute("href");
+			const selected = href === selectedUrl;
+			pill.classList.toggle("m3-chip--selected", selected);
+			pill.classList.toggle("m3-chip--soft", href === softUrl);
+			if (selected) pill.setAttribute("aria-current", "page");
+			else pill.removeAttribute("aria-current");
 		}
-
-		// 弱高亮只在无强高亮的页面出现（文章页所属分类，与 SSR soft 逻辑一致）
-		const softCategory =
-			active === "" && postCategory && pathname !== "/" && pathname !== "/archive"
-				? postCategory
-				: "";
-
-		const pills = bar.querySelectorAll<HTMLAnchorElement>("a.m3-chip");
-		pills.forEach((pill) => {
-			const href = pill.getAttribute("href") || "";
-			const normalizedHref = href.replace(/\/+$/, "") || "/";
-			const isActive =
-				active === ""
-					? false
-					: active === "__home__"
-					? normalizedHref === "/"
-					: active === "__archive__"
-						? href.includes("/archive/") && !href.includes("category=") && !href.includes("tag=")
-						: href.includes(`category=${encodeURIComponent(categoryParam!)}`);
-			pill.classList.toggle("m3-chip--selected", isActive);
-
-			// 文章页所属分类弱高亮（primary-container 次级语义）
-			const isSoft =
-				!isActive &&
-				softCategory !== "" &&
-				href.includes(`category=${encodeURIComponent(softCategory)}`);
-			pill.classList.toggle("m3-chip--soft", isSoft);
-		});
 	}
 
 	syncCategoryBar();

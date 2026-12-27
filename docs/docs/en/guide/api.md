@@ -65,6 +65,8 @@ When sending `readingLayout`, provide all five fields. Each accepts `null` to in
 
 Use `GET /api/config/site?view=layout` to read only public layout fields. Add one `section` for a page, such as `section=anime` or `section=friendApplyInfo`. The original unfiltered endpoint remains available. The `settings`, `navigation` and `friends` views require management access.
 
+For a complete page, `GET /api/config/reader?section=anime&stats=1` returns `version: 1`, `layout`, `system`, `navigation` and `momentCount` under `data`. Omit `stats=1` to skip the count of published moments. Omit `section` to load the common layout alone. Invalid section or stats values return `400`. Send no visitor credentials for this public read. During a rolling update, the frontend can use the individual endpoints within the original request deadline.
+
 Managers can use `GET /api/config/collections/:key` for `projects`, `devices`, `skills`, `compass`, `anime` and `timeline`. Read `data.items` and `data.version`, then send the edited `items` and original `version` in a `PUT` to the same URL. Keep the new version after each save. On `409 COLLECTION_CHANGED`, retain local edits and merge them with a fresh read. If a read returns `503`, retry before editing to avoid overwriting a stored list with defaults.
 
 ## Discussions
@@ -132,6 +134,13 @@ The base path is `/api/admin/editor/reviews/:id`, where `id` identifies the post
 ## Read batches and organize content
 
 Start with `GET /api/posts?window=1&public=1&offset=0` for published posts. Add `view=metadata` to omit bodies. A window returns up to 100 full posts or 500 metadata entries. Large bodies reduce the batch size. Omitting `window=1` uses `page` and `pageSize`, with up to 10 full posts per page.
+
+For the archive, calendar or related articles, use `GET /api/posts?window=1&public=1&view=metadata&projection=directory&offset=0`. This public directory includes titles, paths, dates, categories, tags, pin status and word counts. It omits covers, descriptions and access decisions. If the sidebar is already mounted, add `&words=0` to skip reading article bodies and omit the `words` field. A listing never grants access to the body. Search, category and tag queries keep their existing response.
+
+For the first home page, pass the reader’s session to `GET /api/posts?window=1&public=1&view=metadata&projection=cards&cardStart=0&cardSize=8`. The start index is zero-based and the size can be 1 through 50. Use 8 and 8 for page two. With `words=0`, visible cards still have word counts. Keep the same range when following `nextOffset` through the directory.
+
+- When `cards` is an array, `data` holds the directory. Match each card by post ID and use its permission flags. An empty array means the current batch contains no visible cards.
+- Small sites and older Workers can return complete cards in `data` with no `cards` field. Omit `projection` to request the original listing. If a concurrent edit or a timestamp tie across batches leaves a missing card, read the original listing again. A directory entry alone never authorizes content.
 
 The lists at `GET /api/moments`, `GET /api/albums` and `GET /api/pages` also support `offset`. Use the top-level `nextOffset` as the next request's offset until it is `null`. A short batch may have a continuation. Posts, moments and albums accept `public=1` for the reader view. For the first ten moments use `initial=1&public=1`. When there are more, `filters` can provide the total and filter choices. Use `GET /api/pages?view=navigation` for navigation.
 

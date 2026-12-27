@@ -1,5 +1,5 @@
 import type { APIContext, APIRoute } from "astro";
-import { getSortedPostsList } from "@utils/content-utils";
+import { publicPostList } from "@services/post-reader";
 import { includeInTextIndex, generateLlmsTxt } from "@utils/llms-utils";
 import { llmsConfig } from "@/config";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
@@ -11,7 +11,7 @@ export const GET: APIRoute = async (context: APIContext) => {
 
 	const siteUrl = context.url.origin;
 	const [allPosts, { site: siteConfig, profile: profileConfig }] = await Promise.all([
-		getSortedPostsList(), getDynamicSiteConfig(context.request),
+		publicPostList(), getDynamicSiteConfig(context.request),
 	]);
 
 	const publicPosts = allPosts.filter((post) => includeInTextIndex(post, llmsConfig));

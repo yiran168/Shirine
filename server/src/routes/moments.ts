@@ -8,7 +8,8 @@ import { momentInteractions, interaction } from "../core/interaction";
 import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
-import { eq, desc, count, and, sql } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
+import { publishedMoments } from "../core/reader-index";
 import { digest } from "../core/crypto";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
@@ -86,7 +87,7 @@ const duplicate = { success: false, code: "MOMENT_DUPLICATE", error: "已有相�
 // cards still contribute their own tags, and direct links are never truncated.
 async function publicFilters(db: D1Database) {
   const [total, categories, tags] = await db.batch<{total?:number; label?:string}>([
-    db.prepare("SELECT count(*) AS total FROM moments WHERE draft=0"),
+    publishedMoments(db),
     db.prepare(`SELECT DISTINCT category AS label FROM moments
       WHERE draft=0 AND length(category) BETWEEN 1 AND 160 ORDER BY label LIMIT 300`),
     db.prepare(`SELECT DISTINCT trim(j.value) AS label FROM moments m,
@@ -165,8 +166,8 @@ momentsRouter.get("/", async (c) => {
     const user = c.get("user");
     const db = getDb(c.env.DB);
     if (c.req.query("view") === "count") {
-      const [row] = await db.select({ total: count() }).from(schema.moments).where(eq(schema.moments.draft, 0));
-      return c.json({ success: true, total: row.total });
+      const total = await publishedMoments(c.env.DB).first<number>("total");
+      return c.json({ success: true, total });
     }
     const feed = c.req.query("feed") === "1";
     const isAdmin = !feed && c.req.query("public") !== "1" && user && (user.role === "superadmin" || user.role === "admin");

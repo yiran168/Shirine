@@ -1,5 +1,5 @@
 import type { CollectionEntry } from "astro:content";
-import type { PostForList } from "./content-utils";
+import type { PostForList } from "@services/post-reader";
 import { isEncryptedPost } from "./post-encryption";
 import { getPostUrl } from "./url-utils.ts";
 import type { LlmsConfig, LlmsCustomLink } from "@/types/llmsConfig";

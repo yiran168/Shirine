@@ -1,23 +1,9 @@
-import { collectionRows, layoutConfigPath } from "../../../shared/site-sections";
-import { fetchApi } from "../services/ssr-api";
-import { createRequestCache } from "./request-cache";
+import { collectionRows, isSettingsObject } from "../../../shared/site-sections";
+import { readerLayout } from "../services/reader-api";
 
-const siteRequests = createRequestCache();
-
-export function getRawSiteConfigData(request?: Request): Promise<any> {
-	return siteRequests.get(request, "site", () => getRawSiteConfigDataUncached(request));
-}
-
-async function getRawSiteConfigDataUncached(request?: Request): Promise<any> {
-	try {
-		const res = await fetchApi(layoutConfigPath(request), request);
-		if (res && res.ok) {
-			const json = await res.json();
-			return json.success === false ? null : json.data || json.config || json.site || null;
-		}
-	} catch {}
-	return null;
-}
+// Site sections accept a range of legacy object shapes. Keep that adaptation
+// at the UI boundary rather than in the shared transport.
+export const getRawSiteConfigData = readerLayout;
 
 export async function getDynamicCompass(request?: Request): Promise<any[]> {
   const cfg = await getRawSiteConfigData(request);
@@ -77,6 +63,10 @@ export async function getDynamicTimeline(request?: Request): Promise<any[]> {
 	return timelineData;
 }
 
+function firstText(...values: unknown[]) {
+	return values.find((value): value is string => typeof value === "string" && !!value.trim()) ?? "";
+}
+
 export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
 	name: string;
 	url: string;
@@ -90,21 +80,23 @@ export async function getDynamicFriendApplyInfo(request?: Request): Promise<{
 		desc: "The rain remembers what the sky forgot to say.",
 	};
 	const siteCfg = await getRawSiteConfigData(request);
-	if (siteCfg && siteCfg.friendApplyInfo && typeof siteCfg.friendApplyInfo === "object") {
+	const info = siteCfg?.friendApplyInfo;
+	if (isSettingsObject(info)) {
 		return {
-			name: siteCfg.friendApplyInfo.name || defaultInfo.name,
-			url: siteCfg.friendApplyInfo.url || defaultInfo.url,
-			avatar: siteCfg.friendApplyInfo.avatar || defaultInfo.avatar,
-			desc: siteCfg.friendApplyInfo.desc || defaultInfo.desc,
+			name: firstText(info.name, defaultInfo.name),
+			url: firstText(info.url, defaultInfo.url),
+			avatar: firstText(info.avatar, defaultInfo.avatar),
+			desc: firstText(info.desc, defaultInfo.desc),
 		};
 	}
 	if (siteCfg) {
+		const site = isSettingsObject(siteCfg.site) ? siteCfg.site : {};
+		const profile = isSettingsObject(siteCfg.profile) ? siteCfg.profile : {};
 		return {
-			name: siteCfg.site?.title || siteCfg.title || siteCfg.name || defaultInfo.name,
-			url: (typeof siteCfg.site === "string" ? siteCfg.site : siteCfg.site?.site)
-				|| (request ? new URL(request.url).origin : defaultInfo.url),
-			avatar: siteCfg.avatar || siteCfg.profile?.avatar || defaultInfo.avatar,
-			desc: siteCfg.bio || siteCfg.profile?.bio || siteCfg.subtitle || defaultInfo.desc,
+			name: firstText(site.title, siteCfg.title, siteCfg.name, defaultInfo.name),
+			url: firstText(siteCfg.site, site.site, request ? new URL(request.url).origin : defaultInfo.url),
+			avatar: firstText(siteCfg.avatar, profile.avatar, defaultInfo.avatar),
+			desc: firstText(siteCfg.bio, profile.bio, siteCfg.subtitle, defaultInfo.desc),
 		};
 	}
 	return defaultInfo;

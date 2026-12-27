@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "../../db";
 
 export type ConfigDb = ReturnType<typeof getDb>;
+export type ConfigRow = { key: string; value: string };
 
 // Older releases saved the announcement as a JSON string. Adapt it on read
 // and only persist the object form when a user actually edits this setting.
