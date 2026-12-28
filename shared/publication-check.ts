@@ -1,4 +1,4 @@
-import { outsideExamples } from "./member-content";
+import { malformedLogin, outsideExamples } from "./member-content";
 
 export type PublicationKind = "post" | "moment" | "page" | "album";
 export type PublicationInput = {
@@ -28,6 +28,7 @@ export type IssueCode =
   | "notChecked"
   | "externalFailed"
   | "checkingFailed"
+  | "draftChanged"
   | "rawBucket";
 export interface PublicationIssue {
   code: IssueCode;
@@ -35,6 +36,19 @@ export interface PublicationIssue {
 }
 export type PublicationReport = { issues: PublicationIssue[]; objects: number; links: number };
 export type StoredCheck = { kind: "post" | "moment"; id: number; stored: true; revision?: string };
+
+const requiredChecks = ["noTitle", "blank", "malformedAccess"] as const;
+export function blocksPublication(code: IssueCode, schedule: boolean) {
+  return requiredChecks.some(item => item === code) || code === "draftChanged" || (schedule && code === "checkingFailed");
+}
+export function publicationBlockers(doc: PublicationInput) {
+  const errors: (typeof requiredChecks)[number][] = [];
+  const readable = (value?: string) => !!value && /[^\s\u200b\ufeff]/.test(value);
+  if (doc.kind !== "moment" && !readable(doc.title)) errors.push("noTitle");
+  if (doc.kind === "album" ? !doc.media?.length : !readable(doc.content)) errors.push("blank");
+  if (malformedLogin(doc.content) || malformedLogin(doc.description || "")) errors.push("malformedAccess");
+  return errors;
+}
 
 export function toPostCheck(post: {
   id?: number;

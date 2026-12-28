@@ -11,7 +11,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
-import { adminStyles } from "./admin-styles.mjs";
+import { adminStyles, deferredAdminStyles } from "./admin-styles.mjs";
 import { browserChunks } from "./browser-chunks.mjs";
 import { adminNavigationLabels } from "./src/i18n/navigation-labels.ts";
 import { readerIcons } from "./reader-icons.mjs";
@@ -125,6 +125,7 @@ const shikiVirtualPlugin = {
 // whole admin workspace and must stay behind the session check.
 const clientImports = new Map();
 const lazyImports = new Map();
+const clientSheets = new Map();
 const adminPreloadPlugin = {
 	name: "shirine-admin-preload",
 	generateBundle(_options, bundle) {
@@ -132,6 +133,7 @@ const adminPreloadPlugin = {
 			if (chunk.type === "chunk" && chunk.fileName.startsWith("_astro/")) {
 				clientImports.set(chunk.fileName, chunk.imports);
 				lazyImports.set(chunk.fileName, chunk.dynamicImports);
+				clientSheets.set(chunk.fileName, new Set(chunk.viteMetadata?.importedCss ?? []));
 			}
 		}
 	},
@@ -190,20 +192,12 @@ function adminPreloads(manifest, dir) {
 	const page = manifest.routes.find(({ routeData }) => routeData.route === "/admin");
 	if (page && login) {
 		const script = (file) => readFileSync(join(fileURLToPath(dir), file), "utf-8");
-		// Walk only the admin tree. Extract the styles that the generated
-		// dynamic-import preloader actually schedules, even for nested panels.
-		const scheduled = new Set();
-		const seen = new Set();
-		function collect(file) {
-			if (seen.has(file) || !clientImports.has(file)) return;
-			seen.add(file);
-			const lazy = lazyImports.get(file) ?? [];
-			if (lazy.length > 0) {
-				for (const name of script(file).match(/_astro\/[\w.-]+\.css/g) ?? []) scheduled.add(name);
-			}
-			for (const child of [...clientImports.get(file), ...lazy]) collect(child);
-		}
-		collect(login);
+		const initial = Object.entries(manifest.entryModules)
+			.filter(([id]) => id === "@astrojs/svelte/client.js" || id.replaceAll("\\", "/").endsWith("/features/pio/Live2DControl.svelte"))
+			.map(([, file]) => file);
+		const deferred = deferredAdminStyles({
+			login, initial, imports: clientImports, lazy: lazyImports, css: clientSheets, read: script,
+		});
 		const previews = [...clientImports.keys()].filter(file => /^_astro\/formula-runtime\.[\w-]+\.js$/.test(file))
 			.map(script);
 		page.styles = page.styles.filter(style => {
@@ -213,10 +207,7 @@ function adminPreloads(manifest, dir) {
 			if (/^_astro\/(dynamic-formula|mermaid)\.[\w-]+\.css$/.test(style.src)) {
 				return !previews.some(source => source.includes(style.src));
 			}
-			if (/^_astro\/(AdminDashboard|Workbench|CursorEffects|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|WritingAssistant|UploadReview|ContentPerformance|DeploymentPanel|account-settings|DiscussionModeration|StorageSettings|NavigationSettings)\.[\w-]+\.css$/.test(style.src)) {
-				return !scheduled.has(style.src);
-			}
-			return true;
+			return !deferred.has(style.src);
 		});
 	}
 	return modulePreloads(manifest, login);

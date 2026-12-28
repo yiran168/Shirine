@@ -120,6 +120,12 @@ WHEN NEW.draft=0 AND (OLD.draft!=0 OR OLD.content IS NOT NEW.content OR OLD.imag
   INSERT INTO publication_events(kind,target_id) VALUES('moment',NEW.id)
     ON CONFLICT(kind,target_id) DO UPDATE SET id=excluded.id,created_at=excluded.created_at;
 END`,
+  `CREATE TRIGGER IF NOT EXISTS moment_video_publication AFTER UPDATE OF video ON moments
+WHEN NEW.draft=0 AND OLD.draft=0 AND OLD.content IS NEW.content AND OLD.images IS NEW.images
+  AND coalesce(nullif(OLD.video,''),'[]') IS NOT coalesce(nullif(NEW.video,''),'[]') BEGIN
+  INSERT INTO publication_events(kind,target_id) VALUES('moment',NEW.id)
+    ON CONFLICT(kind,target_id) DO UPDATE SET id=excluded.id,created_at=excluded.created_at;
+END`,
   `CREATE TRIGGER IF NOT EXISTS freeze_removed_album BEFORE UPDATE OF draft,cover,updated_at ON albums
 WHEN EXISTS(SELECT 1 FROM content_trash WHERE kind='album' AND target_id=OLD.id) BEGIN
   SELECT RAISE(ABORT,'content in trash');

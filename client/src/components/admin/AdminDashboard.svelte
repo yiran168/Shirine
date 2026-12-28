@@ -1674,7 +1674,12 @@
   .writing-page {
     flex: 1; min-height: 0; width: 100%; background: var(--surface); color: var(--on-surface);
   }
-  @media (max-width: 767px) {
-    [data-admin-scroll] { scroll-padding-block: 1rem 9rem; }
+  [data-admin-scroll] { scroll-padding-block: 1rem; }
+  /* Let every final action scroll clear of the default character and toolbar
+     without changing the visitor's chosen position or visibility. */
+  :global(body:has(#shirine-mascot[aria-hidden="false"])) [data-admin-scroll] {
+    --admin-bottom-room: calc(clamp(12.5rem, 25vw + 5rem, 15rem) + env(safe-area-inset-bottom, 0px));
+    padding-block-end: var(--admin-bottom-room);
+    scroll-padding-block-end: min(var(--admin-bottom-room), 40dvh);
   }
 </style>

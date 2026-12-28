@@ -711,12 +711,6 @@
   .reply textarea { width: 100%; resize: vertical; line-height: 1.65; margin-bottom: .5rem; background: var(--surface); }
   .mute-row { padding: .8rem 1rem; margin-bottom: .7rem; }
   nav { justify-content: center; margin-top: .8rem; }
-  /* Let the last row and pager scroll above the floating controls. */
-  @media (max-width: 767px) {
-    :global(body:has(#shirine-mascot[aria-hidden="false"])) .inbox {
-      padding-block-end: calc(9rem + env(safe-area-inset-bottom, 0px));
-    }
-  }
   @container (max-width: 775px) {
     .columns { display: block; }
     .columns:not(.opened) article, .opened .list, nav.opened { display: none; }

@@ -36,6 +36,7 @@
     key === "dueAt" ? dateLabel(Number(value)) : value === null || value === "" ? "—" : String(value);
   const rowKey = (r: Row) => r.kind + ":" + r.id;
   let list = $state.raw<Row[]>([]);
+  let nextCursor = "";
   let times = $state<Record<string, string>>({});
   let more = $state(false),
     loading = $state(false),
@@ -55,12 +56,13 @@
       list.some(r => times[rowKey(r)] !== undefined && times[rowKey(r)] !== localInput(r.dueAt))
     );
   }
-  async function load(append = false, retain = false) {
+  async function load(append = false) {
     controller?.abort();
     const active = (controller = new AbortController());
     loading = true;
     failed = false;
-    const cursor = tab === "journal" ? "?before=" + list.at(-1)?.id : "?offset=" + list.length;
+    const cursor = tab === "journal" ? "?before=" + list.at(-1)?.id
+      : nextCursor ? "?cursor=" + encodeURIComponent(nextCursor) : "?offset=" + list.length;
     const r = await edition<Row[]>(tab + (append ? cursor : ""), undefined, "GET", active.signal);
     if (active.signal.aborted) return;
     loading = false;
@@ -68,8 +70,16 @@
       failed = true;
       return;
     }
-    if (!append && !retain) times = {};
-    list = append ? [...list, ...r.data] : r.data;
+    if (append) {
+      // Rescheduling an earlier item can move it behind the current cursor.
+      // Keep the displayed version and any local edits until an explicit refresh.
+      const shown = new Set(list.map(rowKey));
+      list = [...list, ...r.data.filter(item => !shown.has(rowKey(item)))];
+    } else {
+      times = {};
+      list = r.data;
+    }
+    nextCursor = typeof r.nextCursor === "string" ? r.nextCursor : "";
     more = !!r.more;
     if (tab === "incidents") {
       email = !!r.email;
@@ -119,16 +129,18 @@
         list = list.map(item =>
           item === row ? { ...item, dueAt: dueAt ?? undefined, version: response.version, issue: "" } : item,
         );
-      } else if (!more && row && tab === "trash") list = list.filter(item => item !== row);
-      else await load();
+      } else if (row && tab === "trash" && (!more || nextCursor)) {
+        list = list.filter(item => item !== row);
+        if (!list.length && more) await load(true);
+      } else await load();
     } finally {
       saving = false;
     }
   }
 </script>
 <div class="stack">
-  <div class="row">
-    <div class="fill"><h2>{t[tab]}</h2></div>
+  <div class="records-heading">
+    <h2>{t[tab]}</h2>
     <button type="button" class="m3-state-layer" disabled={loading||saving}
       onclick={()=>{if(!changed()||confirm(t.unsaved))void load();}}>↻ {t.refresh}</button>
   </div>
@@ -159,13 +171,13 @@
         <span class="pill">{name(row.delivery)}</span>
       </div>
     {:else}
-      <article class="panel row">
+      <article class="panel row" class:scheduled-entry={tab==="schedule"}>
         <div class="fill">
           <div><span class="pill">{name(row.kind)}</span> <small>#{row.id} · {dateLabel(row.removedAt||row.updatedAt)}</small></div>
           <b>{row.title}</b>
           {#if tab==="trash"}
             <small>{t.expires} {dateLabel(row.expiresAt)} · {t.comments} {row.comments} · {t.receipts} {row.receipts}</small>
-          {:else if row.issue}<small class="error">{t.paused}</small>{/if}
+          {:else if row.issue}<small class="error">{row.issue==="media"?t.mediaPaused:t.paused}</small>{/if}
         </div>
         {#if tab==="trash"}
           <button type="button" disabled={saving||loading} onclick={()=>submit(row)} class="m3-state-layer primary">{t.restore}</button>
@@ -184,10 +196,10 @@
       </article>
     {/if}
   {/each}
+  {#if failed}<p role="alert">{t.error}</p>{/if}
   {#if loading}<p role="status">{t.busy}</p>
-  {:else if failed}<p role="alert">{t.error}</p>
   {:else if more}<button class="m3-state-layer" type="button" disabled={saving} onclick={()=>load(true)}>{t.more}</button>
-  {:else if !list.length}<p class="note panel">{t.empty}</p>{/if}
+  {:else if !failed&&!list.length}<p class="note panel">{t.empty}</p>{/if}
 </div>
 <style>
   .diff {
@@ -202,5 +214,39 @@
   }
   form {
     max-width: 100%;
+  }
+  .records-heading {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  @container (max-width: 42rem) {
+    article.scheduled-entry {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+    }
+    article.scheduled-entry > .fill { display: contents; }
+    article.scheduled-entry > .fill > :is(b, small) { grid-column: 1 / -1; }
+    article.scheduled-entry > .fill > div { align-self: center; }
+    article.scheduled-entry > button {
+      grid-column: 2;
+      grid-row: 1;
+      max-width: 7rem;
+    }
+    article.scheduled-entry > form {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin-top: 0.25rem;
+    }
+    article.scheduled-entry form input[type="datetime-local"] {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+    article.scheduled-entry form button:only-of-type { grid-column: 1 / -1; }
+    article.scheduled-entry form button:not(.primary) { background: var(--surface-container); }
   }
 </style>

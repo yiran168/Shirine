@@ -13,6 +13,8 @@ Open **Publishing** in the admin panel. Editors can schedule drafts, curate seri
 
 Save a post or moment as a draft, then open **Publishing → Scheduling**. Select a future time in your device’s local time zone, up to 366 days ahead. Review the draft and confirm. You can reschedule or cancel. Editing the draft pauses its schedule until you check and schedule it again. A person who loses editing access can no longer run their scheduled publication.
 
+If verification is temporarily unavailable, select **Check again**. Your selected time stays in the form. The server checks the body, post title and members-only markers both when scheduling and when the entry is due. If a queued draft fails these checks, you can fix and reschedule it or cancel the schedule. After a list request fails, select **Load more** again to retry without refreshing the page.
+
 The API Worker checks for due drafts every minute and handles up to eight at a time. The browser can be closed. When deploying independently, check `triggers.crons` in `server/wrangler.jsonc` and verify the trigger in the Cloudflare dashboard. If a job fails, review **Alerts**, the saved draft and the editor’s permissions.
 
 ## Series and subscriptions
@@ -23,7 +25,7 @@ Sign in and open the account panel from your avatar.
 
 - Save a post, moment or album to a new or existing folder. Select its saved icon again to move or remove it.
 - **Continue reading** remembers your place in long posts. Select a title in this list to resume, or use the percentage button when opening a post from another link. For restricted posts, progress tracking and scrolling start only after you gain access and the text appears. You can clear individual positions or disable tracking in this browser.
-- **Subscriptions** can include new and revised posts and site moments. Follow individual posts and series on the post page. The avatar indicates unread updates. Open **Updates** to read or mark them all read. Revisions of the same post are grouped. These are in-site alerts.
+- **Subscriptions** can include new and revised posts and site moments. Follow individual posts and series on the post page. The avatar indicates unread updates. Open **Updates** to read or mark them all read. Adding, removing or replacing a video on a published moment also triggers an in-site alert. Revisions of the same post or moment are grouped.
 - Reader accounts can inspect **Unlocked** and **Points history** for accessible purchases, spending, daily check-ins, adjustments and balances. Staff accounts do not spend points.
 
 If you switch accounts in another tab, the old page may tell you that access requirements have changed. That attempt costs no points. Refresh the page and check the account and price before confirming again.
@@ -39,6 +41,8 @@ Expand an entry in the **Change log** to compare recorded values such as titles,
 Select R2 or an S3-compatible bucket in the [media library](./comments-storage). Images can be up to 10 MiB and audio up to 50 MiB. Supported browsers transfer files of 4 MiB and above in 4 MiB parts. Resume or retry the failed files in place. After closing a tab, reselect the original files within 24 hours using **the same account, browser and destination bucket**. Keep the browser’s site data until the transfer finishes. Batch transfers also remember completed files.
 
 The duplicate filter groups identifiable images by content fingerprint and size. Library uploads skip detected duplicates by default. For different access rules, opt to save independent copies and give each document its own object. Inspect the list of affected posts, albums, drafts and other references before deleting a file. Deleted storage objects cannot be recovered from content Trash.
+
+**Check schedules before deleting media.** The list identifies trashed, paused and scheduled entries. If an entry was published, rescheduled or restored after inspection, review the updated list again. Confirming deletion first pauses all active schedules that reference the file. Drafts and original times are kept. Even if storage cannot confirm deletion, check the file, replace or remove broken references and reschedule under **Scheduling**.
 
 ## Backup and restore
 

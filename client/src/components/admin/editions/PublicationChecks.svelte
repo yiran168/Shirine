@@ -5,6 +5,7 @@
   import { publicImageUrl, remoteImage } from "@utils/import-media";
   import {
     embeddedImages,
+    blocksPublication,
     targetLabel,
     type PublicationReport,
     type PublicationIssue,
@@ -24,9 +25,8 @@
     schedule = $state(false);
   let remote = $state.raw<string[]>([]);
   let finish: ((value: boolean) => void) | undefined, doc: CheckInput | undefined, controller: AbortController;
-  const blocked = $derived(
-    issues.some(item => item.code === "blank" || item.code === "noTitle" || item.code === "malformedAccess"),
-  );
+  const blocked = $derived(issues.some(item => blocksPublication(item.code, schedule)));
+  const stale = $derived(issues.some(item => item.code === "draftChanged"));
   const privacy = $derived(
     issues.some(item => ["externalPrivate", "mixed", "rawBucket", "exposed"].includes(item.code)),
   );
@@ -69,7 +69,7 @@
     if (reply.success && reply.data) {
       count = reply.data.objects + reply.data.links;
       issues = reply.data.issues;
-    } else issues = [{ code: "checkingFailed" }];
+    } else issues = [{ code: schedule && reply.code === "CHANGED" ? "draftChanged" : "checkingFailed" }];
     if (remote.length > 12) issues = [...issues, { code: "tooMany" }];
     if (!issues.length && !remote.length) close(true);
     else {
@@ -104,15 +104,17 @@
   <dialog use:showModalDialog out:dialogExit aria-labelledby="before-publish-title"
     oncancel={event=>{event.preventDefault();close();}} data-publication-check>
     <header><h2 id="before-publish-title">{t.heading}</h2>
-      <button type="button" data-dialog-close class="m3-state-layer" onclick={()=>close()}>{t.back}</button>
+      {#if !stale}
+        <button type="button" data-dialog-close class="m3-state-layer" onclick={()=>close()}>{schedule?t.backToList:t.back}</button>
+      {/if}
     </header>
     <section>
       {#if loading}<progress aria-label={t.busy}></progress><p role="status">{t.busy}</p>
       {:else}
         {#if count}<p>{t.checked} · {count}</p>{/if}
         {#each issues as issue}
-          <p class="issue" class:critical={issue.code==="blank"||issue.code==="noTitle"}>
-            {t[issue.code]}{#if issue.target}<small>{issue.target}</small>{/if}
+          <p class="issue" class:critical={blocksPublication(issue.code, schedule)}>
+            {schedule&&issue.code==="checkingFailed"?t.scheduleUnavailable:t[issue.code]}{#if issue.target}<small>{issue.target}</small>{/if}
           </p>
         {/each}
         {#if remote.length}
@@ -125,9 +127,13 @@
       {/if}
     </section>
     <footer>
-      <button type="button" class="m3-state-layer" disabled={loading||checking} onclick={run}>{t.retry}</button>
-      <button type="button" class="primary m3-state-layer" disabled={blocked||loading||checking||(privacy&&!accepted)}
-        onclick={()=>close(true)}>{schedule?t.schedule:t.proceed}</button>
+      {#if stale}
+        <button type="button" data-dialog-close class="primary m3-state-layer" onclick={()=>close()}>{t.backToList}</button>
+      {:else}
+        <button type="button" class="m3-state-layer" disabled={loading||checking} onclick={run}>{t.retry}</button>
+        <button type="button" class="primary m3-state-layer" disabled={blocked||loading||checking||(privacy&&!accepted)}
+          onclick={()=>close(true)}>{schedule?t.schedule:t.proceed}</button>
+      {/if}
     </footer>
   </dialog>
 {/if}

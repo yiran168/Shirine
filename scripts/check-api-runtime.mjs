@@ -200,6 +200,29 @@ async function checkEditions({ db, api, read, save, runtime, cookie, account, bu
   const stored = await bucket.get(receipt.key);
   assert.equal(stored.size,manifest.size);
   assert.ok(Buffer.from(await stored.arrayBuffer()).equals(Buffer.concat(chunks)));
+  // Use Workers D1 and R2 for the in-flight schedule guard and cursor query.
+  const affected = await db.prepare("INSERT INTO posts(title,slug,content,draft) VALUES(?,?,?,1) RETURNING id")
+    .bind("Scheduled audio","scheduled-audio","[audio](/api/blob/"+receipt.key+")").first();
+  const audioDraft = (await read(editions+"schedule")).data.find(r=>r.kind==="post" && r.id===affected.id);
+  const key = encodeURIComponent(receipt.key);
+  const before = (await read("upload/references?key="+key)).report;
+  await save(editions+"schedule",{...audioDraft,dueAt:dueAt+3600});
+  const remove = (revision, status) => api("upload/"+key+"?confirmedReferences="+revision,undefined,"DELETE",status);
+  const current = (await remove(before.revision,409)).data.report;
+  assert.equal(current.scheduled,1);
+  assert.ok(await bucket.head(receipt.key));
+  await remove(current.revision,200);
+  assert.equal(await bucket.head(receipt.key),null);
+  assert.equal(await db.prepare("SELECT issue FROM publication_schedule WHERE kind='post' AND target_id=?")
+    .bind(affected.id).first("issue"),"media");
+  await db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<32)
+    INSERT INTO moments(content,draft,updated_at) SELECT 'page-test-'||i,1,12345 FROM n`).run();
+  const page = await read(editions+"schedule");
+  assert.equal(page.data.length,30);
+  const tail = await read(editions+"schedule?cursor="+encodeURIComponent(page.nextCursor));
+  const all = [...page.data,...tail.data].filter(row=>row.kind==="moment" && row.title.startsWith("page-test-"));
+  assert.equal(new Set(all.map(row=>row.id)).size,32);
+  console.log("Schedule continuation, stale media confirmation and affected publication holds verified");
   console.log("Scheduled publication, trash, archive checks and resumable R2 upload verified");
 }
 

@@ -6,6 +6,7 @@ import { expireTrash, publishDue } from "../../server/src/core/content-lifecycle
 import { scheduledMaintenance } from "../../server/src/core/operations";
 import { withD1Budget } from "../helpers/d1-mock";
 import { signedMediaUrl } from "../../server/src/core/media-access";
+import { inspectMedia } from "../../server/src/core/media-references";
 import { seedPresetData } from "../../server/src/db/seed";
 
 let env: TestEnvironment, owner: string, member: string;
@@ -175,6 +176,225 @@ for (const kind of ["post", "album"] as const) {
     },
   );
 }
+test("a due publication between schedule pages does not hide the next draft", async () => {
+  for (let i = 1; i <= 32; i++) await env.createPost({ draft: 1, title: "draft " + i });
+  await api("moments", owner, "POST", { draft: true, content: "draft note" });
+  env.d1.sqlite.exec("UPDATE posts SET updated_at=12345;UPDATE moments SET updated_at=12345");
+  const dueAt = now() + 90;
+  const row = (await admin("schedule")).data.data[0];
+  expect((await admin("schedule", { ...row, dueAt })).status).toBe(200);
+  const first = (await admin("schedule")).data;
+  expect(first.data).toHaveLength(30);
+  expect(first.data[0].dueAt).toBe(dueAt);
+  expect(first.nextCursor).toBeString();
+  expect(await publishDue(env.env.DB, dueAt)).toEqual({ published: 1, failed: 0 });
+  const cursor = "cursor=" + encodeURIComponent(first.nextCursor);
+  const rest = (await admin("schedule?" + cursor)).data;
+  expect(rest.data.map((r: any) => r.id)).toEqual([3, 2, 1]);
+  expect(rest.more).toBe(false);
+  expect((await admin("schedule?offset=29")).data.data).toEqual(rest.data);
+  expect((await admin("schedule?offset=30&" + cursor)).status).toBe(400);
+  expect((await admin("trash?" + cursor)).status).toBe(400);
+  for (const value of ["", "bad", "schedule:0:1:page:1", "schedule:0:1:post:1.2", "x".repeat(200)])
+    expect((await admin("schedule?cursor=" + value)).status).toBe(400);
+});
+
+test("trash continuation survives a restore, including restoration of the last row on the page", async () => {
+  for (let i = 1; i <= 32; i++) await env.createPost({ title: "trash " + i, draft: 1 });
+  env.d1.sqlite.exec("INSERT INTO content_trash(kind,target_id,version,actor) SELECT 'post',id,'v'||id,1 FROM posts");
+  const first = (await admin("trash")).data;
+  expect(first.data).toHaveLength(30);
+  expect(first.nextCursor).toBeString();
+  expect((await admin("trash/restore", first.data[29], "POST")).status).toBe(200);
+  const cursor = "?cursor=" + encodeURIComponent(first.nextCursor);
+  expect((await admin("trash" + cursor)).data.data.map((r: any) => r.id)).toEqual([2, 1]);
+  expect((await admin("schedule" + cursor)).status).toBe(400);
+});
+
+test("identical due times paginate across content kinds and into unscheduled drafts", async () => {
+  for (let i = 0; i < 33; i++) await env.createPost({ draft: 1 });
+  await api("moments", owner, "POST", { content: "also scheduled", draft: true });
+  const dueAt = now() + 500;
+  env.d1.sqlite.exec("UPDATE posts SET updated_at=2000; UPDATE moments SET updated_at=2000");
+  env.d1.sqlite.query("INSERT INTO publication_schedule(kind,target_id,actor,due_at,version) SELECT 'post',id,1,?,'p'||id FROM posts WHERE id>2").run(dueAt);
+  env.d1.sqlite.query("INSERT INTO publication_schedule(kind,target_id,actor,due_at,version) VALUES ('moment',1,1,?,'m1')").run(dueAt);
+  const first = (await admin("schedule")).data;
+  expect(first.data[0].kind).toBe("moment");
+  expect(first.data[29]).toMatchObject({ kind: "post", id: 5, dueAt });
+  // Move the boundary ahead, leaving its former position empty.
+  expect((await admin("schedule", { ...first.data[29], dueAt: dueAt - 120 })).status).toBe(200);
+  const next = (await admin("schedule?cursor=" + encodeURIComponent(first.nextCursor))).data;
+  expect(next.data.map((row: any) => [row.id, row.dueAt])).toEqual([[4, dueAt], [3, dueAt], [2, null], [1, null]]);
+  expect(next.more).toBe(false);
+});
+
+test("media confirmation follows scheduling, publication, trash and removal of the last reference", async () => {
+  const key = "uploads/impact.webp";
+  await env.storage.put(key, "image");
+  const path = encodeURIComponent(key);
+  const inspect = async () => (await api("upload/references?key=" + path)).data.report;
+  const remove = (revision: string) => api("upload/" + path + "?confirmedReferences=" + revision, owner, "DELETE");
+  await env.createPost({ title: "News", draft: 1, content: "![photo](/api/blob/" + key + ")" });
+  const initial = await inspect();
+  expect(initial.count).toBe(1);
+  const row = (await admin("schedule")).data.data[0];
+  const dueAt = now() + 90;
+  expect((await admin("schedule", { ...row, dueAt })).status).toBe(200);
+  const scheduled = await inspect();
+  expect(scheduled.examples[0]).toMatchObject({ draft: true, state: "scheduled", dueAt });
+  expect((await remove(initial.revision)).status).toBe(409);
+  expect(await publishDue(env.env.DB, dueAt)).toEqual({ published: 1, failed: 0 });
+  const live = await inspect();
+  expect(live.examples[0].draft).toBe(false);
+  expect((await remove(scheduled.revision)).status).toBe(409);
+  expect((await api("posts/1", owner, "DELETE")).status).toBe(200);
+  const trash = await inspect();
+  expect(trash.examples[0].state).toBe("trash");
+  expect((await remove(live.revision)).status).toBe(409);
+  expect((await admin("trash/restore", (await admin("trash")).data.data[0], "POST")).status).toBe(200);
+  expect((await remove(trash.revision)).status).toBe(409);
+  const restored = await inspect();
+  env.d1.sqlite.exec("UPDATE posts SET content='replaced' WHERE id=1");
+  expect((await inspect()).count).toBe(0);
+  expect((await remove(restored.revision)).status).toBe(409);
+  expect(await env.storage.get(key)).toBeTruthy();
+  expect((await remove((await inspect()).revision)).status).toBe(200);
+});
+
+test("confirmed deletion pauses only the active schedules using the object, including rows beyond the preview", async () => {
+  const key = "uploads/calendar.png";
+  const src = "/api/blob/" + key;
+  const dueAt = now() + 90;
+  await env.storage.put(key, "image");
+  for (let i = 0; i < 26; i++) await env.createPost({ image: src, title: "usage " + i, draft: 1 });
+  await env.createPost({ title: "unrelated", content: "![other](" + src + ".old)", draft: 1 });
+  await api("moments", owner, "POST", { content: "attached", images: [{ src }], draft: true });
+  const drafts = (await admin("schedule")).data.data;
+  const planned = new Map<string, any>();
+  for (const row of drafts) {
+    const result = await admin("schedule", { ...row, dueAt });
+    expect(result.status).toBe(200);
+    planned.set(row.kind + row.id, { ...row, version: result.data.version, dueAt });
+  }
+  env.d1.sqlite.exec("UPDATE posts SET title='paused' WHERE id=10");
+  const path = encodeURIComponent(key);
+  const inspect = async () => (await api("upload/references?key=" + path)).data.report;
+  const before = await inspect();
+  expect(before.scheduled).toBe(26);
+  expect(before.count).toBe(27);
+  expect(before.examples).toHaveLength(25);
+  expect(before.examples.find((r: any) => r.id === "10").state).toBe("paused");
+  const remove = (revision: string) => api("upload/" + path + "?confirmedReferences=" + revision, owner, "DELETE");
+  expect((await remove("old")).status).toBe(409);
+  expect(one("SELECT count(*) n FROM publication_schedule WHERE issue=''").n).toBe(27);
+  expect((await withD1Budget(() => remove(before.revision))).status).toBe(200);
+  expect(one("SELECT count(*) n FROM publication_schedule WHERE issue='media'").n).toBe(26);
+  expect(one("SELECT count(*) n FROM publication_schedule WHERE issue='changed'").n).toBe(1);
+  expect((await admin("schedule", planned.get("post1"))).status).toBe(409);
+  expect(await publishDue(env.env.DB, dueAt)).toEqual({ published: 1, failed: 0 });
+  expect(one("SELECT title FROM posts WHERE draft=0").title).toBe("unrelated");
+  expect(one("SELECT due_at dueAt FROM publication_schedule WHERE kind='moment'").dueAt).toBe(dueAt);
+});
+
+test("a change during media deletion cancels the complete hold, and uncertain storage leaves jobs paused", async () => {
+  const key = "uploads/concurrent.webp";
+  await env.storage.put(key, "image");
+  for (let i = 0; i < 2; i++) await env.createPost({ draft: 1, image: "/api/blob/" + key });
+  const dueAt = now() + 500;
+  const drafts = (await admin("schedule")).data.data;
+  for (const row of drafts) expect((await admin("schedule", { ...row, dueAt })).status).toBe(200);
+  const stale = await inspectMedia(env.env, "http://localhost/api/upload", key);
+  const current = (await admin("schedule")).data.data;
+  expect((await admin("schedule", { ...current[0], dueAt: dueAt + 60 })).status).toBe(200);
+  expect(await stale.pauseSchedules()).toBe(false);
+  expect(one("SELECT count(*) n FROM publication_schedule WHERE issue=''").n).toBe(2);
+  const path = encodeURIComponent(key);
+  const { revision } = (await api("upload/references?key=" + path)).data.report;
+  env.storage.delete = async () => { throw new Error("Simulated storage interruption"); };
+  const failed = await api("upload/" + path + "?confirmedReferences=" + revision, owner, "DELETE");
+  expect(failed.status).toBe(500);
+  expect(JSON.stringify(failed.data)).not.toContain("Simulated");
+  expect(await env.storage.get(key)).toBeTruthy();
+  expect(one("SELECT count(*) n FROM publication_schedule WHERE issue='media'").n).toBe(2);
+  expect(await publishDue(env.env.DB, dueAt + 60)).toEqual({ published: 0, failed: 0 });
+  expect(one("SELECT count(*) n FROM posts WHERE draft=1").n).toBe(2);
+});
+
+test("opening a single-video legacy moment in the multi-video editor is silent", async () => {
+  const video = { url: "https://youtu.be/5gIf0_xpFPI", title: "clip" };
+  expect((await api("moments", owner, "POST", { content: "legacy", video })).status).toBe(200);
+  await reader("follow", { kind: "moments", id: 0, enabled: true });
+  const videos = [{ ...video, after: 0 }];
+  expect((await api("moments/1", owner, "PUT", { videos })).status).toBe(200);
+  expect((await reader("unread")).data.unread).toBe(false);
+  expect((await api("moments/1", owner, "PUT", { video: { ...video, title: "new title" } })).status).toBe(200);
+  expect((await reader("unread")).data.unread).toBe(true);
+});
+
+test("video-only moment updates notify once, including removal, without exposing unpublished changes", async () => {
+  const video = { url: "https://youtu.be/5gIf0_xpFPI", title: "clip", after: 0 };
+  expect((await api("moments", owner, "POST", { content: "public note" })).status).toBe(200);
+  expect((await reader("follow", { kind: "moments", id: 0, enabled: true })).status).toBe(200);
+  const edit = async (body: object) => expect((await api("moments/1", owner, "PUT", body)).status).toBe(200);
+  const unread = async () => (await reader("unread")).data.unread;
+  const mark = async () => {
+    const rows = (await reader("updates")).data.data;
+    expect(rows).toHaveLength(1);
+    await reader("seen", { through: rows[0].event });
+    expect(await unread()).toBe(false);
+    return rows[0].event;
+  };
+  await edit({ videos: [] });
+  expect(await unread()).toBe(false);
+  await edit({ videos: [video] });
+  expect(await unread()).toBe(true);
+  const added = await mark();
+  await edit({ videos: [video] });
+  expect(await unread()).toBe(false);
+  await edit({ videos: [] });
+  expect(await unread()).toBe(true);
+  expect(await mark()).toBe(added + 1);
+  await edit({ content: "new text", videos: [video] });
+  expect(await mark()).toBe(added + 2);
+  await edit({ draft: true, videos: [] });
+  await edit({ videos: [video] });
+  expect(await unread()).toBe(false);
+  const dueAt = now() + 90;
+  const draft = (await admin("schedule")).data.data[0];
+  expect((await admin("schedule", { ...draft, dueAt })).status).toBe(200);
+  expect(await publishDue(env.env.DB, dueAt)).toEqual({ published: 1, failed: 0 });
+  expect(await mark()).toBe(added + 3);
+});
+
+test("scheduling validates the saved document, including previously queued drafts, and always allows cancellation", async () => {
+  const dueAt = now() + 90;
+  await env.createPost({ draft: 1, content: "valid" });
+  await env.createPost({ draft: 1, content: "valid" });
+  await env.createPost({ draft: 1, content: "valid" });
+  env.d1.sqlite.exec("UPDATE posts SET description=':::Login\nnot a valid block\n:::' WHERE id=3");
+  await api("moments", owner, "POST", { content: "note", draft: true });
+  env.d1.sqlite.exec("UPDATE posts SET title=' ' WHERE id=1; UPDATE posts SET content='\t\n\u200b' WHERE id=2; UPDATE moments SET content=':::LOGIN\nprivate\n:::'");
+  const drafts = (await admin("schedule")).data.data;
+  expect(drafts).toHaveLength(4);
+  for (const row of drafts) {
+    const reply = await admin("schedule", { ...row, dueAt });
+    expect(reply.status).toBe(400);
+    expect(reply.data.code).toBe("PREFLIGHT");
+    env.d1.sqlite.query("INSERT INTO publication_schedule(kind,target_id,actor,due_at,version) VALUES (?,?,1,?,'legacy')").run(row.kind, row.id, dueAt);
+  }
+  expect(await publishDue(env.env.DB, dueAt)).toEqual({ published: 0, failed: 4 });
+  expect(one("SELECT count(*) n FROM publication_events").n).toBe(0);
+  expect(one("SELECT count(*) n FROM change_journal WHERE action='publish'").n).toBe(0);
+  for (const row of (await admin("schedule")).data.data) {
+    expect(row.issue).toBe("blocked");
+    expect((await admin("schedule", { ...row, dueAt: null })).status).toBe(200);
+  }
+  env.d1.sqlite.exec("UPDATE posts SET content='~~~\n:::LOGIN\n~~~' WHERE id=2");
+  const fixed = (await admin("schedule")).data.data.find((r: any) => r.kind === "post" && r.id === 2);
+  expect((await admin("schedule", { ...fixed, dueAt })).status).toBe(200);
+  expect(await publishDue(env.env.DB, dueAt)).toEqual({ published: 1, failed: 0 });
+});
+
 test("manual edits pause schedules, reschedule and cancellation are versioned, a duplicate tick cannot publish twice", async () => {
   await env.createPost({ draft: 1 });
   await api("moments", owner, "POST", { draft: true, content: "future note" });

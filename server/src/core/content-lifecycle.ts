@@ -3,6 +3,8 @@ import type { Context } from "hono";
 import type { Env, Variables } from "../types";
 import { journalStatement } from "./journal";
 import { indexPublicText } from "./post-search";
+import { storedPublication } from "./publication-document";
+import { publicationBlockers } from "../../../shared/publication-check";
 
 export const tables = { post: "posts", album: "albums", moment: "moments", page: "pages" } as const;
 export type Kind = keyof typeof tables;
@@ -131,10 +133,15 @@ export async function publishDue(db: D1Database, now = Math.floor(Date.now() / 1
     // publish the old selection. The DB trigger consumes the job on success.
     const table = tables[kind];
     try {
-      const text =
-        kind === "post"
-          ? await db.prepare("SELECT content FROM posts WHERE id=? AND draft=1").bind(id).first<string>("content")
-          : null;
+      const saved = await storedPublication(db, kind, id);
+      const block = db
+        .prepare("UPDATE publication_schedule SET issue='blocked' WHERE kind=? AND target_id=? AND version=? AND issue=''")
+        .bind(kind, id, version);
+      if (!saved || publicationBlockers(saved.doc).length) {
+        failed += (await block.run()).meta.changes;
+        continue;
+      }
+      const text = kind === "post" ? saved.doc.content : null;
       const [write, , problem] = await db.batch([
         db
           .prepare(
@@ -146,11 +153,7 @@ export async function publishDue(db: D1Database, now = Math.floor(Date.now() / 1
           )
           .bind(now, now, now, id, kind, id, version, now, kind, id),
         journalStatement(db, actor, kind, id, "publish", [{ key: "draft", before: 1, after: 0 }], true),
-        db
-          .prepare(
-            `UPDATE publication_schedule SET issue='blocked' WHERE kind=? AND target_id=? AND version=? AND issue=''`,
-          )
-          .bind(kind, id, version),
+        block,
         ...(text ? [indexPublicText(db, id, text)] : []),
       ]);
       published += write.meta.changes;

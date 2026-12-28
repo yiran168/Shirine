@@ -817,11 +817,6 @@
   }
   .media-input:has(input:disabled) { opacity: .55; cursor: not-allowed; }
   @media (pointer: coarse), (max-width: 767px) {
-    /* Keep the final row scrollable above the default character, three
-       controls and two lines of speech. Never move the owner's mascot. */
-    :global(body:has(#shirine-mascot[aria-hidden="false"])) .media-panel:has(.media-grid) {
-      padding-block-end: calc(clamp(12.5rem, 25vw + 5rem, 15rem) + env(safe-area-inset-bottom, 0px));
-    }
     .media-panel button, .media-panel .media-input, .media-panel input[type="search"], .media-panel select {
       min-height: 44px;
       min-width: 44px;

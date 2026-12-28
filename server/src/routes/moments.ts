@@ -310,11 +310,15 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
     if (body.videos!==undefined) {
       const videos=momentVideos(body.videos,normalizeMomentImages(updates.images??existing.images).length);
       if (!videos) return c.json({success:false,error:"视频链接或位置无效"},400);
-      updates.video=JSON.stringify(videos);
+      // Reopening a legacy single-video entry should not count as a new publication.
+      if (JSON.stringify(videos) !== JSON.stringify(readMomentVideos(existing.video))) {
+        updates.video=JSON.stringify(videos);
+      }
     } else if (body.video!==undefined) {
       const previous=readMomentVideos(existing.video);
       if (previous.length>1 || previous[0]?.after>0) return c.json(conflict,409);
-      updates.video=body.video===null ? "" : JSON.stringify(momentVideo(body.video));
+      const next = body.video === null ? "" : JSON.stringify(momentVideo(body.video));
+      if (JSON.stringify(previous) !== JSON.stringify(readMomentVideos(next))) updates.video = next;
     } else if (updates.images!==undefined) {
       const count=normalizeMomentImages(updates.images).length;
       const videos=readMomentVideos(existing.video);

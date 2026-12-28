@@ -1,11 +1,14 @@
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
 import { requireAdmin, requireEditor } from "../core/middleware";
-import { checkPublication, storedPublication, validPublication } from "../core/publication-check";
+import { checkPublication, validPublication } from "../core/publication-check";
+import { storedPublication } from "../core/publication-document";
+import { publicationBlockers } from "../../../shared/publication-check";
 import { health } from "./health";
 import { archives } from "./archives";
 import { positiveId } from "../core/positive-id";
-import { contentKind, restoreDraft, retention, tables } from "../core/content-lifecycle";
+import { contentKind, restoreDraft, retention, tables, type Kind } from "../core/content-lifecycle";
+import { editionPage, editionWindow } from "../core/edition-cursor";
 import { changesBetween, journalStatement } from "../core/journal";
 import { incidentBotKey } from "../core/operations";
 import { readBot, validBot } from "../core/notifications";
@@ -71,7 +74,8 @@ const label = `CASE a.kind WHEN 'post' THEN (SELECT title FROM posts WHERE id=a.
   ELSE (SELECT title FROM pages WHERE id=a.target_id) END`;
 
 editions.get("/trash", requireAdmin, async c => {
-  const offset = positiveId(c.req.query("offset")) || 0;
+  const page = editionWindow("trash", c.req.query("cursor"), c.req.query("offset"));
+  if (!page) return c.json(invalid, 400);
   const { results } = await c.env.DB.prepare(
     `SELECT a.kind,a.target_id id,a.version,substr(${label},1,140) title,
     a.removed_at removedAt,a.removed_at+? expiresAt,u.username,
@@ -79,11 +83,11 @@ editions.get("/trash", requireAdmin, async c => {
     CASE a.kind WHEN 'album' THEN (SELECT count(*) FROM album_unlocks WHERE album_id=a.target_id)
     WHEN 'post' THEN (SELECT count(*) FROM post_unlocks WHERE post_id=a.target_id) ELSE 0 END receipts
     FROM content_trash a LEFT JOIN users u ON u.id=a.actor WHERE a.removed_at>unixepoch()-?
-    ORDER BY a.removed_at DESC,a.kind,a.target_id DESC LIMIT 31 OFFSET ?`,
+    ${page.clause} ORDER BY a.removed_at DESC,a.kind,a.target_id DESC LIMIT 31 OFFSET ?`,
   )
-    .bind(retention, retention, offset)
-    .all();
-  return c.json({ success: true, data: results.slice(0, 30), more: results.length > 30 });
+    .bind(retention, retention, ...page.values, page.offset)
+    .all<{ kind: Kind; id: number; removedAt: number }>();
+  return c.json(editionPage(results));
 });
 
 editions.post("/trash/restore", requireAdmin, async c => {
@@ -136,7 +140,8 @@ type Draft = {
   dueAt: number | null;
 };
 editions.get("/schedule", requireEditor, async c => {
-  const offset = positiveId(c.req.query("offset")) || 0;
+  const page = editionWindow("schedule", c.req.query("cursor"), c.req.query("offset"));
+  if (!page) return c.json(invalid, 400);
   const { results } = await c.env.DB.prepare(
     `SELECT d.*,s.due_at dueAt,coalesce(s.version,'') version,
     coalesce(s.issue,'') issue,coalesce(v.revision,'') revision FROM (
@@ -145,11 +150,11 @@ editions.get("/schedule", requireEditor, async c => {
     ) d LEFT JOIN publication_schedule s ON d.kind=s.kind AND d.id=s.target_id
     LEFT JOIN draft_versions v ON v.kind=d.kind AND v.target_id=d.id
     WHERE NOT EXISTS(SELECT 1 FROM content_trash WHERE kind=d.kind AND target_id=d.id)
-    ORDER BY s.due_at IS NULL,s.due_at,updatedAt DESC,d.kind,d.id DESC LIMIT 31 OFFSET ?`,
+    ${page.clause} ORDER BY s.due_at IS NULL,s.due_at,updatedAt DESC,d.kind,d.id DESC LIMIT 31 OFFSET ?`,
   )
-    .bind(offset)
+    .bind(...page.values, page.offset)
     .all<Draft>();
-  return c.json({ success: true, data: results.slice(0, 30), more: results.length > 30 });
+  return c.json(editionPage(results));
 });
 
 editions.put("/schedule", requireEditor, async c => {
@@ -170,6 +175,12 @@ editions.put("/schedule", requireEditor, async c => {
   const now = Math.floor(Date.now() / 1000);
   if (dueAt !== null && (!Number.isSafeInteger(dueAt) || dueAt <= now || dueAt > now + 366 * 86400))
     return c.json({ success: false, error: "请选择未来一年内的发布时间" }, 400);
+  if (dueAt !== null) {
+    const saved = await storedPublication(db, kind, id);
+    if (!saved || saved.revision !== body.revision) return c.json(changed, 409);
+    const issues = publicationBlockers(saved.doc);
+    if (issues.length) return c.json({ success: false, code: "PREFLIGHT", issues, error: "请先修复草稿中未通过的必检项" }, 400);
+  }
   const prev = await db
     .prepare("SELECT due_at due FROM publication_schedule WHERE kind=? AND target_id=?")
     .bind(kind, id)

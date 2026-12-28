@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
 import { matchesOf, replaceLiteral } from "../../client/src/utils/literal-search";
-import { embeddedImages, toPostCheck } from "../../shared/publication-check";
+import { blocksPublication, embeddedImages, toPostCheck } from "../../shared/publication-check";
 import { partBytes } from "../../shared/transfer";
 let env: TestEnvironment, owner: string;
 beforeEach(async () => {
@@ -99,6 +99,16 @@ test("the same fence rules protect malformed markers, skip sample media and reta
     expect(issues(await call({ ...post, content }))).toContain("malformedAccess");
   }
 });
+test("schedule checks distinguish a changed draft from a transient failure and optional notices", () => {
+  expect(blocksPublication("draftChanged", true)).toBe(true);
+  expect(blocksPublication("checkingFailed", true)).toBe(true);
+  expect(blocksPublication("checkingFailed", false)).toBe(false);
+  for (const code of ["blank", "noTitle", "malformedAccess"] as const) {
+    expect(blocksPublication(code, true)).toBe(true);
+    expect(blocksPublication(code, false)).toBe(true);
+  }
+  expect(blocksPublication("noCover", true)).toBe(false);
+});
 test("versions reject stale schedules even for writes with the same timestamp", async () => {
   await env.createPost({ draft: 1 });
   const url = "/api/admin/editions/schedule";
@@ -106,7 +116,9 @@ test("versions reject stale schedules even for writes with the same timestamp", 
   const row = (await env.requestJson(url, { headers })).data.data[0];
   expect((await call({ ...row, stored: true })).status).toBe(200);
   env.d1.sqlite.exec("UPDATE posts SET content='changed' WHERE id=1");
-  expect((await call({ ...row, stored: true })).status).toBe(409);
+  const stale = await call({ ...row, stored: true });
+  expect(stale.status).toBe(409);
+  expect(stale.data.code).toBe("CHANGED");
   const reply = await env.requestJson(url, {
     method: "PUT",
     headers,

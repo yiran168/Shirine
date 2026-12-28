@@ -1,11 +1,10 @@
 import { checkPostPaths } from "./post-paths";
 import type { Env } from "../types";
-import { isAccessMode } from "../../../shared/content-access";
 import { fitsContentRow } from "../../../shared/content-size";
-import { memberContent, malformedLogin, outsideExamples } from "../../../shared/member-content";
-import { readMomentVideos } from "../../../shared/moment-video";
+import { memberContent, outsideExamples } from "../../../shared/member-content";
 import {
   embeddedImages,
+  publicationBlockers,
   targetLabel,
   type IssueCode,
   type PublicationInput,
@@ -34,58 +33,6 @@ export function validPublication(value: PublicationInput) {
     (value.restricted === undefined || typeof value.restricted === "boolean") &&
     fitsContentRow(value)
   );
-}
-
-export async function storedPublication(db: D1Database, kind: "post" | "moment", id: number) {
-  const target = kind === "post" ? "posts" : "moments";
-  const row = await db
-    .prepare(
-      `SELECT p.id,p.content,coalesce(v.revision,'') revision,
-    ${kind === "post" ? "p.image,p.title,p.description,p.encrypted,p.permission_type mode" : "p.images,p.video"}
-    FROM ${target} p LEFT JOIN draft_versions v ON v.kind=? AND v.target_id=p.id WHERE p.id=?
-    AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind=? AND target_id=p.id)`,
-    )
-    .bind(kind, id, kind)
-    .first<{
-      id: number;
-      title: string;
-      description: string;
-      image: string;
-      content: string;
-      images: string;
-      video: string;
-      mode: string;
-      encrypted: number;
-      revision: string;
-    }>();
-  if (!row) return;
-  const { content, revision } = row;
-  if (kind === "post")
-    return {
-      revision,
-      doc: {
-        kind,
-        id,
-        content,
-        title: row.title,
-        description: row.description,
-        cover: row.image,
-        restricted: !!row.encrypted || !isAccessMode(row.mode) || row.mode !== "public",
-      },
-    };
-  const media: string[] = [];
-  try {
-    const images = JSON.parse(row.images);
-    if (Array.isArray(images))
-      for (const image of images) {
-        const source = typeof image === "string" ? image : image?.src || image?.url;
-        if (typeof source === "string") media.push(source);
-      }
-  } catch {
-    /* legacy moments with no images */
-  }
-  for (const { cover } of readMomentVideos(row.video)) if (cover) media.push(cover);
-  return { revision, doc: { kind, id, content, media } };
 }
 
 type Source = { kind: string; id: number; locked: number; body: string; extra: string };
@@ -148,8 +95,7 @@ export async function checkPublication(env: Env, url: string, doc: PublicationIn
     if (report.issues.length < 80) report.issues.push({ code, target });
     else if (report.issues.length === 80) report.issues.push({ code: "tooMany" });
   };
-  if (doc.kind !== "moment" && !doc.title?.trim()) add("noTitle");
-  if (doc.kind === "album" ? !doc.media?.length : !doc.content.replace(/[\s\u200b\ufeff]/g, "")) add("blank");
+  for (const code of publicationBlockers(doc)) add(code);
   if ((doc.kind === "post" || doc.kind === "album") && !doc.cover?.trim()) add("noCover");
   const origins = mediaProxyOrigins(env, url),
     bases = await mediaOrigins(env);
@@ -161,7 +107,6 @@ export async function checkPublication(env: Env, url: string, doc: PublicationIn
   const body = sections.map(outsideExamples).join("\n");
   const publicSections = sections.map(text => outsideExamples(memberContent(text, false, false)));
   const publicPart = publicSections.join("\n");
-  if (sections.some(malformedLogin)) add("malformedAccess");
   const publicRefs = new Set((extra + "\n" + publicPart).match(MEDIA_LINKS) || []);
   // Local static assets are valid references too, even though they are not
   // storage-proxy URLs. Respect the same visibility boundaries for both.

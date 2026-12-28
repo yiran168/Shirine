@@ -11,10 +11,13 @@ export interface MediaReference {
   id: string;
   title: string;
   draft: boolean;
+  state?: "trash" | "scheduled" | "paused";
+  dueAt?: number;
 }
 
 export interface MediaReport {
   count: number;
+  scheduled?: number;
   examples: MediaReference[];
   totals?: Partial<Record<MediaReferenceKind, number>>;
   revision: string;

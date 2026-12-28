@@ -3,6 +3,35 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { transform } from "lightningcss";
 
+// Defer only assets owned by a lazy admin chunk and explicitly requested by
+// Vite on import. Preserve shared dependencies of every initially mounted island.
+export function deferredAdminStyles({ login, initial, imports, lazy, css, read }) {
+  const eager = new Set([login, ...initial]);
+  const protectedStyles = new Set();
+  for (const file of eager) {
+    for (const child of imports.get(file) ?? []) eager.add(child);
+    for (const sheet of css.get(file) ?? []) protectedStyles.add(sheet);
+  }
+  const workspace = new Set([login]);
+  const offered = new Set();
+  const scheduled = new Set();
+  for (const file of workspace) {
+    if (!imports.has(file)) continue;
+    for (const child of imports.get(file)) workspace.add(child);
+    const panels = lazy.get(file) ?? [];
+    for (const child of panels) workspace.add(child);
+    if (!eager.has(file)) {
+      for (const sheet of css.get(file) ?? []) {
+        if (!protectedStyles.has(sheet)) offered.add(sheet);
+      }
+    }
+    if (panels.length) {
+      for (const path of read(file).match(/_astro\/[\w.-]+\.css/g) ?? []) scheduled.add(path);
+    }
+  }
+  return new Set([...offered].filter(sheet => scheduled.has(sheet)));
+}
+
 // The Pages adapter produces one server module, so the SSR stylesheet also
 // includes every public page. Keep the server module and public cascade intact.
 // Follow both graphs: client:only components aren't imported by the SSR entry,

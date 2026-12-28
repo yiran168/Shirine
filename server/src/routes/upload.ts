@@ -13,7 +13,7 @@ import { handleBlobStream } from "../core/blob-handler";
 import { encodeMediaKey } from "../core/media-access";
 import { mediaNames, presetNames, renameMedia, forgetMediaName } from "../core/media-names";
 import { previewMap, previewUrl, removePreview, reservedPreview, savePreview } from "../core/thumbnails";
-import { mediaReferences, unreferenced } from "../core/media-references";
+import { inspectMedia, mediaReferences, unreferenced } from "../core/media-references";
 
 export const uploadRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -74,11 +74,15 @@ uploadRouter.delete("/:key{.+$}", requireAdmin, async (c) => {
     const destination = parseStorageObjectKey(key);
     if (reservedPreview(destination.key)) return c.json({ success: false, error: "请通过原图管理缩略图" }, 400);
     const adapter = await storageAdapter(c.env,destination.id);
-    const report = await mediaReferences(c.env, c.req.url, key);
-    if (report.count && c.req.query("confirmedReferences") !== report.revision) {
+    const { report, pauseSchedules } = await inspectMedia(c.env, c.req.url, key);
+    const confirmation = c.req.query("confirmedReferences");
+    if ((report.count || confirmation !== undefined) && confirmation !== report.revision) {
       return c.json({
-        success: false, code: "MEDIA_IN_USE", error: "文件仍被引用，请先核对引用记录。", report,
+        success: false, code: "MEDIA_IN_USE", error: "请核对最新的媒体引用记录。", report,
       }, 409);
+    }
+    if (!(await pauseSchedules())) {
+      return c.json({ success: false, code: "MEDIA_CHANGED", error: "排期已变更，请重新核对引用。" }, 409);
     }
     await removePreview(c.env, adapter, key);
     await adapter.bucket.delete(destination.key);

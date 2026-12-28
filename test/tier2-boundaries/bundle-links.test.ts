@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { adminStyleSubset } from "../../client/admin-styles.mjs";
+import { adminStyleSubset, deferredAdminStyles } from "../../client/admin-styles.mjs";
 import { moduleGraph } from "../../scripts/check-admin-bundles.mjs";
 import { checkBundleLinks } from "../../scripts/check-bundle-links.mjs";
 
@@ -19,6 +19,26 @@ test("admin size checks follow re-exports and cycles once and exclude deferred p
   const next = graph([...first.loaded, "deferred.js"]);
   expect(next.bytes).toBe(first.bytes + Buffer.byteLength(chunks["deferred.js"]));
   expect(next.deferred).toEqual(["language.js"]);
+});
+
+test("a new deferred admin panel needs no name list and cannot remove initial island styles", () => {
+  const imports = new Map([
+    ["entry", ["common"]], ["common", ["entry"]], ["mascot", []], ["dashboard", ["common"]],
+    ["newPanel", ["child"]], ["child", ["newPanel"]], ["unrelated", []],
+  ]);
+  const lazy = new Map([["entry", ["dashboard"]], ["dashboard", ["newPanel"]]]);
+  const css = new Map([
+    ["common", ["_astro/base.hash.css"]], ["mascot", ["_astro/character.hash.css"]],
+    ["dashboard", ["_astro/base.hash.css", "_astro/dash.hash.css"]],
+    ["newPanel", ["_astro/new.hash.css", "_astro/character.hash.css", "_astro/not-loaded.hash.css"]],
+    ["child", ["_astro/nested.hash.css"]], ["unrelated", ["_astro/other.hash.css"]],
+  ]);
+  const read = (file: string) => file === "entry"
+    ? "_astro/base.hash.css _astro/dash.hash.css _astro/other.hash.css"
+    : "_astro/character.hash.css _astro/new.hash.css _astro/nested.hash.css _astro/not-loaded.old.css";
+  const plan = deferredAdminStyles({ login: "entry", initial: ["mascot"], imports, lazy, css, read });
+  expect([...plan].sort()).toEqual(["_astro/dash.hash.css", "_astro/nested.hash.css", "_astro/new.hash.css"]);
+  expect(deferredAdminStyles({ login: "entry", initial: [], imports, lazy, css: new Map(), read }).size).toBe(0);
 });
 
 test("admin CSS retains SSR, lazy editors and shared styles once in their original order", () => {

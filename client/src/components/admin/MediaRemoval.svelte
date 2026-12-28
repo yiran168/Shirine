@@ -4,6 +4,7 @@
   import type { MediaReport } from "../../../../shared/media-references";
   import { getAdminText } from "../../i18n/adminI18n";
   import { editionsText } from "@i18n/editions";
+  import { dateLabel } from "./editions/edition-api";
   import { mediaApi } from "../../services/api";
 
   let { objectKey, name, bucket, lang, inspectOnly, onclose, onremoved, removing = $bindable(false) }: {
@@ -11,6 +12,7 @@
     onclose: () => void; onremoved: () => void; removing?: boolean;
   } = $props();
   const t = $derived(getAdminText(lang));
+  const labels = $derived(editionsText(lang));
   let checking = $state(false);
   let accepted = $state(false);
   let report = $state<MediaReport | null>(null);
@@ -63,10 +65,13 @@
     removing = true;
     error = "";
     try {
-      const result = await mediaApi.delete(objectKey, report.count ? report.revision : undefined);
+      const result = await mediaApi.delete(objectKey, report.revision);
       if (result.success) { onremoved(); return; }
       if (result.code === "MEDIA_IN_USE" && result.report) {
         report = result.report;
+        error = t.referencesChanged;
+      } else if (result.code === "MEDIA_CHANGED") {
+        report = null;
         error = t.referencesChanged;
       } else {
         report = null;
@@ -99,6 +104,9 @@
     {#if report}
       {#if report.count}
         <p role="status" class="font-semibold">{t.referenceCount.replace("{count}", String(report.count))}</p>
+        {#if report.scheduled && !inspectOnly}
+          <p class="text-error">{labels.pauseMedia.replace("{count}", String(report.scheduled))}</p>
+        {/if}
         {#if report.totals}
           <div class="flex flex-wrap gap-2 text-xs">
             {#each Object.entries(report.totals) as [kind,count]}
@@ -113,13 +121,16 @@
             <li class="py-2 [overflow-wrap:anywhere]">
               <span class="text-primary font-medium">{t.referenceTypes[ref.kind]}</span>
               {ref.title || "#" + ref.id}
-              {#if ref.draft}<span class="text-xs opacity-75"> · {t.draft}</span>{/if}
+              {#if ref.state === "trash"}<span class="text-xs opacity-75"> · {labels.trash}</span>
+              {:else if ref.state === "scheduled"}<span class="text-xs text-primary"> · {labels.schedule} · {dateLabel(ref.dueAt)}</span>
+              {:else if ref.state === "paused"}<span class="text-xs text-error"> · {labels.paused}</span>
+              {:else if ref.draft}<span class="text-xs opacity-75"> · {t.draft}</span>{/if}
             </li>
           {/each}
         </ul>
         {#if report.count > report.examples.length}
           <button type="button" disabled={checking||removing} class="m3-state-layer rounded-xl px-3 min-h-11 text-primary"
-            onclick={moreReferences}>{editionsText(lang).more} · {report.examples.length} / {report.count}</button>
+            onclick={moreReferences}>{labels.more} · {report.examples.length} / {report.count}</button>
         {/if}
       {:else}
         <p role="status">{t.noReferences}</p>
