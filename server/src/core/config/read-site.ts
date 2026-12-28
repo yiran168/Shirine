@@ -8,13 +8,13 @@ import { readGlass } from "../../../../shared/appearance";
 import { safeNavigation } from "../../../../shared/navigation";
 import { readCursorEffect } from "../../../../shared/cursor-effect";
 import { deepMerge } from "../../../../shared/config-merge";
-import { isSettingsObject, type PageSection } from "../../../../shared/site-sections";
+import { isSettingsObject, siteSettingsKeys, type PageSection } from "../../../../shared/site-sections";
 import { isReaderLayout, layoutKeys, type ReaderLayout } from "../../../../shared/reader";
 import { defaultSiteConfig } from "./defaults";
 import { siteValue, type ConfigDb, type ConfigRow } from "./store";
 
 const adminKeys = {
-  settings: ["site", "profile", "announcement", "music"],
+  settings: siteSettingsKeys,
   navigation: ["site"],
   friends: ["friendApplyInfo"],
 } as const;

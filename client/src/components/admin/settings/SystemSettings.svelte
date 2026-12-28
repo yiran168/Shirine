@@ -16,6 +16,7 @@
   import { readGlass } from "../../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
+  import { createSettingsReader } from "@utils/settings-load";
   import { settingsAnchor } from "@utils/settings-anchor";
   import type { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
@@ -122,10 +123,11 @@
   let aiAvailableModels = $state<string[]>([]);
   let aiFetchingModels = $state(false);
 
-  let settingsReady = $state(false);
+  let settingsState = $state<"loading" | "ready" | "failed">("loading");
+  const settingsReady = $derived(settingsState === "ready");
+  const settingsLocked = $derived(!settingsReady || seeding);
   // Keep the mounted editor and unsaved ordering when the section closes.
   let navigationOpened = $state(false);
-  let settingsFailed = $state(false);
   let settingsRequest = 0;
   const currentSettings = () => settingsSnapshot(siteConfigState, systemConfigState, clearAiApiKey);
   let savedSettings: ReturnType<typeof currentSettings> | undefined;
@@ -188,31 +190,21 @@
     return isSavingAllSettings;
   }
 
-  let controller: AbortController | undefined;
+  const settingsReader = createSettingsReader({
+    site: signal => configApi.getSite("settings", signal),
+    system: signal => configApi.getAdminSystem(signal),
+  });
   export async function reload() {
     trackEditor.reset();
-    controller?.abort();
-    controller = new AbortController();
-    const { signal } = controller;
-    const ticket = ++settingsRequest;
-    try {
-      settingsReady = false;
-      settingsFailed = false;
-      const [siteRes, sysRes] = await Promise.all([
-        configApi.getSite("settings", signal),
-        configApi.getAdminSystem(signal),
-      ]);
-      if (ticket !== settingsRequest) return;
-      if (!siteRes.success || !sysRes.success || !siteRes.data || !sysRes.data) {
-        settingsFailed = true;
-        showMessage(copy.settingsFailure, true);
+    ++settingsRequest;
+    settingsState = "loading";
+    await settingsReader.read(snapshot => {
+      if (!snapshot) {
+        settingsState = "failed";
         return;
       }
-      if (siteRes.success && siteRes.data) {
-        const s = siteRes.data.site || {};
-        const p = siteRes.data.profile || {};
-        const m = siteRes.data.music || {};
-        const a = siteRes.data.announcement || {};
+      try {
+        const { site: { site: s, profile: p, music: m, announcement: a }, system } = snapshot;
         siteConfigState = {
           ...siteConfigState,
           title: s.title ?? siteConfigState.title,
@@ -221,7 +213,7 @@
           githubUrl: s.githubUrl ?? siteConfigState.githubUrl,
           liquidGlassMode: readGlass(s.liquidGlassMode),
           readingLayout: readLayout(s.readingLayout),
-          cursorEffect: readCursorEffect(s.cursorEffect ?? siteRes.data.cursorEffect),
+          cursorEffect: readCursorEffect(s.cursorEffect ?? snapshot.site.cursorEffect),
           themeHue: s.themeColor?.hue ?? siteConfigState.themeHue,
           themeStyle: s.themeColor?.style ?? siteConfigState.themeStyle,
           topAppBarAlign: s.topAppBar?.contentAlign ?? siteConfigState.topAppBarAlign,
@@ -262,42 +254,36 @@
               }))
             : siteConfigState.musicTracks,
         };
-      }
-      if (sysRes.success && sysRes.data) {
-        const loadedQuotes = sysRes.data.live2dQuotes;
+
+        const loadedQuotes = system.live2dQuotes;
         const formattedQuotes = Array.isArray(loadedQuotes)
           ? loadedQuotes.join("\n")
           : (typeof loadedQuotes === "string" ? loadedQuotes : systemConfigState.live2dQuotes);
-        const customR2 = typeof sysRes.data.publicR2Url === "string" ? sysRes.data.publicR2Url : "";
+        const customR2 = typeof system.publicR2Url === "string" ? system.publicR2Url : "";
         clearAiApiKey = false;
         aiAvailableModels = [];
-        aiPaused = sysRes.data.aiEnabled === false;
-        savedMascot = sysRes.data.live2dModel || defaultMascotModel;
+        aiPaused = system.aiEnabled === false;
+        savedMascot = system.live2dModel || defaultMascotModel;
         systemConfigState = {
           ...systemConfigState,
-          ...sysRes.data,
-          registrationEnabled: sysRes.data.registrationEnabled ?? true,
-          recoveryTurnstileEnabled: sysRes.data.recoveryTurnstileEnabled ?? sysRes.data.turnstileEnable ?? false,
-          commentTurnstileEnabled: sysRes.data.commentTurnstileEnabled ?? sysRes.data.turnstileEnable ?? false,
+          ...system,
+          recoveryTurnstileEnabled: system.recoveryTurnstileEnabled ?? system.turnstileEnable ?? false,
+          commentTurnstileEnabled: system.commentTurnstileEnabled ?? system.turnstileEnable ?? false,
           live2dModel: savedMascot,
-          live2dModels: readMascotLibrary(sysRes.data.live2dModels),
+          live2dModels: readMascotLibrary(system.live2dModels),
           live2dQuotes: formattedQuotes,
           publicR2Url: customR2,
         };
-        if (sysRes.data.fallbackR2Url) {
-          fallbackR2Url = sysRes.data.fallbackR2Url;
-        }
+        fallbackR2Url = typeof system.fallbackR2Url === "string" ? system.fallbackR2Url : "";
+        savedSettings = currentSettings();
+        appearanceConflict = null;
+        document.body.dataset.liquidGlass = siteConfigState.liquidGlassMode;
+        cursorConflict = null;
+        settingsState = "ready";
+      } catch {
+        settingsState = "failed";
       }
-      savedSettings = currentSettings();
-      appearanceConflict = null;
-      document.body.dataset.liquidGlass = siteConfigState.liquidGlassMode;
-      cursorConflict = null;
-      settingsReady = true;
-    } catch {
-      if (ticket !== settingsRequest) return;
-      settingsFailed = true;
-      showMessage(copy.settingsFailure, true);
-    }
+    });
   }
 
   onMount(() => {
@@ -314,7 +300,7 @@
     });
     window.addEventListener("storage", receiveCursorChange);
     return () => {
-      controller?.abort();
+      settingsReader.cancel();
       trackEditor.reset();
       settingsRequest++;
       stopGlass();
@@ -410,13 +396,14 @@
 
   // --- AI Writing Assistant Operations ---
   async function fetchAiModels() {
-    if (aiPaused || !systemConfigState.aiEnabled || clearAiApiKey || aiFetchingModels) return;
+    if (settingsLocked || aiPaused || !systemConfigState.aiEnabled || clearAiApiKey || aiFetchingModels) return;
+    const request = settingsRequest;
     const apiUrl = systemConfigState.aiApiUrl;
     const apiKey = systemConfigState.aiApiKey;
     aiFetchingModels = true;
     try {
       const res = await aiApi.getModels({ apiUrl, apiKey });
-      if (systemConfigState.aiApiUrl !== apiUrl || systemConfigState.aiApiKey !== apiKey ||
+      if (request !== settingsRequest || systemConfigState.aiApiUrl !== apiUrl || systemConfigState.aiApiKey !== apiKey ||
         aiPaused || !systemConfigState.aiEnabled || clearAiApiKey) return;
       if (res.success && Array.isArray(res.models) && res.models.length > 0) {
         aiAvailableModels = res.models;
@@ -425,7 +412,7 @@
         showMessage(res.error || at.assistantSettings.failure, true);
       }
     } catch (err: any) {
-      showMessage(err.message || at.assistantSettings.failure, true);
+      if (request === settingsRequest) showMessage(err.message || at.assistantSettings.failure, true);
     } finally {
       aiFetchingModels = false;
     }
@@ -437,7 +424,7 @@
   // own request succeeds, and never replace edits made while awaiting it.
   async function saveSettings(scope: "all" | "domain" | "accounts" | "appearance" = "all") {
     if (isSavingAllSettings || seeding) return;
-    if (!settingsReady || !savedSettings) return showMessage("请先成功加载设置，再保存修改", true);
+    if (!settingsReady || !savedSettings) return showMessage(copy.settingsFailure, true);
     if (uploading && scope === "all") return showMessage(at.waitForTransfer, true);
     const baseline = savedSettings;
     const snapshot = currentSettings();
@@ -582,7 +569,7 @@
   <button
     type="button"
     onclick={() => saveSettings()}
-    aria-busy={isSavingAllSettings} disabled={uploading || isSavingAllSettings || !settingsReady}
+    aria-busy={isSavingAllSettings} disabled={uploading || isSavingAllSettings || settingsLocked}
     class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 shrink-0 self-start sm:self-auto disabled:opacity-50"
   >
     {#if isSavingAllSettings}
@@ -595,13 +582,24 @@
   </button>
 </div>
 
-<div class="space-y-6 max-w-3xl">
+<div class="space-y-6 max-w-3xl" data-settings-state={settingsState}>
+  {#if settingsState === "loading"}
+    <AdminProgress compact label={at.opening.section.replace("{section}", at.settings)}/>
+  {:else if settingsState === "failed"}
+    <div class="settings-recovery" data-settings-failed>
+      <span role="alert">{copy.settingsFailure}</span>
+      <button type="button" data-retry-settings onclick={() => reload()}
+        class="m3-state-layer min-h-[44px] rounded-full bg-primary px-4 font-semibold text-on-primary">
+        {getUserMenuText(adminLang).retryPanel}
+      </button>
+    </div>
+  {/if}
   {#if settingsReady}
     <AppearancePresets lang={adminLang} current={appearanceFields(siteConfigState)} cursor={assetLabels.cursor}
       disabled={isSavingAllSettings || seeding} revision={appearanceRevision} conflict={appearanceConflict}
       apply={applyAppearance} publish={()=>saveSettings("appearance")} resolve={resolveAppearance} />
   {/if}
-  <GlassSettings lang={adminLang} disabled={!settingsReady || isSavingAllSettings}
+  <GlassSettings lang={adminLang} disabled={settingsLocked || isSavingAllSettings}
     bind:mode={siteConfigState.liquidGlassMode} />
   <section id="cursor-settings" class="rounded-3xl bg-[var(--surface)] p-4 sm:p-6 border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="cursor-settings-title">
     <h2 id="cursor-settings-title" class="text-lg font-bold mb-3">{assetLabels.cursor.title}</h2>
@@ -629,14 +627,6 @@
           {/if}
         {:else}
           <h3 class="font-semibold text-sm">{copy.cursorSite}</h3>
-          {#if settingsFailed}
-            <button type="button" data-retry-settings onclick={() => reload()}
-              class="m3-state-layer mt-2 min-h-11 text-sm font-semibold text-primary px-4 rounded-full bg-[var(--surface)]">
-              {getUserMenuText(adminLang).retry}
-            </button>
-          {:else}
-            <AdminProgress compact label={at.opening.section.replace("{section}", at.settings)}/>
-          {/if}
         {/if}
         <p class="text-xs text-[var(--on-surface-variant)] mt-3 leading-relaxed">{copy.cursorSiteHint}</p>
       </div>
@@ -658,7 +648,7 @@
     </label>
   {/snippet}
 
-  <section class="p-4 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="account-settings-title">
+  <fieldset disabled={settingsLocked} class="min-w-0 p-4 sm:p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm" aria-labelledby="account-settings-title">
     <h2 class="text-lg font-bold mb-1" id="account-settings-title">{at.accountSettings}</h2>
     {@render accountSwitch("registrationEnabled", at.registrationEnabled, "registration-hint")}
     <p id="registration-hint" class="text-xs leading-relaxed text-[var(--on-surface-variant)]">{at.registrationHint}</p>
@@ -691,11 +681,11 @@
       </div>
     {/if}
     <button type="button" id="save-account-settings" onclick={() => saveSettings("accounts")}
-      aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
+      aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || settingsLocked}
       class="mt-2 min-h-11 px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-bold hover:brightness-105 active:scale-98 transition-all disabled:opacity-50">
       {at.saveAccountSettings}
     </button>
-  </section>
+  </fieldset>
 
   {#await import("../account-settings")}
     {@render moduleStatus(at.accountSettings)}
@@ -708,8 +698,8 @@
     {@render moduleStatus(at.accountSettings, true)}
   {/await}
   <!-- Check-in Points Policy -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-    <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
+  <fieldset disabled={settingsLocked} aria-labelledby="checkin-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+    <h2 id="checkin-settings-title" class="text-lg font-bold mb-1 flex items-center gap-2">
       <span>🎁 每日签到与积分引擎规则</span>
     </h2>
     <p class="text-xs text-[var(--on-surface-variant)] mb-4">
@@ -761,7 +751,7 @@
         </div>
       {/if}
     </div>
-  </div>
+  </fieldset>
 
   {#await import("../StorageSettings.svelte")}
     {@render moduleStatus(at.media)}
@@ -771,15 +761,15 @@
     {@render moduleStatus(at.media, true)}
   {/await}
   <!-- Storage & Cloud Services Settings -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+  <fieldset disabled={settingsLocked} aria-labelledby="domain-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
     <div class="flex items-center justify-between mb-1">
-      <h2 class="text-lg font-bold flex items-center gap-2">
+      <h2 id="domain-settings-title" class="text-lg font-bold flex items-center gap-2">
         <span>☁️ 存储与服务配置</span>
       </h2>
       <button
         type="button"
         onclick={() => saveSettings("domain")}
-        aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
+        aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || settingsLocked}
         class="px-3.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors"
       >
         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -819,15 +809,20 @@
         </p>
       {/if}
     </div>
-  </div>
+  </fieldset>
 
   <MascotSettings bind:this={mascotSettings} bind:settings={systemConfigState} saved={savedMascot}
-    lang={adminLang} busy={!settingsReady || isSavingAllSettings} />
+    lang={adminLang} busy={settingsLocked || isSavingAllSettings} />
 
   <!-- AI Writing Assistant Settings -->
-  <div use:settingsAnchor id="ai-service" tabindex="-1" aria-busy={!settingsReady && !settingsFailed}
+  <div use:settingsAnchor id="ai-service" tabindex="-1" aria-busy={settingsState === "loading"}
     class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-    <fieldset disabled={!settingsReady} class="min-w-0" aria-label={at.assistantSettings.title}>
+    {#if settingsState === "failed" && typeof location !== "undefined" && location.hash === "#ai-service"}
+      <span class="mr-2 text-sm">{copy.settingsFailure}</span>
+      <button type="button" class="m3-state-layer min-h-[44px] rounded-full bg-primary px-4 text-sm font-semibold text-on-primary"
+        onclick={() => reload()}>{getUserMenuText(adminLang).retryPanel}</button>
+    {/if}
+    <fieldset disabled={settingsLocked} class="min-w-0" aria-label={at.assistantSettings.title}>
     <div class="flex items-center justify-between mb-1">
       <h2 class="text-lg font-bold flex items-center gap-2">
         <span>{at.assistantSettings.title}</span>
@@ -932,8 +927,8 @@
     </details>
   {/if}
   <!-- Site Core Settings -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-    <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
+  <fieldset disabled={settingsLocked} aria-labelledby="site-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+    <h2 id="site-settings-title" class="text-lg font-bold mb-1 flex items-center gap-2">
       <span>🎨 博客基础设定</span>
     </h2>
     <p class="text-xs text-[var(--on-surface-variant)] mb-4">博客品牌、标题和站点默认语言</p>
@@ -967,11 +962,11 @@
         </select>
       </div>
     </div>
-  </div>
+  </fieldset>
 
   <!-- Banner & Wallpaper Settings -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-    <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
+  <fieldset disabled={settingsLocked} aria-labelledby="banner-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+    <h2 id="banner-settings-title" class="text-lg font-bold mb-1 flex items-center gap-2">
       <span>🖼️ 横幅背景与壁纸主题</span>
     </h2>
     <p class="text-xs text-[var(--on-surface-variant)] mb-4">自定义首页顶部横幅、手机端壁纸及打字机打字特效字幕</p>
@@ -1071,11 +1066,11 @@
         ></textarea>
       </div>
     </div>
-  </div>
+  </fieldset>
 
   <!-- Profile & Bio Settings -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-    <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
+  <fieldset disabled={settingsLocked} aria-labelledby="profile-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+    <h2 id="profile-settings-title" class="text-lg font-bold mb-1 flex items-center gap-2">
       <span>👤 站长名片与个人资料</span>
     </h2>
     <p class="text-xs text-[var(--on-surface-variant)] mb-4">修改侧边栏个人名片的作者名字、头像地址以及简介描述</p>
@@ -1210,12 +1205,12 @@
         <p class="text-xs text-[var(--on-surface-variant)] italic py-1">暂未配置社交链接，点击上方预设或按钮添加</p>
       {/if}
     </div>
-  </div>
+  </fieldset>
 
   <!-- Announcement Settings -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+  <fieldset disabled={settingsLocked} aria-labelledby="announcement-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
     <div class="flex items-center justify-between mb-2">
-      <h2 class="text-lg font-bold flex items-center gap-2">
+      <h2 id="announcement-settings-title" class="text-lg font-bold flex items-center gap-2">
         <span>📢 侧边栏公告栏 (Announcement)</span>
       </h2>
       <label class="relative inline-flex items-center cursor-pointer">
@@ -1324,10 +1319,10 @@
         </div>
       </div>
     {/if}
-  </div>
+  </fieldset>
 
   <!-- Music Player Settings -->
-  <fieldset disabled={!settingsReady} aria-label={at.musicPlayer} class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+  <fieldset disabled={settingsLocked} aria-label={at.musicPlayer} class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
     <div class="flex items-center justify-between mb-2">
       <h2 class="text-lg font-bold flex items-center gap-2">
         <span>🎵 {at.musicPlayer}</span>
@@ -1529,8 +1524,8 @@
   </fieldset>
 
   <!-- Seed & Presets Sync Management -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
-    <h2 class="text-lg font-bold mb-1 flex items-center gap-2">
+  <fieldset disabled={settingsLocked || uploading || isSavingAllSettings} aria-labelledby="presets-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+    <h2 id="presets-settings-title" class="text-lg font-bold mb-1 flex items-center gap-2">
       <span>📦 预设示例数据与数据库同步</span>
     </h2>
     <p class="text-xs text-[var(--on-surface-variant)] mb-4">
@@ -1553,12 +1548,12 @@
         <span>一键重置恢复全部预设示例</span>
       </button>
     </div>
-  </div>
+  </fieldset>
 
   <!-- Save Button -->
   <button
     onclick={() => saveSettings()}
-    aria-busy={isSavingAllSettings} disabled={uploading || isSavingAllSettings || !settingsReady}
+    aria-busy={isSavingAllSettings} disabled={uploading || isSavingAllSettings || settingsLocked}
     class="px-8 py-3 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 disabled:opacity-50"
   >
     {#if isSavingAllSettings}
@@ -1572,6 +1567,12 @@
 </div>
 
 <style>
+  .settings-recovery {
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem;
+    padding:.75rem 1rem; border-radius:1rem; background:var(--surface-container); font-size:.9rem;
+  }
+  fieldset:disabled { opacity:.7; }
+  fieldset:disabled :is(input,select,textarea,button,label) { cursor:not-allowed; }
   .track-fields > input { min-width: 0; width: 100%; }
   .track-fields label:focus-within { outline: 2px solid var(--primary); }
   @media (pointer: coarse), (max-width: 767px) {

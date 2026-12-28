@@ -27,6 +27,9 @@ export type CollectionSnapshot<T = Record<string, unknown>> = {
   version: string;
 };
 
+/** The site groups in one dashboard settings response. */
+export const siteSettingsKeys = ["site", "profile", "announcement", "music"] as const;
+
 export function isSettingsObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

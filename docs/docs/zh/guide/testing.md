@@ -38,6 +38,8 @@ bun test
 
 要检查登录、注册、换头像或个人中心的加载恢复，可在本地阻止对应的 `AuthModal`、`AvatarModal` 或 `UserDrawer` 脚本或样式。恢复网络后点弹窗里的「重试」，应能在原页继续操作，不能出现两条相同的错误提示。部分浏览器会记住失败的脚本请求。如果再次失败，先关闭弹窗，保留尚未提交的评论等内容，再选择「重载页面」。也可运行 `bun test test/tier2-boundaries/lazy-panel.test.ts` 检查并发加载与样式恢复。
 
+在本地打开「系统与设置」，分别延迟站点配置和系统配置请求。两项读取都完成后，才应允许修改站点标题、注册、人机验证、签到、横幅、名片和公告。让其中一个请求失败，检查页面顶部的「重试」。重试期间其他独立加载的服务设置应保留输入。输入标题后模拟 AI 工作台加载失败，取消切换后核对文字。若未改动任何内容，切换栏目不应弹出放弃修改的提示。
+
 只排查某个模块时可以指定测试文件。
 
 ```bash
@@ -59,6 +61,7 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
+bun test test/tier2-boundaries/settings-load.test.ts
 bun test test/tier2-boundaries/music-track-editor.test.ts test/tier2-boundaries/settings-anchor.test.ts test/tier3-combinations/admin-publication.test.ts
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts

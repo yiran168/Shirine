@@ -38,6 +38,8 @@ To test the mobile menu, delay the `SiteNavigationDrawer` script locally. A tap 
 
 To check sign-in, registration, avatar selection and the account drawer, locally block a script or stylesheet for `AuthModal`, `AvatarModal` or `UserDrawer`. Restore network access and select **Try again** in the dialog. The page should stay open and show only one error message at a time. Some browsers remember a failed script request. If the retry fails, close the dialog and save any unsent comments or other edits before using **Reload page**. Run `bun test test/tier2-boundaries/lazy-panel.test.ts` to check shared requests and stylesheet recovery.
 
+In a local dashboard, delay each of the site and system settings requests in turn. The title, account switches, check-in rules, banner, profile, and announcement fields should stay disabled until both responses arrive. Fail one request and retry at the top of the page. Entries in independently loaded provider forms should stay intact. After editing the title, interrupt a switch to the AI workspace and cancel it. Check the title again. Leaving an unchanged form should require no confirmation.
+
 For a focused run, pass a test file.
 
 ```bash
@@ -59,6 +61,7 @@ The size check also verifies hashed assets referenced by built scripts and style
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
+bun test test/tier2-boundaries/settings-load.test.ts
 bun test test/tier2-boundaries/music-track-editor.test.ts test/tier2-boundaries/settings-anchor.test.ts test/tier3-combinations/admin-publication.test.ts
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
