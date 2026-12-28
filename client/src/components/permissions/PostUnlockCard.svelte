@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { authStore } from "../../stores/auth";
+  import { authStore, initialSession } from "../../stores/auth";
   import { getCurrentLang } from "@i18n/translation";
   import { getPermissionText } from "@i18n/permission";
   import { nextAccessStep } from "@utils/cover-visibility";
@@ -11,6 +11,8 @@
   import LockedPreview from "./LockedPreview.svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { initPostDecryption } from "@utils/post-decryption";
+  import { revealReading } from "@utils/reading-view";
+  import { prefersReducedMotion } from "@utils/motion";
   import AlbumGallery from "../organisms/AlbumGallery.svelte";
   import Discussion from "../organisms/comment/Discussion.svelte";
   import MemberContentAccess from "../auth/MemberContentAccess.svelte";
@@ -39,7 +41,9 @@
 
   let loading = $state(false);
   let errorMsg = $state("");
-  let inputPassword = $state("");
+  let passwordField = $state.raw<HTMLInputElement>();
+  let verifying = $state(false);
+  let checking: Promise<void> | undefined;
   let accessChanged = $state(false);
   let interaction = $state<import("../../../../shared/discussion").Interaction>();
   let sourceTitle = $state("");
@@ -52,6 +56,7 @@
   // A locked document contains no photo URL, even in serialized island props.
   // Attach the authorized cover only inside the album that received the grant.
   function revealAlbumCover(node: HTMLElement) {
+    revealReading(node, "album", postId);
     const hero = node.closest(".album-detail")?.querySelector<HTMLElement>(".album-detail__hero[data-locked]");
     if (!hero) return;
     const image = albumCover ? new Image() : null;
@@ -90,21 +95,25 @@
     const uid = authStore.user?.id;
     if (uid && checkedUser !== uid && !loading && !unlocked) {
       checkedUser = uid;
-      void loadProtected("check");
+      checking = loadProtected("check");
     }
   });
 
   async function loadProtected(action: "check" | "password" | "points") {
-    if (loading) return;
+    if (loading || authStore.reauthorizing || accessChanged) return;
+    const field = action === "password" ? passwordField : undefined;
+    if (action === "password" && !field) return;
     const viewer = authStore.user?.id;
     const api = itemType === "album" ? albumsApi : postsApi;
     errorMsg = "";
     loading = true;
     try {
-      const res = action === "check" ? await api.get(postId)
-        : action === "password" ? await api.verifyPassword(postId, inputPassword.trim())
-        : await api.unlock(postId, requiredPoints);
-      if (!active || viewer !== authStore.user?.id) return;
+      let res;
+      if (action === "check") res = await api.recheck(postId, viewer ?? null);
+      else if (field) res = await api.verifyPassword(postId, field.value.trim(), viewer ?? null);
+      else if (action === "points" && viewer) res = await api.unlock(postId, requiredPoints, viewer);
+      else return;
+      if (!active || authStore.reauthorizing || viewer !== authStore.user?.id) return;
       const data = res.data ?? res.post ?? res.album ?? res;
       if (data.lockReason) lockReason = data.lockReason;
       if (!res.success) {
@@ -115,7 +124,7 @@
         errorMsg = res.code === "INVALID_PASSWORD" ? t.wrongPassword : res.error || t.unavailable;
         return;
       }
-      if (action === "password") inputPassword = "";
+      if (field) field.value = "";
       if (authStore.user && typeof res.remainingPoints === "number") {
         authStore.user.points = res.remainingPoints;
         authStore.notify();
@@ -147,7 +156,7 @@
       // Clear the cover without publishing private content through a global event.
       (window as any).swup?.cache?.clear?.();
       window.dispatchEvent(new CustomEvent("shirine-content-unlocked", { detail: { postId, itemType } }));
-      if (action !== "check" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (action !== "check" && !prefersReducedMotion()) {
         void import("canvas-confetti").then(({ default: confetti }) => {
           if (active) confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
         }).catch(() => {});
@@ -159,13 +168,57 @@
     }
   }
 
-  function handleVerifyPassword(event: SubmitEvent) {
-    event.preventDefault();
-    if (!inputPassword.trim()) {
-      errorMsg = t.enterPassword;
-      return;
+  function passwordForm(form: HTMLFormElement) {
+    let pending: AbortController | undefined;
+    async function verify(event: Event) {
+      event.preventDefault();
+      if (verifying || !passwordField) return;
+      if (!passwordField.value.trim()) {
+        errorMsg = t.enterPassword;
+        return;
+      }
+      const field = passwordField;
+      const actor = authStore.user?.id;
+      const controller = new AbortController();
+      pending = controller;
+      const options = { signal: controller.signal, capture: true };
+      const cancel = () => controller.abort();
+      const timer = window.setTimeout(cancel, 15000);
+      verifying = true;
+      controller.signal.addEventListener("abort", () => {
+        window.clearTimeout(timer);
+        if (pending === controller) {
+          pending = undefined;
+          verifying = false;
+        }
+      }, { once: true });
+      for (const type of ["input", "swup:visit:start", "visibilitychange"]) {
+        document.addEventListener(type, cancel, options);
+      }
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape" || e.key === "Tab") cancel();
+      }, options);
+      window.addEventListener("pagehide", cancel, options);
+      try {
+        // The initial session and the access recheck can still be arriving.
+        // An early Enter must neither refresh the route nor spend points.
+        await initialSession;
+        await checking;
+        if (controller.signal.aborted || !active || !field.isConnected || field !== passwordField ||
+            !field.value.trim() || document.hidden || authStore.reauthorizing || unlocked ||
+            (actor && actor !== authStore.user?.id) || effectiveReason !== "password_required") return;
+        await loadProtected("password");
+      } finally {
+        cancel();
+      }
     }
-    void loadProtected("password");
+    form.addEventListener("submit", verify);
+    form.addEventListener("shirine:verify", verify);
+    return { destroy() {
+      pending?.abort();
+      form.removeEventListener("submit", verify);
+      form.removeEventListener("shirine:verify", verify);
+    } };
   }
 
   function handleUnlockPoints() {
@@ -198,7 +251,10 @@
     </div>
   {/if}
   <div class="my-6 w-full onload-animation prose prose-neutral dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed custom-md markdown-content">
-    <MarkdownContent content={unlockedContent} canReload onRendered={initPostDecryption} />
+    <MarkdownContent content={unlockedContent} canReload onRendered={node => {
+      initPostDecryption(node);
+      revealReading(node, "post", postId);
+    }} />
   </div>
   {#if hasMemberBlock}<MemberContentAccess {authenticated} />{/if}
 {:else}
@@ -254,22 +310,22 @@
           </div>
         {/if}
 
-        <form onsubmit={handleVerifyPassword} class="w-full max-w-md flex flex-col gap-3">
+        <form method="dialog" data-unlock-password use:passwordForm class="w-full max-w-md flex flex-col gap-3">
           <div class="flex flex-col sm:flex-row gap-2">
             <input
               type="password"
               aria-label={t.accessPassword}
               maxlength={accessPasswordLimit}
-              bind:value={inputPassword}
+              bind:this={passwordField}
               placeholder={t.enterPassword}
               class="flex-1 px-4 py-2.5 rounded-full border border-outline/30 bg-surface-container-low text-on-surface text-sm focus:border-primary focus:outline-none"
             />
             <button
               type="submit"
-              disabled={loading}
+              disabled={verifying}
               class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-medium text-sm shadow-md hover:shadow-lg hover:brightness-105 active:scale-95 transition-all disabled:opacity-50 shrink-0"
             >
-              {loading ? t.verifying : t.verifyPassword}
+              {verifying ? t.verifying : t.verifyPassword}
             </button>
           </div>
 

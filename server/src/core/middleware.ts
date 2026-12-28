@@ -130,6 +130,18 @@ export async function requireAuth(
   await next();
 }
 
+// A tab can still show the previous account after another tab replaces
+// the session. The hint can only reject a request, never authenticate it.
+export async function matchReader<Path extends string>(
+  c: Context<{ Bindings: Env; Variables: Variables }, Path>, next: Next,
+) {
+  const expected = c.req.header("X-Shirine-Reader");
+  if (expected !== undefined && expected !== String(c.get("user")?.id ?? "guest")) {
+    return c.json({ success: false, code: "ACCESS_CHANGED", error: "登录状态已变化，请刷新页面后重新确认。" }, 409);
+  }
+  await next();
+}
+
 function requireWorkspace(level: WorkspaceAccess) {
   return async function authorize(
     c: Context<{ Bindings: Env; Variables: Variables }>, next: Next,

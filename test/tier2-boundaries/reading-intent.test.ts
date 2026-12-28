@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { runInNewContext } from "node:vm";
+import { readerHeaders } from "../../client/src/services/api";
 
 const ts = createRequire(import.meta.resolve("../../client/package.json"))("typescript");
 function compile(path: string) {
@@ -15,7 +16,7 @@ const handler = compile("utils/reading-action.ts");
 
 type Session = { id: number } | null;
 function fixture(user: Session = { id: 1 }) {
-  const calls: { path: string; resolve: (r: object) => void }[] = [];
+  const calls: { path: string; reader?: string; resolve: (r: object) => void }[] = [];
   const session = Promise.withResolvers<boolean>();
   const notifications: string[] = [];
   const timers = new Set<() => void>();
@@ -29,9 +30,11 @@ function fixture(user: Session = { id: 1 }) {
     user, subscribe() {}, async init() { return false; }, refreshUpdates() {},
     openAuthModal() { notifications.push("login"); },
   };
-  const request = (path: string) => new Promise<object>(resolve => calls.push({ path, resolve }));
+  const request = (path: string, options: RequestInit) => new Promise<object>(resolve => calls.push({
+    path, reader: new Headers(options.headers).get("X-Shirine-Reader") ?? undefined, resolve,
+  }));
   const imports: Record<string, object> = {
-    "../services/api": { request },
+    "../services/api": { request, readerHeaders },
     "./auth": { authStore },
     "../stores/auth": { authStore, initialSession: session.promise },
     "./snackbar": { showSnackbar(message: string) { notifications.push(message); } },
@@ -57,9 +60,21 @@ function fixture(user: Session = { id: 1 }) {
     removeAttribute(key: string) { attributes.delete(key); },
   } as unknown as HTMLButtonElement;
   const tap = () => readingAction(button, "retry", () => { notifications.push("open"); });
-  return { shelf: state.shelf, calls, document, authStore, session, notifications, timers, tap, attributes };
+  return { reading: state.reading, shelf: state.shelf, calls, document, authStore, session, notifications, timers, tap, attributes };
 }
 const empty = { success: true, userId: 1, saved: [], follows: [], percent: 0 };
+
+test("requests bind private shelf operations to the active viewer and keep public series anonymous", async () => {
+  const { reading, authStore, calls } = fixture();
+  const list = reading("account/ledger");
+  const series = reading("series/7");
+  const clear = reading("progress", { id: 7, percent: 0 });
+  authStore.user = { id: 2 };
+  const saved = reading("saved", { id: 7, kind: "post", enabled: true });
+  expect(calls.map(call => call.reader)).toEqual(["1", undefined, "1", "2"]);
+  for (const call of calls) call.resolve({ success: true });
+  await Promise.all([list, series, clear, saved]);
+});
 
 test("an older article read cannot undo a successful save, but still provides the new reading position", async () => {
   for (const save of [false, true]) {

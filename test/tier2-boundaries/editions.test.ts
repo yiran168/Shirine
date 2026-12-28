@@ -329,6 +329,44 @@ test("album change history compares normalized photos without storing their addr
   expect(JSON.stringify(log)).not.toContain("hidden-key");
   expect(JSON.stringify(log)).not.toContain("secret-photo");
 });
+test("a stale reader tab cannot list or change another signed-in account's records", async () => {
+  await env.createPost({ title: "An article" });
+  const uid = (await reader("state")).data.userId;
+  const stale = (path: string, data?: object, viewer = uid + 1, cookie = member) =>
+    env.requestJson("/api/reading/" + path, {
+      method: data === undefined ? "GET" : "PUT",
+      headers: { Cookie: cookie, "Content-Type": "application/json", "X-Shirine-Reader": String(viewer) },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+  expect((await stale("state", undefined, uid, "")).status).toBe(401);
+  expect((await stale("state", undefined, uid)).status).toBe(200);
+  expect((await stale("series/1", undefined, uid, "")).status).toBe(200);
+  const history = (viewer: number) => env.requestJson("/api/user/history", {
+    headers: { Cookie: member, "X-Shirine-Reader": String(viewer) },
+  });
+  const before = (await history(uid)).data.data;
+  expect(before.records).toHaveLength(0);
+  expect((await history(uid + 1)).status).toBe(409);
+  expect((await env.requestJson("/api/user/checkin", {
+    method: "POST", headers: { Cookie: member, "X-Shirine-Reader": String(uid + 1) },
+  })).status).toBe(409);
+  expect((await history(uid)).data.data).toEqual(before);
+  for (const path of ["state", "unread", "account/ledger", "account/unlocks", "saved", "following", "updates", "progress"]) {
+    const result = await stale(path);
+    expect(result.status).toBe(409);
+    expect(result.data.data).toBeUndefined();
+  }
+  expect((await stale("saved", { kind: "post", id: 1, enabled: true })).status).toBe(409);
+  expect((await stale("follow", { kind: "posts", id: 0, enabled: true })).status).toBe(409);
+  expect((await stale("seen", { through: 1 })).status).toBe(409);
+  expect((await stale("progress", { id: 1, percent: 61 }, uid)).status).toBe(200);
+  expect((await stale("progress", { id: 1, percent: 90 })).status).toBe(409);
+  expect((await stale("progress", { id: 1, percent: 0 })).status).toBe(409);
+  const state = (await reader("state?post=1")).data;
+  expect(state.percent).toBe(61);
+  expect(state.saved).toHaveLength(0);
+  expect(state.follows).toHaveLength(0);
+});
 test("favorites and progress are private, use current content permissions and omit credentials", async () => {
   await env.createPost({ title: "first" });
   await env.createPost({ title: "blocked", permissionType: "points_required", requiredPoints: 2 });
@@ -346,5 +384,10 @@ test("favorites and progress are private, use current content permissions and om
   expect((await api("admin/editions/trash", member)).status).toBe(403);
   await api("posts/1", owner, "DELETE");
   expect((await reader("progress")).data.data).toHaveLength(0);
+  expect((await reader("state?post=1")).data.percent).toBe(0);
+  expect((await reader("progress", { id: 1, percent: 91 })).status).toBe(404);
+  expect(one("SELECT percent FROM reading_positions WHERE post_id=1").percent).toBe(66);
   expect((await reader("saved")).data.data[0].title).toBe("");
+  expect((await reader("progress", { id: 1, percent: 0 })).status).toBe(200);
+  expect(one("SELECT count(*) AS n FROM reading_positions WHERE post_id=1").n).toBe(0);
 });

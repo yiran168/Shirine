@@ -1,11 +1,42 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { albumEndpoint, postEndpoint, unlockEndpoint } from "../../client/src/services/api";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import {
+  albumEndpoint, albumsApi, postEndpoint, postsApi, readerHeaders, unlockEndpoint, userApi,
+} from "../../client/src/services/api";
 import { purchaseContent } from "../../server/src/core/content-purchase";
 import { TestEnvironment } from "../helpers/test-env";
 
 let env: TestEnvironment;
 beforeEach(() => { env = new TestEnvironment(); });
 afterEach(() => env.close());
+
+test("the browser includes the displayed reader on paid, password and check-in actions", async () => {
+  const calls: [string, string | null][] = [];
+  const fetcher = spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = new URL(String(input), "https://shirine.example");
+    const headers = new Headers(init?.headers);
+    expect(init?.credentials).toBe("include");
+    calls.push([url.pathname + url.search, headers.get("X-Shirine-Reader")]);
+    return Response.json({ success: true });
+  });
+  try {
+    for (const api of [postsApi, albumsApi]) {
+      await api.recheck(5, 42);
+      await api.verifyPassword(5, "sample-key", null);
+      await api.unlock(5, 3, 42);
+    }
+    await userApi.checkin(42);
+    await userApi.getHistory(42);
+    expect(calls).toEqual([
+      ["/api/posts/5?by=id", "42"], ["/api/posts/5/password/verify?by=id", "guest"],
+      ["/api/posts/5/unlock?by=id&cost=3", "42"],
+      ["/api/albums/5?by=id", "42"], ["/api/albums/5/password/verify?by=id", "guest"],
+      ["/api/albums/5/unlock?by=id&cost=3", "42"],
+      ["/api/user/checkin", "42"], ["/api/user/history", "42"],
+    ]);
+  } finally {
+    fetcher.mockRestore();
+  }
+});
 
 for (const kind of ["post", "album"] as const) {
   const fixture = (price: number) => {
@@ -36,6 +67,42 @@ for (const kind of ["post", "album"] as const) {
     const other = await env.createUser("another", undefined, 0);
     expect((await buy(item.id, 9, other.cookie)).status).toBe(400);
     expect(receipts()).toHaveLength(1);
+  });
+
+  test(kind + " a replacement session cannot spend points or grant access on the old reader's behalf", async () => {
+    const item = await fixture(6);
+    const previous = await env.createUser("previous", undefined, 9);
+    const active = await env.createUser("current", undefined, 11);
+    const protectedFields = { permissionType: "password" as const, password: "sample-key" };
+    const locked = kind === "post" ? await env.createPost(protectedFields) : await env.createAlbum(protectedFields);
+    const charge = "/api" + unlockEndpoint(endpoint(item.id, "/unlock"), 6);
+    const verify = "/api" + endpoint(locked.id, "/password/verify");
+    const password = { method: "POST", body: JSON.stringify({ password: "sample-key" }) };
+    for (const displayed of [previous.id, null]) {
+      const headers = { Cookie: active.cookie, ...readerHeaders(displayed), "Content-Type": "application/json" };
+      for (const response of [
+        await env.requestJson(charge, { method: "POST", headers }),
+        await env.requestJson(verify, { ...password, headers }),
+        await env.requestJson("/api" + endpoint(item.id), { headers }),
+      ]) {
+        expect(response.status).toBe(409);
+        expect(response.data).toMatchObject({ success: false, code: "ACCESS_CHANGED" });
+        expect(response.data.data).toBeUndefined();
+        expect(response.headers.has("Set-Cookie")).toBe(false);
+      }
+    }
+    expect([balance(previous.id), balance(active.id), receipts(), history()]).toEqual([{points:9}, {points:11}, [], []]);
+    const guest = await env.requestJson(verify, {
+      ...password, headers: { "Content-Type": "application/json", ...readerHeaders(null) },
+    });
+    expect(guest.status).toBe(200);
+    expect(guest.data.isUnlocked).toBe(true);
+    expect((await env.requestJson(charge, { method: "POST", headers: readerHeaders(active.id) })).status).toBe(401);
+    const valid = await env.requestJson(charge, {
+      method: "POST", headers: { Cookie: active.cookie, ...readerHeaders(active.id) },
+    });
+    expect(valid.status).toBe(200);
+    expect([balance(previous.id), balance(active.id), receipts()]).toEqual([{points:9}, {points:5}, [{points_spent:6}]]);
   });
 
   test(kind + " stale prices need a fresh confirmation, and later changes never invalidate a purchase", async () => {

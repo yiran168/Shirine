@@ -22,9 +22,11 @@ Under **Series**, enter a title and summary and add posts in reading order. Each
 Sign in and open the account panel from your avatar.
 
 - Save a post, moment or album to a new or existing folder. Select its saved icon again to move or remove it.
-- **Continue reading** remembers your place in long posts. Use the percentage button when returning. Clear individual positions or disable tracking in this browser.
+- **Continue reading** remembers your place in long posts. Select a title in this list to resume, or use the percentage button when opening a post from another link. For restricted posts, progress tracking and scrolling start only after you gain access and the text appears. You can clear individual positions or disable tracking in this browser.
 - **Subscriptions** can include new and revised posts and site moments. Follow individual posts and series on the post page. The avatar indicates unread updates. Open **Updates** to read or mark them all read. Revisions of the same post are grouped. These are in-site alerts.
 - Reader accounts can inspect **Unlocked** and **Points history** for accessible purchases, spending, daily check-ins, adjustments and balances. Staff accounts do not spend points.
+
+If you switch accounts in another tab, the old page may tell you that access requirements have changed. That attempt costs no points. Refresh the page and check the account and price before confirming again.
 
 ## Trash and change history
 

@@ -1,4 +1,4 @@
-import { request } from "../services/api";
+import { readerHeaders, request } from "../services/api";
 import { authStore } from "./auth";
 
 export type ItemKind = "post" | "moment" | "album";
@@ -27,11 +27,14 @@ export type Column = {
   summary: string;
   posts: Array<{ id: number; slug: string; title: string }>;
 };
-export const reading = <T = unknown,>(path: string, data?: unknown, keepalive = false, signal?: AbortSignal) =>
-  request<T>(
-    "/reading/" + path,
-    data === undefined ? { cache: "no-store", signal } : { method: "PUT", body: JSON.stringify(data), keepalive },
-  );
+export function reading<T = unknown>(path: string, data?: unknown, keepalive = false, signal?: AbortSignal) {
+  const uid = authStore.user?.id;
+  const headers = path.startsWith("series/") ? undefined : readerHeaders(uid ?? null);
+  return request<T>("/reading/" + path, {
+    headers, signal,
+    ...(data === undefined ? { cache: "no-store" as const } : { method: "PUT", body: JSON.stringify(data), keepalive }),
+  });
+}
 
 // Browser-only, one shared request across the moment feed. Signals are reset
 // before switching accounts and stale responses are discarded.

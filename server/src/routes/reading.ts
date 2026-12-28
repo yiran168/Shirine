@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
-import { requireAuth } from "../core/middleware";
+import { matchReader, requireAuth } from "../core/middleware";
 import { getDb, schema } from "../db";
 import { eq } from "drizzle-orm";
 import { positiveId } from "../core/positive-id";
@@ -44,7 +44,7 @@ readingRouter.get("/series/:post", async c => {
   });
 });
 
-readingRouter.use("*", requireAuth);
+readingRouter.use("*", requireAuth, matchReader);
 readingRouter.use("*", async (c, next) => {
   if (c.req.method === "GET") return next();
   return authAttemptBudget(120, 60, "reading-write")(c, next);
@@ -199,7 +199,7 @@ readingRouter.get("/state", async c => {
     db.prepare("SELECT kind,target_id id,folder FROM reader_saves WHERE user_id=? LIMIT 2000").bind(uid),
     db.prepare("SELECT kind,target_id id FROM reader_follows WHERE user_id=? LIMIT 500").bind(uid),
     db
-      .prepare("SELECT percent FROM reading_positions WHERE user_id=? AND post_id=?")
+      .prepare("SELECT r.percent FROM reading_positions r JOIN posts p ON p.id=r.post_id WHERE r.user_id=? AND r.post_id=? AND p.draft=0")
       .bind(uid, positiveId(c.req.query("post")) || 0),
   ]);
   return c.json({

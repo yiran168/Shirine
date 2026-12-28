@@ -1,7 +1,7 @@
 /**
  * Shirine Client State Management (Svelte 5 Runes)
  */
-import { authApi, SESSION_EVENT_KEY, userApi, request } from "../services/api";
+import { authApi, SESSION_EVENT_KEY, userApi, readerHeaders, request } from "../services/api";
 import { createProtectedHistory } from "../utils/protected-history";
 
 export interface UserState {
@@ -36,7 +36,9 @@ class StoreManager {
   async refreshUpdates() {
     const userId=this.user?.id,revision=++this.updatesRevision;
     if(!userId){this.unreadUpdates=false;return;}
-    const result=await request("/reading/unread");
+    const result=await request("/reading/unread", {
+      cache: "no-store", headers: readerHeaders(userId),
+    });
     if(revision===this.updatesRevision && this.user?.id===userId && result.success)
       this.unreadUpdates=!!result.unread;
   }
@@ -140,11 +142,11 @@ class StoreManager {
   /** Both check-in entry points share the in-flight request and account state. */
   async checkIn(): Promise<number | "already" | null> {
     const user = this.user;
-    if (this.checkinLoading || user?.role !== "user" || user.checkedInToday) return null;
+    if (this.checkinLoading || this.reauthorizing || user?.role !== "user" || user.checkedInToday) return null;
     this.checkinLoading = true;
     try {
-      const result = await userApi.checkin();
-      if (this.user !== user) return null;
+      const result = await userApi.checkin(user.id);
+      if (this.user !== user || this.reauthorizing) return null;
       if (!result.success) {
         if (result.code !== "ALREADY_CHECKED_IN") throw new Error("Check-in failed");
         // Another tab may already have collected today's points.

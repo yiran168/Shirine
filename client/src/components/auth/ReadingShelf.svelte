@@ -8,7 +8,9 @@
   import SaveReading from "@components/molecules/SaveReading.svelte";
   import { albumPath } from "@utils/album-path";
   import { momentLink } from "@utils/moment-link";
-  import { progressEnabled, rememberProgress } from "@utils/reading-progress";
+  import {
+    clearProgress, flushProgress, progressEnabled, rememberProgress, resumable, resumeFragment,
+  } from "@utils/reading-progress";
 
   let { uid, member }: { uid: number; member: boolean } = $props();
   const t = readingText(getCurrentLang());
@@ -22,6 +24,7 @@
     loaded = $state(false);
   let folder = $state("*");
   let remember = $state(true);
+  let clearing = $state<number>();
   let generation = 0;
   let pending: AbortController | undefined;
   function cancelRead() {
@@ -36,7 +39,25 @@
     if (row.kind === "album") return albumPath(row);
     if (row.kind === "moments") return "/moments/";
     if (row.kind === "posts") return "/";
-    return row.slug ? "/posts/" + encodeURIComponent(row.slug) + "/" : "";
+    const resume = tab === "progress" && remember && resumable(row.percent ?? 0);
+    return row.slug ? "/posts/" + encodeURIComponent(row.slug) + "/" + (resume ? resumeFragment : "") : "";
+  }
+  function openEntry(event: MouseEvent, row: ShelfEntry) {
+    if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    // Let Swup read the link before Svelte removes the drawer from the DOM.
+    const viewer = uid;
+    window.setTimeout(() => {
+      if (authStore.user?.id === viewer) authStore.closeUserDrawer();
+    }, 0);
+    if (tab !== "progress" || !remember || !row.percent || !resumable(row.percent)) return;
+    const current = document.querySelector<HTMLElement>(`[data-public-read="post:${row.id}"]`);
+    if (current && authStore.user?.id === uid && progressEnabled(uid)) {
+      const request = new CustomEvent("shirine:resume-reading", { cancelable: true, detail: row.percent });
+      if (!current.dispatchEvent(request)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
   }
   const displayType = (type?: string) =>
     type === "post_unlock" || type === "album_unlock" || type === "checkin" ? t[type] : t.adjust;
@@ -65,8 +86,8 @@
     const path = (next === "unlocks" || next === "ledger" ? "account/" : "") + next;
     // Lists need the result of any save made immediately before opening
     // the drawer. An unavailable list must not block the ledger or progress.
-    if (next === "saved" || next === "following") {
-      const ready = await shelf.settled(uid);
+    if (next === "saved" || next === "following" || next === "progress") {
+      const ready = await (next === "progress" ? flushProgress(uid) : shelf.settled(uid));
       if (token !== generation || uid !== authStore.user?.id) return;
       if (!ready) {
         pending = undefined;
@@ -104,21 +125,26 @@
   }
   async function mark() {
     const through = rows[0]?.event;
-    if (!through) return;
+    if (!through || uid !== authStore.user?.id) return;
+    const token = generation;
     const r = await reading("seen", { through });
+    if (uid !== authStore.user?.id) return;
     if (!r.success) {
-      failed = true;
+      if (token === generation) failed = true;
       return;
     }
     await authStore.refreshUpdates();
-    if (tab === "updates") await load("updates");
+    if (token === generation && uid === authStore.user?.id && tab === "updates") await load("updates");
   }
   async function clear(id: number) {
-    const result = await reading("progress", { id, percent: 0 });
-    if (result.success) {
-      window.dispatchEvent(new CustomEvent("shirine:clear-reading", { detail: id }));
-      if (tab === "progress") await load("progress");
-    } else failed = true;
+    if (clearing) return;
+    clearing = id;
+    const token = generation;
+    const success = await clearProgress(uid, id);
+    clearing = undefined;
+    if (token !== generation || uid !== authStore.user?.id || tab !== "progress") return;
+    if (success) await load("progress");
+    else failed = true;
   }
 </script>
 <section aria-label={t.saved}>
@@ -164,7 +190,7 @@
           <div class="line item">
             <div class="title">
               {#if href(row) && row.available!==null}
-                <a href={href(row)} onclick={()=>authStore.closeUserDrawer()}>{#if row.unread}<span class="badge">● </span>{/if}{row.title||t[row.kind]}</a>
+                <a href={href(row)} onclickcapture={event=>openEntry(event,row)}>{#if row.unread}<span class="badge">● </span>{/if}{row.title||t[row.kind]}</a>
               {:else}
                 <b>{row.title||t.missing}</b>
               {/if}
@@ -179,7 +205,7 @@
             {:else if tab==="following"}
               <button type="button" class="m3-state-layer" disabled={shelf.busy} onclick={()=>follow(row.kind as Topic,row.id,false)}>{t.unfollow}</button>
             {:else if tab==="progress"}
-              <button type="button" class="m3-state-layer" onclick={()=>clear(row.id)}>{t.clear}</button>
+              <button type="button" class="m3-state-layer" disabled={!!clearing || working} onclick={()=>clear(row.id)}>{clearing===row.id?t.busy:t.clear}</button>
             {/if}
           </div>
         {/if}

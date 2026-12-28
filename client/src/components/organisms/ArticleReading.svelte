@@ -6,14 +6,16 @@
   import { shelf, reading, type Column } from "@/stores/reading.svelte";
   import { showSnackbar } from "@utils/snackbar";
   import { readingAction } from "@utils/reading-action";
-  import { progressEnabled, trackReading, resumeReading } from "@utils/reading-progress";
+  import { readingReady } from "@utils/reading-view";
+  import { progressEnabled, trackReading, resumable, resumeReading, resumeFromShelf } from "@utils/reading-progress";
   import SaveReading from "@components/molecules/SaveReading.svelte";
 
-  let { id, locked }: { id: number; locked: boolean } = $props();
+  let { id }: { id: number } = $props();
   const t = readingText(getCurrentLang());
   let column = $state.raw<Column | null>(null);
   const index = $derived(column?.posts.findIndex(row => row.id === id) ?? -1);
   let progress = $state(0);
+  let root: HTMLDivElement;
   let body: HTMLElement | null = null;
   let resumed = $state(false);
   let preference = $state(0);
@@ -23,21 +25,13 @@
     void reading<Column | null>("series/" + id).then(r => {
       if (alive && r.success && r.data) column = r.data;
     });
-    const cleared = (event: Event) => {
-      if ((event as CustomEvent).detail === id) {
-        progress = 0;
-        resumed = true;
-      }
-    };
     const changed = (event: Event) => {
       if ((event as CustomEvent).detail === authStore.user?.id) preference++;
     };
     window.addEventListener("shirine:reading-preference", changed);
-    window.addEventListener("shirine:clear-reading", cleared);
     return () => {
       alive = false;
       window.removeEventListener("shirine:reading-preference", changed);
-      window.removeEventListener("shirine:clear-reading", cleared);
     };
   });
   $effect(() => {
@@ -45,21 +39,56 @@
     preference;
     const key = id;
     let alive = true,
-      dispose: (() => void) | undefined;
+      position: number | undefined,
+      cancelResume: (() => void) | undefined,
+      tracking: ReturnType<typeof trackReading> | undefined;
     progress = 0;
     resumed = false;
     body = null;
     if (!uid) return;
-    void untrack(() => shelf.load(uid, key, true)).then(value => {
-      if (!alive || authStore.user?.id !== uid || locked || !progressEnabled(uid)) return;
-      body = document.querySelector(`[data-public-read="post:${key}"] .custom-md`);
+    const view = root.closest<HTMLElement>("[data-public-read],[data-locked-read]");
+    // Start listening as soon as the text is available. A slow history
+    // response must not lose scrolls or pull the reader back up the page.
+    const start = () => {
+      if (!alive || view?.dataset.publicRead !== `post:${key}`) return;
+      if (authStore.user?.id !== uid || !progressEnabled(uid)) return;
+      body = view.querySelector(".custom-md");
       if (!body) return;
-      progress = value;
-      dispose = trackReading(uid, key, body, value);
+      tracking ??= trackReading(uid, key, body);
+      if (position === undefined) return;
+      progress = tracking.acceptInitial(position) ? position : 0;
+      cancelResume = resumeFromShelf(body, uid, progress, () => { resumed = true; });
+    };
+    const cleared = (event: Event) => {
+      if ((event as CustomEvent).detail !== key) return;
+      cancelResume?.();
+      position = progress = 0;
+      resumed = true;
+      start();
+    };
+    const resume = (event: Event) => {
+      const percent = (event as CustomEvent).detail;
+      if (!body?.isConnected || !Number.isInteger(percent) || !resumable(percent) ||
+          authStore.user?.id !== uid || !progressEnabled(uid)) return;
+      event.preventDefault();
+      resumeReading(body, percent);
+      resumed = true;
+    };
+    view?.addEventListener("shirine:resume-reading", resume);
+    view?.addEventListener(readingReady, start);
+    window.addEventListener("shirine:clear-reading", cleared);
+    start();
+    void untrack(() => shelf.load(uid, key, true)).then(value => {
+      position ??= value;
+      start();
     });
     return () => {
       alive = false;
-      dispose?.();
+      view?.removeEventListener("shirine:resume-reading", resume);
+      view?.removeEventListener(readingReady, start);
+      window.removeEventListener("shirine:clear-reading", cleared);
+      cancelResume?.();
+      tracking?.stop();
     };
   });
   function follow(button: HTMLButtonElement, kind: "post" | "series", target: number, current: boolean) {
@@ -85,11 +114,11 @@
     </svg>{selected?t.followed:kind==="series"?t.seriesFollow:t.follow}
   </button>
 {/snippet}
-<div class="reading" data-pagefind-ignore>
+<div class="reading" data-pagefind-ignore bind:this={root}>
   <div class="actions">
     <SaveReading kind="post" {id} />
     {@render subscription("post",id)}
-    {#if progress>3 && progress<99 && !resumed}
+    {#if resumable(progress) && !resumed}
       <button class="resume m3-state-layer" type="button" onclick={()=>{if(body)resumeReading(body,progress);resumed=true;}}>
         {t.progress} · {progress}%
       </button>

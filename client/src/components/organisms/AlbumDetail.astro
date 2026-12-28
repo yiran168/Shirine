@@ -18,6 +18,7 @@ import type { AlbumPageData } from "@utils/album-detail";
 interface Props { album: AlbumPageData }
 const { album: resolvedAlbum } = Astro.props;
 const { permissionType, requiredPoints, dbId, isLocked } = resolvedAlbum;
+const readingKey = !resolvedAlbum.draft && dbId ? `album:${dbId}` : undefined;
 const protectedContent = isLocked || resolvedAlbum.protected || permissionType !== "public" || resolvedAlbum.draft;
 ---
 
@@ -27,7 +28,8 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 	bannerDate={resolvedAlbum.date}
 	page="albums"
 >
-	<section class="album-detail" data-public-read={!isLocked && !resolvedAlbum.draft && dbId ? `album:${dbId}` : undefined}
+	<section class="album-detail" data-public-read={isLocked ? undefined : readingKey}
+		data-locked-read={isLocked ? readingKey : undefined}
 		data-protected-content={protectedContent ? "true" : undefined}
 		data-no-swup-cache={protectedContent ? "true" : undefined}>
 		<div class="album-detail__hero" data-locked={isLocked ? "" : undefined}>

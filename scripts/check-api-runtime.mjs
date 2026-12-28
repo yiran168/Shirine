@@ -77,9 +77,12 @@ const createRuntime = (bindings = {}) => new Miniflare({
   }],
 });
 function apiClient(runtime, activeCookie = () => "") {
-  return async (path, body, method = body ? "POST" : "GET", status = 200, session = activeCookie()) => {
+  return async (path, body, method = body ? "POST" : "GET", status = 200, session = activeCookie(), reader) => {
     const response = await runtime.dispatchFetch(site + "/api/" + path, {
-      method, headers:{"content-type":"application/json",origin:site,cookie:session,"X-Shirine-Session":"cookie"},
+      method, headers:{
+        "content-type":"application/json",origin:site,cookie:session,"X-Shirine-Session":"cookie",
+        ...(reader === undefined ? {} : { "X-Shirine-Reader": String(reader) }),
+      },
       body:body && JSON.stringify(body),
     });
     const data = await response.json();
@@ -321,11 +324,17 @@ try {
     "INSERT INTO posts(id,slug,title,content,permission_type,required_points) VALUES(9011,'receipt','reader','body','points_required',6)",
     "INSERT INTO albums(id,title,permission_type,required_points) VALUES(9011,'album','points_required',4)",
   ]);
+  const viewerId = (await api("reading/state", undefined, "GET", 200, account)).data.userId;
+  assert.ok(Number.isSafeInteger(viewerId) && viewerId > 0);
+  const staleLedger = await api("reading/account/ledger", undefined, "GET", 409, account, viewerId + 1);
+  assert.equal(staleLedger.data.data, undefined);
   for (const [collection, cost, balance] of [["posts",6,4],["albums",4,0]]) {
     const action = collection + "/9011/unlock?by=id&cost=";
+    const wrongReader = await api(action + cost, {}, "POST", 409, account, viewerId + 1);
+    assert.equal(wrongReader.data.code, "ACCESS_CHANGED");
     const stale = await api(action + (cost + 1), {}, "POST", 409, account);
     assert.equal(stale.data.code, "ACCESS_CHANGED");
-    const buy = () => api(action + cost, {}, "POST", 200, account);
+    const buy = () => api(action + cost, {}, "POST", 200, account, viewerId);
     const first = await buy();
     assert.equal(first.data.remainingPoints, balance);
     const second = await buy();

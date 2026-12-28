@@ -132,6 +132,16 @@ const listingReads = [];
 const archiveWordQueries = [];
 async function api(request) {
   const { pathname: path, origin, searchParams } = new URL(request.url);
+  if (path === "/api/reading/account/ledger" || path === "/api/albums/17/unlock") {
+    const purchase = path.endsWith("/unlock");
+    const stale = request.headers.get("X-Shirine-Reader") === "17" &&
+      request.headers.get("cookie") === "viewer=42" &&
+      (purchase ? request.method === "POST" && request.headers.get("Origin") === origin &&
+        searchParams.get("cost") === "3" && searchParams.get("by") === "id" : request.method === "GET");
+    return Response.json({ success: false, code: stale ? "ACCESS_CHANGED" : "BAD_PROXY_REQUEST" }, {
+      status: stale ? 409 : 400, headers: { "Cache-Control": "private, no-store" },
+    });
+  }
   if (path === "/api/config/site") siteViews.push(searchParams.toString());
   if (path.startsWith("/api/posts/slug/") || path === "/api/albums/qa") contentOrigins.add(origin);
   calls.set(path, (calls.get(path) || 0) + 1);
@@ -1025,6 +1035,18 @@ try {
   assert.equal(media.headers.get("content-range"), "bytes 0-3/8");
   assert.deepEqual([...new Uint8Array(await media.arrayBuffer())], [0, 255, 7, 12]);
   console.log("API range response verified");
+  for (const [method, path] of [["GET", "reading/account/ledger"], ["POST", "albums/17/unlock?by=id&cost=3"]]) {
+    const response = await runtime.dispatchFetch("https://shirine.example/api/" + path, {
+      method, headers: {
+        Cookie: "viewer=42", "X-Shirine-Reader": "17", "Sec-Fetch-Site": "same-origin",
+        ...(method === "POST" ? { Origin: "https://shirine.example" } : {}),
+      },
+    });
+    assert.equal(response.status, 409, method + " " + path);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.deepEqual(await response.json(), { success: false, code: "ACCESS_CHANGED" });
+  }
+  console.log("Pages forwards reader and session headers on reads and purchases and preserves private conflicts");
   const routes = JSON.parse(readFileSync(join(dist, "_routes.json"), "utf8"));
   const bypass = path => routes.exclude.some(rule => rule.endsWith("*") ? path.startsWith(rule.slice(0,-1)) : path===rule);
   assert.equal(bypass("/assets/music/cover/cl.webp"), true);

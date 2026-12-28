@@ -175,8 +175,8 @@ export const authApi = {
 // User & Check-in API
 // -------------------------------------------------------------
 export const userApi = {
-  checkin: () => request("/user/checkin", { method: "POST" }),
-  getHistory: () => request("/user/history", { method: "GET" }),
+  checkin: (viewer: number) => request("/user/checkin", { method: "POST", headers: readerHeaders(viewer) }),
+  getHistory: (viewer: number) => request("/user/history", { cache: "no-store", headers: readerHeaders(viewer) }),
   updateProfile: async (body: { expectedUserId?: number; nickname?: string; avatar?: string; newPassword?: string; oldPassword?: string }) => {
     const res = await request("/user/profile", { method: "PUT", body: JSON.stringify(body) });
     if (res.success && body.newPassword) sessionChanged();
@@ -194,6 +194,27 @@ export function postEndpoint(key: number | string, action: "" | "/password/verif
 export function unlockEndpoint(endpoint: string, displayedCost: number) {
   return endpoint + (endpoint.includes("?") ? "&" : "?") + "cost=" + encodeURIComponent(String(displayedCost));
 }
+// Send the reader shown by the control, including a signed-out viewer.
+// The server still authenticates the request using the current session.
+export function readerHeaders(viewer: number | null) {
+  return { "X-Shirine-Reader": String(viewer ?? "guest") };
+}
+
+function readerAccess(endpoint: typeof postEndpoint) {
+  return {
+    recheck: (id: number | string, viewer: number | null) =>
+      request(endpoint(id), { cache: "no-store", headers: readerHeaders(viewer) }),
+    verifyPassword: (id: number | string, password: string, viewer: number | null) =>
+      request(endpoint(id, "/password/verify"), {
+        method: "POST", headers: readerHeaders(viewer), body: JSON.stringify({ password }),
+      }),
+    unlock: (id: number | string, cost: number, viewer: number) =>
+      request(unlockEndpoint(endpoint(id, "/unlock"), cost), {
+        method: "POST", headers: readerHeaders(viewer),
+      }),
+  };
+}
+
 export const postsApi = {
   list: (params?: { page?: number; offset?:number; pageSize?: number; category?: string; tag?: string; search?: string; view?: "metadata" }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
@@ -207,10 +228,7 @@ export const postsApi = {
     return request(`/posts?${query.toString()}`, { signal });
   },
   get: (slugOrId: string | number, signal?: AbortSignal) => request(postEndpoint(slugOrId), { signal }),
-  verifyPassword: (id: number | string, password: string) =>
-    request(postEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number | string, cost: number) =>
-    request(unlockEndpoint(postEndpoint(id, "/unlock"), cost), { method: "POST" }),
+  ...readerAccess(postEndpoint),
   create: (body: any) => request("/posts", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number, body: any) => request(`/posts/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number) => request(`/posts/${id}`, { method: "DELETE" }),
@@ -231,10 +249,7 @@ async function completeList(path: "/pages"|"/albums"|"/moments",signal?:AbortSig
 export const albumsApi = {
   list: (signal?: AbortSignal) => completeList("/albums", signal),
   get: (id: number | string, signal?: AbortSignal) => request(albumEndpoint(id), { signal }),
-  verifyPassword: (id: number | string, password: string) =>
-    request(albumEndpoint(id, "/password/verify"), { method: "POST", body: JSON.stringify({ password }) }),
-  unlock: (id: number | string, cost: number) =>
-    request(unlockEndpoint(albumEndpoint(id, "/unlock"), cost), { method: "POST" }),
+  ...readerAccess(albumEndpoint),
   create: (body: any) => request("/albums", { method: "POST", body: JSON.stringify(body) }),
   update: (id: number | string, body: any) => request(`/albums/${id}`, { method: "PUT", body: JSON.stringify(body) }),
   delete: (id: number | string) => request(`/albums/${id}`, { method: "DELETE" }),

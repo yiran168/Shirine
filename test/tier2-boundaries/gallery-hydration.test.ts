@@ -14,7 +14,7 @@ function gallery() {
   });
   const timers = new Set<() => void>();
   const context = {
-    document, window, AbortController,
+    document, window, AbortController, Event,
     setTimeout: (fn: () => void) => { timers.add(fn); return fn; },
     clearTimeout: (fn: () => void) => timers.delete(fn),
   };
@@ -40,6 +40,46 @@ function gallery() {
   const hydrate = () => { ssr = false; island.dispatchEvent(new Event("astro:hydrate")); };
   return { document, window, island, buttons, timers, calls, click, hydrate };
 }
+
+test("an early password submit can signal its original form once, never another form or a purchase", () => {
+  const g = gallery();
+  const verify: string[] = [];
+  const control = Object.assign(g.document, {
+    ...g.buttons[0],
+    matches: (selector: string) => selector === "form[data-unlock-password]",
+  });
+  control.addEventListener("shirine:verify", () => verify.push("verify"));
+  const submit = () => control.dispatchEvent(new Event("submit", { cancelable: true }));
+  expect(submit()).toBe(false);
+  expect(submit()).toBe(false);
+  expect(verify).toEqual([]);
+  g.hydrate();
+  g.hydrate();
+  expect(verify).toEqual(["verify"]);
+  expect(g.calls).toEqual([]);
+  expect(submit()).toBe(true);
+  expect(g.timers.size).toBe(0);
+  const other = gallery();
+  Object.assign(other.document, { ...other.buttons[0], matches: () => false });
+  expect(other.document.dispatchEvent(new Event("submit", { cancelable: true }))).toBe(true);
+});
+
+test("editing or leaving a queued unlock cancels it without retaining the field value", () => {
+  for (const action of ["input", "visibilitychange", "swup:visit:start", "swup:content:replace", "escape", "pagehide"]) {
+    const g = gallery();
+    const form = Object.assign(g.document, { ...g.buttons[0] });
+    const signals: string[] = [];
+    form.addEventListener("shirine:verify", () => signals.push("verify"));
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(form.busy).toBe(true);
+    if (action === "escape") g.document.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
+    else (action === "pagehide" ? g.window : g.document).dispatchEvent(new Event(action));
+    g.hydrate();
+    expect(form.busy).toBe(false);
+    expect(g.timers.size).toBe(0);
+    expect(signals).toEqual([]);
+  }
+});
 
 test("only the latest pre-hydration gallery click is replayed, once, on its own button", () => {
   const g = gallery();

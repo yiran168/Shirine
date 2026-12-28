@@ -4,7 +4,7 @@ import { eq, desc, and } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { claimSmsBudget, SmsError } from "../core/sms-registration";
-import { requireAuth } from "../core/middleware";
+import { matchReader, requireAuth } from "../core/middleware";
 import { hashPassword, generateSalt, verifyPassword, signToken, isManagedAdmin } from "../core/auth";
 import { validDisplayName } from "../core/display-name";
 import { isPresetAvatar } from "../core/avatar-presets";
@@ -13,7 +13,7 @@ import { getCheckinCalendar } from "../core/checkin-calendar";
 export const userRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 
 // Daily Check-in (Timezone-aware with Asia/Shanghai #103, atomic execution #102)
-userRouter.post("/checkin", requireAuth, async (c) => {
+userRouter.post("/checkin", requireAuth, matchReader, async (c) => {
   try {
     const current = c.get("user")!;
     if (current.role === "admin" || current.role === "superadmin") {
@@ -107,7 +107,7 @@ userRouter.post("/checkin", requireAuth, async (c) => {
 });
 
 // Check-in History & Stats
-userRouter.get("/history", requireAuth, async (c) => {
+userRouter.get("/history", requireAuth, matchReader, async (c) => {
   try {
     const current = c.get("user")!;
     const db = getDb(c.env.DB);

@@ -388,6 +388,9 @@ const setup = () => {
 			window.location.reload();
 			return;
 		}
+		// Swup retains the outer document. Respect the destination's latest
+		// counting policy, including when an administrator turns it off.
+		if (next) document.documentElement.dataset.countReads = next.documentElement.dataset.countReads || "false";
 		next?.getElementById('swup-container')?.setAttribute('data-swapped', '');
 	});
 	swup.hooks.on('visit:end', progress.finish);

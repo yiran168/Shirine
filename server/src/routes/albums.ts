@@ -11,7 +11,7 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
-import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
+import { matchReader, requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { contentInteraction } from "../core/interaction";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { albumAccess, purchasedIds } from "../core/content-access";
@@ -138,7 +138,7 @@ albumsRouter.get("/", async (c) => {
 });
 
 // Album detail & photos
-albumsRouter.get("/:id", async (c) => {
+albumsRouter.get("/:id", matchReader, async (c) => {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);
@@ -220,7 +220,7 @@ albumsRouter.get("/:id", async (c) => {
 });
 
 // Unlock Album with points (Atomic transaction)
-albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
+albumsRouter.post("/:id/unlock", requireAuth, matchReader, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
@@ -273,7 +273,7 @@ albumsRouter.post("/:id/unlock", requireAuth, async (c) => {
 });
 
 // Verify Album Password and issue short-lived password grant
-albumsRouter.post("/:id/password/verify", async (c) => {
+albumsRouter.post("/:id/password/verify", matchReader, async (c) => {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);

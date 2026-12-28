@@ -22,7 +22,7 @@ import { postPaths } from "../core/post-paths";
 import { positiveId } from "../core/positive-id";
 import { accessPasswordLimit, isAccessMode, validAccessPassword, validPointCost } from "../../../shared/content-access";
 import { canEdit, canManage } from "../../../shared/workspace-access";
-import { requireAuth, requireAdmin, requireEditor } from "../core/middleware";
+import { matchReader, requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { purchasedIds, readPostGrants, resolvePostAccess, extractPostGrant } from "../core/content-access";
 import { requiresPassword } from "../core/content-policy";
@@ -371,17 +371,17 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
 }
 
 // O(1) single-post query architecture via RESTful API by slug
-postsRouter.get("/slug/:slug", async (c) => {
+postsRouter.get("/slug/:slug", matchReader, async (c) => {
   return getPostDetailResponse(c, c.req.param("slug"), true);
 });
 
 // Post detail (by slug, alias, permalink, or numeric id)
-postsRouter.get("/:slugOrId", async (c) => {
+postsRouter.get("/:slugOrId", matchReader, async (c) => {
   return getPostDetailResponse(c, c.req.param("slugOrId"));
 });
 
 // Verify Post Password and issue short-lived password grant (V8-P0-03, V10-P0-09, V10-P0-10)
-postsRouter.post("/:id/password/verify", async (c) => {
+postsRouter.post("/:id/password/verify", matchReader, async (c) => {
   try {
     const user = c.get("user");
     const db = getDb(c.env.DB);
@@ -466,7 +466,7 @@ postsRouter.post("/:id/password/verify", async (c) => {
 });
 
 // A post purchase persists even if the separate password grant expires.
-postsRouter.post("/:id/unlock", requireAuth, async (c) => {
+postsRouter.post("/:id/unlock", requireAuth, matchReader, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
