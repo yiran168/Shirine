@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-5c91161963f5.e5774dc0bb.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-5c91161963f5.6cb3816e25.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9abbdbaf14.js"></script>
+<script defer src="/Shirine/static/js/index.32d0c565c0.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/publishing.html">
@@ -40,10 +40,11 @@
 <p>登录后的读者可以在头像菜单进入个人面板。</p>
 <ul>
 <li><strong>收藏夹</strong> 可保存文章、动态和相册。在收藏时输入分组名，或选择已有分组。再次点击已收藏图标可以移动或移除。</li>
-<li><strong>继续阅读</strong> 记录长文章的阅读位置。再次打开时点击带百分比的按钮继续。可以清除单篇进度，也可以关闭当前浏览器里的进度记录。</li>
+<li><strong>继续阅读</strong> 记录长文章的阅读位置。点列表里的文章标题可直接回到上次读到的地方。从其他链接打开文章时，点带百分比的按钮即可续读。受限文章通过验证、显示正文后才会定位和记录进度。可以清除单篇进度，也可以关闭当前浏览器里的进度记录。</li>
 <li><strong>管理订阅</strong> 可关注新文章和修订、站长动态。单篇文章和专栏也可以在正文旁订阅。头像旁有新提醒时，打开 <strong>订阅更新</strong> 查看或全部标记为已读。同一篇文章的多次更新合并显示。订阅提醒在站内显示。</li>
 <li><strong>我的解锁</strong> 和 <strong>积分账单</strong> 供普通读者查看已解锁且可见的文章与相册、消费、签到、积分调整及余额。后台账号不参与积分消费。</li>
 </ul>
+<p>如果你在另一个标签页切换了账号，旧页面可能提示访问条件已变化。此时本次解锁不会扣分。刷新页面，核对头像、账号和所需积分后再确认。</p>
 <h2 class="rp-toc-include" id="回收站和操作记录"><a href="#回收站和操作记录" class="rp-header-anchor rp-link" aria-hidden="true">#</a>回收站和操作记录</h2>
 <p>误删博文、动态、相册或独立页后，进入 <strong>回收站</strong> 核对标题、保留期限、评论数和解锁数，在 30 天内选择 <strong>恢复为草稿</strong>。确认内容后再手动发布。回收期间，正文不对读者开放，评论不进入后台待办。恢复原编号会保留相册照片、关联评论和解锁记录。过期内容由 Worker 分批清理。</p>
 <p><strong>操作记录</strong> 保留近期 90 天的记录。展开查看登记的修改前后值，例如标题、分类、标签、所需积分和排期。正文和媒体仅记录长度和简短指纹，密码显示为掩码。需要恢复文章正文时，请使用<a href="/Shirine/guide/writing.html" class="rp-link">编辑器的历史版本</a>。</p>

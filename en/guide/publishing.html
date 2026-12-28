@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-8b80e7f517c7.2d94cb7915.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-8b80e7f517c7.49d88f0c50.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.9abbdbaf14.js"></script>
+<script defer src="/Shirine/static/js/index.32d0c565c0.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/publishing.html">
@@ -40,10 +40,11 @@
 <p>Sign in and open the account panel from your avatar.</p>
 <ul>
 <li>Save a post, moment or album to a new or existing folder. Select its saved icon again to move or remove it.</li>
-<li><strong>Continue reading</strong> remembers your place in long posts. Use the percentage button when returning. Clear individual positions or disable tracking in this browser.</li>
+<li><strong>Continue reading</strong> remembers your place in long posts. Select a title in this list to resume, or use the percentage button when opening a post from another link. For restricted posts, progress tracking and scrolling start only after you gain access and the text appears. You can clear individual positions or disable tracking in this browser.</li>
 <li><strong>Subscriptions</strong> can include new and revised posts and site moments. Follow individual posts and series on the post page. The avatar indicates unread updates. Open <strong>Updates</strong> to read or mark them all read. Revisions of the same post are grouped. These are in-site alerts.</li>
 <li>Reader accounts can inspect <strong>Unlocked</strong> and <strong>Points history</strong> for accessible purchases, spending, daily check-ins, adjustments and balances. Staff accounts do not spend points.</li>
 </ul>
+<p>If you switch accounts in another tab, the old page may tell you that access requirements have changed. That attempt costs no points. Refresh the page and check the account and price before confirming again.</p>
 <h2 class="rp-toc-include" id="trash-and-change-history"><a href="#trash-and-change-history" class="rp-header-anchor rp-link" aria-hidden="true">#</a>Trash and change history</h2>
 <p>Posts, moments, albums and pages can be recovered in <strong>Trash</strong> within 30 days. Check the title, deadline, comments and unlocks, then choose <strong>Restore draft</strong>. Review and publish it when ready. While an item is in Trash, its content is hidden from readers and its comments are excluded from moderation tasks. Restoring the original ID preserves its photos, comments and unlocks. The Worker cleans up expired entries in batches.</p>
 <p>Expand an entry in the <strong>Change log</strong> to compare recorded values such as titles, categories, tags, point costs and publication times. Entries are kept for 90 days. Text and media are represented by length and a short fingerprint. Passwords are masked. To recover a post’s text, use <a href="/Shirine/en/guide/writing.html" class="rp-link">revision history</a>.</p>
