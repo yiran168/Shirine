@@ -3,7 +3,7 @@ import { memberContent, publicSelection } from "../../shared/member-content";
 import { changedLines, formatSelection } from "../../client/src/utils/editor-tools";
 import { editorStats, equivalentMarkdown, looksLikeMarkdown } from "../../client/src/utils/editor-markdown";
 import { editorDocument, stableEditorMedia, orderMedia } from "../../client/src/utils/media-library";
-import { buildRequest, parseTopic, readAnswer, restoreLinks, safeContext, specialSyntax } from "../../client/src/utils/writing-assistant";
+import { assistantTarget, buildRequest, parseTopic, plainTags, readAnswer, restoreLinks, safeContext, specialSyntax, tasks, type Task } from "../../client/src/utils/writing-assistant";
 import { parseVideoBlock, videoDirective, videoFromInput } from "../../client/src/utils/video-directive";
 import { renderDocument, renderDynamicMarkdown } from "../../client/src/utils/dynamic-markdown";
 
@@ -148,6 +148,31 @@ test("AI requests exclude member blocks, common credentials and links and never 
   expect(restoreLinks("⟦URL1⟧",["data:image/png;base64,QUJD"])).toBe("⟦URL1⟧");
   expect(parseTopic('```json\n{"title":" Test ","summary":"hello","tags":["A","A"," #B"],"content":"Body"}\n```')).toEqual({ title: "Test", description: "hello", tags: "A, B", content: "Body" });
   expect(parseTopic('{"content":null}')).toBeNull();
+});
+
+test("AI actions target the editor's actual fields and keep tags and reviews out of the body", () => {
+  for (const surface of ["post", "moment", "page"] as const) {
+    expect(assistantTarget(surface, "tags")).toBe(surface === "page" ? null : "tags");
+    for (const field of ["title", "summary"] as const)
+      expect(assistantTarget(surface, field)).toBe(surface === "post" ? field : null);
+    expect(assistantTarget(surface, "reply")).toBeNull();
+    expect(assistantTarget(surface, "review")).toBe("copy");
+    expect(assistantTarget(surface, "generate")).toBe("body");
+  }
+  for (const task of Object.keys(tasks) as Task[])
+    expect(assistantTarget("comment", task)).toBe(task === "reply" ? "reply" : null);
+});
+
+test("AI tags accept structured or legacy replies without splitting names or inserting broken JSON", () => {
+  for (const value of [
+    "#雨后, 城市、骑行，城市", "雨后 城市 骑行", "#雨后 ＃城市 #骑行", "雨后；城市;骑行",
+    '["雨后","城市","骑行",42]', '```json\n{"tags":["雨后","城市","骑行"]}\n```',
+  ]) expect(plainTags(value)).toBe("雨后, 城市, 骑行");
+  expect(plainTags('["GitHub Actions","C#","github actions","Cloudflare Pages"]')).toBe("GitHub Actions, C#, Cloudflare Pages");
+  expect(plainTags("Machine Learning, New York City")).toBe("Machine Learning, New York City");
+  expect(plainTags('["雨后","城市"')).toBe("");
+  expect(plainTags("https://example.test, #读书")).toBe("读书");
+  expect(parseTopic('{"content":"Body","tags":["一 二 三","C#"]}')?.tags).toBe("一 二 三, C#");
 });
 
 test("split UTF-8 provider output preserves visible content, flags interruptions and ignores text after completion", async () => {

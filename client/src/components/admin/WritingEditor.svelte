@@ -748,7 +748,8 @@
     const before = content;
     let updateMeta = false;
     if (action === "title" || action === "summary" || action === "tags") {
-      onmetadata?.({ [action === "summary" ? "description" : action]: text });
+      if (!onmetadata) return false;
+      onmetadata({ [action === "summary" ? "description" : action]: text });
       updateMeta = true;
     } else {
       if (action === "append") content = before ? before + "\n\n" + text : text;

@@ -9,7 +9,7 @@
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { applyParagraphs, paragraphRequest, planParagraphs, reviewParagraphs, reviewsProse,
     type Change, type Paragraph } from "@utils/paragraph-review";
-  import { tasks, buildRequest, safeContext, readAnswer, parseTopic, restoreLinks, plainTags,
+  import { tasks, assistantTarget, buildRequest, safeContext, readAnswer, parseTopic, restoreLinks, plainTags,
     type ApplyMode, type Task, type Surface, type Suggestion } from "@utils/writing-assistant";
 
   let { lang, surface, source, selected = false, privatePost = false, initial, title = "", onapply, onclose }: {
@@ -19,8 +19,7 @@
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.assistant);
   const context = $derived(safeContext(source));
-  const available = $derived((Object.keys(tasks) as Task[]).filter(t => surface === "comment"
-    ? t === "reply" : t !== "reply" && (surface === "post" || (surface === "moment" && t === "tags") || !["title", "summary", "tags"].includes(t))));
+  const available = $derived((Object.keys(tasks) as Task[]).filter(t => assistantTarget(surface, t)));
   let task = $state<Task>(untrack(() => initial || (surface === "comment" ? "reply" : source.trim() ? "polish" : "generate")));
   let instruction = $state(untrack(() => task === "generate" ? safeContext(title).clean : ""));
   let material = $state(untrack(() => task === "generate" ? "" : context.clean));
@@ -48,6 +47,7 @@
   let incomplete = $state(false);
   let copied = $state(false);
   let result = $state("");
+  let received = $state(false);
   let generated = $state<Task>("custom");
   let topic = $state<ReturnType<typeof parseTopic>>(null);
   let useFields = $state(false);
@@ -60,9 +60,11 @@
   const allowSources = $derived(task === "generate" && (surface === "post" || surface === "moment"));
   const hasSource = $derived(!!previewText.trim());
   const needsConsent = $derived((hasSource || !!instruction.trim()) && (privatePost || surface === "comment"));
-  const canReplace = $derived(sameInput && !!source.trim() && !context.hidden && !incomplete &&
-    !result.includes("⟦URL") && !["title", "summary", "tags", "review", "continue", "outline", "generate"].includes(generated));
-  const fieldMode = $derived(generated === "title" || generated === "tags" || generated === "summary" ? generated : null);
+  const target = $derived(incomplete || incompleteCitations ? "copy" : assistantTarget(surface, generated));
+  const normalizedTags = $derived(target === "tags" && !loading ? plainTags(result) : "");
+  const invalidTags = $derived(target === "tags" && !loading && !normalizedTags);
+  const canReplace = $derived(sameInput && !!source.trim() && !context.hidden &&
+    !result.includes("⟦URL") && !["continue", "outline", "generate"].includes(generated));
 
   async function status() {
     error = "";
@@ -99,6 +101,7 @@
     const active = new AbortController();
     controller = active;
     loading = true;
+    received = false;
     error = result = "";
     topic = null;
     generated = task;
@@ -120,6 +123,7 @@
           model, temperature, maxTokens, stream: true, apiUrl: endpoint }),
       });
       incomplete = await readAnswer(response, value => result = value, tr.failed);
+      if (!incomplete && task === "tags") result = plainTags(result) || result;
       if (plan && !incomplete) review = reviewParagraphs(plan, result);
       if (!incomplete && task === "generate" && (surface === "post" || surface === "moment")) {
         topic = parseTopic(result);
@@ -145,6 +149,7 @@
       incomplete = Boolean(result);
       if (!active.signal.aborted) error = e instanceof Error ? e.message : tr.failed;
     } finally {
+      received = !!result;
       loading = false;
       controller = null;
     }
@@ -156,9 +161,10 @@
     else error = tr.changed;
   }
   function apply(mode: ApplyMode) {
-    if (loading || incompleteCitations || !result.trim()) return;
+    if (loading || incomplete || incompleteCitations || !result.trim()) return;
     if (mode === "replaceAll" && source.trim() && !confirm(tr.confirm)) return;
-    const text = mode === "tags" ? plainTags(result) : result.trim();
+    const text = mode === "tags" ? normalizedTags : result.trim();
+    if (!text) return;
     const fields = useFields && topic ? { title: topic.title, description: topic.description, category: topic.category, tags: topic.tags, mood: topic.mood } : undefined;
     if (onapply({ mode, text, fields })) onclose();
     else error = tr.changed;
@@ -260,9 +266,10 @@
             {:else if !review.skipped}<p>{cp.paragraphKept}</p>{/if}
           {/if}
         </div>
-      {:else if result || loading}
+      {:else if received || loading}
         <label>{loading ? tr.waiting : tr.result + " · " + tr[generated]}
-          <textarea rows="9" readonly={loading} bind:value={result} oninput={() => copied = false}></textarea>
+          <textarea rows="9" readonly={loading} aria-invalid={invalidTags}
+            aria-describedby="writing-result-hint" bind:value={result} oninput={() => copied = false}></textarea>
         </label>
         {#if citationReport}<p class="citations" role="status">{citationReport}</p>{/if}
         {#if incompleteCitations && !loading}<p class="warn">{citations.partial}</p>{/if}
@@ -279,7 +286,9 @@
             <label>{ui.composer.tags}<input bind:value={topic.tags}/></label>
           {/if}
         {/if}
-        <p class:warn={incomplete} role="status">{incomplete ? tr.incomplete : tr.reviewHint}</p>
+        <p id="writing-result-hint" class:warn={incomplete || invalidTags} role="status">
+          {incomplete ? tr.incomplete : invalidTags ? tr.invalidTags : tr.reviewHint}
+        </p>
       {/if}
     {:else if !error}
       <p role="status">…</p>
@@ -294,19 +303,18 @@
       <span>{chosen.length} / {review.changes.length}</span>
       <button type="button" class="primary m3-state-layer" disabled={!chosen.length} onclick={acceptChosen}>{cp.applyChosen}</button>
     </footer>
-  {:else if result && !loading && !inReview}
+  {:else if result.trim() && !loading && !inReview}
     <footer>
       <button type="button" onclick={copy}>{copied ? tr.copied : tr.copy}</button>
-      {#if surface === "comment"}
-        <button class="primary" type="button" onclick={() => apply("reply")}>{tr.apply}</button>
-      {:else if fieldMode && surface === "post"}
-        <button class="primary" type="button" onclick={() => fieldMode && apply(fieldMode)}>{tr.apply}</button>
-      {:else if generated !== "review" && !incompleteCitations}
+      {#if target === "body"}
         {#if canReplace}
           <button type="button" onclick={() => apply(selected ? "replace" : "replaceAll")}>{selected ? tr.replace : tr.replaceAll}</button>
         {/if}
         {#if source.trim()}<button type="button" onclick={() => apply("insert")}>{tr.insert}</button>{/if}
         <button class="primary" type="button" onclick={() => apply("append")}>{source.trim() ? tr.append : tr.apply}</button>
+      {:else if target && target !== "copy"}
+        {@const mode = target}
+        <button class="primary" type="button" disabled={invalidTags} onclick={() => apply(mode)}>{tr.apply}</button>
       {/if}
     </footer>
   {/if}

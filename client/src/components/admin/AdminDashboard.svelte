@@ -9,6 +9,7 @@
   import { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
   import { onDestroy, onMount, tick } from "svelte";
+  import { innerWidth } from "svelte/reactivity/window";
   import { readerPath, writingPage, writingPath, type WritingPage } from "@utils/writing-page";
   import { editorMediaPath, type MediaFile } from "@utils/media-library";
   import {provideChecks} from "./editions/preflight";
@@ -261,9 +262,10 @@
 
   $effect(() => {
     if (writing) return;
-    const selected = currentTab;
+    // Relabeling a mobile tab or rotating the device can push the active item offscreen.
+    const selected = currentTab, language = adminLang, width = innerWidth.current;
     void tick().then(() => {
-      if (selected !== currentTab || writing) return;
+      if (selected !== currentTab || writing || language !== adminLang || width !== innerWidth.current) return;
       listElement?.parentElement?.querySelector<HTMLElement>('.admin-navigation [aria-current="page"]')
         ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     });
@@ -280,6 +282,9 @@
       if (currentTab === "comments") { commentStart = "sources"; sourceFilter = undefined; }
       if (currentTab !== "overview") resumeSlot = "";
       if (activeEditor && !closeEditor()) return;
+      if (currentTab === "settings" && location.hash === "#ai-service") {
+        history.replaceState(history.state, "", location.pathname + location.search);
+      }
       document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
       index.cancel();
       tagManagerModalOpen = markdownOpen = false;
@@ -1019,7 +1024,7 @@
           {:then { default: Settings }}
             <Settings bind:this={settings} {adminCursor} {adminLang} {assetLabels} {showMessage} {moduleStatus}
               bind:mediaStorage {changeMediaStorage} {handleGenericUpload} {copyToClipboard}
-              {handleSeedPresets} {seeding} />
+              {handleSeedPresets} {seeding} uploading={pendingUploads > 0} />
           {:catch}
             {@render moduleStatus(at.settings, true)}
           {/await}

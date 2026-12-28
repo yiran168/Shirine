@@ -44,9 +44,11 @@ Review friend-link applications in the friend manager. Return a signed-in user's
 
 In **System settings → Music Player**, choose automatic or manual playback and a return position. Save the settings. Both controls use one player.
 
-- **Resume the last song at the saved position** is the default. The position stays in this browser. If the saved song is missing, the player uses an available track.
+- **Resume where I left off** is the default. The position stays in this browser. If the saved song is missing, the player uses an available track.
 - **Restart the last song** starts that track at zero.
 - **Start at the first song** clears the saved position.
+
+For custom tracks, choose a storage destination for audio or artwork. After an audio upload succeeds, the editor reads the duration from the selected file. A failed upload keeps the existing URL and duration. You can enter the number of seconds manually while waiting. Your edit takes priority. Wait for the upload to finish and check the duration before saving.
 
 With autoplay off, pressing play starts from the chosen position. With autoplay on, the browser can still block sound until you interact. Press play to retry. Navigating between pages keeps a manual pause.
 

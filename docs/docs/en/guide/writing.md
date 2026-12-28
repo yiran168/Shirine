@@ -113,6 +113,8 @@ Manual editing, preview and publishing work without AI credentials.
 3. Open the assistant in the editor. Verify the destination host, source material and instructions. Use a public selection or clear the material to write from a topic. Adjust temperature and output length if needed.
 4. Generate an outline, draft, title, summary or tags. Other tasks include polishing, extending, formatting, translating, reviewing and following custom instructions. Stop at any time. Review and edit the result before inserting, appending, replacing a selection or filling a field. Publishing is a separate manual step.
 
+In both posts and moments, **Suggest tags** fills only the tag field. **Apply to editor** replaces the existing tags and leaves the body intact. Add any tags you want to keep to the comma-separated suggestions first. **Undo AI edit** restores the previous tags. If generation stops early, generate again before applying the result.
+
 The assistant filters member sections, media addresses and common credential patterns. Drafts, restricted text and comments can require explicit consent. Review your material and instructions before sending them. Providers may retain data and charge for usage. If the source changed or a response or protected placeholder is incomplete, check the result and merge manually.
 
 Uncheck **Enable AI writing assistant** and save to pause new requests and keep the saved key. Enable it again and save before fetching models or generating text. Use **Delete the key and disable the assistant on save** to remove the key.

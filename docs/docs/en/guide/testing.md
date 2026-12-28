@@ -57,6 +57,7 @@ The size check also verifies hashed assets referenced by built scripts and style
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
+bun test test/tier2-boundaries/music-track-editor.test.ts test/tier2-boundaries/settings-anchor.test.ts test/tier3-combinations/admin-publication.test.ts
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
 bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/navigation-progress.test.ts
@@ -83,6 +84,10 @@ Start a new moment, press Back and cancel leaving. Check that the text is intact
 Delay the first Moments list request, open the overview, return to Moments and release the first request last. The second result should remain visible. Make the second page of Posts fail. Verify that the last complete list remains visible with edit and delete disabled. Retry the list and check that new writing is intact. Add the same image twice with different captions, reorder, save a working copy and publish. Find the moment by its text and check both captions in the editor and the alt text on the public page.
 
 ## Browser checks
+
+- Open the model settings from the AI workbench. Delay both the account module and its requests. Check that the linked panel stays in view until you scroll or change tabs. Model inputs should remain disabled while settings load.
+- Use a silent WAV and delay the upload. Check that a failed upload keeps the old URL and duration. Switch URLs twice and respond in reverse order. A late response must not change a newer duration or a manual edit. At 320 pixels, switch the admin language and verify that the active tab and the selected playback option fit.
+- Try **Suggest tags** on a post and a moment with existing tags. Clear the result, retype it, apply and undo. Check the body and original tags. Interrupt a streaming response and verify that the incomplete text cannot be applied directly.
 
 - With reduced motion both on and off, open search on desktop and mobile. Type immediately, press Tab or the down arrow, wait on a result and press Enter to open it. Escape should return focus to the search button. Moving focus outside should close the panel.
 - Set the browser default font size to 14, 16 and 20 pixels. Check both sides of the corresponding 896, 1024 and 1280 pixel breakpoints. When results appear, only one search field should be visible. Resizing across a breakpoint should close the previous panel.

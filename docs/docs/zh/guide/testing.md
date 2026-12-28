@@ -57,6 +57,7 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
+bun test test/tier2-boundaries/music-track-editor.test.ts test/tier2-boundaries/settings-anchor.test.ts test/tier3-combinations/admin-publication.test.ts
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
 bun test test/tier2-boundaries/writing-page.test.ts test/tier2-boundaries/navigation-progress.test.ts
@@ -83,6 +84,10 @@ bun test test/tier2-boundaries/discussion-activity.test.ts
 延迟第一次动态列表请求，切到概览再切回，最后释放第一次请求。列表应保留第二次的结果。让博文列表的第二页读取失败，确认未显示不完整的新列表，旧行的编辑和删除不可点。点列表中的「重新加载」恢复，确认新写的内容仍在。把同一张图添加两次，填写不同说明，换序、暂存并发布。按正文找到对应动态，核对独立写作页的说明和前台图片的替代文字。
 
 ## 浏览器回归
+
+- 从 AI 工作台打开模型设置，分别延迟账号模块及其接口响应。配置区域应保持可见，开始滚动或切换栏目后不应被拉回。加载完成前，模型字段应为禁用状态。
+- 用静音 WAV 测试上传。失败后原链接和时长应保持不变。快速切换两个音频地址，倒序返回时长，检查旧请求不会覆盖新值或手动输入。在 320 像素宽度切换后台语言，确认当前导航项和选中的播放方式完整显示。
+- 在已有标签的博文和动态中使用「推荐标签」。清空建议后重新填写，再应用和撤销，检查正文及原标签。模拟未完成的流式响应，确认无法直接写入文稿。
 
 - 在桌面与手机上分别开启和关闭减少动态效果，打开搜索，确认输入框能直接输入。按 Tab 或向下方向键选中结果，停留片刻，再按回车打开文章。按 Esc 应返回搜索按钮，焦点移出后应关闭列表。
 - 将浏览器默认字号设为 14、16 和 20 像素，分别在 896、1024 和 1280 像素的窗口宽度前后打开搜索。输入关键词后，应只看到一个可输入的搜索框。跨过分界宽度时，旧面板应收起。

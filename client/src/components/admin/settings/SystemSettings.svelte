@@ -16,6 +16,7 @@
   import { readGlass } from "../../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
+  import { settingsAnchor } from "@utils/settings-anchor";
   import type { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
   import CursorEffects from "@components/organisms/CursorEffects.svelte";
@@ -23,12 +24,14 @@
   import AdminProgress from "../AdminProgress.svelte";
   import { getUserMenuText } from "@i18n/userMenu";
   import StoragePicker from "../StoragePicker.svelte";
+  import { createTrackEditor, type TrackFields } from "@utils/music/track-editor";
   import { musicTrackError, trackId } from "../../../../../shared/music";
   import { defaultProfileLinks } from "../../../../../shared/profile-links";
   import { SUPPORTED_LANGUAGES, getAdminText } from "@i18n/adminI18n";
 
   let { adminLang, adminCursor, assetLabels, showMessage, mediaStorage = $bindable(), changeMediaStorage,
-    handleGenericUpload, copyToClipboard, handleSeedPresets, moduleStatus, seeding }: {
+    handleGenericUpload, copyToClipboard, handleSeedPresets, moduleStatus, seeding, uploading }: {
+    uploading: boolean;
     adminLang: string;
     adminCursor: ReturnType<typeof cursorSettings>;
     assetLabels: { message: string; reload: string; cursor: CursorLabels };
@@ -43,6 +46,7 @@
   } = $props();
 
   const at = $derived(getAdminText(adminLang));
+  const music = $derived(at.musicSettings);
   const copy = $derived(getContentText(adminLang));
   // Settings State
   let siteConfigState = $state({
@@ -186,6 +190,7 @@
 
   let controller: AbortController | undefined;
   export async function reload() {
+    trackEditor.reset();
     controller?.abort();
     controller = new AbortController();
     const { signal } = controller;
@@ -288,13 +293,6 @@
       document.body.dataset.liquidGlass = siteConfigState.liquidGlassMode;
       cursorConflict = null;
       settingsReady = true;
-      if (location.hash === "#ai-service") {
-        await tick();
-        if (signal.aborted) return;
-        const panel = document.getElementById("ai-service");
-        panel?.scrollIntoView({block:"start"});
-        panel?.focus({preventScroll:true});
-      }
     } catch {
       if (ticket !== settingsRequest) return;
       settingsFailed = true;
@@ -317,6 +315,7 @@
     window.addEventListener("storage", receiveCursorChange);
     return () => {
       controller?.abort();
+      trackEditor.reset();
       settingsRequest++;
       stopGlass();
       if (savedSettings) document.body.dataset.liquidGlass = savedSettings.site.liquidGlassMode;
@@ -330,8 +329,8 @@
       ...siteConfigState.musicTracks,
       {
         id: "track-" + Date.now(),
-        title: "新音乐曲目",
-        artist: "未知歌手",
+        title: music.newTitle,
+        artist: music.unknown,
         cover: "/assets/images/music/dazbee.webp",
         source: "/assets/music/url/dazbee.mp3",
         duration: 240,
@@ -340,57 +339,25 @@
   }
 
   function removeMusicTrack(index: number) {
+    const track = siteConfigState.musicTracks[index];
+    trackEditor.edit(track, "source");
+    trackEditor.edit(track, "cover");
     siteConfigState.musicTracks = siteConfigState.musicTracks.filter((_, i) => i !== index);
   }
 
-  function handleAudioTrackUpload(e: Event, track: any) {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    if (file) {
-      const src = URL.createObjectURL(file);
-      const release = () => URL.revokeObjectURL(src);
-      try {
-        const probe = new Audio();
-        probe.preload = "metadata";
-        probe.onloadedmetadata = () => {
-          release();
-          if (probe.duration && !isNaN(probe.duration) && isFinite(probe.duration)) {
-            track.duration = Math.round(probe.duration);
-          }
-        };
-        probe.onerror = release;
-        probe.onabort = release;
-        probe.src = src;
-      } catch { release(); }
-    }
-    handleGenericUpload(e, (url) => {
-      track.source = url;
-    });
+  const trackEditor = createTrackEditor(seconds => {
+    if (seconds === null) showMessage(music.failed, true);
+    else showMessage(`${music.detected} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`);
+  });
+
+  function uploadTrackField(event: Event, track: TrackFields, field: "source" | "cover") {
+    const file = (event.currentTarget as HTMLInputElement).files?.[0];
+    if (file) void trackEditor.upload(track, field, file, accept => handleGenericUpload(event, accept));
   }
 
-  function probeTrackDuration(track: any) {
-    if (!track.source) {
-      showMessage("请先输入或上传音频链接", true);
-      return;
-    }
-    try {
-      const probe = new Audio(track.source);
-      probe.preload = "metadata";
-      probe.onloadedmetadata = () => {
-        if (probe.duration && !isNaN(probe.duration) && isFinite(probe.duration)) {
-          track.duration = Math.round(probe.duration);
-          showMessage(`探测音频时长成功: ${Math.floor(track.duration / 60)}分${track.duration % 60}秒`);
-        } else {
-          showMessage("未能解析该音频时长，可手动在输入框中填写秒数", true);
-        }
-      };
-      probe.onerror = () => {
-        showMessage("无法探测该音频（可能存在跨域限制），请手动输入秒数", true);
-      };
-      probe.load();
-    } catch {
-      showMessage("探测音频时长异常，请手动输入秒数", true);
-    }
+  function probeTrackDuration(track: TrackFields) {
+    if (!track.source?.trim()) return showMessage(music.missing, true);
+    void trackEditor.probe(track);
   }
 
   // --- Profile Links Operations ---
@@ -471,7 +438,7 @@
   async function saveSettings(scope: "all" | "domain" | "accounts" | "appearance" = "all") {
     if (isSavingAllSettings || seeding) return;
     if (!settingsReady || !savedSettings) return showMessage("请先成功加载设置，再保存修改", true);
-    if (isSavingAllSettings) return;
+    if (uploading && scope === "all") return showMessage(at.waitForTransfer, true);
     const baseline = savedSettings;
     const snapshot = currentSettings();
     const domainOnly = scope === "domain";
@@ -516,6 +483,8 @@
     const saveSite = domainOnly ? sitePatch.publicR2Url !== undefined : (scope === "all" || appearanceOnly) && Object.keys(sitePatch).length > 0;
     const saveSystem = !domainOnly && Object.keys(systemPatch).length > 0;
     if (!saveSite && !saveSystem) return showMessage(copy.settingsSame);
+    // A late duration lookup must not change a form the user just saved.
+    if (scope === "all") trackEditor.reset();
     isSavingAllSettings = true;
     try {
       if (saveSite) {
@@ -589,7 +558,7 @@
       }
       if (request === settingsRequest) {
         showMessage(appearanceOnly ? appearanceText(adminLang).published : scope === "accounts" ? at.accountSettingsSaved :
-          domainOnly ? "R2 存储桶自定义域名已保存并即刻生效！" : "全站外观设定、存储配置、音乐曲目、背景图与系统设置已保存生效！");
+          domainOnly ? at.r2DomainSaved : at.settingsSaved);
       }
     } catch (err: any) {
       if (request === settingsRequest) showMessage(err.message, true);
@@ -607,21 +576,21 @@
 <!-- Settings Panel -->
 <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
   <div>
-    <h1 class="text-2xl font-bold">系统与全站配置</h1>
-    <p class="text-xs text-[var(--on-surface-variant)] mt-1">配置每日签到积分规则、Cloudflare Turnstile 人机验证、看板娘及全站核心设定</p>
+    <h1 class="text-2xl font-bold">{at.settingsTitle}</h1>
+    <p class="text-xs text-[var(--on-surface-variant)] mt-1">{at.settingsDescription}</p>
   </div>
   <button
     type="button"
     onclick={() => saveSettings()}
-    aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
+    aria-busy={isSavingAllSettings} disabled={uploading || isSavingAllSettings || !settingsReady}
     class="px-6 py-2.5 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 shrink-0 self-start sm:self-auto disabled:opacity-50"
   >
     {#if isSavingAllSettings}
       <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-      <span>保存中...</span>
+      <span>{at.savingSettings}</span>
     {:else}
       <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-      <span>保存所有外观与系统设定</span>
+      <span>{at.saveAllSettings}</span>
     {/if}
   </button>
 </div>
@@ -856,7 +825,9 @@
     lang={adminLang} busy={!settingsReady || isSavingAllSettings} />
 
   <!-- AI Writing Assistant Settings -->
-  <div id="ai-service" tabindex="-1" class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+  <div use:settingsAnchor id="ai-service" tabindex="-1" aria-busy={!settingsReady && !settingsFailed}
+    class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+    <fieldset disabled={!settingsReady} class="min-w-0" aria-label={at.assistantSettings.title}>
     <div class="flex items-center justify-between mb-1">
       <h2 class="text-lg font-bold flex items-center gap-2">
         <span>{at.assistantSettings.title}</span>
@@ -943,6 +914,7 @@
         </div>
       </div>
     {/if}
+    </fieldset>
   </div>
 
   {#if settingsReady}
@@ -1355,7 +1327,7 @@
   </div>
 
   <!-- Music Player Settings -->
-  <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
+  <fieldset disabled={!settingsReady} aria-label={at.musicPlayer} class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
     <div class="flex items-center justify-between mb-2">
       <h2 class="text-lg font-bold flex items-center gap-2">
         <span>🎵 {at.musicPlayer}</span>
@@ -1388,18 +1360,18 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label for="config-site-music-provider" class="text-xs font-semibold block mb-1.5">播放源模式</label>
+            <label for="config-site-music-provider" class="text-xs font-semibold block mb-1.5">{music.source}</label>
             <select id="config-site-music-provider"
               bind:value={siteConfigState.musicProvider}
               class="w-full px-4 py-2.5 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-sm outline-none"
             >
-              <option value="mixed">混合模式 (Meting歌单 + 自定义曲目)</option>
-              <option value="meting">仅 Meting 在线歌单</option>
-              <option value="local">仅自定义本地曲目</option>
+              <option value="mixed">{music.mixed}</option>
+              <option value="meting">{music.meting}</option>
+              <option value="local">{music.local}</option>
             </select>
           </div>
           <div>
-            <label for="config-site-music-volume" class="text-xs font-semibold block mb-1.5">默认播放音量 ({Math.round(siteConfigState.musicVolume * 100)}%)</label>
+            <label for="config-site-music-volume" class="text-xs font-semibold block mb-1.5">{music.volume} ({Math.round(siteConfigState.musicVolume * 100)}%)</label>
             <input id="config-site-music-volume"
               type="range"
               min="0"
@@ -1413,25 +1385,25 @@
 
         {#if siteConfigState.musicProvider === 'meting' || siteConfigState.musicProvider === 'mixed'}
           <div class="p-4 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 space-y-3">
-            <h3 class="text-xs font-bold text-primary">Meting 歌单配置</h3>
+            <h3 class="text-xs font-bold text-primary">{music.playlist}</h3>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label for="config-site-music-meting-server" class="text-xs font-semibold block mb-1">音乐平台 Server</label>
+                <label for="config-site-music-meting-server" class="text-xs font-semibold block mb-1">{music.platform}</label>
                 <select id="config-site-music-meting-server"
                   bind:value={siteConfigState.musicMetingServer}
                   class="w-full px-3 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-sm outline-none"
                 >
-                  <option value="netease">网易云音乐 (netease)</option>
-                  <option value="tencent">QQ 音乐 (tencent)</option>
-                  <option value="kugou">酷狗音乐 (kugou)</option>
+                  <option value="netease">{music.netease}</option>
+                  <option value="tencent">{music.tencent}</option>
+                  <option value="kugou">{music.kugou}</option>
                 </select>
               </div>
               <div>
-                <label for="config-site-music-meting-id" class="text-xs font-semibold block mb-1">歌单 ID (Playlist ID)</label>
+                <label for="config-site-music-meting-id" class="text-xs font-semibold block mb-1">{music.id}</label>
                 <input id="config-site-music-meting-id"
                   type="text"
                   bind:value={siteConfigState.musicMetingId}
-                  placeholder="例如: 8152976493"
+                  placeholder="8152976493"
                   class="w-full px-3 py-2 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] text-sm outline-none"
                 />
               </div>
@@ -1441,69 +1413,71 @@
 
         {#if siteConfigState.musicProvider === 'local' || siteConfigState.musicProvider === 'mixed'}
           <div class="space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-[var(--on-surface)]">自定义音乐列表 ({siteConfigState.musicTracks?.length || 0} 首)</span>
+            <div class="flex flex-wrap gap-2 items-center justify-between">
+              <span class="text-xs font-bold text-[var(--on-surface)]">{music.tracks} ({siteConfigState.musicTracks?.length || 0})</span>
               <button
                 onclick={addMusicTrack}
                 class="px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold flex items-center gap-1 transition-colors"
               >
                 <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                <span>添加新曲目</span>
+                <span>{music.add}</span>
               </button>
             </div>
 
-            <div class="space-y-2 max-h-80 overflow-y-auto pr-1">
+            <div class="track-list space-y-2 max-h-80 overflow-y-auto pr-1">
               {#each siteConfigState.musicTracks as track, idx}
                 <div class="p-3.5 rounded-2xl bg-[var(--surface-container-low)] border border-[var(--outline-variant)]/20 flex flex-col sm:flex-row items-start sm:items-center gap-3">
                   <img src={track.cover || "/assets/images/music/dazbee.webp"} alt={track.title} class="w-10 h-10 rounded-xl object-cover shrink-0 bg-surface" />
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1 w-full">
+                  <div class="track-fields grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1 min-w-0 w-full">
                     <input
                       type="text"
                       bind:value={track.title}
-                      placeholder="曲目标题"
+                      aria-label={music.title} placeholder={music.title}
                       class="px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs font-semibold outline-none"
                     />
                     <input
                       type="text"
                       bind:value={track.artist}
-                      placeholder="艺术家 / 歌手"
+                      aria-label={music.artist} placeholder={music.artist}
                       class="px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none"
                     />
                     <div class="flex items-center gap-1 flex-wrap min-w-0">
                       <input
                         type="text"
                         bind:value={track.source}
+                        oninput={() => trackEditor.edit(track, "source")}
                         onchange={() => probeTrackDuration(track)}
-                        placeholder="音频 URL (/assets/music/... 或 https://...)"
-                        class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
+                        aria-label={music.audio} placeholder={music.audio}
+                        class="w-full px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
                       />
                       <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
-                      <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title="上传音频文件 (.mp3, .flac, .wav, .ogg, .m4a)">
-                        <span>🎵 上传</span>
-                        <input type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac" class="hidden" onchange={(e) => handleAudioTrackUpload(e, track)} />
+                      <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title={music.uploadAudio}>
+                        <span>🎵 {music.upload}</span>
+                        <input type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac" aria-label={music.uploadAudio} class="sr-only" onchange={(e) => uploadTrackField(e, track, "source")} />
                       </label>
                       {#if track.source}
-                        <button type="button" onclick={() => copyToClipboard(track.source)} class="p-1.5 rounded-lg border border-[var(--outline-variant)]/20 hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)] text-[10px] shrink-0" title="复制音频链接">
+                        <button type="button" onclick={() => copyToClipboard(track.source)} class="p-1.5 rounded-lg border border-[var(--outline-variant)]/20 hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)] text-[10px] shrink-0" title={music.copyAudio} aria-label={music.copyAudio}>
                           📋
                         </button>
                       {/if}
                     </div>
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <input
                         type="number"
                         min="0"
                         bind:value={track.duration}
-                        placeholder="时长(秒)"
+                        oninput={() => trackEditor.edit(track, "duration")}
+                        aria-label={music.duration} placeholder={music.duration}
                         class="w-24 px-2.5 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono"
-                        title="音频时长(秒)"
+                        title={music.duration}
                       />
                       <button
                         type="button"
                         onclick={() => probeTrackDuration(track)}
                         class="px-2 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-semibold shrink-0 transition-colors"
-                        title="探测已填写的音频链接时长"
+                        title={music.detect}
                       >
-                        ⏱️ 探测时长
+                        ⏱️ {music.detect}
                       </button>
                       {#if track.duration}
                         <span class="text-[10px] text-[var(--on-surface-variant)]">
@@ -1515,16 +1489,17 @@
                       <input
                         type="text"
                         bind:value={track.cover}
-                        placeholder="封面图片 URL"
-                        class="flex-1 px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
+                        oninput={() => trackEditor.edit(track, "cover")}
+                        aria-label={music.cover} placeholder={music.cover}
+                        class="w-full px-3 py-1.5 rounded-lg border border-[var(--outline-variant)]/20 bg-[var(--surface)] text-xs outline-none font-mono min-w-0"
                       />
                       <StoragePicker lang={adminLang} bind:value={mediaStorage} onchange={changeMediaStorage} label={at.writing.destination} uploadOnly />
-                      <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title="上传封面图片">
-                        <span>🖼️ 上传</span>
-                        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" class="hidden" onchange={(e) => handleGenericUpload(e, (url) => { track.cover = url; })} />
+                      <label class="cursor-pointer p-1.5 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors text-[10px] shrink-0 font-medium" title={music.uploadCover}>
+                        <span>🖼️ {music.upload}</span>
+                        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" aria-label={music.uploadCover} class="sr-only" onchange={(e) => uploadTrackField(e, track, "cover")} />
                       </label>
                       {#if track.cover}
-                        <button type="button" onclick={() => copyToClipboard(track.cover)} class="p-1.5 rounded-lg border border-[var(--outline-variant)]/20 hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)] text-[10px] shrink-0" title="复制封面链接">
+                        <button type="button" onclick={() => copyToClipboard(track.cover)} class="p-1.5 rounded-lg border border-[var(--outline-variant)]/20 hover:bg-[var(--surface-container)] text-[var(--on-surface-variant)] text-[10px] shrink-0" title={music.copyCover} aria-label={music.copyCover}>
                           📋
                         </button>
                       {/if}
@@ -1540,7 +1515,7 @@
                   <button
                     onclick={() => removeMusicTrack(idx)}
                     class="p-2 text-error hover:bg-error/10 rounded-xl transition-colors shrink-0"
-                    title="移除此曲目"
+                    title={music.remove} aria-label={music.remove}
                   >
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                   </button>
@@ -1551,9 +1526,7 @@
         {/if}
       </div>
     {/if}
-  </div>
-
-
+  </fieldset>
 
   <!-- Seed & Presets Sync Management -->
   <div class="p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -1585,20 +1558,26 @@
   <!-- Save Button -->
   <button
     onclick={() => saveSettings()}
-    aria-busy={isSavingAllSettings} disabled={isSavingAllSettings || !settingsReady}
+    aria-busy={isSavingAllSettings} disabled={uploading || isSavingAllSettings || !settingsReady}
     class="px-8 py-3 rounded-full bg-primary text-on-primary font-bold text-sm shadow-md hover:brightness-105 active:scale-98 transition-all flex items-center gap-2 disabled:opacity-50"
   >
     {#if isSavingAllSettings}
       <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path></svg>
-      <span>保存中...</span>
+      <span>{at.savingSettings}</span>
     {:else}
       <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-      <span>保存所有外观与系统设定</span>
+      <span>{at.saveAllSettings}</span>
     {/if}
   </button>
 </div>
 
 <style>
+  .track-fields > input { min-width: 0; width: 100%; }
+  .track-fields label:focus-within { outline: 2px solid var(--primary); }
+  @media (pointer: coarse), (max-width: 767px) {
+    .track-list button, .track-fields label { min-height: 44px; min-width: 44px; display: inline-grid; place-items: center; }
+    .track-fields input:not([type="file"]), .track-fields textarea { min-height: 44px; font-size: 16px; }
+  }
   [data-navigation-settings] { border: 1px solid color-mix(in srgb,var(--outline-variant) 35%,transparent); border-radius: 1.5rem; padding: 1rem 1.3rem; background: var(--surface); font-size: .89rem; }
   [data-navigation-settings] > summary { font-weight: 650; font-size: 1.12rem; cursor: pointer; padding-block: .55rem; }
 </style>
