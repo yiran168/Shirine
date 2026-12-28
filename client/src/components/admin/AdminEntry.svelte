@@ -5,7 +5,8 @@
   import { browserStorage } from "@utils/browser-storage";
   import { loginFields } from "@utils/login-form";
   import { onMount, onDestroy, tick } from "svelte";
-  import { createWorkspaceSwitch, isWorkbench, workspaceLink, workspaceModule } from "@utils/workspace-navigation";
+  import { createWorkspaceSwitch, isWorkbench, workspaceLink } from "@utils/workspace-navigation";
+  import { lazyPanel } from "@utils/lazy-panel";
   import type Workbench from "./workbench/Workbench.svelte";
   import { watchGlass } from "@utils/glass";
   import { bindPressFeedback } from "@utils/interaction-feedback";
@@ -230,7 +231,7 @@
   }
   let focusAfterSwitch = $state(false);
   let previousFocus: HTMLElement | null = null;
-  const dashboardModule = workspaceModule(() => import("./AdminDashboard.svelte"));
+  const dashboardModule = lazyPanel("AdminDashboard", () => import("./AdminDashboard.svelte"));
   function openDashboard(lang: string) {
     const module = dashboardModule();
     const text = loadAdminText(lang);
@@ -239,7 +240,7 @@
     if (!(text instanceof Promise) && !(module instanceof Promise)) return module;
     return Promise.all([module, text]).then(([ready]) => ready);
   }
-  const openStudio = workspaceModule(() => import("./workbench/Workbench.svelte"));
+  const openStudio = lazyPanel("Workbench", () => import("./workbench/Workbench.svelte"));
   const change = createWorkspaceSwitch(
     signal => authApi.me({ signal: typeof AbortSignal.any === "function"
       ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : signal }),

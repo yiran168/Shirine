@@ -36,6 +36,8 @@ The rendering check reads the production CSS to verify the blur rules for all fo
 
 To test the mobile menu, delay the `SiteNavigationDrawer` script locally. A tap should open the menu once the script loads. A second tap, a tap elsewhere or Esc should cancel it. At a desktop width of 1280 pixels, switch to Japanese and English and check that More and Search each have a separate click target. Open Search with the keyboard and press Esc to return focus to the button.
 
+To check sign-in, registration, avatar selection and the account drawer, locally block a script or stylesheet for `AuthModal`, `AvatarModal` or `UserDrawer`. Restore network access and select **Try again** in the dialog. The page should stay open and show only one error message at a time. Some browsers remember a failed script request. If the retry fails, close the dialog and save any unsent comments or other edits before using **Reload page**. Run `bun test test/tier2-boundaries/lazy-panel.test.ts` to check shared requests and stylesheet recovery.
+
 For a focused run, pass a test file.
 
 ```bash

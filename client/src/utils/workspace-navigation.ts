@@ -20,48 +20,6 @@ export function workspaceLink(event: MouseEvent, from: URL): URL | null {
   return isWorkbench(from.pathname) !== isWorkbench(next.pathname) ? next : null;
 }
 
-// Vite remembers a stylesheet URL even when its download failed. A second
-// import can then succeed with no styles. Keep the links added synchronously
-// by this import and repair only its missing styles on subsequent attempts.
-export function workspaceModule<T extends object>(load: () => Promise<T>) {
-  let ready: T | undefined;
-  let loading: Promise<T> | undefined;
-  const styles = new Set<HTMLLinkElement>();
-  const links = () => document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]');
-
-  async function prepare() {
-    if (styles.size) {
-      await Promise.all([...styles].map(link => {
-        const retry = link.cloneNode(false) as HTMLLinkElement;
-        styles.delete(link);
-        styles.add(retry);
-        return new Promise<void>((resolve, reject) => {
-          retry.onload = () => { styles.delete(retry); resolve(); };
-          retry.onerror = () => reject(new Error("Unable to preload CSS for " + retry.href));
-          if (link.isConnected) link.replaceWith(retry);
-          else document.head.appendChild(retry);
-        }).finally(() => { retry.onload = retry.onerror = null; });
-      }));
-    }
-    const previous = new Set(links());
-    const imported = load();
-    // Chromium can expose an empty link.sheet even for a network failure.
-    // Only an actual load event confirms that this stylesheet is usable.
-    for (const link of links()) {
-      if (previous.has(link)) continue;
-      styles.add(link);
-      link.addEventListener("load", () => styles.delete(link), { once: true });
-    }
-    ready = await imported;
-    styles.clear();
-    return ready;
-  }
-
-  // A rapid cancellation and re-entry shares the pending import. Once
-  // resolved, return the module synchronously so Svelte skips its fallback.
-  return () => ready ?? (loading ??= prepare().finally(() => { loading = undefined; }));
-}
-
 // The workbench and dashboard are independent modules, sharing only the
 // authenticated shell. Never authorize a switch with the initial read or
 // download the next module after a stale, failed or downgraded session.

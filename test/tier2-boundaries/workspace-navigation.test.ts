@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createWorkspaceSwitch, isWorkbench, workspaceLink, workspaceModule } from "../../client/src/utils/workspace-navigation";
+import { createWorkspaceSwitch, isWorkbench, workspaceLink } from "../../client/src/utils/workspace-navigation";
 
 const user = { id: 7, role: "admin", workspaceAccess: "manage" };
 const success = { success: true, user };
@@ -48,65 +48,6 @@ test("only ordinary same-site workspace links use the persistent admin shell", (
   } finally {
     if (descriptor) Object.defineProperty(globalThis, "HTMLAnchorElement", descriptor);
     else Reflect.deleteProperty(globalThis, "HTMLAnchorElement");
-  }
-});
-
-test("reopening a failed workspace restores only missing styles before the view can mount", async () => {
-  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const links = new Set<Sheet>();
-  class Sheet {
-    // A failed load may still expose a stylesheet in the CSSOM.
-    sheet = {};
-    constructor(public href: string, private loaded = false) {}
-    addEventListener(type: string, fn: () => void) {
-      if (type === "load" && this.loaded) queueMicrotask(fn);
-    }
-    get isConnected() { return links.has(this); }
-    cloneNode() { return new Sheet(this.href); }
-    replaceWith(link: Sheet) { links.delete(this); links.add(link); }
-    onload?: () => void;
-    onerror?: () => void;
-  }
-  const other = new Sheet("/_astro/Other.css");
-  const shared = new Sheet("/_astro/Shared.css", true);
-  const missing = new Sheet("/_astro/Workbench.css");
-  links.add(other);
-  const head = { querySelectorAll: () => [...links], appendChild: (link: Sheet) => links.add(link) };
-  try {
-    Object.defineProperty(globalThis, "document", { value: { head }, configurable: true });
-    const module = { default: "ready" };
-    let attempts = 0;
-    const open = workspaceModule(async () => {
-      if (++attempts === 1) {
-        links.add(shared);
-        links.add(missing);
-        throw new Error("CSS unavailable");
-      }
-      return module;
-    });
-    const first = open();
-    expect(open()).toBe(first);
-    await expect(first).rejects.toThrow("CSS unavailable");
-    const failed = open();
-    expect(links.has(missing)).toBe(false);
-    const replacement = [...links].at(-1)!;
-    expect(replacement.href).toBe(missing.href);
-    replacement.onerror!();
-    await expect(failed).rejects.toThrow("Workbench.css");
-    expect(attempts).toBe(1);
-    const retry = open();
-    expect(open()).toBe(retry);
-    const working = [...links].at(-1)!;
-    expect(links.has(replacement)).toBe(false);
-    expect([...links]).toEqual([other, shared, working]);
-    expect(attempts).toBe(1);
-    working.onload!();
-    expect(await retry).toBe(module);
-    expect(open()).toBe(module);
-    expect(attempts).toBe(2);
-  } finally {
-    if (descriptor) Object.defineProperty(globalThis, "document", descriptor);
-    else Reflect.deleteProperty(globalThis, "document");
   }
 });
 

@@ -12,6 +12,7 @@ import { normalizePermissionLang } from "./permission";
 export const userMenuI18n = {
   zh_CN: {
     loadingPanel: "正在加载…",
+    retryPanel: "重试",
     profile: "个人中心",
     editNickname: "修改昵称",
     saveNickname: "保存昵称",
@@ -151,6 +152,7 @@ export const userMenuI18n = {
   },
   zh_TW: {
     loadingPanel: "正在載入…",
+    retryPanel: "重試",
     profile: "個人中心",
     editNickname: "修改暱稱",
     saveNickname: "儲存暱稱",
@@ -290,6 +292,7 @@ export const userMenuI18n = {
   },
   en: {
     loadingPanel: "Loading…",
+    retryPanel: "Try again",
     profile: "My account",
     editNickname: "Edit display name",
     saveNickname: "Save name",
@@ -429,6 +432,7 @@ export const userMenuI18n = {
   },
   ja: {
     loadingPanel: "読み込み中…",
+    retryPanel: "再試行",
     profile: "マイページ",
     editNickname: "ニックネームを変更",
     saveNickname: "保存する",
