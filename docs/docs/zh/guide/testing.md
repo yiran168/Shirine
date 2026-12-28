@@ -61,7 +61,7 @@ bun test test/tier4-scenarios/cloudflare-deployment-workflow.test.ts
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
-bun test test/tier2-boundaries/settings-load.test.ts
+bun test test/tier2-boundaries/settings-load.test.ts test/tier2-boundaries/lazy-panel.test.ts
 bun test test/tier2-boundaries/music-track-editor.test.ts test/tier2-boundaries/settings-anchor.test.ts test/tier3-combinations/admin-publication.test.ts
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
@@ -100,6 +100,8 @@ bun test test/tier2-boundaries/discussion-activity.test.ts
 - 延迟加载调色板，单击按钮后恢复加载，确认面板能自动展开。重复测试双击、Esc、点空白处和页面跳转，确认取消后不会重新弹出。用 Tab 进入和离开面板，用 Esc 返回按钮。
 - 同时打开两个后台窗口。在一处修改默认光效，另一处只改站名，确认两项都保留。再让两边都改光效，分别测试采用最新效果和保留本页选择。模拟系统保存失败，重试时不应重复写入已成功保存的站点字段。
 - 用 320 像素宽的窗口逐一切换界面语言，检查调色板的五个图标和名称是否完整。用键盘展开语言菜单与用户菜单，快速关闭再打开，确认控制台中没有无效动画帧的警告。
+- 在 Chromium 和 WebKit 中，分别拦截专栏、评论、账号设置的脚本或样式。恢复网络后点击对应模块的「重试」，确认已填的站名保留，样式完整，页面没有刷新或提交。连续失败两次，检查能否继续重试或手动刷新。
+- 分别让博文正文和编辑器脚本先返回。加载编辑器失败后，已读到的正文应直接复用，未完成的请求应重新发起。让可视化编辑器首次加载失败，输入 Markdown，再切回可视化模式，确认正文保留。
 - 在本地模拟系统设置读取失败，检查保存按钮是否禁用。点击重试并延迟响应，切换到概览后再打开设置，选择另一种效果。恢复旧响应，确认新选择保留，保存前没有写入配置。
 - 在后台分别选取前台默认效果和后台个人效果。用两个前台标签页检查切换、关闭、刷新、跟随站点和站内跳转。确认个人关闭后修改站点默认值不会重新开启。分别测试五种效果、调节强度、触屏滑动、输入、拖动、系统和站内的减少动态效果。
 - 在手机宽度下从概览恢复一篇文章，核对默认看板娘没有遮住「撤销恢复」。手动拖动后切换写作页，确认位置得到保留。打开发布设置时按 Tab，检查焦点不会移到被盖住的正文。

@@ -622,7 +622,7 @@ try {
         assert.ok(html.includes('data-liquid-glass="' + (visible ? "liquid" : "none") + '"'), route + " admin glass");
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
-        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|WritingList|TaxonomyManager|PostStudio|MomentComposer|WritingEditor|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
+        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|EditionCenter|Series|Maintenance|Backup|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|WritingList|TaxonomyManager|PostStudio|MomentComposer|WritingEditor|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
           "No editor scripts or styles before authentication");
         const entry = html.match(/component-url="(\/_astro\/AdminEntry\.[\w-]+\.js)"/)?.[1];
         const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
@@ -638,6 +638,11 @@ try {
         assert.ok(!loginScript.includes("config-system-ai-enabled"), "Settings are part of the private workspace");
         const dashboard = readFileSync(join(dist, "_astro", workspace), "utf8");
         assert.ok(Buffer.byteLength(dashboard) < 118 * 1024, "Keep the overview bundle below 118 KiB");
+        const editions = dashboard.match(/import\(["'`]\.\/(EditionCenter\.[\w-]+\.js)["'`]\)/)?.[1];
+        assert.ok(editions, "Load publishing tools only when the workspace opens");
+        const editionScript = readFileSync(join(dist, "_astro", editions), "utf8");
+        assert.ok(dashboard.includes("data-asset-retry") && dashboard.includes("data-asset-reload"),
+          "Offer a panel retry and a separate reload after repeated failures");
         const settings = dashboard.match(/import\(["'`]\.\/(SystemSettings\.[\w-]+\.js)["'`]\)/)?.[1];
         assert.ok(settings && !dashboard.includes("config-system-ai-enabled"), "Defer system settings until selected");
         const settingsScript = readFileSync(join(dist, "_astro", settings), "utf8");
@@ -649,10 +654,12 @@ try {
         const listScript = readFileSync(join(dist, "_astro", writingList), "utf8");
         assert.doesNotMatch(listScript, /\/admin\/editor\/draft\/|data-content-editor|data-taxonomy-review/);
         for (const [script, sections] of [
+          [editionScript, ["Maintenance", "Backup", "Series"]],
           [listScript, ["TaxonomyManager"]],
           [pageScript, ["WritingEditor"]],
           [dashboard, ["AlbumWorkspace", "PageWorkspace", "MemberWorkspace", "FriendWorkspace", "WritingList",
             "MediaLibrary", "PostStudio", "MomentComposer", "MarkdownImport", "DiscussionModeration", "WritingGuide",
+            "UploadReview", "PublicationChecks",
             "Projects", "Devices", "Skills", "Compass", "Anime", "Timeline"]],
           [settingsScript, ["account-settings", "StorageSettings", "NavigationSettings"]],
         ]) {

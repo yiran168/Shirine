@@ -1,3 +1,8 @@
+<script module lang="ts">
+  import { adminPanel } from "@utils/admin-panel.svelte";
+  const visualEditor = adminPanel("rich-editor", () => import("@utils/rich-editor"));
+</script>
+
 <script lang="ts">
   import { onMount, onDestroy, tick, untrack } from "svelte";
   import "./writing-page.css";
@@ -209,7 +214,7 @@
     if (!isVisual) return;
     let disposed = false;
     let refreshQueued = false;
-    void import("@utils/rich-editor").then(module => {
+    void Promise.resolve(visualEditor.open()).then(module => {
       if (disposed) return;
       engine = module;
       visualStart = lastRich = content;

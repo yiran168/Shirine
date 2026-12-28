@@ -1,5 +1,13 @@
+<script module lang="ts">
+  import { adminPanel, type PanelStatus } from "@utils/admin-panel.svelte";
+
+  const accounts = adminPanel("account-settings", () => import("../account-settings"));
+  const storage = adminPanel("StorageSettings", () => import("../StorageSettings.svelte"));
+  const navigation = adminPanel("NavigationSettings", () => import("../NavigationSettings.svelte"));
+</script>
+
 <script lang="ts">
-  import { onMount, tick, type Snippet } from "svelte";
+  import { onMount, tick } from "svelte";
   import { configApi, aiApi } from "@services/api";
   import { getContentText } from "@i18n/adminContent";
   import MascotSettings from "../MascotSettings.svelte";
@@ -43,7 +51,7 @@
     copyToClipboard: (text: string) => Promise<void>;
     handleSeedPresets: (overwrite?: boolean) => Promise<void>;
     seeding: boolean;
-    moduleStatus: Snippet<[string, boolean?]>;
+    moduleStatus: PanelStatus;
   } = $props();
 
   const at = $derived(getAdminText(adminLang));
@@ -687,7 +695,7 @@
     </button>
   </fieldset>
 
-  {#await import("../account-settings")}
+  {#await accounts.open()}
     {@render moduleStatus(at.accountSettings)}
   {:then { OAuthSettings, EmailSettings, SmsSettings, NotificationSettings }}
     <OAuthSettings />
@@ -695,7 +703,7 @@
     <NotificationSettings lang={adminLang} />
     <SmsSettings />
   {:catch}
-    {@render moduleStatus(at.accountSettings, true)}
+    {@render moduleStatus(at.accountSettings, accounts)}
   {/await}
   <!-- Check-in Points Policy -->
   <fieldset disabled={settingsLocked} aria-labelledby="checkin-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -753,12 +761,12 @@
     </div>
   </fieldset>
 
-  {#await import("../StorageSettings.svelte")}
+  {#await storage.open()}
     {@render moduleStatus(at.media)}
   {:then { default: StorageSettings }}
     <StorageSettings ondefaultchange={(id) => { mediaStorage = id; changeMediaStorage(); }} />
   {:catch}
-    {@render moduleStatus(at.media, true)}
+    {@render moduleStatus(at.media, storage)}
   {/await}
   <!-- Storage & Cloud Services Settings -->
   <fieldset disabled={settingsLocked} aria-labelledby="domain-settings-title" class="min-w-0 p-6 rounded-3xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 shadow-sm">
@@ -916,12 +924,12 @@
     <details data-navigation-settings ontoggle={e => { if (e.currentTarget.open) navigationOpened = true; }}>
       <summary>{at.composer.navTitle}</summary>
       {#if navigationOpened}
-        {#await import("../NavigationSettings.svelte")}
+        {#await navigation.open()}
           {@render moduleStatus(at.composer.navTitle)}
         {:then { default: NavigationSettings }}
           <NavigationSettings lang={adminLang} githubUrl={siteConfigState.githubUrl} />
         {:catch}
-          {@render moduleStatus(at.composer.navTitle, true)}
+          {@render moduleStatus(at.composer.navTitle, navigation)}
         {/await}
       {/if}
     </details>

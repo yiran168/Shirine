@@ -1,4 +1,5 @@
 import type { Snippet } from "svelte";
+import type { PendingDialog } from "@utils/admin-panel.svelte";
 import type { AdminRecords, RecordTab } from "@utils/admin-records";
 import type { uploadFile } from "@services/api";
 
@@ -27,7 +28,7 @@ export interface EditorProps {
   mediaStorage: string;
   changeMediaStorage: () => void;
   pendingUploads: number;
-  pendingDialog: Snippet<["post" | "album", string, () => void, boolean?]>;
+  pendingDialog: PendingDialog;
 }
 
 export interface AlbumProps extends RecordProps<"albums">, EditorProps {

@@ -1,3 +1,8 @@
+<script module lang="ts">
+  import { adminPanel } from "@utils/admin-panel.svelte";
+  const editorPanel = adminPanel("WritingEditor", () => import("./WritingEditor.svelte"));
+</script>
+
 <script lang="ts">
   import { publicationCheck } from "./editions/preflight";
   const check=publicationCheck();
@@ -281,7 +286,7 @@
 
 <!-- Page Edit/Create Modal -->
 {#if pageModalOpen}
-  {#await import("./WritingEditor.svelte")}
+  {#await editorPanel.open()}
     {@render pendingDialog("post", at.opening.editor, closeEditor)}
   {:then { default: WritingEditor }}
     <dialog use:showModalDialog out:dialogExit data-record-dialog class="admin-modal" closedby="any"
@@ -404,6 +409,6 @@
       </div>
     </dialog>
   {:catch}
-    {@render pendingDialog("post", at.pages, closeEditor, true)}
+    {@render pendingDialog("post", at.pages, closeEditor, editorPanel)}
   {/await}
 {/if}

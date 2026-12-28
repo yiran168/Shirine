@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, tick, type Component, type Snippet } from "svelte";
+  import { onMount, tick, type Component } from "svelte";
+  import type { PanelStatus } from "@utils/admin-panel.svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { getUserMenuText } from "@i18n/userMenu";
   import { workspaceText } from "@i18n/workspace";
@@ -11,7 +12,7 @@
   let { section, lang, status, showMessage }: {
     section: CollectionKey;
     lang: string;
-    status: Snippet<[string, boolean?]>;
+    status: PanelStatus;
     showMessage: (message: string, isError?: boolean) => void;
   } = $props();
   const at = $derived(getAdminText(lang));
@@ -40,9 +41,9 @@
     if (saving || (changed() && !window.confirm(at.discardEdits))) return;
     const { signal } = controller;
     loading = true;
-    failed = false;
+    failed = assetError = false;
     try {
-      const [component, result] = await Promise.all([collectionEditors[section](), readCollection(section, signal)]);
+      const [component, result] = await Promise.all([collectionEditors[section].open(), readCollection(section, signal)]);
       if (signal.aborted) return;
       if (!result.success || !result.data?.version || !isCollectionList(result.data.items, section)) {
         failed = true;
@@ -93,7 +94,7 @@
 </script>
 
 {#if assetError}
-  {@render status(at[section], true)}
+  {@render status(at[section], { retry: load, repeated: collectionEditors[section].repeated })}
 {:else if loading && !Editor}
   {@render status(at[section])}
 {:else}

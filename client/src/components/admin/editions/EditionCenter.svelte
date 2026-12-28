@@ -1,3 +1,13 @@
+<script module lang="ts">
+  import { adminPanel, type PanelStatus } from "@utils/admin-panel.svelte";
+
+  const tools = {
+    health: adminPanel("Maintenance", () => import("./Maintenance.svelte")),
+    backup: adminPanel("Backup", () => import("./Backup.svelte")),
+    series: adminPanel("Series", () => import("./Series.svelte")),
+  };
+</script>
+
 <script lang="ts">
   import { editionEntryText } from "@i18n/editionEntry";
   import { editionsText } from "@i18n/editions";
@@ -6,7 +16,7 @@
   import type { EditionPanel, EditionProps } from "./edition-api";
   import "./editions.css";
 
-  let { lang, manager, edit, message }: EditionProps = $props();
+  let { lang, manager, edit, message, moduleStatus }: EditionProps & { moduleStatus: PanelStatus } = $props();
   const heading = $derived(editionEntryText(lang).workspace);
   const t = $derived(editionsText(lang));
   const panels = ["schedule", "series", "health", "trash", "journal", "incidents", "backup"] as const;
@@ -31,29 +41,14 @@
     {/each}
   </nav>
   {#key tab}
-    {#if tab==="health"}
-      {#await import("./Maintenance.svelte")}
-        <p role="status">{t.busy}</p>
-      {:then {default:Maintenance}}
-        <Maintenance {manager} {lang} {edit} {message} bind:this={record}/>
+    {#if tab === "health" || tab === "series" || (tab === "backup" && manager)}
+      {@const panel = tools[tab]}
+      {#await panel.open()}
+        {@render moduleStatus(t[tab])}
+      {:then { default: Tool }}
+        <Tool {manager} {lang} {edit} {message} bind:this={record}/>
       {:catch}
-        <p role="alert">{t.error}</p>
-      {/await}
-    {:else if tab==="backup" && manager}
-      {#await import("./Backup.svelte")}
-        <p role="status">{t.busy}</p>
-      {:then {default:Backup}}
-        <Backup {manager} {lang} {edit} {message} bind:this={record}/>
-      {:catch}
-        <p role="alert">{t.error}</p>
-      {/await}
-    {:else if tab==="series"}
-      {#await import("./Series.svelte")}
-        <p role="status">{t.busy}</p>
-      {:then {default:Series}}
-        <Series {manager} {lang} {edit} {message} bind:this={record}/>
-      {:catch}
-        <p role="alert">{t.error}</p>
+        {@render moduleStatus(t[tab], panel)}
       {/await}
     {:else if tab!=="backup"}
       <EditionRecords {tab} {manager} {lang} {edit} {message} bind:this={record} />

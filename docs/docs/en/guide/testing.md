@@ -61,7 +61,7 @@ The size check also verifies hashed assets referenced by built scripts and style
 ```bash
 bun test test/tier2-boundaries/editor-history.test.ts test/tier2-boundaries/editor-tools.test.ts
 bun test test/tier2-boundaries/inbox.test.ts test/tier2-boundaries/writing-assistant.test.ts
-bun test test/tier2-boundaries/settings-load.test.ts
+bun test test/tier2-boundaries/settings-load.test.ts test/tier2-boundaries/lazy-panel.test.ts
 bun test test/tier2-boundaries/music-track-editor.test.ts test/tier2-boundaries/settings-anchor.test.ts test/tier3-combinations/admin-publication.test.ts
 bun test test/tier2-boundaries/post-search.test.ts test/tier2-boundaries/admin-content-list.test.ts
 bun test test/tier2-boundaries/writing-guide.test.ts test/tier2-boundaries/asset-recovery.test.ts
@@ -100,6 +100,8 @@ Delay the first Moments list request, open the overview, return to Moments and r
 - Delay the palette script, tap once and release the response. The panel should open. Repeat with a double tap, Escape, an outside tap and navigation. These should cancel the pending request. Tab into and out of the panel, then check that Escape restores focus.
 - Open two dashboard tabs. Change the site effect in one and the title in the other. Both should persist. Change the effect in both tabs and test each conflict choice. Simulate a failed system save and verify that retrying skips the site fields already saved.
 - At a width of 320 pixels, check all five icons and their labels in each UI language. Open both the language and user menus with the keyboard. Close and reopen each menu quickly and check for invalid keyframe warnings.
+- In Chromium and WebKit, block a script or stylesheet for series, comments or account settings. Restore the network and retry the affected panel. Check the site title you typed and the panel styles. The page should stay open without submitting. Fail twice and verify that retry and manual reload are both available.
+- Open a post with the document arriving before its editor script, then reverse the order. When the script fails, retry should reuse a finished read and start a new read if it was interrupted. Block the visual editor once, type Markdown and switch back to visual mode. Check that the text remains.
 - In a local test, fail the settings request and check that saving is disabled. Delay the retry, visit Overview, return to Settings and choose an effect. Release the older response. The choice should remain unchanged and no write should occur before saving.
 - Set different site and dashboard effects. Use two reader tabs to check all five styles, intensity, opt-out, reload, the site default and navigation. Changing the site default must preserve an explicit opt-out. Test touch, text input, dragging and both motion preferences.
 - At phone width, restore a working copy from the overview. Check that the initial character position clears the undo action. Drag the character and confirm your placement persists across writing pages. Tab through the publishing panel and check that focus stays out of the covered document.

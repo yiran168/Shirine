@@ -1,5 +1,11 @@
+<script module lang="ts">
+  import { adminPanel, type PanelStatus } from "@utils/admin-panel.svelte";
+
+  const legacyGuide = adminPanel("LegacyWritingGuide", () => import("./LegacyWritingGuide.svelte"));
+</script>
+
 <script lang="ts">
-  import { onMount, tick, type Snippet } from "svelte";
+  import { onMount, tick } from "svelte";
   import MarkdownContent from "@components/molecules/MarkdownContent.svelte";
   import { memberContent } from "../../../../shared/member-content";
   import { getAdminText } from "@i18n/adminI18n";
@@ -9,7 +15,7 @@
   let { lang, copyToClipboard, moduleStatus }: {
     lang: string;
     copyToClipboard: (value: string) => Promise<void>;
-    moduleStatus: Snippet<[string, boolean]>;
+    moduleStatus: PanelStatus;
   } = $props();
 
   const ui = $derived(getAdminText(lang));
@@ -122,12 +128,12 @@
 
     <div class="sections">
       {#if legacy}
-        {#await import("./LegacyWritingGuide.svelte")}
-          {@render moduleStatus(ui.guide, false)}
+        {#await legacyGuide.open()}
+          {@render moduleStatus(ui.guide)}
         {:then { default: LegacyGuide }}
           <div lang="zh-CN"><LegacyGuide {copyToClipboard} /></div>
         {:catch}
-          {@render moduleStatus(ui.guide, true)}
+          {@render moduleStatus(ui.guide, legacyGuide)}
         {/await}
       {:else}
         {#each examples as item (item.id)}

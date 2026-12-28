@@ -1,10 +1,18 @@
-type PanelName = "AuthModal" | "AvatarModal" | "UserDrawer" | "AdminDashboard" | "Workbench";
+export type PanelName =
+  | "AuthModal" | "AvatarModal" | "UserDrawer" | "AdminDashboard" | "Workbench"
+  | "EditionCenter" | "Maintenance" | "Backup" | "Series"
+  | "WritingList" | "AlbumWorkspace" | "PageWorkspace" | "FriendWorkspace" | "MemberWorkspace"
+  | "SystemSettings" | "account-settings" | "StorageSettings" | "NavigationSettings"
+  | "DiscussionModeration" | "MediaLibrary" | "WritingGuide" | "LegacyWritingGuide"
+  | "ContentPerformance" | "DeploymentPanel" | "UploadReview" | "MarkdownImport"
+  | "TaxonomyManager" | "WritingEditor" | "rich-editor" | "PostStudio" | "MomentComposer" | "PublicationChecks"
+  | "Projects" | "Devices" | "Skills" | "Compass" | "Anime" | "Timeline";
 
 // Only use a new preload created by this import. Never import a URL from a
 // browser error, page content, the query string or an external asset host.
 export function panelEntry(name: PanelName, href: string, origin: string): string | undefined {
   const path = href.slice(origin.length);
-  const match = /^\/_astro\/([a-zA-Z]+)\.[\w-]{5,32}\.js$/.exec(path);
+  const match = /^\/_astro\/([a-zA-Z]+(?:-[a-zA-Z]+)*)\.[\w-]{5,32}\.js$/.exec(path);
   if (href.startsWith(origin) && match?.[1] === name) return path;
 }
 

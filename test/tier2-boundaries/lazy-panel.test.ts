@@ -117,3 +117,20 @@ test("only the exact same-origin build entry can supply a panel retry", () => {
     origin + "/_astro/AuthModal.a/../Nu5-C_mL.js", origin + "/_astro/AuthModal.Nu5-C_mL.css",
   ]) expect(panelEntry("AuthModal", href, origin)).toBeUndefined();
 });
+
+test("admin imports accept exact hyphenated entry names and reject other panels and URL suffixes", () => {
+  const origin = "https://blog.example";
+  for (const name of ["account-settings", "rich-editor", "Series", "EditionCenter"] as const) {
+    const entry = "/_astro/" + name + ".Ab_12-xy.js";
+    expect(panelEntry(name, origin + entry, origin)).toBe(entry);
+    for (const href of [
+      "https://static.example" + entry,
+      origin + entry + "?retry=1",
+      origin + entry + "#skip",
+      origin + entry.replace(name, name + "-old"),
+      origin + entry.replace(name, "a-" + name),
+      origin + entry.replace(name, "WritingEditor"),
+      origin + entry.replace("-", "%2D"),
+    ]) expect(panelEntry(name, href, origin)).toBeUndefined();
+  }
+});

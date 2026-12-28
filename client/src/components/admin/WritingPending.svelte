@@ -4,7 +4,7 @@
   import { getAdminText } from "@i18n/adminI18n";
   import AdminProgress from "./AdminProgress.svelte";
 
-  let { kind, lang, title, post, author, avatar, reading, error = "", close, retry, retryLabel, reload = false }: {
+  let { kind, lang, title, post, author, avatar, reading, error = "", close, retry, retryLabel, assetError = false, reloadLabel = "" }: {
     kind: WritingKind;
     lang: string;
     title: string;
@@ -16,7 +16,8 @@
     close: () => void;
     retry: () => void;
     retryLabel: string;
-    reload?: boolean;
+    assetError?: boolean;
+    reloadLabel?: string;
   } = $props();
   const ui = $derived(getAdminText(lang));
   const label = $derived(reading ? ui.opening[kind] : ui.opening.editor);
@@ -27,7 +28,7 @@
   onMount(() => { back.focus({ preventScroll: true }); });
   function tryAgain() {
     // The retry button disappears as soon as reading resumes.
-    if (!reload) back.focus({ preventScroll: true });
+    back.focus({ preventScroll: true });
     retry();
   }
   $effect(() => {
@@ -59,8 +60,12 @@
         <circle cx="12" cy="12" r="9.5"/><path d="M12 7v6m0 3v.2"/>
       </svg>
       <p role="alert">{error}</p>
-      <button type="button" class="m3-state-layer retry" data-asset-retry={reload || undefined}
+      <button type="button" class="m3-state-layer retry" data-asset-retry={assetError || undefined}
         onclick={tryAgain}>{retryLabel}</button>
+      {#if reloadLabel}
+        <button type="button" class="m3-state-layer px-5 text-primary" data-asset-reload
+          onclick={() => location.reload()}>{reloadLabel}</button>
+      {/if}
     </div>
   {:else}
     <div class="body">

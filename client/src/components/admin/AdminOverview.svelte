@@ -1,7 +1,11 @@
 <script module lang="ts">
   import { addCollection } from "@iconify/svelte/dist/offline-functions";
   import overviewIcons from "@/generated/overview-icons.json";
+  import { adminPanel, type PanelStatus } from "@utils/admin-panel.svelte";
   addCollection(overviewIcons);
+
+  const performancePanel = adminPanel("ContentPerformance", () => import("./ContentPerformance.svelte"));
+  const deploymentPanel = adminPanel("DeploymentPanel", () => import("./DeploymentPanel.svelte"));
 
   export type OverviewLink = "posts" | "albums" | "moments" | "users" | "friends" | "pending" | "unanswered" | "drafts" | "published" | "assigned" | "returned";
   type Series = "posts" | "moments" | "comments" | "likes" | "users";
@@ -20,7 +24,8 @@
   import { adminApi } from "@/services/api";
   import { getAdminText } from "@i18n/adminI18n";
 
-  let { lang, manager, editor, owner, name, navigate, resume, onunread, onday, openComments }: {
+  let { lang, manager, editor, owner, name, navigate, resume, onunread, onday, openComments, moduleStatus }: {
+    moduleStatus: PanelStatus;
     openComments: (target: string, title: string, unanswered?: boolean) => void;
     onday: (kind: WritingKind, filter: WritingFilter) => void;
     lang: string; name: string; navigate: (item: OverviewLink) => void; resume: (slot: string) => void;
@@ -193,23 +198,23 @@
       {/if}
     </div>
     <OverviewPanel kind="performance" title={tr.performance} period={range + " " + tr.days}>
-      {#await import("./ContentPerformance.svelte")}
+      {#await performancePanel.open()}
         <p class="loading" role="status">{ui.inbox.loading}</p>
       {:then { default: ContentPerformance }}
         <ContentPerformance {lang} {range} {revision} {manager} {openComments}/>
       {:catch}
-        <p class="loading" role="alert">{ui.inbox.failed}</p>
+        {@render moduleStatus(tr.performance, performancePanel)}
       {/await}
     </OverviewPanel>
     <WritingCalendar {lang} {revision} navigate={onday}/>
     {#if owner}
       <OverviewPanel kind="deployment" title={tr.deployment}>
-        {#await import("./DeploymentPanel.svelte")}
+        {#await deploymentPanel.open()}
           <p class="loading" role="status">{ui.inbox.loading}</p>
         {:then { default: DeploymentPanel }}
           <DeploymentPanel {lang}/>
         {:catch}
-          <p class="loading" role="alert">{ui.inbox.failed}</p>
+          {@render moduleStatus(tr.deployment, deploymentPanel)}
         {/await}
       </OverviewPanel>
     {/if}

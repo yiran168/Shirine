@@ -1,3 +1,23 @@
+<script module lang="ts">
+  import { adminPanel, type PanelRetry } from "@utils/admin-panel.svelte";
+
+  const editionCenter = adminPanel("EditionCenter", () => import("./editions/EditionCenter.svelte"));
+  const writingList = adminPanel("WritingList", () => import("./WritingList.svelte"));
+  const albumPanel = adminPanel("AlbumWorkspace", () => import("./AlbumWorkspace.svelte"));
+  const pagePanel = adminPanel("PageWorkspace", () => import("./PageWorkspace.svelte"));
+  const friendPanel = adminPanel("FriendWorkspace", () => import("./FriendWorkspace.svelte"));
+  const memberPanel = adminPanel("MemberWorkspace", () => import("./MemberWorkspace.svelte"));
+  const systemSettings = adminPanel("SystemSettings", () => import("./settings/SystemSettings.svelte"));
+  const moderation = adminPanel("DiscussionModeration", () => import("./DiscussionModeration.svelte"));
+  const guidePanel = adminPanel("WritingGuide", () => import("./WritingGuide.svelte"));
+  const articleStudio = adminPanel("PostStudio", () => import("./PostStudio.svelte"));
+  const momentStudio = adminPanel("MomentComposer", () => import("./MomentComposer.svelte"));
+  const preflightPanel = adminPanel("PublicationChecks", () => import("./editions/PublicationChecks.svelte"));
+  const uploadReview = adminPanel("UploadReview", () => import("./UploadReview.svelte"));
+  const markdownImport = adminPanel("MarkdownImport", () => import("./MarkdownImport.svelte"));
+  const mediaLibrary = adminPanel("MediaLibrary", () => import("./MediaLibrary.svelte"));
+</script>
+
 <script lang="ts">
   import { canEdit, canManage } from "../../../../shared/workspace-access";
   import { workspaceText } from "@i18n/workspace";
@@ -216,7 +236,7 @@
   // Mount the library on first visit. It owns resumable batches until sign-out.
   let mediaStorage = $state("");
   let library = $state<MediaLibrary>();
-  let libraryModule = $state.raw<Promise<typeof import("./MediaLibrary.svelte")>>();
+  let libraryOpened = $state(false);
   function changeMediaStorage() { library?.changeMediaStorage(); }
 
   const reader = createRecordReader();
@@ -296,7 +316,7 @@
     if (currentTab === tab && (tab === "settings" || isCollectionKey(tab))) return;
     if (tab === "media") {
       if (currentTab === tab) library?.refresh();
-      libraryModule ??= import("./MediaLibrary.svelte");
+      libraryOpened = true;
     }
     if (tab === "overview" && currentTab === "overview") void overview?.refresh();
     currentTab = tab;
@@ -335,11 +355,23 @@
   let writerBundleFailed = $state(false);
   const writerLoad = createEditorLoad<Studio>(
     async kind => kind === "post"
-      ? { kind, component: (await import("./PostStudio.svelte")).default }
-      : { kind, component: (await import("./MomentComposer.svelte")).default },
+      ? { kind, component: (await articleStudio.open()).default }
+      : { kind, component: (await momentStudio.open()).default },
     tools => studio = tools,
     () => writerBundleFailed = true,
   );
+
+  // The document can arrive before its editor code. Retry only the code in
+  // that case, keeping the original version, local state and upload session.
+  function retryWriting() {
+    if (!editor || !writing || listLocked) return;
+    if (writerBundleFailed && activeEditor === writing.kind) {
+      writerBundleFailed = false;
+      writerLoad.open(writing.kind);
+    } else {
+      void loadWriting(writing, false, openReview);
+    }
+  }
 
   // Use only metadata already visible to the authenticated editor. Never
   // show the previous form, a raw excerpt, or a draft from another item.
@@ -530,7 +562,7 @@
   let checkModule=$state.raw<typeof import("./editions/PublicationChecks.svelte")>();
   const check=provideChecks(async input=>{
     try {
-      checkModule??=await import("./editions/PublicationChecks.svelte");
+      checkModule ??= await preflightPanel.open();
       await tick();
       if (!checkPanel) return false;
       return await checkPanel.check(input);
@@ -780,35 +812,41 @@
   <Checks bind:this={checkPanel} lang={adminLang}/>
 {/if}
 
-{#snippet moduleReload()}
-  <button type="button" data-asset-retry disabled={pendingTransfer || signingOut}
+{#snippet assetActions(panel: PanelRetry)}
+  <button type="button" data-asset-retry disabled={signingOut}
     class="m3-state-layer min-h-11 rounded-full bg-primary px-5 text-on-primary disabled:opacity-50"
-    onclick={() => location.reload()}>{assetLabels.reload}</button>
+    onclick={panel.retry}>{getUserMenuText(adminLang).retryPanel}</button>
+  {#if panel.repeated}
+    <button type="button" data-asset-reload disabled={pendingTransfer || isSavingAllSettings || signingOut}
+      class="m3-state-layer min-h-11 rounded-full px-5 text-primary disabled:opacity-50"
+      onclick={() => location.reload()}>{assetLabels.reload}</button>
+  {/if}
 {/snippet}
 
-{#snippet pendingDialog(kind: "post" | "album" | "panel", label: string, cancel: () => void, failed = false)}
+{#snippet pendingDialog(kind: "post" | "album" | "panel", label: string, cancel: () => void, panel?: PanelRetry)}
   <dialog use:showModalDialog data-record-dialog class="admin-modal pending-dialog" data-opening-dialog={kind}
     aria-label={label} oncancel={e => { e.preventDefault(); cancel(); }}>
     <div class="p-4 sm:p-5 flex items-center justify-between flex-wrap gap-3">
-      {#if failed}
-        <p role="alert">{assetLabels.message}</p>
+      {#if panel}
+        <p role="alert">{!panel.repeated ? getUserMenuText(adminLang).networkError : assetLabels.message}</p>
       {:else}
         <AdminProgress {label} {kind}/>
       {/if}
       <div class="flex flex-wrap gap-2 ms-auto">
         <button type="button" data-dialog-close class="m3-state-layer min-h-11 rounded-full px-5 text-primary"
           onclick={() => cancel()}>{at.cancel}</button>
-        {#if failed}{@render moduleReload()}{/if}
+        {#if panel}{@render assetActions(panel)}{/if}
       </div>
     </div>
   </dialog>
 {/snippet}
 
-{#snippet moduleStatus(section: string, failed = false)}
+{#snippet moduleStatus(section: string, panel?: PanelRetry)}
   <div class="px-4 py-6 text-sm text-[var(--on-surface-variant)] flex flex-wrap items-center gap-3">
-    {#if failed}
-      <p role="alert">{assetLabels.message}</p>
-      {@render moduleReload()}
+    {#if panel}
+      {@const text = getUserMenuText(adminLang)}
+      <p role="alert" class="min-w-0 break-words">{section} · {!panel.repeated ? text.networkError : assetLabels.message}</p>
+      {@render assetActions(panel)}
     {:else}
       <AdminProgress compact label={at.opening.section.replace("{section}", section)}/>
     {/if}
@@ -863,7 +901,7 @@
               </button>
             </nav>
           {/if}
-          <AdminOverview {manager} {editor} {owner} {openComments} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
+          <AdminOverview {moduleStatus} {manager} {editor} {owner} {openComments} bind:this={overview} lang={adminLang} name={authStore.user?.nickname || authStore.user?.username || "Shirine"}
             navigate={visitOverviewItem} onday={visitWritingDay} resume={resumeWriting} onunread={updateUnread} />
 
           {#if editor}
@@ -948,17 +986,17 @@
           {/if}
 
         {:else if currentTab === "editions" && editor}
-          {#await import("./editions/EditionCenter.svelte")}
+          {#await editionCenter.open()}
             {@render moduleStatus(editions.workspace)}
           {:then {default:EditionCenter}}
-            <EditionCenter bind:this={recordPanel} {manager} lang={adminLang} message={showMessage} edit={editEdition} />
+            <EditionCenter {moduleStatus} bind:this={recordPanel} {manager} lang={adminLang} message={showMessage} edit={editEdition} />
           {:catch}
-            {@render moduleStatus(editions.workspace,true)}
+            {@render moduleStatus(editions.workspace, editionCenter)}
           {/await}
-          {:else if currentTab === "posts" || currentTab === "moments"}
+        {:else if currentTab === "posts" || currentTab === "moments"}
             {@const tab = currentTab}
             {#if !writing || index.ready === tab || index.busy || index.failed}
-              {#await import("./WritingList.svelte")}
+              {#await writingList.open()}
                 {@render moduleStatus(at[tab])}
               {:then { default: WritingList }}
                 <WritingList {index} {tab} {adminLang} {manager} {editor} {errorMsg} {successMsg}
@@ -968,48 +1006,48 @@
                   openImport={() => markdownOpen = true}
                   top={() => listElement?.scrollTo({ top: 0, behavior: "instant" })}/>
               {:catch}
-                {@render moduleStatus(at[tab], true)}
+                {@render moduleStatus(at[tab], writingList)}
               {/await}
             {/if}
         {:else if currentTab === "albums"}
-          {#await import("./AlbumWorkspace.svelte")}
+          {#await albumPanel.open()}
             {@render moduleStatus(at.albums)}
           {:then { default: Panel }}
             <Panel bind:this={recordPanel} {...recordProps} records={records?.tab === "albums" ? records : undefined}
               {editor} {manager} {openComments} {copyToClipboard} {pendingDialog}
               bind:mediaStorage {changeMediaStorage} {uploadFile} {handleGenericUpload} bind:pendingUploads />
           {:catch}
-            {@render moduleStatus(at.albums, true)}
+            {@render moduleStatus(at.albums, albumPanel)}
           {/await}
 
         {:else if currentTab === "pages"}
-          {#await import("./PageWorkspace.svelte")}
+          {#await pagePanel.open()}
             {@render moduleStatus(at.pages)}
           {:then { default: Panel }}
             <Panel bind:this={recordPanel} {...recordProps} records={records?.tab === "pages" ? records : undefined}
               {editor} {manager} {owner} {pendingDialog} {pendingUploads} {handleSeedPresets}
               bind:mediaStorage {changeMediaStorage} {uploadWritingFiles} />
           {:catch}
-            {@render moduleStatus(at.pages, true)}
+            {@render moduleStatus(at.pages, pagePanel)}
           {/await}
 
         {:else if currentTab === "friends"}
-          {#await import("./FriendWorkspace.svelte")}
+          {#await friendPanel.open()}
             {@render moduleStatus(at.friends)}
           {:then { default: Panel }}
             <Panel bind:this={recordPanel} {...recordProps} records={records?.tab === "friends" ? records : undefined} />
           {:catch}
-            {@render moduleStatus(at.friends, true)}
+            {@render moduleStatus(at.friends, friendPanel)}
           {/await}
 
         {:else if currentTab === "users"}
-          {#await import("./MemberWorkspace.svelte")}
+          {#await memberPanel.open()}
             {@render moduleStatus(at.users)}
           {:then { default: Panel }}
             <Panel bind:this={recordPanel} {...recordProps} records={records?.tab === "users" ? records : undefined}
               {manager} {owner} {loadUsers} {listPager} query={userQuery} bind:search={userSearch} />
           {:catch}
-            {@render moduleStatus(at.users, true)}
+            {@render moduleStatus(at.users, memberPanel)}
           {/await}
 
         {:else if isCollectionKey(currentTab)}
@@ -1019,43 +1057,43 @@
           {/key}
 
         {:else if currentTab === "settings"}
-          {#await import("./settings/SystemSettings.svelte")}
+          {#await systemSettings.open()}
             {@render moduleStatus(at.settings)}
           {:then { default: Settings }}
             <Settings bind:this={settings} {adminCursor} {adminLang} {assetLabels} {showMessage} {moduleStatus}
               bind:mediaStorage {changeMediaStorage} {handleGenericUpload} {copyToClipboard}
               {handleSeedPresets} {seeding} uploading={pendingUploads > 0} />
           {:catch}
-            {@render moduleStatus(at.settings, true)}
+            {@render moduleStatus(at.settings, systemSettings)}
           {/await}
 
         {:else if currentTab === "comments"}
-          {#await import("./DiscussionModeration.svelte")}
+          {#await moderation.open()}
             {@render moduleStatus(at.inbox.title)}
           {:then { default: DiscussionModeration }}
             <DiscussionModeration {manager} {editor} bind:sourceFilter lang={adminLang} initial={commentStart} unread={unreadComments} onunread={updateUnread}
               {navigate} bind:drafts={replyDrafts} bind:sending={commentSending} />
           {:catch}
-            {@render moduleStatus(at.inbox.title, true)}
+            {@render moduleStatus(at.inbox.title, moderation)}
           {/await}
         {:else if currentTab === "guide"}
-          {#await import("./WritingGuide.svelte")}
+          {#await guidePanel.open()}
             {@render moduleStatus(at.guide)}
           {:then { default: WritingGuide }}
             <WritingGuide lang={adminLang} {copyToClipboard} {moduleStatus} />
           {:catch}
-            {@render moduleStatus(at.guide, true)}
+            {@render moduleStatus(at.guide, guidePanel)}
           {/await}
         {/if}
 
-        {#if libraryModule}
-          {#await libraryModule}
+        {#if libraryOpened}
+          {#await mediaLibrary.open()}
             {#if currentTab === "media"}{@render moduleStatus(at.media)}{/if}
           {:then { default: Library }}
             <Library bind:this={library} active={currentTab === "media"} {adminLang} {manager} {editor}
               bind:mediaStorage actor={actor ?? 0} {uploadFile} {copyToClipboard} {showMessage} {errorMsg} {successMsg} />
           {:catch}
-            {#if currentTab === "media"}{@render moduleStatus(at.media, true)}{/if}
+            {#if currentTab === "media"}{@render moduleStatus(at.media, mediaLibrary)}{/if}
           {/await}
         {/if}
       </main>
@@ -1068,13 +1106,11 @@
           author={authStore.user?.nickname || authStore.user?.username || "Shirine"}
           avatar={authStore.user?.avatar || "/assets/avatars/frieren.webp"}
           reading={!activeEditor && !!writing.id} close={closeEditor}
-          error={writerBundleFailed ? assetLabels.message : writingError}
-          reload={writerBundleFailed}
-          retryLabel={writerBundleFailed ? assetLabels.reload : getUserMenuText(adminLang).retry}
-          retry={() => {
-            if (writerBundleFailed) location.reload();
-            else if (writing) void loadWriting(writing, false, openReview);
-          }}/>
+          error={writerBundleFailed ? getUserMenuText(adminLang).networkError : writingError}
+          assetError={writerBundleFailed} retry={retryWriting}
+          retryLabel={writerBundleFailed ? getUserMenuText(adminLang).retryPanel : getUserMenuText(adminLang).retry}
+          reloadLabel={writerBundleFailed && (writing.kind === "post" ? articleStudio : momentStudio).repeated
+            && !pendingTransfer && !signingOut ? assetLabels.reload : ""}/>
       {:else if studio.kind === "post"}
         {@const PostStudio = studio.component}
         <PostStudio live={editingPost} {manager} {openReview} onreview={reviewStatus} onapprove={publishedReview}
@@ -1095,35 +1131,35 @@
   {/if}
 
   {#if cleanup && manager}
-    {#await import("./UploadReview.svelte")}
+    {#await uploadReview.open()}
       {@render pendingDialog("panel", at.media, closeUploadReview)}
     {:then { default: UploadReview }}
       <UploadReview lang={adminLang} files={cleanup.files} written={cleanup.written} onclose={closeUploadReview}/>
     {:catch}
-      {@render pendingDialog("panel", at.media, closeUploadReview, true)}
+      {@render pendingDialog("panel", at.media, closeUploadReview, uploadReview)}
     {/await}
   {/if}
 
   {#if quickAlbum && currentTab === "overview" && editor}
-    {#await import("./AlbumWorkspace.svelte")}
+    {#await albumPanel.open()}
       {@render pendingDialog("album", at.opening.album, closeQuickAlbum)}
     {:then { default: Album }}
       <Album {...recordProps} bind:this={recordPanel} quickClose={closeQuickAlbum}
         {editor} {manager} {openComments} {copyToClipboard} {pendingDialog}
         bind:mediaStorage {changeMediaStorage} {uploadFile} {handleGenericUpload} bind:pendingUploads />
     {:catch}
-      {@render pendingDialog("album", at.albums, closeQuickAlbum, true)}
+      {@render pendingDialog("album", at.albums, closeQuickAlbum, albumPanel)}
     {/await}
   {/if}
 
   {#if markdownOpen && editor}
-    {#await import("./MarkdownImport.svelte")}
+    {#await markdownImport.open()}
       {@render pendingDialog("post", at.opening.markdown, () => markdownOpen = false)}
     {:then {default:MarkdownImport}}
       <MarkdownImport lang={adminLang} bind:busy={importingArticle} bind:storage={mediaStorage} changeStorage={changeMediaStorage}
         upload={uploadFile} open={openedImport} close={()=>markdownOpen=false}/>
     {:catch}
-      {@render pendingDialog("post", at.composer.importMarkdown, () => markdownOpen = false, true)}
+      {@render pendingDialog("post", at.composer.importMarkdown, () => markdownOpen = false, markdownImport)}
     {/await}
   {/if}
 

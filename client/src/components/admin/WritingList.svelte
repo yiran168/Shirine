@@ -1,3 +1,8 @@
+<script module lang="ts">
+  import { adminPanel, type PendingDialog } from "@utils/admin-panel.svelte";
+  const taxPanel = adminPanel("TaxonomyManager", () => import("./TaxonomyManager.svelte"));
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { WritingPage } from "../../../../shared/writing";
@@ -30,7 +35,7 @@
     remove: (tab: WritingKind, id: number) => void;
     top: () => void;
     listPager: Snippet<[number, number, (next: number) => void]>;
-    pendingDialog: Snippet<["post" | "album" | "panel", string, () => void, boolean?]>;
+    pendingDialog: PendingDialog;
   } = $props();
 
   const at = $derived(getAdminText(adminLang));
@@ -320,7 +325,7 @@
 {@render listPager(page, pages, next => query.page = next)}
 
 {#if tagManagerModalOpen && editor}
-  {#await import("./TaxonomyManager.svelte")}
+  {#await taxPanel.open()}
     {@render pendingDialog("panel", at.composer.taxTitle, closeTagManager)}
   {:then { default: TaxonomyManager }}
     <TaxonomyManager {adminLang} taxSource={tab} {items}
@@ -329,6 +334,6 @@
       {showMessage} loadContentList={kind => index.load(kind)} {closeTagManager} {focusTaxonomy} applied={appliedTaxonomy}
       addTag={name => index.customTags = [...index.customTags, name]} />
   {:catch}
-    {@render pendingDialog("panel", at.composer.taxTitle, closeTagManager, true)}
+    {@render pendingDialog("panel", at.composer.taxTitle, closeTagManager, taxPanel)}
   {/await}
 {/if}
