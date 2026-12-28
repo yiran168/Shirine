@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-f3f987bd691e.cbd1de2462.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-f3f987bd691e.d4995d4391.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.abd979043a.js"></script>
+<script defer src="/Shirine/static/js/index.933c24c0d1.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/writing.html">
@@ -138,6 +138,7 @@
 <li>Open the assistant in the editor. Verify the destination host, source material and instructions. Use a public selection or clear the material to write from a topic. Adjust temperature and output length if needed.</li>
 <li>Generate an outline, draft, title, summary or tags. Other tasks include polishing, extending, formatting, translating, reviewing and following custom instructions. Stop at any time. Review and edit the result before inserting, appending, replacing a selection or filling a field. Publishing is a separate manual step.</li>
 </ol>
+<p>In both posts and moments, <strong>Suggest tags</strong> fills only the tag field. <strong>Apply to editor</strong> replaces the existing tags and leaves the body intact. Add any tags you want to keep to the comma-separated suggestions first. <strong>Undo AI edit</strong> restores the previous tags. If generation stops early, generate again before applying the result.</p>
 <p>The assistant filters member sections, media addresses and common credential patterns. Drafts, restricted text and comments can require explicit consent. Review your material and instructions before sending them. Providers may retain data and charge for usage. If the source changed or a response or protected placeholder is incomplete, check the result and merge manually.</p>
 <p>Uncheck <strong>Enable AI writing assistant</strong> and save to pause new requests and keep the saved key. Enable it again and save before fetching models or generating text. Use <strong>Delete the key and disable the assistant on save</strong> to remove the key.</p>
 <p>The server encrypts the provider key using the site secret. Re-enter the appropriate key when changing endpoints or rotating <code>JWT_SECRET</code>. Keep keys out of URLs, screenshots, public configuration and article content.</p>
