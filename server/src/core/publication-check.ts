@@ -1,4 +1,5 @@
 import { checkPostPaths } from "./post-paths";
+import { publishedPublicSql } from "./content-policy";
 import type { Env } from "../types";
 import { fitsContentRow } from "../../../shared/content-size";
 import { memberContent, outsideExamples } from "../../../shared/member-content";
@@ -31,6 +32,7 @@ export function validPublication(value: PublicationInput) {
         value.media.length <= 5000 &&
         value.media.every(item => typeof item === "string" && item.length <= 4096))) &&
     (value.restricted === undefined || typeof value.restricted === "boolean") &&
+    (value.invalidAttachments === undefined || typeof value.invalidAttachments === "boolean") &&
     fitsContentRow(value)
   );
 }
@@ -54,11 +56,11 @@ async function conflictingObjects(
     const { results } = await db
       .prepare(
         `WITH sources(kind,id,locked,body,extra) AS (
-      SELECT 'post',id,(draft OR permission_type!='public' OR encrypted OR coalesce(password,'')!=''),content,image FROM posts
+      SELECT 'post',id,NOT (${publishedPublicSql()}),content,image FROM posts
       UNION ALL SELECT 'moment',id,draft,content,images||char(10)||video FROM moments
       UNION ALL SELECT 'page',id,draft,content,'' FROM pages
-      UNION ALL SELECT 'album',id,(draft OR permission_type!='public' OR encrypted OR coalesce(password,'')!=''),'',cover FROM albums
-      UNION ALL SELECT 'album',album_id,(a.draft OR a.permission_type!='public' OR a.encrypted OR coalesce(a.password,'')!=''),'',p.url
+      UNION ALL SELECT 'album',id,NOT (${publishedPublicSql()}),'',cover FROM albums
+      UNION ALL SELECT 'album',album_id,NOT (${publishedPublicSql("a.")}),'',p.url
         FROM album_photos p JOIN albums a ON a.id=p.album_id
     ) SELECT * FROM sources WHERE NOT(kind=? AND id=?)
       AND NOT EXISTS(SELECT 1 FROM content_trash tr WHERE tr.kind=sources.kind AND tr.target_id=sources.id AND tr.was_public=1)

@@ -148,6 +148,8 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 ## 七、媒体库与存储桶
 
+`GET /api/storage` 的 `canUpload` 表示当前账号能否上传，`r2Available` 表示是否绑定 R2。S3 存储桶的 `channels[].canUpload` 会同时考虑账号权限、启用状态和凭据配置。编辑账号可以选择可上传的存储桶，只读账号可以浏览。两种账号都不会收到桶地址、区域或凭据。选择器只显示服务端返回的可用目标，最终写入仍由服务器鉴权。
+
 | 路径 | 方法 | 权限要求 | 描述 |
 | :--- | :--- | :--- | :--- |
 | `/api/storage` | `GET` | 只读及以上 | 读取可用的存储桶和默认上传位置，响应不含密钥 |
@@ -194,11 +196,15 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 
 ## 九、写作与概览
 
-概览允许只读账号访问。搜索索引维护需要管理权限，其他写作接口需要编辑或管理权限。使用说明见[文章与动态写作](./writing)。
+只读账号可以访问概览和管理列表。搜索索引维护需要管理权限，其他写作接口需要编辑或管理权限。使用说明见[文章与动态写作](./writing)。
 
 | 方法与路径 | 用途 |
 | --- | --- |
 | `GET /api/admin/stats?activity=1` | 获取统计、待办、个人暂存稿入口和 30 天活动，`kind=likes` 表示正文获赞 |
+| `GET /api/admin/writing/:tab` | `tab` 取 `posts` 或 `moments`。列表按编号倒序返回，含草稿，排除回收站内容。把返回的 `before` 原样传入下一次请求，直到得到 `null` |
+| `GET /api/admin/writing/:tab?item=12` | 更新单条列表记录。仅当返回的 `item` 与请求一致且 `data` 为空数组时，从列表移除该条。不能同时传 `before` |
+| `GET /api/admin/editor/document/:kind/:id` | `kind` 取 `post` 或 `moment`。按编号读取当前可编辑版本及 `editToken`。附件不完整时返回 `422 INVALID_ATTACHMENTS`，保留原数据 |
+| `GET /api/admin/editor/labels/:kind` | 取最多 500 个分类和 12 个常用标签，包含草稿，排除回收站内容 |
 | `GET /api/admin/editor/draft/:slot` | 本人的暂存稿。文章位置为 `new` 或文章 ID，动态位置为 `moment-new` 或 `moment-数字ID` |
 | `PUT /api/admin/editor/draft/:slot` | 提交 `document` 和 `version`。新建时版本传空字符串，后续传上次返回的版本 |
 | `DELETE /api/admin/editor/draft/:slot?version=…` | 删除指定版本的个人暂存稿 |
@@ -208,6 +214,12 @@ Shirine 后端使用 Cloudflare Workers 和 Hono。大部分接口返回 JSON，
 | `GET /api/admin/ai/status` | 查询模型、地址、启用状态和密钥配置状态。系统设置的 `aiEnabled` 为 `false` 时暂停新调用，保留已存密钥 |
 | `POST /api/admin/ai/models` | 查询服务商的模型列表 |
 | `POST /api/admin/ai/generate` | 提交 `prompt`、模型和生成参数。支持 JSON 结果和 `stream: true` 流式结果 |
+
+写作、内容运营和备份请求用 `X-Shirine-Reader` 传打开工作区时的用户编号，服务端仍以当前会话认证。编号与会话不符时返回 `409 ACCESS_CHANGED`。停止当前操作，保留未保存的修改，确认登录身份后再继续。读取存储配置、导出媒体清单、分片续传、改名、替换和删除文件时，整个操作使用同一个编号。
+
+定时发布会校验数据库里的附件。`POST /api/admin/editions/check` 在 `stored: true` 时会报告 `invalidAttachments`。此时不能创建排期，已到期的任务会保留草稿并标记 `issue: "attachments"`。只提交 `draft: false` 也不能跳过校验。
+
+新建或更新文章、动态时可加 `?result=receipt`，成功后 `data` 只返回 `id`，文章还返回 `slug`。省略时保持原有响应格式。
 
 修改文章、动态时带上编辑时读取的 `editToken`。内容或暂存稿发生版本冲突会返回 `409`，保留当前输入并重新读取后合并。`GET /api/posts` 的 `search` 最长 120 个字符，可配合 `view=metadata` 搜索公开正文、标题、可见摘要、分类和标签。
 

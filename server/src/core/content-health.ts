@@ -5,13 +5,13 @@ import { malformedLogin } from "../../../shared/member-content";
 import { safeContext } from "../../../shared/writing-sources";
 import { draftDocumentBudget } from "../../../shared/content-size";
 import { publicText } from "./post-search";
+import { publishedPublicSql } from "./content-policy";
 import { digest } from "./crypto";
 import { aiDestination, savedAI, resolveAI } from "./ai-config";
 import { InvalidAnswer, structuredAnswer } from "./structured-answer";
 import { journalStatement } from "./journal";
 
-export const unrestricted =
-  "p.draft=0 AND p.permission_type='public' AND p.encrypted=0 AND coalesce(p.password,'')=''";
+export const unrestricted = publishedPublicSql("p.");
 export const questionClause = `d.deleted=0 AND (instr(d.content,'?')>0 OR instr(d.content,'？')>0)
   AND d.thread_key='post:'||p.id AND p.comment_enabled=1
   AND EXISTS(SELECT 1 FROM discussion_threads t WHERE t.key=d.thread_key AND t.policy='public')`;

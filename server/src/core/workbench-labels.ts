@@ -1,6 +1,7 @@
 import { storedTags } from "../../../shared/content-tags";
 import { cleanLabel, labelKey } from "../../../shared/writing-labels";
 import type { WritingLabels } from "../../../shared/workbench";
+import { publishedPublicSql } from "./content-policy";
 
 function topLabels(values: string[], limit: number, max: number) {
   const ranks = new Map<string, {label: string; count: number}>();
@@ -18,7 +19,7 @@ function topLabels(values: string[], limit: number, max: number) {
 // Never select article bodies, drafts, gated metadata or unrelated types.
 export async function writingLabels(db: D1Database, kind: "article" | "moment"): Promise<WritingLabels> {
   const source = kind === "article"
-    ? "posts WHERE draft=0 AND encrypted=0 AND permission_type='public' AND coalesce(password,'')=''"
+    ? `posts WHERE ${publishedPublicSql()}`
     : "moments WHERE draft=0";
   const rows = await db.prepare(`SELECT category,tags FROM ${source}
     AND length(category)<=128 AND length(tags)<=2048 ORDER BY id DESC LIMIT 200`)

@@ -10,10 +10,11 @@
     type PublicationReport,
     type PublicationIssue,
   } from "../../../../../shared/publication-check";
-  import { edition } from "./edition-api";
+  import { editionClient } from "./edition-api";
   import type { CheckInput } from "./preflight";
 
   let { lang }: { lang: string } = $props();
+  const { edition } = editionClient();
   const t = $derived(preflightText(lang));
   let visible = $state(false),
     loading = $state(false),
@@ -69,6 +70,9 @@
     if (reply.success && reply.data) {
       count = reply.data.objects + reply.data.links;
       issues = reply.data.issues;
+    } else if (reply.code === "ACCESS_CHANGED" || reply.httpStatus === 401 || reply.httpStatus === 403) {
+      issues = [{ code: "accessChanged" }];
+      remote = [];
     } else issues = [{ code: schedule && reply.code === "CHANGED" ? "draftChanged" : "checkingFailed" }];
     if (remote.length > 12) issues = [...issues, { code: "tooMany" }];
     if (!issues.length && !remote.length) close(true);

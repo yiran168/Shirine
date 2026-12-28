@@ -320,6 +320,27 @@ test("a change during media deletion cancels the complete hold, and uncertain st
   expect(one("SELECT count(*) n FROM posts WHERE draft=1").n).toBe(2);
 });
 
+test("legacy photo encodings stay untouched until an actual caption, order or photo changes", async () => {
+  const images = JSON.stringify(["/one.webp", { url: "/two.webp", alt: "海面" }]);
+  env.d1.sqlite.query("INSERT INTO moments(content,images) VALUES('legacy',?)").run(images);
+  await reader("follow", { kind: "moments", id: 0, enabled: true });
+  const original = (await api("admin/editor/document/moment/1")).data.data;
+  const res = await api("moments/1", owner, "PUT", {
+    images: original.images, videos: original.videos, editToken: original.editToken,
+    tags: ["旅行"], content: original.content, draft: false,
+  });
+  expect(res.status).toBe(200);
+  expect(one("SELECT images FROM moments WHERE id=1").images).toBe(images);
+  expect((await reader("unread")).data.unread).toBe(false);
+  const edited = [{ url: "/two.webp", alt: "日落" }, "/one.webp"];
+  expect((await api("moments/1", owner, "PUT", { photos: JSON.stringify(edited) })).status).toBe(200);
+  expect((await reader("unread")).data.unread).toBe(true);
+  const current = (await api("admin/editor/document/moment/1")).data.data;
+  expect(current.images).toEqual([{ src: "/two.webp", alt: "日落" }, { src: "/one.webp", alt: "" }]);
+  const stale = await api("moments/1", owner, "PUT", { editToken: original.editToken, images: [] });
+  expect(stale.status).toBe(409);
+});
+
 test("opening a single-video legacy moment in the multi-video editor is silent", async () => {
   const video = { url: "https://youtu.be/5gIf0_xpFPI", title: "clip" };
   expect((await api("moments", owner, "POST", { content: "legacy", video })).status).toBe(200);

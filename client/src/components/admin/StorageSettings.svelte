@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { request } from "@/services/api";
-  import { canUploadTo, loadStorageChoices, storageChoices, type StorageChannel } from "@/services/storage";
+  import { workspace } from "./workspace-context";
+  import { canUploadTo, managedStorage, type StorageChannel } from "@/services/storage";
+  const { request, storage: { loadStorageChoices, storageChoices } } = workspace();
 
   let { ondefaultchange }: { ondefaultchange?: (id: string) => void } = $props();
 
@@ -29,7 +30,7 @@
   let message = $state("");
   let failed = $state(false);
   let action = $state("");
-  const config = $derived($storageChoices.config);
+  const config = $derived(managedStorage($storageChoices.config) ? $storageChoices.config : null);
   const busy = $derived(Boolean(action) || $storageChoices.loading);
   const validDefault = $derived(config && canUploadTo(config, defaultId));
   const activePreset = $derived(presets.find(preset => preset.id === form.provider) ?? presets[0]);
@@ -109,6 +110,8 @@
   {#if $storageChoices.error}
     <p role="alert">{$storageChoices.error}</p>
     <button type="button" onclick={() => loadStorageChoices()}>重新加载</button>
+  {:else if $storageChoices.config && !config}
+    <p role="alert">当前账号无法管理存储桶，请刷新页面确认权限。</p>
   {:else if !config}
     <p role="status">正在加载存储设置…</p>
   {:else}

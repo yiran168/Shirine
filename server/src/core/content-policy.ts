@@ -12,8 +12,18 @@ export type AccessItem = {
 export type Viewer = { id: number; role: string } | undefined;
 export type ContentKind = "post" | "album";
 
+// Use only fixed aliases from our own queries. A scheduled draft needs its
+// access policy after release, while search and AI also require publication.
+type Source = "" | "p." | "a.";
+export function openAccessSql(table: Source = "") {
+  return `${table}permission_type='public' AND ${table}encrypted=0 AND coalesce(${table}password,'')=''`;
+}
+export function publishedPublicSql(table: Source = "") {
+  return `${table}draft=0 AND ${openAccessSql(table)}`;
+}
+
 export function requiresPassword(item: Pick<AccessItem, "permissionType" | "encrypted" | "password">) {
-  return item.permissionType === "password" || item.encrypted === 1 || Boolean(item.password);
+  return item.permissionType === "password" || Boolean(item.encrypted) || Boolean(item.password);
 }
 
 /** Only staff see unpublished drafts. Authorship can waive a password or a

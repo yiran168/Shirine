@@ -2,6 +2,8 @@ import { normalizePermissionLang } from "./permission";
 
 const labels = {
   zh_CN: {
+    invalidAttachments: "动态有无法读取的图片或视频。已保留草稿，请检查附件后重新排期。",
+    accessChanged: "登录账号或权限已变化。请复制未保存的修改，刷新页面后再试。",
     malformedAccess: "登录区开头请写成「::: login」，保留空格并使用小写字母",
     heading: "发布前检查",
     busy: "正在核对权限、图片和文章链接…",
@@ -35,6 +37,8 @@ const labels = {
     understand: "我已核对受限内容的可见范围",
   },
   zh_TW: {
+    invalidAttachments: "動態有無法讀取的圖片或影片。已保留草稿，請檢查附件後重新排程。",
+    accessChanged: "登入帳號或權限已變更。請複製尚未儲存的修改，重新整理頁面後再試。",
     malformedAccess: "登入區開頭請寫成「::: login」，保留空格並使用小寫字母",
     heading: "發佈前檢查",
     busy: "正在核對權限、圖片與文章連結…",
@@ -68,6 +72,8 @@ const labels = {
     understand: "我已核對受限內容的可見範圍",
   },
   en: {
+    invalidAttachments: "A photo or video in this moment could not be read. The draft is intact. Check its attachments before rescheduling.",
+    accessChanged: "Your account or permissions changed. Copy unsaved edits and refresh the page before trying again.",
     malformedAccess: "Start a members-only section with “::: login”, including the space and lowercase letters.",
     heading: "Before publishing",
     busy: "Checking permissions, media and post links…",
@@ -101,6 +107,8 @@ const labels = {
     understand: "I reviewed the visibility of restricted content",
   },
   ja: {
+    invalidAttachments: "画像または動画を読み込めません。下書きは保存されています。添付ファイルを確認してから再予約してください。",
+    accessChanged: "アカウントまたは権限が変更されました。未保存の編集内容をコピーしてから、ページを再読み込みしてください。",
     malformedAccess: "ログイン限定部分は空白と小文字を使い「::: login」で始めてください",
     heading: "公開前チェック",
     busy: "公開範囲・画像・記事リンクを確認中…",

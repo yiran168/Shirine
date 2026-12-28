@@ -1,6 +1,7 @@
 <script lang="ts">
   import { getAdminText } from "@i18n/adminI18n";
-  import { request } from "@/services/api";
+  import { workspace } from "./workspace-context";
+  const { request } = workspace();
 
   type Policy = "public" | "login_required" | "off";
 
@@ -19,17 +20,20 @@
   let saved = $state(false);
   let revision = 0;
 
+  let reading: AbortController | undefined;
   async function load(key: string, current?: Policy) {
     const attempt = ++revision;
     error = "";
     saved = false;
+    reading?.abort();
     loaded = !!current;
     busy = !current;
     if (current) {
       policy = current;
       return;
     }
-    const result = await request(`/discussions/${encodeURIComponent(key)}/policy`);
+    reading = new AbortController();
+    const result = await request(`/discussions/${encodeURIComponent(key)}/policy`, { signal: reading.signal });
     if (attempt !== revision) return;
     busy = false;
     if (!result.success) {
@@ -42,7 +46,7 @@
 
   $effect(() => {
     void load(target, initialPolicy);
-    return () => { revision++; };
+    return () => { revision++; reading?.abort(); };
   });
 
   async function save() {

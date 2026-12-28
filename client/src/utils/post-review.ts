@@ -14,7 +14,7 @@ export function postFormFrom(source: Record<string, any>): PostForm {
   return {
     id: source.id, title: source.title || "", slug: source.slug || "",
     content: stableEditorMedia(source.content), description: stableEditorMedia(source.description || ""),
-    category: source.category || "Default",
+    category: source.category ?? "Default",
     tags: Array.isArray(source.tags) ? source.tags.join(", ") : source.tags || "",
     coverFocus: source.coverFocus || "", image: editorMediaPath(source.image || ""), pinned: !!source.pinned, draft: !!source.draft,
     encrypted: !!(source.requiresPassword || source.encrypted || source.password),

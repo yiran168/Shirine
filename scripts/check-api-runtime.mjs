@@ -464,8 +464,28 @@ try {
   assert.equal(health.enabled,1);
   await api("admin/deployment",undefined,"GET",403,account);
 
-  const editToken = (await read("posts/901")).data.editToken;
+  const postList = () => read("admin/writing/posts").then(result => result.data.find(row => row.id === 901));
+  const editPost = () => read("admin/editor/document/post/901").then(result => result.data);
+  for (const path of ["admin/writing/posts", "admin/writing/moments", "admin/editor/labels/post",
+      "admin/editor/labels/moment", "admin/editor/document/post/901", "admin/editor/document/moment/1",
+      "admin/editions/schedule", "admin/editions/backup?kind=moment", "storage", "upload?storage=r2"]) {
+    await api(path, undefined, "GET", 401, "");
+    await api(path, undefined, "GET", 403, account);
+    await api(path, undefined, "GET", 409, cookie, "guest");
+  }
+  for (const [path, method] of [["check", "POST"], ["schedule", "PUT"], ["backup/restore", "POST"]]) {
+    const rejected = await api("admin/editions/" + path, {}, method, 409, cookie, "guest");
+    assert.equal(rejected.data.code, "ACCESS_CHANGED");
+  }
+  const entry = await postList();
+  assert.equal(entry.slug, "local-post");
+  assert.deepEqual(await read("admin/writing/posts?item=901"),
+    { success: true, item: 901, data:[entry], before:null });
+  for (const key of ["content", "description", "password", "editToken", "image"]) assert.ok(!(key in entry));
+  const { editToken, content } = await editPost();
   assert.ok(editToken);
+  assert.equal(editToken, (await read("posts/901")).data.editToken);
+  assert.equal(content, "body");
   const review = "admin/editor/reviews/901";
   const document = { ...sample, tags:"Memo",image:"",coverFocus:"50% 50%",content:"Reviewed body" };
   const firstVersion = (await save(review,{editToken,version:"",document})).data.version;
@@ -475,11 +495,22 @@ try {
   assert.notEqual(version,firstVersion);
   assert.equal((await read("admin/stats?activity=1")).overview.inbox.assigned,1);
   assert.equal((await read("posts/901")).data.reviewTask,"assigned");
+  assert.equal((await postList()).reviewTask,"assigned");
+  assert.equal((await editPost()).reviewTask,"assigned");
   await api(review+"/approve",{editToken,version:firstVersion},"POST",409);
   assert.ok(version);
   assert.equal((await read("posts/901")).data.content,"body");
   await api(review+"/approve",{editToken,version});
   assert.equal((await read("posts/901")).data.content,document.content);
+  assert.equal((await editPost()).content, document.content);
+  assert.equal((await postList()).reviewTask, undefined);
+  assert.deepEqual((await editPost()).tags, sample.tags);
+  const labels = (await read("admin/editor/labels/post")).data;
+  assert.ok(labels.categories.includes("Books"));
+  assert.ok(labels.tags.length > 0 && labels.tags.length <= 12);
+  assert.equal(new Set(labels.tags).size, labels.tags.length);
+  await api("posts/901?result=receipt", { editToken, content }, "PUT", 409);
+  console.log("Isolated writing lists, account checks and review revisions verified");
   assert.equal((await read("admin/stats?activity=1")).overview.inbox.assigned,0);
   await api(review+"/approve",{editToken,version},"POST",409);
   assert.equal(await db.prepare("SELECT COUNT(*) n FROM post_revisions WHERE post_id=901").first("n"),1);

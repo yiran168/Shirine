@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { getAdminText } from "@i18n/adminI18n";
-  import { postsApi } from "@services/api";
+  import { workspace } from "./workspace-context";
   import { showModalDialog, dialogExit } from "@utils/modal-dialog";
   import { documentChoices, inspectMarkdown, transferMarkdown, type MarkdownPlan, type ArticleFields, type MarkdownDraft } from "@utils/markdown-import";
   import { ImportFailure, filePath } from "@utils/import-media";
@@ -12,6 +12,7 @@
     upload:(file:File,destination:string)=>Promise<{success:boolean;url?:string;error?:string}>;
     open:(id:number)=>void;close:()=>void;busy:boolean;
   }=$props();
+  const { writing: api } = workspace();
   const ui=$derived(getAdminText(lang)), t=$derived(ui.composer);
   let files=$state.raw<File[]>([]), choices=$state.raw<File[]>([]);
   let doc=$state.raw<File>(), plan=$state.raw<MarkdownPlan>();
@@ -71,10 +72,10 @@
     // idempotent. Never open a different draft on a collision.
     const base=draft.title.toLowerCase().slice(0,64).replace(/[^\w\u4e00-\u9fa5]+/g,"-").replace(/^-|-$/g,"");
     slug ||= (base || "import")+"-"+crypto.randomUUID().replaceAll("-","").slice(0,16);
-    const res=await postsApi.create({...draft,slug,commentPolicy:"public"});
-    const row=res.data ?? res.post;
+    const res=await api.save("posts",0,{...draft,slug,commentPolicy:"public"});
+    const row=res.data;
     if (res.success && row?.id) return row.id;
-    const previous=await postsApi.get(slug);
+    const previous=await api.imported(slug);
     const existing=previous.data ?? previous.post;
     if (previous.success && existing?.draft && existing.slug===slug && existing.title===draft.title &&
         existing.content===draft.content && existing.description===draft.description.trim() &&

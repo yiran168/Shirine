@@ -6,12 +6,14 @@
   import { changedLines } from "@utils/editor-tools";
   import { postFormFrom, reviewAccess, reviewDetails, widensAudience, type PostForm } from "@utils/post-review";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
-  import { postsApi } from "@/services/api";
+  import { workspace } from "./workspace-context";
 
   let { lang, form, token, onclose, onpublish, compareOnly=false }: {
     compareOnly?: boolean;
     lang: string; form: PostForm; token: string; onclose: () => void; onpublish: () => void;
   } = $props();
+  const { writing: api } = workspace();
+  const abort = new AbortController();
   const ui = $derived(getAdminText(lang));
   const t = $derived(ui.composer);
   const copy = $derived(getContentText(lang));
@@ -53,16 +55,17 @@
     busy = true;
     accepted = false;
     error = "";
-    const result = await postsApi.get(form.id);
-    const source = result.data ?? result.post;
-    if (!result.success || source?.id !== form.id || typeof source.content !== "string") error = copy.readFailure;
+    const result = await api.document({ kind: "post", id: form.id }, abort.signal);
+    if (abort.signal.aborted) return;
+    if (!result.ok) error = result.reason === "unavailable" ? copy.readFailure : copy[result.reason];
+    else if (result.data.kind !== "post") error = copy.readFailure;
     else {
-      before = postFormFrom(source);
-      stale = source.draft || !token || token !== source.editToken;
+      before = postFormFrom(result.data);
+      stale = result.data.draft || !token || token !== result.data.editToken;
     }
     busy = false;
   }
-  onMount(() => { void load(); });
+  onMount(() => { void load(); return () => abort.abort(); });
 </script>
 
 <dialog use:showModalDialog out:dialogExit data-publish-review aria-labelledby="publish-review-title"

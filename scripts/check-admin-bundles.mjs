@@ -55,7 +55,7 @@ export function checkHomeBundles(dir, html) {
     assert.ok(loaded.some(file => file.startsWith(name + ".")), "Missing home script " + name);
   }
   for (const name of loaded) {
-    assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary|NavigationSettings|content-icons|workspace-icons|admin-(?:zh_CN|zh_TW|en|ja))\./);
+    assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|WritingList|PostStudio|MomentComposer|WritingEditor|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary|NavigationSettings|content-icons|workspace-icons|admin-(?:zh_CN|zh_TW|en|ja))\./);
   }
   console.log("Home static module count and bytes", loaded.length, bytes);
   assert.ok(loaded.length <= 50, "The homepage needs more than 50 initial modules");
@@ -98,7 +98,20 @@ export function checkAdminBundles(dir, hints) {
     assert.equal(loaded.has(dashboard), expected === 1, "Dashboard leaked into another workspace");
     assert.equal(loaded.has(workbench), entry === ai, "AI workspace must only load after selection");
     for (const name of loaded) {
-      assert.doesNotMatch(name, /^(?:AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|SystemSettings|MediaLibrary|DiscussionModeration|writing-tools|MarkdownImport|WritingGuide|NavigationSettings|content-icons|workspace-icons|reader)\./);
+      assert.doesNotMatch(name, /^(?:AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|WritingList|TaxonomyManager|SystemSettings|MediaLibrary|DiscussionModeration|PostStudio|MomentComposer|WritingEditor|MarkdownImport|WritingGuide|NavigationSettings|content-icons|workspace-icons|reader)\./);
+    }
+  }
+  for (const overview of overviews) {
+    const deferred = ["WritingList", "PostStudio", "MomentComposer", "PageWorkspace"];
+    const surfaces = deferred.map(name => {
+      const entry = overview.deferred.find(file => file.startsWith(name + "."));
+      assert.ok(entry, name + " must be loaded on demand");
+      return entry;
+    });
+    for (const entry of surfaces) {
+      const surface = graph([entry]);
+      assert.deepEqual(surfaces.filter(file => surface.loaded.includes(file)), [entry],
+        entry + " must not download a different writing surface");
     }
   }
   const overviewBytes = Math.max(...overviews.map(entry => entry.bytes));

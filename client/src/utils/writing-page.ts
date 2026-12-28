@@ -1,5 +1,5 @@
-export type WritingKind = "post" | "moment";
-export type WritingPage = { kind: WritingKind; id: number };
+import type { WritingPage } from "../../../shared/writing";
+export type { DocumentKind as WritingKind, WritingPage } from "../../../shared/writing";
 
 /** The fragment denotes a reader visit. Never accept a destination URL. */
 export function readerEditPath(page: WritingPage, lang: string) {
@@ -22,7 +22,7 @@ export function writingPage(path: string): WritingPage | null {
   const match = /^\/admin\/write\/(post|moment)\/(new|[1-9]\d*)\/?$/.exec(path);
   if (!match) return null;
   const id = match[2] === "new" ? 0 : Number(match[2]);
-  return Number.isSafeInteger(id) ? { kind: match[1] as WritingKind, id } : null;
+  return Number.isSafeInteger(id) ? { kind: match[1] as WritingPage["kind"], id } : null;
 }
 
 export function writingPath(page: WritingPage | null, search: string) {

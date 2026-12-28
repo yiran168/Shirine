@@ -1,13 +1,15 @@
-import { isAccessMode } from "../../../shared/content-access";
-import { readMomentVideos } from "../../../shared/moment-video";
+import { openAccessSql } from "./content-policy";
+import { momentAttachments } from "./moment-document";
 
 // Both manual checks and timed release must inspect the persisted revision.
 export async function storedPublication(db: D1Database, kind: "post" | "moment", id: number) {
   const target = kind === "post" ? "posts" : "moments";
+  const fields = kind === "post"
+    ? `p.image,p.title,p.description,CASE WHEN ${openAccessSql("p.")} THEN 0 ELSE 1 END restricted`
+    : "p.images,p.video";
   const row = await db
     .prepare(
-      `SELECT p.id,p.content,coalesce(v.revision,'') revision,
-    ${kind === "post" ? "p.image,p.title,p.description,p.encrypted,p.permission_type mode" : "p.images,p.video"}
+      `SELECT p.id,p.content,coalesce(v.revision,'') revision,${fields}
     FROM ${target} p LEFT JOIN draft_versions v ON v.kind=? AND v.target_id=p.id WHERE p.id=?
     AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind=? AND target_id=p.id)`,
     )
@@ -20,8 +22,7 @@ export async function storedPublication(db: D1Database, kind: "post" | "moment",
       content: string;
       images: string;
       video: string;
-      mode: string;
-      encrypted: number;
+      restricted: number;
       revision: string;
     }>();
   if (!row) return;
@@ -36,20 +37,12 @@ export async function storedPublication(db: D1Database, kind: "post" | "moment",
         title: row.title,
         description: row.description,
         cover: row.image,
-        restricted: !!row.encrypted || !isAccessMode(row.mode) || row.mode !== "public",
+        restricted: row.restricted !== 0,
       },
     };
-  const media: string[] = [];
-  try {
-    const images = JSON.parse(row.images);
-    if (Array.isArray(images))
-      for (const image of images) {
-        const source = typeof image === "string" ? image : image?.src || image?.url;
-        if (typeof source === "string") media.push(source);
-      }
-  } catch {
-    /* legacy moments with no images */
-  }
-  for (const { cover } of readMomentVideos(row.video)) if (cover) media.push(cover);
+  const attachments = momentAttachments(row);
+  if (!attachments) return { revision, doc: { kind, id, content, invalidAttachments: true } };
+  const media = attachments.images.map(image => image.src);
+  for (const { cover } of attachments.videos) if (cover) media.push(cover);
   return { revision, doc: { kind, id, content, media } };
 }

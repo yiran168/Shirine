@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
 import { audioMarkdown, parseAudioLine } from "../../client/src/utils/audio-embed";
 import { editorMediaPath } from "../../client/src/utils/media-library";
+import { canReadFrom, canUploadTo, managedStorage, validStorageConfig } from "../../client/src/services/storage";
 import {
   parseS3List,
   validateStorageEndpoint,
@@ -105,6 +106,41 @@ test("seeking protected S3 audio is authorized first and streams just the reques
   expect(invalid.status).toBe(416);
   expect(invalid.headers.get("content-range")).toBe("bytes */9");
   expect(await invalid.text()).toBe("");
+});
+
+test("the editor can select the default S3 bucket without seeing its connection details, readers can only browse", async () => {
+  const owner = await env.createSuperadmin();
+  const staff = await env.createUser("catalogEditor");
+  const role = env.d1.sqlite.query("UPDATE users SET role='admin', workspace_access=? WHERE id=?");
+  const enabled = await env.requestJson("/api/storage", write({ channel, defaultId: channel.id }, owner.cookie));
+  expect(enabled.status).toBe(200);
+  const disabled = { ...channel, id: "archive", enabled: false };
+  expect((await env.requestJson("/api/storage", write({ channel: disabled }, owner.cookie))).status).toBe(200);
+  for (const access of ["read", "edit", "manage"]) {
+    role.run(access, staff.id);
+    const result = await env.requestJson("/api/storage", { headers: { Cookie: staff.cookie } });
+    expect(result.status).toBe(200);
+    const catalog = result.data.data;
+    expect(validStorageConfig(catalog)).toBe(true);
+    expect(managedStorage(catalog)).toBe(access === "manage");
+    expect(canReadFrom(catalog, "r2")).toBe(true);
+    expect(canReadFrom(catalog, "archive")).toBe(true);
+    expect(canReadFrom(catalog, "deleted")).toBe(false);
+    expect(catalog.defaultId).toBe(channel.id);
+    expect(canUploadTo(catalog, catalog.defaultId)).toBe(access !== "read");
+    expect(canUploadTo(catalog, "r2")).toBe(access !== "read");
+    expect(canUploadTo(catalog, "archive")).toBe(false);
+    expect(canUploadTo(catalog, "deleted")).toBe(false);
+    expect(JSON.stringify(catalog)).not.toContain(channel.accessKeyId);
+    expect(JSON.stringify(catalog)).not.toContain(channel.secretAccessKey);
+    if (access !== "manage") {
+      for (const choice of catalog.channels)
+        expect(Object.keys(choice).sort()).toEqual(["canUpload", "enabled", "id", "name"]);
+    } else {
+      expect(catalog.channels[0]).toMatchObject({ hasCredentials: true, endpoint: channel.endpoint, accessKeyId: "" });
+    }
+    expect(validStorageConfig({ ...catalog, channels: [...catalog.channels, catalog.channels[0]] })).toBe(false);
+  }
 });
 
 test("an editor can publish S3 audio in a moment without exposing the bucket or granting write access to readers", async () => {

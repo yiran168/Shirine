@@ -194,3 +194,14 @@
   .admin-workspace .member-search { flex-wrap: wrap; }
   .admin-workspace .member-search:has(button[type="button"]) input { flex-basis: 100%; }
 }
+
+.admin-workspace .content-filter {
+  max-width: 100%;
+  min-height: 42px;
+  padding: .55rem .8rem;
+  border-radius: .8rem;
+  background: var(--surface-container);
+  color: var(--on-surface);
+  font-size: .85rem;
+}
+.admin-workspace button.content-filter { color: var(--primary); }

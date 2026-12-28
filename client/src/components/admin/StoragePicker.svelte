@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { getAdminText } from "@i18n/adminI18n";
-  import { canUploadTo, loadStorageChoices, storageChoices } from "@/services/storage";
+  import { canReadFrom, canUploadTo } from "@/services/storage";
+  import { workspace } from "./workspace-context";
+  const { storage: { loadStorageChoices, storageChoices } } = workspace();
 
   let {
     value = $bindable(""),
@@ -21,8 +23,7 @@
 
   const text = $derived(getAdminText(lang).storagePicker);
   const config = $derived($storageChoices.config);
-  const selected = $derived(config?.channels.find(channel => channel.id === value));
-  const canRead = $derived(value === "r2" ? config?.r2Available : Boolean(selected));
+  const canRead = $derived(!!config && canReadFrom(config, value));
   const available = $derived(Boolean(config && canUploadTo(config, value)));
   const showSelection = $derived(uploadOnly ? available : canRead);
 
@@ -30,7 +31,8 @@
 
   $effect(() => {
     canUpload = !$storageChoices.loading && available;
-    if (!value && config && !$storageChoices.loading && canUploadTo(config, config.defaultId)) {
+    if (!value && config && !$storageChoices.loading &&
+        (uploadOnly ? canUploadTo(config, config.defaultId) : canReadFrom(config, config.defaultId))) {
       value = config.defaultId;
       untrack(onchange);
     }
@@ -53,12 +55,12 @@
       {#if !showSelection}
         <option value="" disabled>{$storageChoices.loading ? text.loading : text.choose}</option>
       {/if}
-      {#if config?.r2Available}<option value="r2">Cloudflare R2</option>{/if}
+      {#if config?.r2Available && (!uploadOnly || canUploadTo(config, "r2"))}<option value="r2">Cloudflare R2</option>{/if}
       {#if config}
         {#each config.channels as channel (channel.id)}
           {@const enabled = canUploadTo(config, channel.id)}
           {#if !uploadOnly || enabled}
-            <option value={channel.id}>{channel.name}{enabled ? "" : " · " + text.disabled}</option>
+            <option value={channel.id}>{channel.name}{channel.enabled ? "" : " · " + text.disabled}</option>
           {/if}
         {/each}
       {/if}

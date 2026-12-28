@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { Env, Variables } from "../types";
 import { journalStatement } from "./journal";
 import { indexPublicText } from "./post-search";
+import { openAccessSql } from "./content-policy";
 import { storedPublication } from "./publication-document";
 import { publicationBlockers } from "../../../shared/publication-check";
 
@@ -36,7 +37,7 @@ type ApiContext = Context<{ Bindings: Env; Variables: Variables }>;
 // A previously public copy in trash must not veto a different live reference
 // to a shared asset. It cannot grant access on its own. Private drafts,
 // hidden albums and member-only documents keep the stricter rule.
-const ordinaryPublic = "permission_type='public' AND encrypted=0 AND coalesce(password,'')=''";
+const ordinaryPublic = openAccessSql();
 const noDirectives = "instr(content,':::')=0";
 const publicCopy = {
   post: ordinaryPublic + " AND " + noDirectives + " AND instr(description,':::')=0",
@@ -134,9 +135,10 @@ export async function publishDue(db: D1Database, now = Math.floor(Date.now() / 1
     const table = tables[kind];
     try {
       const saved = await storedPublication(db, kind, id);
+      const issue = saved?.doc.invalidAttachments ? "attachments" : "blocked";
       const block = db
-        .prepare("UPDATE publication_schedule SET issue='blocked' WHERE kind=? AND target_id=? AND version=? AND issue=''")
-        .bind(kind, id, version);
+        .prepare("UPDATE publication_schedule SET issue=? WHERE kind=? AND target_id=? AND version=? AND issue=''")
+        .bind(issue, kind, id, version);
       if (!saved || publicationBlockers(saved.doc).length) {
         failed += (await block.run()).meta.changes;
         continue;

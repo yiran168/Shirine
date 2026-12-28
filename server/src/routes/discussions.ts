@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
-import { requireAdmin, requireAuth, requireEditor, requireReader } from "../core/middleware";
+import { matchReader, requireAdmin, requireAuth, requireEditor, requireReader } from "../core/middleware";
 import { resolvePostAccess, extractPostGrant, albumAccess } from "../core/content-access";
 import { verifyTurnstile } from "../core/turnstile";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
@@ -445,12 +445,12 @@ discussionsRouter.get("/:key", async c => {
   })), total },200,{"Cache-Control":"private, no-store"});
 });
 
-discussionsRouter.get("/:key/policy", requireReader, async c => {
+discussionsRouter.get("/:key/policy", requireReader, matchReader, async c => {
   const t = await target(c);
   return t ? c.json({ success: true, policy: t.policy }) : fail(c, "内容不存在", 404);
 });
 
-discussionsRouter.put("/:key/policy", requireEditor, async c => {
+discussionsRouter.put("/:key/policy", requireEditor, matchReader, async c => {
   const t = await target(c);
   if (!t) return fail(c, "内容不存在", 404);
   const body = await parseBody(c);

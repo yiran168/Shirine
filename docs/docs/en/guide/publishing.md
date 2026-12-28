@@ -15,6 +15,8 @@ Save a post or moment as a draft, then open **Publishing → Scheduling**. Selec
 
 If verification is temporarily unavailable, select **Check again**. Your selected time stays in the form. The server checks the body, post title and members-only markers both when scheduling and when the entry is due. If a queued draft fails these checks, you can fix and reschedule it or cancel the schedule. After a list request fails, select **Load more** again to retry without refreshing the page.
 
+Scheduling also checks the photo list and video positions in each moment. If those records cannot be read, the schedule pauses and the draft keeps its original attachments. Export a [backup](#backup-and-restore) before repairing the records, then schedule the draft again. Changing only a category or tag, or saving legacy photos unchanged, does not notify followers.
+
 The API Worker checks for due drafts every minute and handles up to eight at a time. The browser can be closed. When deploying independently, check `triggers.crons` in `server/wrangler.jsonc` and verify the trigger in the Cloudflare dashboard. If a job fails, review **Alerts**, the saved draft and the editor’s permissions.
 
 ## Series and subscriptions

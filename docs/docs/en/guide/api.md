@@ -39,6 +39,7 @@ Staff responses include `workspaceAccess` with `read`, `edit` or `manage`. Membe
 - Administrators can send `{"cursorEffect":{"enabled":true,"style":"stars","intensity":40}}` to `PUT /api/config/site`. Supported styles are `white`, `theme`, `stars`, `ripple` and `fireflies`. Intensity is an integer from 1 through 100. Invalid settings return `400 INVALID_CURSOR_EFFECT`. The public response contains the site default. Personal reader and dashboard choices stay in the browser.
 - When changing the site default, include the last known `cursorEffect` object as `previousCursorEffect`. If another window saved a different effect, the server returns `409 CURSOR_CONFLICT` with the current default in `current` before writing any fields. Ask the administrator which effect to keep, then use the latest value for comparison. Omit both objects when editing unrelated fields.
 - For Live2D, the public response includes the current `live2dModel` address, quotes, language and visibility switches. Only `GET /api/config/system/admin` returns the `live2dModels` library. With `PUT /api/config/system`, send only the fields you need to change, such as `{"live2dAdminEnable":false}`. Each library entry needs a `name` and a unique JSON manifest `url`. An invalid path or library returns `400 INVALID_MASCOT` before any settings in that request are written. Use public model addresses without storage credentials or signed tokens. See [Live2D settings](./live2d).
+- `GET /api/storage` distinguishes account permission (`canUpload`) from bucket availability (`r2Available`). Each S3 destination reports `channels[].canUpload` based on permissions, enabled state and credential availability. Editors can select writable destinations. Read-only staff can browse. Neither receives endpoint URLs, regions or credentials. The server authorizes every write.
 - `GET /api/storage` and `PUT /api/storage` manage private storage destinations. Use `POST /api/storage/:id/test` to check listing access.
 - `POST /api/upload` accepts multipart fields `file` and optional `storage`. List files with `GET /api/upload` using `storage` and `cursor`. Use the returned signed `/api/blob/` URL when displaying a file. The Worker also checks the file's content permissions.
 
@@ -104,11 +105,15 @@ Public comments support `sort=latest`, `oldest` or `popular` with `focus`. A pub
 
 ## Writing and dashboard
 
-Read-only accounts can view the overview. Search indexing requires management. Other writing tools require editor or manager access. See [Writing posts and moments](./writing).
+Read-only accounts can view the overview and management lists. Search indexing requires management. Other writing tools require editor or manager access. See [Writing posts and moments](./writing).
 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/admin/stats?activity=1` | Totals, inbox, private draft shortcuts and 30 days of activity including content likes (`kind=likes`) |
+| `GET /api/admin/writing/:tab` | Use `posts` or `moments`. Entries include drafts and exclude trash. Results use descending IDs. Pass the returned `before` to the next request until it is `null` |
+| `GET /api/admin/writing/:tab?item=12` | Refresh a single entry. Remove the row only if the response echoes the same `item` and returns an empty `data` array. Omit `before` |
+| `GET /api/admin/editor/document/:kind/:id` | Use `post` or `moment`. Load one editable revision by ID with its `editToken`. Unreadable attachments return `422 INVALID_ATTACHMENTS` and leave the original intact |
+| `GET /api/admin/editor/labels/:kind` | Up to 500 categories and 12 frequent tags from live entries and drafts, excluding trash |
 | `GET /api/admin/editor/draft/:slot` | Read your working copy. Use `new` or the post ID, `moment-new` or `moment-` plus a numeric moment ID |
 | `PUT /api/admin/editor/draft/:slot` | Send `document` and `version`. Use an empty version on creation and then the last returned value |
 | `DELETE /api/admin/editor/draft/:slot?version=…` | Remove that version of your working copy |
@@ -118,6 +123,12 @@ Read-only accounts can view the overview. Search indexing requires management. O
 | `GET /api/admin/ai/status` | Read model, endpoint, enabled status and key availability. Set `aiEnabled` to `false` in system settings to pause new requests while retaining the key |
 | `POST /api/admin/ai/models` | Request the provider's model list |
 | `POST /api/admin/ai/generate` | Send `prompt`, model and generation options. Supports JSON and streaming with `stream: true` |
+
+For writing, publishing and backup operations, send the user ID shown when opening the workspace in `X-Shirine-Reader`. The server authenticates the current session. On `409 ACCESS_CHANGED`, stop the operation, preserve local changes and verify the account before retrying. Keep the ID fixed when loading storage settings, exporting an inventory, sending upload parts, renaming, replacing or deleting files.
+
+For a saved moment, `POST /api/admin/editions/check` with `stored: true` reports `invalidAttachments` if the photo list or video positions cannot be read. Scheduling is blocked. An existing job that reaches its due time keeps the draft and sets `issue: "attachments"`. Sending only `draft: false` still checks the saved attachments.
+
+When creating or updating posts and moments, add `?result=receipt` to receive only the saved `id` and, for posts, the `slug` in `data`. Omitting the parameter keeps the existing response format.
 
 Send the current `editToken` when updating a post or moment. A version conflict on content or a working copy returns `409`. Keep local changes and merge after reloading. `GET /api/posts` allows up to 120 characters for `search`. Combine with `view=metadata` to match public body text, titles, visible descriptions, categories and tags.
 

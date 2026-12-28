@@ -59,6 +59,8 @@ Public text again
 
 Guests never receive the fragment from post APIs or feeds. An unclosed block stays hidden to the end of the document. Code-fence examples are preserved. Managed images referenced only inside a member block also require a live login. Do not put private material in a public Git repository, title, cover, description or publicly accessible third-party asset.
 
+Managers configure storage. Editors can select any writable R2 or S3 destination. Read-only staff can switch between buckets to browse files. Editors and read-only staff do not receive connection details or keys. If you change accounts in another tab, copy unsaved edits and refresh the dashboard before continuing.
+
 Under System settings → Media storage, configure an R2 binding or named S3-compatible channels. Set the endpoint, bucket, region, credentials and addressing style, save, test connectivity and choose the default upload bucket. You can choose a destination for images in posts and standalone pages, moments, albums, covers, banners, profile images and music. A temporary selection is shared across the current admin session without changing the global default. Each batch keeps its original destination. In the media library the same picker controls browsing and uploading. Disabled channels remain available for browsing. Uploads stop if the chosen bucket is unavailable.
 
 Batch uploads show the current file and progress. To retry only the failed items, return to the original bucket and use the retry button. Pending files stay in memory until you refresh or sign out. If the connection dropped, refresh the list first to check whether the bucket already received the file.

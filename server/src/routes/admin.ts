@@ -6,9 +6,10 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
 import { canEdit, canManage, validWorkspaceAccess, workspaceAccess } from "../../../shared/workspace-access";
-import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
+import { matchReader, requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { editions } from "./editions";
 import { editorRouter } from "./editor";
+import { writingList } from "../core/writing-list";
 import { pendingPublicText } from "../core/post-search";
 import { inboxBadge } from "../core/inbox-groups";
 import { deploymentStatus } from "../core/deployment-status";
@@ -26,12 +27,27 @@ export const adminRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
 // restricted to management, including the legacy /admin/config aliases.
 adminRouter.use("*", requireReader);
 adminRouter.use("/config/*", requireAdmin);
-adminRouter.use("/editor/*", requireEditor);
+adminRouter.use("/editor/*", requireEditor, matchReader);
+adminRouter.use("/writing/*", matchReader);
+adminRouter.use("/editions/*", matchReader);
 adminRouter.use("/ai/*", requireEditor);
 adminRouter.use("/users/*", requireAdmin);
 
 // Mount config router for admin/config endpoints (V10-P0-04)
 adminRouter.route("/config", configRouter);
+
+// Lists remain available to read-only staff, but never fall back to public
+// cards after session expiry. Document and draft reads require editor access.
+adminRouter.get("/writing/:tab", async c => {
+  const tab = c.req.param("tab");
+  const { before: cursor, item: selected } = c.req.query();
+  const before = cursor === undefined ? undefined : positiveId(cursor);
+  const item = selected === undefined ? undefined : positiveId(selected);
+  if ((tab !== "posts" && tab !== "moments") || before === null || item === null || (before && item))
+    return c.json({ success: false, error: "Invalid writing list" }, 400);
+  const result = await writingList(c.env.DB, c.get("user")!, tab, { before, item });
+  return c.json(item ? { ...result, item } : result);
+});
 
 adminRouter.get("/deployment", async c => {
   c.header("Cache-Control", "private, no-store");

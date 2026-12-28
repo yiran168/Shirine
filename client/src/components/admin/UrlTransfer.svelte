@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { authStore } from "@/stores/auth";
+  import { workspace } from "./workspace-context";
   import { onDestroy } from "svelte";
   import { mediaUpgradeText } from "@i18n/mediaUpgrade";
   import { getAdminText } from "@i18n/adminI18n";
   import StoragePicker from "./StoragePicker.svelte";
+  const { actor } = workspace();
   let {lang,storage=$bindable(""),busy=$bindable(false),onstored,original,disabled=false}: {
     lang:string;storage?:string;busy?:boolean;onstored:(url:string)=>void;
     original?:(address:string)=>boolean;disabled?:boolean;
@@ -26,7 +27,7 @@
     busy=true; issue=""; saved=false;
     try {
       const {transferImage}=await import("@utils/session-media");
-      const url=await transferImage(address.trim(),destination,controller.signal,authStore.user?.id??0);
+      const url=await transferImage(address.trim(),destination,controller.signal,actor ?? 0);
       if (controller.signal.aborted) return;
       if (!url) {issue=t.failed; return;}
       onstored(url); saved=true; address="";

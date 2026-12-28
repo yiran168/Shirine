@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy,onMount,untrack } from "svelte";
-  import { mediaApi,uploadFile } from "@services/api";
+  import { workspace } from "./workspace-context";
+  import { uploadFile } from "@services/api";
   import { getAdminText } from "@i18n/adminI18n";
   import { mediaUpgradeText } from "@i18n/mediaUpgrade";
   import { dialogExit,showModalDialog } from "@utils/modal-dialog";
@@ -8,6 +9,7 @@
   import { replacementBatchSize, type MediaTarget, type ReplacementPage } from "../../../../shared/media-references";
   import StoragePicker from "./StoragePicker.svelte";
   import "./media-dialog.css";
+  const { mediaApi, actor } = workspace();
 
   let {lang,name,original,src,storage,onclose,refresh,busy=$bindable(false)}:{
     lang:string; name:string; original:string; src:string; storage:string; busy?:boolean;
@@ -112,7 +114,7 @@
       for (let offset=0; offset<chosen.length && !stopping && !destroyed; offset+=replacementBatchSize) {
         const group=chosen.slice(offset,offset+replacementBatchSize);
         const references=group.map(({kind,id,revision})=>({kind,id,revision}));
-        const result=await uploadFile(image,bucket,{original,references,preview:thumbnail});
+        const result=await uploadFile(image,bucket,{original,references,preview:thumbnail},{actor:actor ?? 0});
         const outcome=batchOutcome(group,result.success?result.results:undefined);
         for (const row of [...outcome.updated,...outcome.changed]) pending.delete(targetId(row));
         updated+=outcome.updated.length;

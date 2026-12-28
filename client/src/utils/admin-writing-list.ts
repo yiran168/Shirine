@@ -1,14 +1,15 @@
 import { contentTags, inputTags } from "../../../shared/content-tags";
+import { momentImages } from "../../../shared/moment-images";
 import { isAccessMode } from "../../../shared/content-access";
 import { publicExcerpt } from "../../../shared/content-excerpt";
-import type { MomentDto, PostListDto } from "../../../shared/dto";
+import type { MomentEntry, PostEntry } from "../../../shared/writing";
 import { orderWriting, writingDay, type WritingFilter } from "../../../shared/writing-calendar";
 
 type WireDates = { createdAt: string; updatedAt: string; publishedAt?: string };
 type Entry = { id: number; [key: string]: unknown };
 type Dated<T> = Omit<T, keyof WireDates> & WireDates;
-export type PostRow = Dated<PostListDto> & { kind: "post" };
-export type MomentRow = Dated<MomentDto> & { kind: "moment"; category: string };
+export type PostRow = Dated<PostEntry> & { kind: "post" };
+export type MomentRow = Dated<MomentEntry> & { kind: "moment" };
 export type WritingRow = PostRow | MomentRow;
 
 export function postTags(value: unknown) {
@@ -40,13 +41,11 @@ export function momentRows(items: Entry[]): MomentRow[] | null {
     if (!validBase(item) || typeof item.content !== "string") return null;
     const photos = item.images ?? item.photos ?? [];
     if (!Array.isArray(photos)) return null;
-    const images: MomentRow["images"] = [];
-    for (const photo of photos) {
-      const src = typeof photo === "string" ? photo : photo?.src || photo?.url;
-      if (typeof src !== "string" || !src.trim()) return null;
-      images.push({ src, alt: typeof photo.alt === "string" ? photo.alt : "" });
-    }
-    rows.push({ ...item, kind: "moment", images, draft: Boolean(item.draft), category: item.category ?? "",
+    const images = momentImages(photos, "edit");
+    if (!images) return null;
+    if (item.videos != null && !Array.isArray(item.videos)) return null;
+    rows.push({ ...item, kind: "moment", images, videos: item.videos ?? (item.video ? [item.video] : []),
+      draft: Boolean(item.draft), category: item.category ?? "",
       tags: postTags(item.tags) } as MomentRow);
   }
   return rows;
@@ -85,6 +84,24 @@ export function taxonomyItems(items: WritingRow[]) {
 export interface WritingQuery {
   search: string; status: string; order: string; day: WritingFilter | null;
   category: string | false; tag: string | false;
+}
+
+export function initialWritingQuery(): WritingQuery {
+  return { search: "", day: null, status: "all", order: "", category: "", tag: "" };
+}
+
+// Database windows use immutable ids, while the dashboard defaults to pins,
+// then newest first. Restore that order only once after a complete read.
+export function initialWritingOrder(a: WritingRow, b: WritingRow) {
+  return Number(b.pinned) - Number(a.pinned) ||
+    Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
+}
+
+// Only an explicitly acknowledged, empty item response means "removed".
+// No partial pages are ever applied to a complete management index.
+export function updateWritingRows<T extends WritingRow>(previous: T[], rows: T[], item?: number): T[] {
+  const next = item ? [...previous.filter(row => row.id !== item), ...rows] : rows;
+  return next.sort(initialWritingOrder);
 }
 
 export function filterWriting<T extends WritingRow>(items: T[], query: WritingQuery): T[] {

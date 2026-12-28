@@ -5,72 +5,29 @@ import { parseMemberContent } from "../../../shared/member-content";
 import { hiddenMedia } from "../core/post-visibility";
 import { contentWindow } from "../core/content-window";
 import { fitsContentRow, tooLarge } from "../../../shared/content-size";
-import { momentVideo, momentVideos, videoFields, readMomentVideos } from "../../../shared/moment-video";
+import { momentVideo, videoFields } from "../../../shared/moment-video";
 import { momentInteractions, interaction } from "../core/interaction";
 import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
 import { Hono } from "hono";
 import { eq, desc, and, sql } from "drizzle-orm";
 import { publishedMoments } from "../core/reader-index";
-import { digest } from "../core/crypto";
+import { momentFields, momentToken, normalizeMomentImages, prepareMomentMedia } from "../core/moment-document";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { positiveId } from "../core/positive-id";
-import { requireAdmin, requireEditor } from "../core/middleware";
+import { matchReader, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
-import type { MomentDto, MomentImageDto } from "../types/dto";
+import type { MomentDto } from "../types/dto";
 
 export const momentsRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-
-const momentFields = ["content", "category", "mood", "location", "images", "video", "tags", "pinned", "draft"] as const;
-const momentToken = (moment: typeof schema.moments.$inferSelect) =>
-  digest(JSON.stringify([moment.id, ...momentFields.map(key => moment[key])]));
-
-function normalizeMomentImages(raw: any): MomentImageDto[] {
-  if (!raw) return [];
-  let list = raw;
-  if (typeof raw === "string") {
-    try {
-      list = JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
-  if (!Array.isArray(list)) return [];
-
-  return list
-    .map((item) => {
-      if (typeof item === "string") {
-        return { src: item.trim(), alt: "" };
-      }
-      if (item && typeof item === "object" && typeof item.src === "string") {
-        return { src: item.src.trim(), alt: String(item.alt || "") };
-      }
-      return null;
-    })
-    .filter((x): x is MomentImageDto => x !== null && x.src.length > 0);
-}
 
 function validMomentFields(body: unknown): body is Record<string, any> {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
   const fields = body as Record<string, unknown>;
   if (["location", "mood", "category"].some(key => key in fields && typeof fields[key] !== "string")) return false;
   if (["draft", "pinned"].some(key => key in fields && typeof fields[key] !== "boolean" && fields[key] !== 0 && fields[key] !== 1)) return false;
-  if (fields.video != null && !momentVideo(fields.video)) return false;
-  if ("videos" in fields && ("video" in fields || !Array.isArray(fields.videos))) return false;
   if ("tags" in fields && !Array.isArray(fields.tags)) return false;
-  // Keep both the legacy stringified array and the photos alias. Never turn
-  // an invalid payload into a successful save that erases existing images.
-  for (const name of ["images", "photos"]) {
-    if (!(name in fields)) continue;
-    let list = fields[name];
-    if (typeof list === "string") {
-      try { list = JSON.parse(list); } catch { return false; }
-    }
-    if (!Array.isArray(list) || list.some(item => typeof item === "string" ? !item.trim()
-      : !item || typeof item.src !== "string" || !item.src.trim() ||
-        (item.alt != null && typeof item.alt !== "string"))) return false;
-  }
   return true;
 }
 
@@ -207,22 +164,20 @@ momentsRouter.get("/", async (c) => {
 });
 
 // Admin: Create moment (accepts photos or images #25, #26, #51)
-momentsRouter.post("/", requireEditor, async (c) => {
+momentsRouter.post("/", requireEditor, matchReader, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
     const body = await c.req.json();
     if (!validMomentFields(body)) return c.json({ success: false, error: "动态格式无效" }, 400);
-    const { content, location = "", mood = "", images, photos, tags = [], pinned = false, draft = false } = body;
+    const { content, location = "", mood = "", tags = [], pinned = false, draft = false } = body;
 
     if (!content || typeof content !== "string" || !content.trim()) {
       return c.json({ success: false, error: "Content is required" }, 400);
     }
 
-    const rawImages = images || photos || [];
-    const normalizedImages = normalizeMomentImages(rawImages);
-    const videos=body.videos===undefined?undefined:momentVideos(body.videos,normalizedImages.length);
-    if (videos===null) return c.json({success:false,error:"视频链接或位置无效"},400);
+    const media = prepareMomentMedia(body);
+    if ("issue" in media) return c.json({ success: false, error: "动态图片、视频链接或位置无效" }, 400);
 
     const { commentPolicy } = body;
     if (commentPolicy !== undefined && !validPolicy(commentPolicy)) {
@@ -233,8 +188,8 @@ momentsRouter.post("/", requireEditor, async (c) => {
         location: location?.trim() || "",
         mood: mood?.trim() || "",
         category: body.category?.trim() || "",
-        images: JSON.stringify(normalizedImages),
-        video: videos ? JSON.stringify(videos) : body.video == null ? "" : JSON.stringify(momentVideo(body.video)),
+        images: media.changes.images ?? "[]",
+        video: media.changes.video ?? "",
         tags: JSON.stringify(contentTags(tags)),
         pinned: pinned ? 1 : 0,
         draft: draft ? 1 : 0,
@@ -255,6 +210,7 @@ momentsRouter.post("/", requireEditor, async (c) => {
     }
 
     if (moment) await recordChange(c,"moment",moment.id,"create",{},moment);
+    if (moment && c.req.query("result") === "receipt") return c.json({ success: true, data: { id: moment.id } });
     return c.json({
       success: true,
       data: moment ? { ...moment, ...videoFields(moment.video) } : moment,
@@ -267,7 +223,7 @@ momentsRouter.post("/", requireEditor, async (c) => {
 });
 
 // Admin: Update moment
-momentsRouter.put("/:id", requireEditor, async (c) => {
+momentsRouter.put("/:id", requireEditor, matchReader, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));
@@ -300,30 +256,7 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
     if (body.category !== undefined) updates.category = body.category.trim();
     if (body.location !== undefined) updates.location = body.location.trim();
     if (body.mood !== undefined) updates.mood = body.mood.trim();
-    if (body.images !== undefined || body.photos !== undefined) {
-      const raw = body.images || body.photos || [];
-      updates.images = JSON.stringify(normalizeMomentImages(raw));
-    }
-    if (body.tags !== undefined) {
-      updates.tags = JSON.stringify(contentTags(body.tags));
-    }
-    if (body.videos!==undefined) {
-      const videos=momentVideos(body.videos,normalizeMomentImages(updates.images??existing.images).length);
-      if (!videos) return c.json({success:false,error:"视频链接或位置无效"},400);
-      // Reopening a legacy single-video entry should not count as a new publication.
-      if (JSON.stringify(videos) !== JSON.stringify(readMomentVideos(existing.video))) {
-        updates.video=JSON.stringify(videos);
-      }
-    } else if (body.video!==undefined) {
-      const previous=readMomentVideos(existing.video);
-      if (previous.length>1 || previous[0]?.after>0) return c.json(conflict,409);
-      const next = body.video === null ? "" : JSON.stringify(momentVideo(body.video));
-      if (JSON.stringify(previous) !== JSON.stringify(readMomentVideos(next))) updates.video = next;
-    } else if (updates.images!==undefined) {
-      const count=normalizeMomentImages(updates.images).length;
-      const videos=readMomentVideos(existing.video);
-      if(videos.some(v=>v.after>count))updates.video=JSON.stringify(videos.map(v=>({...v,after:Math.min(count,v.after)})));
-    }
+    if (body.tags !== undefined) updates.tags = JSON.stringify(contentTags(body.tags));
     if (body.pinned !== undefined) updates.pinned = body.pinned ? 1 : 0;
     if (body.draft !== undefined) {
       updates.draft = body.draft ? 1 : 0;
@@ -333,6 +266,14 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
         updates.publishedAt = existing.draft ? updates.updatedAt : existing.createdAt;
     }
 
+    const media = prepareMomentMedia(body, existing, existing.draft === 1 && updates.draft === 0);
+    if ("issue" in media) {
+      if (media.issue === "conflict") return c.json(conflict, 409);
+      if (media.issue === "unreadable")
+        return c.json({ success: false, code: "INVALID_ATTACHMENTS", error: "请检查动态的图片和视频位置后再保存。" }, 422);
+      return c.json({ success: false, error: "动态图片、视频链接或位置无效" }, 400);
+    }
+    Object.assign(updates, media.changes);
     if (!fitsContentRow({...existing,...updates})) return c.json(tooLarge,413);
     const updated = await db
       .update(schema.moments)
@@ -341,6 +282,7 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
       .returning();
     if (!updated[0]) return c.json(conflict, 409);
     await recordChange(c,"moment",id,"edit",existing,updates);
+    if (c.req.query("result") === "receipt") return c.json({ success: true, data: { id } });
     if (body.taxonomyOnly === true) return c.json({ success: true });
 
     return c.json({
@@ -355,7 +297,7 @@ momentsRouter.put("/:id", requireEditor, async (c) => {
 });
 
 // Admin: Delete moment
-momentsRouter.delete("/:id", requireAdmin, async (c) => {
+momentsRouter.delete("/:id", requireAdmin, matchReader, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));

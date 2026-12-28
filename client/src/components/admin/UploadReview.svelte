@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { mediaApi } from "@services/api";
+  import { workspace } from "./workspace-context";
   import type { RecentUpload } from "@services/session-uploads";
   import { getAdminText } from "@i18n/adminI18n";
   import { mediaUpgradeText } from "@i18n/mediaUpgrade";
   import { dialogExit,showModalDialog } from "@utils/modal-dialog";
   import "./media-dialog.css";
+  const { mediaApi } = workspace();
 
   let {files,lang,written,onclose}:{
     files:RecentUpload[]; lang:string; written?:Promise<void>; onclose:()=>void;

@@ -1,3 +1,5 @@
+import { readerHeaders } from "./session-headers";
+export { readerHeaders };
 /**
  * Shirine Client API Service
  * Centralized API client for communicating with Cloudflare Workers backend.
@@ -194,12 +196,6 @@ export function postEndpoint(key: number | string, action: "" | "/password/verif
 export function unlockEndpoint(endpoint: string, displayedCost: number) {
   return endpoint + (endpoint.includes("?") ? "&" : "?") + "cost=" + encodeURIComponent(String(displayedCost));
 }
-// Send the reader shown by the control, including a signed-out viewer.
-// The server still authenticates the request using the current session.
-export function readerHeaders(viewer: number | null) {
-  return { "X-Shirine-Reader": String(viewer ?? "guest") };
-}
-
 function readerAccess(endpoint: typeof postEndpoint) {
   return {
     recheck: (id: number | string, viewer: number | null) =>
@@ -339,26 +335,6 @@ export const adminApi = {
 };
 
 // -------------------------------------------------------------
-// Media Library API (R2 and S3)
-// -------------------------------------------------------------
-export const mediaApi = {
-  usage: (storage: string, keys: string[], signal: AbortSignal) =>
-    request("/upload/usage", { method: "POST", body: JSON.stringify({ storage, keys }), signal }),
-  presetNames: (signal?: AbortSignal) => request("/upload/preset-names", { signal, cache: "no-store" }),
-  rename: (key: string, preset: boolean, name: string, previous: string) =>
-    request("/upload/name", { method: "PUT", body: JSON.stringify({ key, preset, name, previous }) }),
-  list: (cursor?: string, signal?: AbortSignal, storage?: string) => request(`/upload?${new URLSearchParams({...(cursor?{cursor}:{}),...(storage?{storage}:{})})}`, { signal }),
-  replacements: (key:string,page:number,signal:AbortSignal) =>
-    request("/upload/replacement?"+new URLSearchParams({key,page:String(page)}),{signal,cache:"no-store"}),
-  references: (key: string, signal?: AbortSignal,page?:number) =>
-    request(`/upload/references?${new URLSearchParams({ key,...(page?{page:String(page)}:{}) })}`, { signal, cache: "no-store" }),
-  delete: (key: string, revision?: string) => {
-    const confirmation = revision ? "?confirmedReferences=" + encodeURIComponent(revision) : "";
-    return request(`/upload/${encodeURIComponent(key)}${confirmation}`, { method: "DELETE" });
-  },
-};
-
-// -------------------------------------------------------------
 // AI Assistant API
 // -------------------------------------------------------------
 export const aiApi = {
@@ -400,6 +376,7 @@ export async function uploadFile(file: File, storage?: string,
   try {
     const chunked = !replacement && storage && file.size >= partBytes && typeof window!=="undefined"
       && window.crypto?.subtle && typeof window.crypto.randomUUID==="function";
+    const identity = transfer?.actor ? readerHeaders(transfer.actor) : {};
     const res = chunked ? await (await import("./resumable")).resumeFile(url,file,storage!,formData.get("thumbnail"),
       transfer ?? {actor:0}) : await fetch(url, {
       method: "POST",
@@ -407,12 +384,13 @@ export async function uploadFile(file: File, storage?: string,
       ...(stream ? {
         body: file,
         headers: {
+          ...identity,
           "Content-Type": file.type,
           "X-Shirine-Size": String(file.size),
           "X-Shirine-Filename": encodeURIComponent(file.name),
           ...(storage ? {"X-Shirine-Storage": storage} : {}),
         },
-      } : { body: formData }),
+      } : { body: formData, headers: identity }),
       ...(replacement && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(180_000) } : {}),
       credentials: "include",
     });

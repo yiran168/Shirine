@@ -3,7 +3,7 @@
   import { backupsText } from "@i18n/backups";
   import { editionsText } from "@i18n/editions";
   import { buildArchive, previewRecords, readArchive } from "./archive";
-  import { edition, type EditionProps } from "./edition-api";
+  import { editionClient, type EditionProps } from "./edition-api";
   import {
     recordLabel,
     recordKey,
@@ -13,6 +13,8 @@
   } from "../../../../../shared/content-backup";
 
   let { lang, message }: EditionProps = $props();
+  const client = editionClient();
+  const { edition } = client;
   const t = $derived(backupsText(lang)),
     e = $derived(editionsText(lang));
   let include = $state(true),
@@ -71,7 +73,7 @@
     failedInventory = [];
     const signal = start("download");
     try {
-      const { created, files, incomplete, count } = await buildArchive(include, signal, (stage, n) => {
+      const { created, files, incomplete, count } = await buildArchive(client, include, signal, (stage, n) => {
         progress = (stage === "inventory" ? t.inventory : e[stage as keyof typeof e]) + " · " + n;
       });
       if (signal.aborted) return;
@@ -105,7 +107,7 @@
       const data = raw ? await readArchive(raw) : file!;
       if (signal.aborted) return;
       file = data;
-      const results = await previewRecords(data.records, signal, n => (progress = n + " / " + data.records.length));
+      const results = await previewRecords(client, data.records, signal, n => (progress = n + " / " + data.records.length));
       if (signal.aborted) return;
       review = results;
       notice = t.previewDone;

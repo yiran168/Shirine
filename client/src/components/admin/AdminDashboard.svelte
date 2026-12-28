@@ -1,42 +1,37 @@
 <script lang="ts">
   import { canEdit, canManage } from "../../../../shared/workspace-access";
-  import { audioCaptions, publicExcerpt } from "../../../../shared/content-excerpt";
   import { workspaceText } from "@i18n/workspace";
-  import { contentTags, inputTags } from "../../../../shared/content-tags";
+  import { saveWriting } from "@utils/writing-save";
   import { postFormFrom } from "@utils/post-review";
-  import { changedPrivateText } from "../../../../shared/post-review";
   import { getContentText } from "@i18n/adminContent";
-  import { getPermissionText } from "@i18n/permission";
   import { showModalDialog } from "@utils/modal-dialog";
   import { panelChange } from "@utils/motion";
   import { cursorSettings } from "@utils/cursor-settings.svelte";
   import type { CursorLabels } from "@i18n/cursor";
   import { onDestroy, onMount, tick } from "svelte";
   import { readerPath, writingPage, writingPath, type WritingPage } from "@utils/writing-page";
-  import { editorMediaPath, stableEditorMedia, type MediaFile } from "@utils/media-library";
+  import { editorMediaPath, type MediaFile } from "@utils/media-library";
   import {provideChecks} from "./editions/preflight";
   import type PublicationChecks from "./editions/PublicationChecks.svelte";
-  import {toPostCheck} from "../../../../shared/publication-check";
   import AdminProgress from "./AdminProgress.svelte";
   import WritingPending from "./WritingPending.svelte";
   import type PostStudioComponent from "./PostStudio.svelte";
   import type MomentComposerComponent from "./MomentComposer.svelte";
-  import { createContentListReader } from "@utils/admin-content-list";
+  import { provideWorkspace } from "./workspace-context";
+  import { WritingIndex } from "@utils/writing-index.svelte";
+  import { postTags } from "@utils/admin-writing-list";
+  import type { PostDocument, MomentDocument, WritingSuggestions } from "../../../../shared/writing";
+  import type { WritingKind, WritingFilter } from "../../../../shared/writing-calendar";
   import { createEditorLoad } from "@utils/editor-load";
-  import { emptyMoment, orderedMedia, splitMedia, type MomentForm } from "@utils/moment-form";
+  import { emptyMoment, momentFormFrom } from "@utils/moment-form";
   import { getUserMenuText } from "@i18n/userMenu";
-  import { hasAccessPassword, validPointCost } from "../../../../shared/content-access";
-  import { requireUploadStorage } from "../../services/storage";
   import AdminOverview, { type OverviewLink } from "./AdminOverview.svelte";
   import { authStore } from "../../stores/auth";
   import {
     adminApi,
-    postsApi,
-    momentsApi,
     request as apiRequest,
     uploadFile as uploadMediaFile,
   } from "../../services/api";
-  import { getDiscussionText } from "@i18n/discussion";
   import { getAdminText } from "@i18n/adminI18n";
   import { isCollectionKey } from "../../../../shared/site-sections";
   import { editionEntryText } from "@i18n/editionEntry";
@@ -96,7 +91,6 @@
   const pendingReply = $derived(Object.values(replyDrafts).some(value => !!value.trim()));
   const at = $derived(getAdminText(adminLang));
   const copy = $derived(getContentText(adminLang));
-  const accessText = $derived(getPermissionText(adminLang));
   let isAdmin = $derived(
     authStore.user && (authStore.user.role === "superadmin" || authStore.user.role === "admin")
   );
@@ -104,7 +98,6 @@
   const editor = $derived(canEdit(authStore.user));
   const owner = $derived(authStore.user?.role === "superadmin");
   const levels = $derived(workspaceText(adminLang));
-  const commentsText = $derived(getDiscussionText(adminLang));
   function openComments(target: string, title: string, unanswered = false) {
     if (pendingTransfer) return;
     sourceFilter = { target, title: title?.trim().slice(0, 96) || target };
@@ -113,34 +106,21 @@
   }
   const accessible = (tab: TabType) => canOpenTab(tab, manager,editor);
   const editions = $derived(editionEntryText(adminLang));
-  function editEdition(kind:"post"|"moment",id:number,resume=false) {
-    const tab=kind==="post"?"posts":"moments";
-    switchTab(tab,kind==="moment");
-    if(currentTab===tab){if(resume)resumeSlot=String(id);void loadWriting({kind,id});}
+  const actor = authStore.user?.id ?? null;
+  const { writing: api, storage: { requireUploadStorage } } = provideWorkspace(actor);
+  const index = new WritingIndex(api.list);
+  onDestroy(() => index.cancel());
+
+  function editEdition(kind: "post" | "moment", id: number, resume = false) {
+    const tab = kind === "post" ? "posts" : "moments";
+    switchTab(tab, true);
+    if (currentTab !== tab) return;
+    resumeSlot = resume ? (kind === "moment" ? "moment-" : "") + id : "";
+    void loadWriting({ kind, id });
   }
 
-  import { commentTotal, dayDate, type WritingKind, type WritingFilter } from "../../../../shared/writing-calendar";
-  import type { PostDetailDto } from "../../../../shared/dto";
-  import type { Taxonomy, TaxonomyPlan } from "@utils/post-taxonomy";
-  import { postRows, momentRows, filterWriting, writingLabels, postTags, type PostRow, type MomentRow } from "@utils/admin-writing-list";
-  let postDay = $state<WritingFilter | null>(null);
-  let momentDay = $state<WritingFilter | null>(null);
-  let momentOrder = $state("");
-  const dateLocale = $derived(adminLang.replace("_", "-"));
-  function dateColumn(day: WritingFilter | null, order: string) {
-    if (day) return day.measure === "updated" ? "updatedAt" : "publishedAt";
-    return order === "createdAt" || order === "updatedAt" ? order : "publishedAt";
-  }
-  const momentDate = $derived(dateColumn(momentDay, momentOrder));
-  function resetMomentFilters() {
-    momentSearch = momentOrder = momentTag = momentCategory = "";
-    momentFilter = "all";
-    momentPage = 1;
-    momentDay = null;
-  }
   function visitWritingDay(kind: WritingKind, filter: WritingFilter) {
-    if (kind === "posts") { resetPostFilters(); postDay = filter; }
-    else { resetMomentFilters(); momentDay = filter; }
+    index.reset(kind, { day: filter });
     switchTab(kind);
   }
   let overview = $state<AdminOverview>();
@@ -152,50 +132,28 @@
       commentStart = item;
       switchTab("comments");
     } else if (item === "drafts" || item === "posts" || item === "assigned" || item === "returned") {
-      resetPostFilters();
-      if (item === "drafts") postFilter = "draft";
-      if (item === "assigned" || item === "returned") postFilter = item;
+      index.reset("posts", { status: item === "drafts" ? "draft" : item === "posts" ? "all" : item });
       switchTab("posts");
     } else {
-      if (item === "moments") resetMomentFilters();
+      if (item === "moments") index.reset("moments");
       switchTab(item);
     }
   }
   function resumeWriting(slot: string) {
     const moment = slot.startsWith("moment-");
-    resumeSlot = slot;
     const key = moment ? slot.slice(7) : slot;
-    switchTab(moment ? "moments" : "posts", moment && key !== "new");
+    const tab = moment ? "moments" : "posts";
+    switchTab(tab, true);
+    if (currentTab !== tab) return;
+    resumeSlot = slot;
     void loadWriting({ kind: moment ? "moment" : "post", id: key === "new" ? 0 : Number(key) });
   }
 
-  // Posts State
-  let posts = $state.raw<PostRow[]>([]);
   let postCommentPolicy = $state("public");
   let momentCommentPolicy = $state("public");
-  let postPage = $state(1);
   let userPage = $state(1);
   let userSearch = $state("");
   let userQuery = $state("");
-  let postSearch = $state("");
-  let postFilter = $state("all");
-  let postCategory = $state<string | false>("");
-  let postTag = $state<string | false>("");
-  let postOrder = $state("");
-  const postDate = $derived(dateColumn(postDay, postOrder));
-  const listSize = 30;
-  const filtersSet = $derived(!!(postDay || postSearch || postFilter !== "all" || postCategory !== "" || postTag !== "" || postOrder));
-  function resetPostFilters() {
-    postDay = null;
-    postFilter = "all"; postSearch = postCategory = postTag = postOrder = ""; postPage = 1;
-  }
-  const matchingPosts = $derived(filterWriting(posts, {
-    day: postDay, status: postFilter, search: postSearch, order: postOrder, category: postCategory, tag: postTag,
-  }));
-  const postPages = $derived(Math.max(1, Math.ceil(matchingPosts.length / listSize)));
-  const contentList = createContentListReader();
-  onDestroy(contentList.cancel);
-  let editorRequest = 0;
   let savingContent = $state(false);
   let pendingUploads = $state(0);
   let reviewingPost = $state(false);
@@ -209,50 +167,31 @@
       savingContent = false;
     }
   }
-  let listBusy = $state(false);
-  let listFailed = $state(false);
   let deletingContent = $state(false);
+  let importingArticle = $state(false);
   let tagBusy = $state(false);
-  const rowsLocked = $derived(listBusy || listFailed || savingContent || deletingContent || tagBusy || signingOut);
+  const listLocked = $derived(savingContent || deletingContent || tagBusy || signingOut || importingArticle);
   type ContentEditor = "post" | "moment";
   let activeEditor = $state<ContentEditor | null>(null);
 
-  let editingPost = $state.raw<PostDetailDto | null>(null);
-  let postForm = $state({
-    id: 0,
-    title: "",
-    slug: "",
-    content: "",
-    description: "",
-    category: "",
-    tags: "",
-    image: "",
-    coverFocus: "",
-    pinned: false,
-    draft: false,
-    encrypted: false,
-    password: "",
-    passwordHint: "",
-    hideHomeContent: true,
-    permissionType: "public",
-    requiredPoints: 0,
+  // Writing has its own URL and browser history. The hidden list stays
+  // mounted, including search, pagination and keyboard focus on return.
+  let writing = $state<WritingPage | null>(writingPage(location.pathname));
+  let editingPost = $state.raw<PostDocument | null>(null);
+  let postForm = $state(postFormFrom({ id: 0, content: "" }));
+  let hints = $state.raw<WritingSuggestions | null>(null);
+  const writerLabels = $derived(writing?.kind === "post"
+    ? index.ready === "posts" ? index.postLabels : undefined
+    : index.ready === "moments" ? index.momentLabels : undefined);
+  const writerTags = $derived(hints?.tags ?? writerLabels?.tag.slice(0, 12).map(item => item.name) ?? []);
+  const writerCategories = $derived.by(() => {
+    const names = hints?.categories ?? writerLabels?.category.map(item => item.name) ?? [];
+    return writing?.kind === "post" ? [...new Set(["随笔", "生活", "技术", "设计", ...names])].sort() : names;
   });
-
-  let customTags = $state.raw<string[]>([]);
-  const postLabels = $derived(writingLabels(posts, customTags));
-  const existingTagsWithCount = $derived(postLabels.tag);
-  const categoryCounts = $derived(postLabels.category);
-  const missingPosts = $derived(postLabels.missing);
-  const existingCategories = $derived([...new Set([
-    "随笔", "生活", "技术", "设计", ...categoryCounts.map(item => item.name),
-  ])].sort());
-
   let markdownOpen=$state(false);
-  let importingArticle=$state(false);
   async function openedImport(id:number) {
     markdownOpen=false;
-    resetPostFilters();
-    void loadContentList("posts");
+    index.reset("posts");
     await tick();
     if (currentTab==="posts" && !writing) void loadWriting({kind:"post",id});
   }
@@ -260,27 +199,10 @@
   let postStudio = $state<PostStudioComponent>();
   let composer = $state<MomentComposerComponent>();
 
-  let taxonomy = $state<Taxonomy>("tag");
   let tagManagerModalOpen = $state(false);
 
-  // Moments State
-  let moments = $state.raw<MomentRow[]>([]);
-  let momentSearch = $state("");
-  let momentTag = $state<string | false>("");
-  let momentCategory = $state<string | false>("");
-  const momentLabels = $derived(writingLabels(moments));
-  const momentCategories = $derived(momentLabels.category);
-  const momentTags = $derived(momentLabels.tag);
-  const missingMoments = $derived(momentLabels.missing);
-  const taxSource = $derived(currentTab === "moments" ? "moments" : "posts");
-  let momentFilter = $state("all");
-  let momentPage = $state(1);
-  const matchingMoments = $derived(filterWriting(moments, {
-    day: momentDay, status: momentFilter, search: momentSearch, order: momentOrder, category: momentCategory, tag: momentTag,
-  }));
-  const momentPages = $derived(Math.max(1, Math.ceil(matchingMoments.length / listSize)));
   let momentForm = $state(emptyMoment());
-  let editingMoment = $state.raw<MomentRow | null>(null);
+  let editingMoment = $state.raw<MomentDocument | null>(null);
 
   // Preferences live for the full session in this workspace, including writing.
   const adminCursor = cursorSettings("admin");
@@ -295,30 +217,6 @@
   let library = $state<MediaLibrary>();
   let libraryModule = $state.raw<Promise<typeof import("./MediaLibrary.svelte")>>();
   function changeMediaStorage() { library?.changeMediaStorage(); }
-
-  async function loadContentList(tab: "posts" | "moments") {
-    if (currentTab !== tab) return;
-    listBusy = true;
-    listFailed = false;
-    await contentList.read(tab, items => {
-      listBusy = false;
-      if (!items) {
-        listFailed = true;
-        return;
-      }
-      if (tab === "posts") {
-        const rows = postRows(items);
-        if (!rows) { listFailed = true; return; }
-        posts = rows;
-        postPage = Math.min(postPage, postPages);
-        return;
-      }
-      const rows = momentRows(items);
-      if (!rows) { listFailed = true; return; }
-      moments = rows;
-      momentPage = Math.min(momentPage, momentPages);
-    });
-  }
 
   const reader = createRecordReader();
   onDestroy(reader.cancel);
@@ -357,7 +255,7 @@
 
   async function loadTabData(tab: TabType) {
     if (tab !== currentTab || !isAdmin || !accessible(tab)) return;
-    if (tab === "posts" || tab === "moments") return loadContentList(tab);
+    if (tab === "posts" || tab === "moments") return index.load(tab);
     if (isRecordTab(tab)) return refreshRecords();
   }
 
@@ -371,8 +269,8 @@
     });
   });
 
-  function switchTab(tab: TabType, writerLoadsList = false) {
-    if (!accessible(tab)) return;
+  function switchTab(tab: TabType, deferList = false) {
+    if (!accessible(tab) || listLocked) return;
     if (currentTab === tab && isRecordTab(tab) && (recordPanel?.changed() || recordPanel?.busy())) return;
     if (currentTab !== tab) {
       if (library?.removing() || commentSending) return;
@@ -383,14 +281,12 @@
       if (currentTab !== "overview") resumeSlot = "";
       if (activeEditor && !closeEditor()) return;
       document.querySelector<HTMLElement>("[data-admin-scroll]")?.scrollTo({ top: 0, behavior: "instant" });
-      contentList.cancel();
-      listFailed = false;
+      index.cancel();
+      tagManagerModalOpen = markdownOpen = false;
       reader.cancel();
       quickAlbum = false;
       records = undefined;
       loadingRecords = failedRecords = false;
-      editorRequest++;
-      listBusy = false;
     }
     if (currentTab === tab && (tab === "settings" || isCollectionKey(tab))) return;
     if (tab === "media") {
@@ -399,7 +295,7 @@
     }
     if (tab === "overview" && currentTab === "overview") void overview?.refresh();
     currentTab = tab;
-    if (writerLoadsList) return;
+    if (deferList) return;
     loadTabData(tab).catch((err) => {
       console.error(`Failed to load tab data for ${tab}:`, err);
     });
@@ -426,15 +322,17 @@
     } finally { pendingUploads--; }
   }
 
-  // Writing has its own URL and browser history. The hidden list stays
-  // mounted, including search, pagination and keyboard focus on return.
-  let writing = $state<WritingPage | null>(writingPage(location.pathname));
   let writingError = $state("");
-  let writingTools = $state.raw<typeof import("./writing-tools")>();
+  type Studio =
+    | { kind: "post"; component: typeof PostStudioComponent }
+    | { kind: "moment"; component: typeof MomentComposerComponent };
+  let studio = $state.raw<Studio>();
   let writerBundleFailed = $state(false);
-  const writerLoad = createEditorLoad(
-    () => import("./writing-tools"),
-    tools => writingTools = tools,
+  const writerLoad = createEditorLoad<Studio>(
+    async kind => kind === "post"
+      ? { kind, component: (await import("./PostStudio.svelte")).default }
+      : { kind, component: (await import("./MomentComposer.svelte")).default },
+    tools => studio = tools,
     () => writerBundleFailed = true,
   );
 
@@ -444,11 +342,11 @@
     if (!editor || writing?.kind !== "post" || !writing.id || writingError || writerBundleFailed) return;
     const id = writing.id;
     const item = activeEditor === "post" && postForm.id === id
-      ? postForm : posts.find(post => post.id === id);
+      ? postForm : index.ready === "posts" ? index.posts.find(post => post.id === id) : undefined;
     if (!item) return;
     return {
       title: item.title, category: item.category, tags: postTags(item.tags).slice(0, 3),
-      hasCover: !!item.image,
+      hasCover: "hasCover" in item ? item.hasCover : !!item.image,
     };
   });
 
@@ -477,16 +375,24 @@
     return readerPath(page, slug, adminLang);
   }
 
-  function returnToList(navigated: boolean, destination?: string | null) {
+  function returnToList(navigated: boolean, destination?: string | null, savedId?: number) {
     if (!writing) return;
+    const id = savedId ?? writing.id;
+    const pending = writing.kind === "post" ? postStudio?.pendingDraft() : undefined;
     writerLoad.cancel();
+    studio = undefined;
     writing = null;
     writingError = "";
-    editorRequest++;
+    hints = null;
     if (destination && !navigated) {
       leavingForReader = true;
       window.location.replace(destination);
       return;
+    }
+    // A direct editor URL has no list yet. A completed edit, review or draft
+    // can also change its badges. Refresh once when actually returning there.
+    if ((currentTab === "posts" || currentTab === "moments") && !(navigated && writingPage(location.pathname))) {
+      void index.refresh(currentTab, id, pending);
     }
     if (!navigated && writingPage(location.pathname)) {
       if (history.state?.shirineWriter) history.back();
@@ -500,57 +406,50 @@
     });
   }
 
-  function writeMoment(moment?: MomentRow) {
-    momentCommentPolicy = "public";
-    editingMoment = moment ?? null;
-    momentForm = emptyMoment();
-    if (moment) {
-      momentForm = {
-        id: moment.id,
-        media:orderedMedia(moment.images,moment.videos,moment.video),
-        imageUrl: "",
-        tags: moment.tags.join(", "),
-        content: stableEditorMedia(moment.content || ""),
-        mood: moment.mood || "✨",
-        category: moment.category || "",
-        location: moment.location || "",
-        pinned: Boolean(moment.pinned),
-        draft: Boolean(moment.draft),
-      };
-    }
-    beginEditor("moment");
-  }
-
-  async function loadWriting(page: WritingPage, remember = true, row?: MomentRow, review = false) {
-    if (!editor) return;
-    if (activeEditor || signingOut || deletingContent) return;
+  async function loadWriting(page: WritingPage, remember = true, review = false) {
+    if (!editor || activeEditor || listLocked) return;
     openReview = review;
     showWriting(page, remember);
     writerBundleFailed = false;
-    const signal = writerLoad.open();
-    const request = ++editorRequest;
+    const signal = writerLoad.open(page.kind);
     const { kind, id } = page;
-    if (kind === "post") {
-      if (review) resumeSlot = "";
-      else if (id && posts.some(p => p.id === id && p.unpublishedChanges)) resumeSlot = String(id);
-      if (!id) startPost();
-      else await readPost(id, request, signal);
-    } else if (!id || row?.id === id) {
-      writeMoment(row);
-    } else {
-      // Use the authenticated moment response for direct links and history
-      // navigation. Never open an empty document if the read failed.
-      await loadContentList("moments");
-      if (signal.aborted || request !== editorRequest) return;
-      const item = !listFailed && moments.find(entry => entry.id === id);
-      if (item && typeof item.content === "string") writeMoment(item);
-      else writingError = listFailed ? at.opening.readError : at.overviewPanel.noMatch;
+    if (review) resumeSlot = "";
+    else if (kind === "post" && id && index.ready === "posts" && index.posts.some(p => p.id === id && p.unpublishedChanges)) {
+      resumeSlot = String(id);
     }
+
+    // A failed label request must never block writing. Reuse an already
+    // loaded list, but never fetch it just to provide suggestions.
+    hints = null;
+    if (index.ready !== (kind === "post" ? "posts" : "moments")) {
+      void api.suggestions(kind, signal).then(data => {
+        if (!signal.aborted) hints = data;
+      }).catch(() => {});
+    }
+    const result = id ? await api.document(page, signal) : null;
+    if (signal.aborted) return;
+    if (result && !result.ok) {
+      writingError = result.reason === "unavailable"
+        ? kind === "post" ? copy.readFailure : at.opening.readError
+        : copy[result.reason];
+      return;
+    }
+    const source = result?.data;
+    if (kind === "post") {
+      postCommentPolicy = "public";
+      editingPost = source?.kind === "post" ? source : null;
+      postForm = postFormFrom(editingPost ?? { id: 0, content: "" });
+    } else {
+      momentCommentPolicy = "public";
+      editingMoment = source?.kind === "moment" ? source : null;
+      momentForm = editingMoment ? momentFormFrom(editingMoment) : emptyMoment();
+    }
+    beginEditor(kind);
   }
 
   export function readLocation() {
-    if (tagBusy) { showMessage(at.waitForTransfer, true); return false; }
-    if (tagManagerModalOpen) closeTagManager();
+    if (tagBusy || deletingContent || importingArticle) { showMessage(at.waitForTransfer, true); return false; }
+    tagManagerModalOpen = markdownOpen = false;
     const page = writingPage(location.pathname);
     if (page && !editor) {
       writing = null;
@@ -564,11 +463,10 @@
     if (!page) return;
     const tab = page.kind === "post" ? "posts" : "moments";
     if (currentTab !== tab) {
-      switchTab(tab, page.kind === "moment" && !!page.id);
+      switchTab(tab, true);
       // A cancelled settings prompt or an in-flight save owns this screen.
       if (currentTab !== tab) return false;
-    } else if (page.kind === "post" && !posts.length) void loadTabData("posts");
-    else if (page.kind === "moment" && !page.id && !moments.length) void loadTabData("moments");
+    }
     resumeSlot = (page.kind === "moment" ? "moment-" : "") + (page.id || "new");
     void loadWriting(page, false);
   }
@@ -597,54 +495,10 @@
     };
     window.addEventListener("keydown", cancelLoading);
     return () => {
-      editorRequest++;
       writerLoad.cancel();
       window.removeEventListener("keydown", cancelLoading);
     };
   });
-
-  // --- Posts Operations ---
-  function startPost() {
-    postCommentPolicy = "public";
-    editingPost = null;
-    postForm = {
-      id: 0,
-      title: "",
-      slug: "",
-      content: "",
-      description: "",
-      category: "Default",
-      tags: "",
-      image: "",
-      coverFocus: "",
-      pinned: false,
-      draft: false,
-      encrypted: false,
-      password: "",
-      passwordHint: "",
-      hideHomeContent: true,
-      permissionType: "public",
-      requiredPoints: 0,
-    };
-    beginEditor("post");
-  }
-
-  async function readPost(id: number, request: number, signal: AbortSignal) {
-    try {
-      const res = await postsApi.get(id, signal);
-      if (signal.aborted || request !== editorRequest) return;
-      const p = res.data || res.post;
-      if (!res.success || p?.id !== id || typeof p.content !== "string") {
-        writingError = res.error || copy.readFailure;
-        return;
-      }
-      editingPost = p;
-      postForm = postFormFrom(p);
-      beginEditor("post");
-    } catch {
-      if (!signal.aborted && request === editorRequest) writingError = copy.readFailure;
-    }
-  }
 
   function reviewStatus(state?: "pending"|"returned", saved=false) {
     if (editingPost) editingPost = {...editingPost, reviewState:state};
@@ -664,7 +518,6 @@
     // Do not discard a different administrator's personal copy.
     finishEditor(false,destination);
     showMessage(at.overviewPanel.reviewPublished);
-    if (!destination && currentTab==="posts") void loadContentList("posts");
     if (!destination && currentTab==="overview") void overview?.refresh();
   }
 
@@ -679,69 +532,55 @@
     } catch {showMessage(copy.readFailure,true);return false;}
   });
 
-  async function savePost() {
-    if (!postForm.title.trim()) return showMessage(copy.enterTitle, true);
-    const tagsArr = inputTags(postForm.tags);
-
-    const hasPassword = hasAccessPassword(postForm.permissionType, postForm.encrypted);
-    if (hasPassword && !postForm.password.trim() && !editingPost?.requiresPassword) {
-      return showMessage(copy.missingPassword, true);
-    }
-    if (postForm.permissionType === "points_required" && !validPointCost(postForm.requiredPoints)) {
-      return showMessage(copy.invalidPoints, true);
-    }
-
-    const payload = {
-      ...postForm,
-      editToken: editingPost?.editToken,
-      tags: tagsArr,
-      pinned: postForm.pinned ? 1 : 0,
-      draft: postForm.draft ? 1 : 0,
-      encrypted: hasPassword ? 1 : 0,
-      password: hasPassword ? postForm.password.trim() || undefined : editingPost?.requiresPassword ? "" : undefined,
-      passwordHint: hasPassword ? postForm.passwordHint.trim() : "",
-      hideHomeContent: postForm.hideHomeContent ? 1 : 0,
-      requiredPoints: Number(postForm.requiredPoints) || 0,
-    };
-
+  async function saveCurrentDocument() {
+    if (!activeEditor || !writing || !editor || signingOut) return;
+    const entry = activeEditor === "post"
+      ? { kind: "post" as const, form: postForm, live: editingPost }
+      : { kind: "moment" as const, form: momentForm, live: editingMoment };
+    const isPost = entry.kind === "post";
+    const current = () => activeEditor === entry.kind && !signingOut && !authStore.reauthorizing &&
+      authStore.user?.id === actor && editor && entry.form === (isPost ? postForm : momentForm);
     try {
-      const current = postForm;
-      if (!payload.draft && !await check(toPostCheck(payload))) return;
-      const res = payload.id
-        ? await postsApi.update(payload.id, payload)
-        : await postsApi.create({ ...payload, commentPolicy: postCommentPolicy });
-      if (res.success) {
-        const cleared = current === postForm && await postStudio?.complete();
-        showMessage(!cleared ? copy.savedConflict : payload.draft ? copy.draftSaved : copy.postPublished, !cleared);
-        if (current === postForm) {
-          const saved = res.data ?? res.post;
-          const destination = cleared && !payload.draft
-            ? readerDestination({ kind: "post", id: saved?.id }, saved?.slug) : null;
-          finishEditor(false, destination);
-          if (destination) return;
-        }
-        if (!payload.id) resetPostFilters();
-        if (currentTab === "overview") void overview?.refresh();
-        if (currentTab === "posts") void loadTabData("posts");
-      } else {
-        showMessage(res.error || at.inbox.failed, true);
+      const result = await saveWriting(entry, isPost ? postCommentPolicy : momentCommentPolicy, {
+        save: api.save, check, current, confirmPrivacy: () => confirm(at.composer.privacyAlert),
+      });
+      if (!current() || result.status === "cancelled") return;
+      if (result.status === "invalid") {
+        const issue = result.issue;
+        const message = issue === "revision" ? at.opening.readError : issue === "pendingImage" ? at.pendingImage
+          : issue === "badVideo" ? at.writing.badVideo : copy[issue];
+        return showMessage(message, true);
       }
-    } catch (err: any) {
-      showMessage(err.message || at.inbox.failed, true);
+      if (result.status === "failed") {
+        return showMessage(result.accessChanged ? copy.accessChanged : result.error || at.inbox.failed, true);
+      }
+
+      const cleared = await (isPost ? postStudio : composer)?.complete();
+      if (!current()) return;
+      const { receipt, draft } = result;
+      const destination = cleared && !draft
+        ? readerDestination({ kind: entry.kind, id: receipt.id }, receipt.slug) : null;
+      const message = !cleared ? copy.savedConflict : draft ? copy.draftSaved :
+        isPost ? copy.postPublished : entry.form.id ? copy.momentUpdated : copy.momentPublished;
+      showMessage(message, !cleared);
+      if (!entry.form.id) index.reset(isPost ? "posts" : "moments");
+      finishEditor(false, destination, receipt.id);
+      if (!destination && currentTab === "overview") void overview?.refresh();
+    } catch {
+      if (current()) showMessage(at.inbox.failed, true);
     }
   }
 
   async function deleteContent(tab: "posts" | "moments", id: number) {
-    if (rowsLocked || currentTab !== tab) return;
+    if (!manager || listLocked || index.ready !== tab || currentTab !== tab) return;
     const post = tab === "posts";
     if (!confirm(editions.confirmTrash)) return;
-    editorRequest++;
     deletingContent = true;
     try {
-      const res = await (post ? postsApi : momentsApi).delete(id);
+      const res = await api.remove(tab, id);
       if (!res.success) return showMessage(res.error || at.inbox.failed, true);
       showMessage(post ? copy.postDeleted : copy.momentDeleted);
-      if (currentTab === tab) void loadTabData(tab);
+      if (currentTab === tab) void index.refresh(tab, id);
       else void overview?.refresh();
     } catch (err: any) {
       showMessage(err.message || at.inbox.failed, true);
@@ -750,78 +589,10 @@
     }
   }
 
-  // --- Tags Management Operations ---
-  function closeTagManager() {
-    if (!tagBusy) tagManagerModalOpen = false;
-  }
-
-  function focusTaxonomy(name: string | false, kind: Taxonomy) {
-    if (tagBusy) return;
-    closeTagManager();
-    if (taxSource === "moments") {
-      resetMomentFilters();
-      if (kind === "category") momentCategory = name; else momentTag = name;
-    } else {
-      resetPostFilters();
-      if (kind === "category") postCategory = name; else postTag = name;
-    }
-    listElement?.scrollTo({top:0,behavior:"instant"});
-  }
-
-  function appliedTaxonomy(plan: TaxonomyPlan) {
-    if (taxSource === "moments") {
-      if (plan.kind === "tag" && momentTag === (plan.from || false)) momentTag = plan.to;
-      if (plan.kind === "category" && momentCategory === (plan.from || false)) momentCategory = plan.to;
-      momentPage = 1;
-    } else if (plan.kind === "tag") {
-      customTags = contentTags(customTags.map(tag => tag === plan.from ? plan.to : tag));
-      if (postTag === (plan.from || false)) { postTag = plan.to; postPage = 1; }
-    } else if (postCategory === (plan.from || false)) { postCategory = plan.to; postPage = 1; }
-  }
-
-  // --- Moments Operations ---
-  async function saveMoment(form: MomentForm) {
-    const editing = !!form.id;
-    if (!form.content.trim()) return showMessage(copy.enterMoment, true);
-    if (form.imageUrl.trim()) return showMessage(at.pendingImage, true);
-    const {videos,photos,valid}=splitMedia(form.media);
-    if (!valid) return showMessage(at.writing.badVideo,true);
-    if (editingMoment && !form.draft &&
-        changedPrivateText(stableEditorMedia(editingMoment.content || ""),form.content.trim()) &&
-        !confirm(at.composer.privacyAlert)) return;
-    try {
-      const payload = {
-        content: form.content.trim(), category: form.category.trim(), mood: form.mood.trim(), location: form.location.trim(),
-        videos,
-        images: photos.map(({ src, alt }) => ({ src, alt: alt.trim() })),
-        pinned: form.pinned, draft: form.draft, tags: inputTags(form.tags),
-      };
-      if (!payload.draft && !await check({kind:"moment",id:form.id||0,content:payload.content,
-          media:[...photos.map(p=>p.src),...videos.map(v=>v.cover).filter(Boolean)]}))return;
-      const res = editing
-        ? await momentsApi.update(form.id, { ...payload, editToken: editingMoment?.editToken })
-        : await momentsApi.create({ ...payload, commentPolicy: momentCommentPolicy });
-      if (!res.success) return showMessage(res.error || at.inbox.failed, true);
-      const cleared = await composer?.complete();
-      if (form === momentForm) {
-        const destination = cleared && !form.draft
-          ? readerDestination({ kind: "moment", id: (res.data ?? res.moment)?.id }) : null;
-        finishEditor(false, destination);
-        if (destination) return;
-      }
-      if (!editing) resetMomentFilters();
-      showMessage(!cleared ? copy.savedConflict : form.draft ? copy.draftSaved : editing ? copy.momentUpdated : copy.momentPublished, !cleared);
-      if (currentTab === "moments") void loadTabData("moments");
-      else if (currentTab === "overview") void overview?.refresh();
-    } catch (err: any) {
-      showMessage(err.message || at.inbox.failed, true);
-    }
-  }
-
   // --- Clipboard & Upload Helpers ---
   async function uploadFile(file: File, destination = mediaStorage, transfer?:import("@services/resumable").TransferUI) {
     const bucket = await requireUploadStorage(destination);
-    const result = await uploadMediaFile(file, bucket, undefined, transfer ?? {actor:authStore.user?.id??0});
+    const result = await uploadMediaFile(file, bucket, undefined, { ...transfer, actor: actor ?? 0 });
     if (library && result.success && result.url && result.key) {
       const uploadedStorage = result.key.startsWith("_storage/") ? result.key.split("/")[1] : "r2";
       // A user may switch the browser's media bucket while an upload is in flight.
@@ -884,7 +655,7 @@
     }
   }
 
-  const waitingForTab = $derived(loadingRecords || listBusy || (currentTab === "media" && library?.loading()));
+  const waitingForTab = $derived(loadingRecords || index.busy || (currentTab === "media" && library?.loading()));
 
   // Snapshot only the original form. Compare on exit, not on every keystroke.
   // Neither the draft nor access passwords are written to browser storage.
@@ -907,7 +678,6 @@
   }
   function beginEditor(kind: ContentEditor) {
     if (manager) editorUploads.start();
-    editorRequest++;
     originalContent = editorSnapshot(kind);
     activeEditor = kind;
   }
@@ -916,14 +686,14 @@
     return activeEditor !== null && originalContent !== editorSnapshot(activeEditor);
   }
 
-  function finishEditor(navigated = false, destination?: string | null) {
+  function finishEditor(navigated = false, destination?: string | null, savedId?: number) {
     editorUploads.end();
     resumeSlot = "";
     if (activeEditor === "post") { postForm.password = ""; editingPost = null; }
     if (activeEditor === "moment") editingMoment = null;
     originalContent = "";
     activeEditor = null;
-    returnToList(navigated, destination);
+    returnToList(navigated, destination, savedId);
   }
 
   function requestExit(navigated: boolean) {
@@ -932,14 +702,12 @@
     const source = activeEditor === "post" ? editingPost : editingMoment;
     const back = !navigated && writing?.id && source && !source.draft
       ? readerDestination(writing, "slug" in source ? source.slug : undefined) : null;
-    const refresh = activeEditor === "post" && currentTab === "posts" && !back;
     const files=editorUploads.end();
     if(manager && files.length) {
       const written=activeEditor==="post"?postStudio?.pendingDraft():composer?.pendingDraft();
       cleanup={files,written,back};
     }
     finishEditor(navigated || !!(cleanup && back), cleanup?null:back);
-    if (refresh) void loadContentList("posts");
     return true;
   }
 
@@ -1040,36 +808,6 @@
       <AdminProgress compact label={at.opening.section.replace("{section}", section)}/>
     {/if}
   </div>
-{/snippet}
-
-{#snippet dateFilter(filter: WritingFilter | null, kind: WritingKind)}
-  {#if filter}
-    <button type="button" class="content-filter m3-state-layer" data-day-filter title={at.overviewPanel.reset}
-      onclick={() => { if (kind === "posts") { postDay = null; postPage = 1; } else { momentDay = null; momentPage = 1; } }}>
-      {dayDate(filter.day).toLocaleDateString(dateLocale, {timeZone:"UTC"})} · {filter.measure === "updated" ? at.overviewPanel.oldEdit : at.overviewPanel.firstRelease} ×
-    </button>
-  {/if}
-{/snippet}
-
-{#snippet writingOptions()}
-  <option value="">{at.overviewPanel.default}</option>
-  <option value="updatedAt">{at.overviewPanel.updated}</option>
-  <option value="publishedAt">{at.overviewPanel.recentPublish}</option>
-  <option value="createdAt">{at.overviewPanel.published}</option>
-  <option value="comments">{at.overviewPanel.mostComments}</option>
-{/snippet}
-
-{#snippet listFeedback(tab: "posts" | "moments")}
-  {#if listFailed}
-    <div class="flex w-full flex-wrap items-center gap-2 text-sm">
-      <span role="alert" class="text-error">{at.overviewPanel.listFailed}</span>
-      <button type="button" class="content-filter m3-state-layer" onclick={() => loadTabData(tab)}>
-        {getUserMenuText(adminLang).retry}
-      </button>
-    </div>
-  {:else if listBusy}
-    <AdminProgress compact label={at.opening.section.replace("{section}", at[tab])}/>
-  {/if}
 {/snippet}
 
 {#snippet listPager(page: number, pages: number, goto: (next: number) => void)}
@@ -1212,162 +950,22 @@
           {:catch}
             {@render moduleStatus(editions.workspace,true)}
           {/await}
-        {:else if currentTab === "posts"}
-          <!-- Posts List & Controls -->
-          <div class="flex flex-wrap gap-3 items-center justify-between mb-4">
-            <div>
-              <h1 class="text-2xl font-bold">{at.posts}</h1>
-              <p class="text-xs text-[var(--on-surface-variant)] mt-1">{at.overviewPanel.postHint}</p>
-            </div>
-            {#if editor}
-              <div class="flex flex-wrap items-center gap-3">
-                <button
-                  disabled={rowsLocked} onclick={() => (tagManagerModalOpen = true)}
-                  class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
-                >
-                  <svg class="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
-                  <span>{at.composer.taxTitle} ({existingTagsWithCount.length + categoryCounts.length})</span>
-                </button>
-                <button type="button" class="m3-state-layer content-filter inline-flex items-center gap-2 font-semibold"
-                  aria-haspopup="dialog" disabled={rowsLocked} onclick={() => markdownOpen = true}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
-                    <path d="M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3M12 3v12m-5-5 5 5 5-5"/>
-                  </svg>
-                  {at.composer.importMarkdown}
-                </button>
-                <button
-                  onclick={() => loadWriting({ kind: "post", id: 0 })}
-                  class="px-5 py-2.5 rounded-full bg-primary text-on-primary text-sm font-semibold shadow hover:brightness-105 flex items-center gap-2"
-                >
-                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-                  <span>{at.composer.post}</span>
-                </button>
-              </div>
+          {:else if currentTab === "posts" || currentTab === "moments"}
+            {@const tab = currentTab}
+            {#if !writing || index.ready === tab || index.busy || index.failed}
+              {#await import("./WritingList.svelte")}
+                {@render moduleStatus(at[tab])}
+              {:then { default: WritingList }}
+                <WritingList {index} {tab} {adminLang} {manager} {editor} {errorMsg} {successMsg}
+                  {showMessage} {openComments} {pendingDialog} {listPager} locked={listLocked}
+                  bind:tagBusy bind:tagManagerModalOpen remove={deleteContent}
+                  open={(page, review) => loadWriting(page, true, review)}
+                  openImport={() => markdownOpen = true}
+                  top={() => listElement?.scrollTo({ top: 0, behavior: "instant" })}/>
+              {:catch}
+                {@render moduleStatus(at[tab], true)}
+              {/await}
             {/if}
-          </div>
-
-          <div class="flex items-center flex-wrap gap-3 mb-4">
-            <input type="search" bind:value={postSearch} oninput={() => postPage = 1}
-              class="w-full sm:max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40"
-              aria-label={at.overviewPanel.search} placeholder={at.overviewPanel.search} />
-            <select class="content-filter" bind:value={postFilter} aria-label={at.composer.status} onchange={() => postPage = 1}>
-              <option value="all">{at.overviewPanel.allPosts}</option>
-              {#if editor}<option value="changed">{at.composer.changed}</option>
-                <option value="review">{at.overviewPanel.reviewTitle} · {posts.filter(p => p.reviewState).length}</option>
-                {#if manager}<option value="assigned">{at.overviewPanel.reviewTasks.assigned} · {posts.filter(p=>p.reviewTask==="assigned").length}</option>{/if}
-                <option value="returned">{at.overviewPanel.reviewTasks.returned} · {posts.filter(p=>p.reviewTask==="returned").length}</option>
-                <option value="submitted">{at.overviewPanel.reviewTasks.submitted} · {posts.filter(p=>p.reviewMine).length}</option>
-              {/if}
-              <option value="draft">{at.draft}</option><option value="published">{at.inbox.published}</option>
-              <option value="pinned">{at.inbox.pinned}</option><option value="restricted">{at.overviewPanel.restricted}</option>
-            </select>
-            <select class="content-filter" bind:value={postCategory} aria-label={at.composer.category} onchange={() => postPage = 1}>
-              <option value="">{at.overviewPanel.allCategories}</option>
-              {#if missingPosts.category || postCategory===false}<option value={false}>{at.composer.unclassified} · {missingPosts.category}</option>{/if}
-              {#each categoryCounts as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
-            </select>
-            <select class="content-filter" bind:value={postTag} aria-label={at.composer.tags} onchange={() => postPage = 1}>
-              <option value="">{at.overviewPanel.allTags}</option>
-              {#if missingPosts.tag || postTag===false}<option value={false}>{at.composer.untagged} · {missingPosts.tag}</option>{/if}
-              {#each existingTagsWithCount as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
-            </select>
-            <select class="content-filter" bind:value={postOrder} aria-label={at.library.order} onchange={() => postPage = 1}>
-              {@render writingOptions()}
-            </select>
-            {@render dateFilter(postDay, "posts")}
-            {#if filtersSet}<button type="button" class="content-filter m3-state-layer" onclick={resetPostFilters}>{at.overviewPanel.reset}</button>{/if}
-            {#if !tagManagerModalOpen}{@render listFeedback("posts")}{/if}
-            {#if !listBusy && !listFailed}
-              <span role="status" class="text-xs text-[var(--on-surface-variant)]">{copy.count.replace("{n}", String(matchingPosts.length))}</span>
-            {/if}
-          </div>
-          <div class="bg-[var(--surface)] border border-[var(--outline-variant)]/30 rounded-2xl overflow-x-auto shadow-sm">
-            <table class="admin-record-table w-full min-w-[44rem] text-left text-sm" aria-busy={listBusy}>
-              <thead class="bg-[var(--surface-container-low)] border-b border-[var(--outline-variant)]/20 text-xs text-[var(--on-surface-variant)] uppercase">
-                <tr>
-                  <th class="px-6 py-3.5">{copy.title}</th>
-                  <th class="px-4 py-3.5">{at.composer.category} / {at.composer.tags}</th>
-                  <th class="px-4 py-3.5">{copy.access}</th>
-                  <th class="px-4 py-3.5">{postDate === "updatedAt" ? at.overviewPanel.updated : postDate === "createdAt" ? at.overviewPanel.published : copy.date}</th>
-                  <th class="px-6 py-3.5 text-right">{at.actions}</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[var(--outline-variant)]/10">
-                {#each matchingPosts.slice((postPage - 1) * listSize, postPage * listSize) as post (post.id)}
-                  <tr class="hover:bg-[var(--surface-container-lowest)] transition-colors">
-                    <td class="px-6 py-4">
-                      <div class="font-semibold text-[var(--on-surface)] flex items-center gap-2">
-                        {#if post.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary">{at.inbox.pinned}</span>{/if}
-                        {#if post.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-container)]">{at.draft}</span>{/if}
-                        {#if editor && post.reviewState}
-                          <button type="button" disabled={rowsLocked} data-open-post-review={post.id}
-                            class="m3-state-layer shrink-0 text-xs rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-3 py-2"
-                            aria-label={at.overviewPanel.reviewTitle+" · "+post.title}
-                            onclick={() => loadWriting({kind:"post",id:post.id},true,undefined,true)}>
-                            {post.reviewTask ? at.overviewPanel.reviewTasks[post.reviewTask] : at.overviewPanel.reviewStatus[post.reviewState]}
-                          </button>
-                        {/if}
-                        {#if editor && post.unpublishedChanges}<span class="text-[10px] rounded-full bg-[var(--primary-container)] text-[var(--on-primary-container)] px-2 py-1">{at.composer.changed}</span>{/if}
-                        <span class="break-all">{post.title}</span>
-                      </div>
-                      <span class="text-xs text-[var(--on-surface-variant)]">{post.slug}</span>
-                    </td>
-                    <td class="px-4 py-4 text-xs">
-                      {#if post.category?.trim()}
-                        <button type="button" class="m3-state-layer text-primary bg-primary/10 rounded-full px-3 py-2"
-                          onclick={() => focusTaxonomy(post.category.trim(),"category")}>{post.category}</button>
-                      {:else}
-                        <button type="button" class="m3-state-layer px-2 py-2 rounded-full text-[var(--on-surface-variant)]"
-                          onclick={() => focusTaxonomy(false,"category")}>{at.composer.unclassified}</button>
-                      {/if}
-                      {#if post.tags.length}
-                        <div class="flex flex-wrap mt-1">
-                          {#each post.tags as tag (tag)}
-                            <button type="button" class="m3-state-layer text-primary rounded-full px-2 py-2"
-                              onclick={() => focusTaxonomy(tag,"tag")}>#{tag}</button>
-                          {/each}
-                        </div>
-                      {/if}
-                    </td>
-                    <td class="px-4 py-4 text-xs">
-                      {#if post.requiresPassword}
-                        <span class="px-2 py-0.5 rounded bg-[var(--surface-container)] font-medium">{accessText.overlayPasswordRequired}</span>
-                      {/if}
-                      {#if post.permissionType === 'login_required'}
-                        <span class="px-2 py-0.5 rounded bg-amber-500/10 text-amber-500 font-medium">{accessText.loginRequiredBadge}</span>
-                      {:else if post.permissionType === 'points_required'}
-                        <span class="px-2 py-0.5 rounded bg-purple-500/10 text-purple-500 font-medium">{accessText.pointsRequiredBadge.replace("{points}", String(post.requiredPoints))}</span>
-                      {:else if !post.requiresPassword}
-                        <span class="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 font-medium">{copy.open}</span>
-                      {/if}
-                    </td>
-                    <td class="px-4 py-4 text-xs text-[var(--on-surface-variant)]">
-                      {new Date(post[postDate] || post.createdAt).toLocaleDateString(dateLocale, { timeZone:"Asia/Shanghai" })}
-                    </td>
-                    <td class="px-6 py-4 text-right space-x-2">
-                      <button type="button" class="text-primary hover:underline text-xs font-medium" disabled={rowsLocked}
-                        title={commentsText.sameContent} onclick={() => openComments("post:" + post.id, post.title)}>{at.overviewPanel.comments} · {commentTotal(post)}</button>
-                      {#if !editor}
-                        <a href={`/posts/${(post.slug || String(post.id)).split("/").map(encodeURIComponent).join("/")}/`} target="_blank" rel="noopener" class="text-primary font-medium">{levels.browse}</a>
-                      {:else}
-                        <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "post", id: post.id })} class="text-primary hover:underline text-xs font-medium disabled:opacity-40">{at.edit}</button>
-                        {#if manager}
-                          <button disabled={rowsLocked} onclick={() => deleteContent("posts", post.id)} class="text-error hover:underline text-xs font-medium disabled:opacity-40">{at.delete}</button>
-                        {/if}
-                      {/if}
-                    </td>
-                  </tr>
-                {/each}
-                {#if !matchingPosts.length && !listBusy && !listFailed}
-                  <tr>
-                    <td colspan="5" class="py-8 text-center text-xs text-[var(--on-surface-variant)]">{filtersSet ? at.overviewPanel.noMatch : copy.emptyPosts}</td>
-                  </tr>
-                {/if}
-              </tbody>
-            </table>
-          </div>
-
-          {@render listPager(postPage, postPages, next => { postPage = next; })}
         {:else if currentTab === "albums"}
           {#await import("./AlbumWorkspace.svelte")}
             {@render moduleStatus(at.albums)}
@@ -1379,117 +977,6 @@
             {@render moduleStatus(at.albums, true)}
           {/await}
 
-        {:else if currentTab === "moments"}
-          <div class="flex items-center justify-between flex-wrap gap-4 mb-5">
-            <div>
-              <h1 class="text-2xl font-bold">{at.moments}</h1>
-              <p class="text-xs text-[var(--on-surface-variant)] mt-1">{copy.momentHint}</p>
-            </div>
-            {#if editor}
-              <div class="flex flex-wrap gap-2 items-center">
-              <button
-                  disabled={rowsLocked} onclick={() => (tagManagerModalOpen = true)}
-                  class="px-4 py-2.5 rounded-full border border-[var(--outline-variant)]/40 hover:bg-[var(--surface-container)] text-xs font-semibold flex items-center gap-1.5 transition-all"
-                >
-                  <svg class="w-4 h-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
-                  <span>{at.composer.taxTitle} ({momentTags.length + momentCategories.length})</span>
-                </button>
-              <button type="button" class="m3-state-layer flex items-center gap-2 rounded-full bg-primary text-on-primary px-5 min-h-11 text-sm font-semibold"
-                onclick={() => loadWriting({ kind: "moment", id: 0 })}>
-                <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"><path d="M5 12h14M12 5v14"/></svg>
-                {at.composer.newMoment}
-              </button>
-              </div>
-            {/if}
-          </div>
-          <div class="flex flex-wrap items-center gap-3 mb-4">
-            <input type="search" bind:value={momentSearch} oninput={() => momentPage = 1}
-              class="w-full sm:max-w-sm rounded-xl bg-[var(--surface-container-low)] text-sm px-4 py-3 border border-[var(--outline-variant)]/40"
-              aria-label={at.overviewPanel.momentSearch} placeholder={at.overviewPanel.momentSearch}/>
-            <select class="content-filter" bind:value={momentFilter} aria-label={at.overviewPanel.allMoments} onchange={() => momentPage = 1}>
-              <option value="all">{at.overviewPanel.allMoments}</option><option value="published">{at.inbox.published}</option>
-              <option value="draft">{at.draft}</option><option value="pinned">{at.inbox.pinned}</option>
-            </select>
-            <select class="content-filter" bind:value={momentCategory} aria-label={at.composer.category} onchange={() => momentPage = 1}>
-              <option value="">{at.overviewPanel.allCategories}</option>
-              {#if missingMoments.category || momentCategory===false}<option value={false}>{at.composer.unclassified} · {missingMoments.category}</option>{/if}
-              {#each momentCategories as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
-            </select>
-            <select class="content-filter" bind:value={momentTag} aria-label={at.composer.tags} onchange={() => momentPage = 1}>
-              <option value="">{at.overviewPanel.allTags}</option>
-              {#if missingMoments.tag || momentTag===false}<option value={false}>{at.composer.untagged} · {missingMoments.tag}</option>{/if}
-              {#each momentTags as item}<option value={item.name}>{item.name} · {item.count}</option>{/each}
-            </select>
-            <select class="content-filter" bind:value={momentOrder} aria-label={at.library.order} onchange={() => momentPage = 1}>
-              {@render writingOptions()}
-            </select>
-            {@render dateFilter(momentDay, "moments")}
-            {#if momentSearch || momentCategory !== "" || momentTag !== "" || momentFilter !== "all" || momentDay || momentOrder}
-              <button type="button" class="content-filter m3-state-layer" onclick={resetMomentFilters}>
-                {at.overviewPanel.reset}
-              </button>
-            {/if}
-            {#if !tagManagerModalOpen}{@render listFeedback("moments")}{/if}
-            {#if !listBusy && !listFailed}
-              <span role="status" class="text-xs text-[var(--on-surface-variant)]">{at.composer.momentCount.replace("{n}",String(matchingMoments.length))}</span>
-            {/if}
-          </div>
-          <!-- Moments List -->
-          <div class="space-y-4 max-w-2xl" aria-busy={listBusy}>
-            {#each matchingMoments.slice((momentPage-1)*listSize, momentPage*listSize) as moment (moment.id)}
-              <div data-moment-id={moment.id} class="p-5 rounded-2xl bg-[var(--surface)] border border-[var(--outline-variant)]/30 flex items-start justify-between">
-                <div class="flex-1 min-w-0">
-                  <div class="flex items-center gap-2 mb-2 text-xs flex-wrap">
-                    <span class="text-base">{moment.mood || "✨"}</span>
-                    <span class="font-semibold text-[var(--on-surface)]">{new Date(moment[momentDate] || moment.createdAt).toLocaleString(dateLocale, {timeZone:"Asia/Shanghai"})}</span>
-                    {#if moment.location}<span class="text-[var(--on-surface-variant)]">· {moment.location}</span>{/if}
-                    {#if moment.pinned}<span class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-bold">{at.inbox.pinned}</span>{/if}
-                    {#if moment.draft}<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 font-bold">{at.draft}</span>{/if}
-                  </div>
-                  <p class="text-sm leading-relaxed whitespace-pre-wrap">{audioCaptions(moment.content)}</p>
-                  {#if moment.category || moment.tags?.length}
-                    <div class="flex flex-wrap gap-2 mt-2">
-                      {#if moment.category}
-                        <button class="m3-state-layer text-xs text-primary bg-primary/10 rounded-full px-3 py-2"
-                          onclick={() => focusTaxonomy(moment.category.trim(),"category")}>{moment.category}</button>
-                      {/if}
-                      {#each moment.tags as tag (tag)}
-                        <button class="m3-state-layer text-xs text-primary rounded-full px-2 py-2"
-                          onclick={() => focusTaxonomy(tag,"tag")}>#{tag}</button>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#each (moment.videos ?? (moment.video ? [moment.video] : [])) as video}
-                    <span class="text-xs text-[var(--primary)] break-all">▷ {video.title || video.id} · {video.provider === "bilibili" ? "Bilibili" : "YouTube"}</span>
-                  {/each}
-                  {#if moment.images.length > 0}
-                    <div class="flex gap-2 mt-3 overflow-x-auto">
-                      {#each moment.images as img}
-                        <img src={img.src} alt={img.alt} class="w-12 h-12 rounded-xl object-cover ring-1 ring-primary/20" />
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-                <div class="flex flex-wrap gap-2 justify-end ml-2">
-                  <button type="button" class="text-xs text-primary font-medium hover:underline" disabled={rowsLocked}
-                    title={commentsText.sameContent} onclick={() => openComments("moment:" + moment.id, publicExcerpt(moment.content.slice(0, 96)))}>{at.overviewPanel.comments} · {commentTotal(moment)}</button>
-                  {#if editor}
-                    <button disabled={rowsLocked} onclick={() => loadWriting({ kind: "moment", id: moment.id }, true, moment)} class="text-xs text-primary hover:underline font-medium disabled:opacity-40">{at.edit}</button>
-                  {/if}
-                  {#if manager}
-                    <button disabled={rowsLocked} onclick={() => deleteContent("moments", moment.id)} class="text-xs text-error hover:underline font-medium disabled:opacity-40">{at.delete}</button>
-                  {/if}
-                </div>
-              </div>
-            {/each}
-            {#if !matchingMoments.length && !listBusy && !listFailed}
-              <div class="p-8 text-center text-xs text-[var(--on-surface-variant)] rounded-2xl border border-[var(--outline-variant)]/20 bg-[var(--surface)]">
-                {moments.length ? at.overviewPanel.noMatch : copy.emptyMoments}
-              </div>
-            {/if}
-          </div>
-
-          {@render listPager(momentPage, momentPages, next => { momentPage = next; })}
         {:else if currentTab === "pages"}
           {#await import("./PageWorkspace.svelte")}
             {@render moduleStatus(at.pages)}
@@ -1561,7 +1048,7 @@
             {#if currentTab === "media"}{@render moduleStatus(at.media)}{/if}
           {:then { default: Library }}
             <Library bind:this={library} active={currentTab === "media"} {adminLang} {manager} {editor}
-              bind:mediaStorage actor={authStore.user?.id??0} {uploadFile} {copyToClipboard} {showMessage} {errorMsg} {successMsg} />
+              bind:mediaStorage actor={actor ?? 0} {uploadFile} {copyToClipboard} {showMessage} {errorMsg} {successMsg} />
           {:catch}
             {#if currentTab === "media"}{@render moduleStatus(at.media, true)}{/if}
           {/await}
@@ -1571,7 +1058,7 @@
 
   {#if writing && editor}
     <main class="writing-page" data-writing-page={writing.kind} aria-label={title}>
-      {#if writingError || !activeEditor || !writingTools}
+      {#if writingError || !activeEditor || !studio || studio.kind !== writing.kind}
         <WritingPending lang={adminLang} kind={writing.kind} {title} post={pendingPost}
           author={authStore.user?.nickname || authStore.user?.username || "Shirine"}
           avatar={authStore.user?.avatar || "/assets/avatars/frieren.webp"}
@@ -1581,24 +1068,23 @@
           retryLabel={writerBundleFailed ? assetLabels.reload : getUserMenuText(adminLang).retry}
           retry={() => {
             if (writerBundleFailed) location.reload();
-            else if (writing) void loadWriting(writing, false, undefined, openReview);
+            else if (writing) void loadWriting(writing, false, openReview);
           }}/>
+      {:else if studio.kind === "post"}
+        {@const PostStudio = studio.component}
+        <PostStudio live={editingPost} {manager} {openReview} onreview={reviewStatus} onapprove={publishedReview}
+          onreviewbusy={value => reviewingPost=value} liveToken={editingPost && !editingPost.draft ? editingPost.editToken ?? "" : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
+          bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+          busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
+          categories={writerCategories} tags={writerTags.map(name => ({ name }))} error={errorMsg} message={successMsg}
+          onclose={closeEditor} onsave={() => submitContent(saveCurrentDocument)} />
       {:else}
-        {@const { PostStudio, MomentComposer } = writingTools}
-        {#if activeEditor === "post"}
-          <PostStudio live={editingPost} {manager} {openReview} onreview={reviewStatus} onapprove={publishedReview}
-            onreviewbusy={value => reviewingPost=value} liveToken={editingPost && !editingPost.draft ? editingPost.editToken ?? "" : ""} resume={resumeSlot === String(postForm.id || "new")} bind:this={postStudio} lang={adminLang} bind:form={postForm} bind:policy={postCommentPolicy}
-            bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
-            busy={editorBusy} saving={savingContent || signingOut} savedPassword={!!editingPost?.requiresPassword}
-            categories={existingCategories} tags={existingTagsWithCount} error={errorMsg} message={successMsg}
-            onclose={closeEditor} onsave={() => submitContent(savePost)} />
-        {:else}
-          <MomentComposer categories={momentCategories.map(item=>item.name)} tags={momentTags.map(item=>item.name)} resume={resumeSlot === "moment-" + (momentForm.id || "new")} bind:this={composer} bind:form={momentForm} bind:policy={momentCommentPolicy}
-            lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
-            busy={editorBusy} saving={savingContent || signingOut} message={errorMsg} avatar={authStore.user?.avatar || ""}
-            name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onclose={closeEditor}
-            onsave={() => submitContent(() => saveMoment(momentForm))} />
-        {/if}
+        {@const MomentComposer = studio.component}
+        <MomentComposer categories={writerCategories} tags={writerTags} resume={resumeSlot === "moment-" + (momentForm.id || "new")} bind:this={composer} bind:form={momentForm} bind:policy={momentCommentPolicy}
+          lang={adminLang} bind:storage={mediaStorage} changeStorage={changeMediaStorage} upload={uploadWritingFiles}
+          busy={editorBusy} saving={savingContent || signingOut} message={errorMsg} avatar={authStore.user?.avatar || ""}
+          name={authStore.user?.nickname || authStore.user?.username || "Shirine"} onclose={closeEditor}
+          onsave={() => submitContent(saveCurrentDocument)} />
       {/if}
     </main>
   {/if}
@@ -1636,31 +1122,8 @@
     {/await}
   {/if}
 
-  {#if tagManagerModalOpen && editor && (currentTab === "posts" || currentTab === "moments")}
-    {#await import("./TaxonomyManager.svelte")}
-      {@render pendingDialog("panel", at.composer.taxTitle, closeTagManager)}
-    {:then { default: TaxonomyManager }}
-      <TaxonomyManager {adminLang} {taxSource} items={taxSource === "moments" ? moments : posts}
-        labels={taxSource === "moments" ? momentLabels : postLabels} bind:tagBusy bind:taxonomy
-        {rowsLocked} {listBusy} {listFailed} {listFeedback} {errorMsg} {successMsg}
-        {showMessage} {loadContentList} {closeTagManager} {focusTaxonomy} applied={appliedTaxonomy}
-        addTag={name => customTags = [...customTags, name]} />
-    {:catch}
-      {@render pendingDialog("panel", at.composer.taxTitle, closeTagManager, true)}
-    {/await}
-  {/if}
 
 <style>
-  .content-filter {
-    max-width: 100%;
-    min-height: 42px;
-    padding: .55rem .8rem;
-    border-radius: .8rem;
-    background: var(--surface-container);
-    color: var(--on-surface);
-    font-size: .85rem;
-  }
-  button.content-filter { color: var(--primary); }
   .pending-dialog { width: min(94vw, 26rem); }
   .pending-dialog button[data-dialog-close] { background: var(--surface-container); }
   .mobile-fast-track { display:none; }

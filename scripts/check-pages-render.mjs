@@ -555,7 +555,7 @@ try {
         assert.ok(!hints.some(path => path.startsWith("/_astro/reader.")), "Menu must not depend on the full reader dictionary");
         for (const path of hints) {
           assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
-          assert.doesNotMatch(path, /AdminEntry|AdminDashboard|Workbench|writing-tools|AuthModal|OAuthButtons|TurnstileGate/);
+          assert.doesNotMatch(path, /AdminEntry|AdminDashboard|Workbench|WritingList|PostStudio|MomentComposer|WritingEditor|AuthModal|OAuthButtons|TurnstileGate/);
           readFileSync(join(dist, path));
         }
       }
@@ -622,7 +622,7 @@ try {
         assert.ok(html.includes('data-liquid-glass="' + (visible ? "liquid" : "none") + '"'), route + " admin glass");
         assert.ok(html.includes("AdminEntry.") && /<body\b[^>]*\bdata-no-swup\b/.test(html), route);
         assert.ok(html.includes('href="' + route + '?lang='), route + " retry must reopen the original workspace");
-        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|TaxonomyManager|writing-tools|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
+        assert.doesNotMatch(html, /\/_astro\/(AdminDashboard|Workbench|SystemSettings|MediaLibrary|AlbumWorkspace|PageWorkspace|MemberWorkspace|FriendWorkspace|WritingList|TaxonomyManager|PostStudio|MomentComposer|WritingEditor|account-settings|DiscussionModeration|StorageSettings|NavigationSettings|MarkdownImport|WritingGuide)\./,
           "No editor scripts or styles before authentication");
         const entry = html.match(/component-url="(\/_astro\/AdminEntry\.[\w-]+\.js)"/)?.[1];
         const hints = Array.from(html.matchAll(/<link\b[^>]*rel="modulepreload"[^>]*href="([^"]+)"/g), m => m[1]);
@@ -637,13 +637,22 @@ try {
         assert.match(loginScript, /_astro\/AdminDashboard\.[\w-]+\.css/);
         assert.ok(!loginScript.includes("config-system-ai-enabled"), "Settings are part of the private workspace");
         const dashboard = readFileSync(join(dist, "_astro", workspace), "utf8");
-        assert.ok(Buffer.byteLength(dashboard) < 135 * 1024, "Keep the overview bundle below 135 KiB");
+        assert.ok(Buffer.byteLength(dashboard) < 118 * 1024, "Keep the overview bundle below 118 KiB");
         const settings = dashboard.match(/import\(["'`]\.\/(SystemSettings\.[\w-]+\.js)["'`]\)/)?.[1];
         assert.ok(settings && !dashboard.includes("config-system-ai-enabled"), "Defer system settings until selected");
         const settingsScript = readFileSync(join(dist, "_astro", settings), "utf8");
+        const writingList = dashboard.match(/import\(["'`]\.\/(WritingList\.[\w-]+\.js)["'`]\)/)?.[1];
+        assert.ok(writingList, "Defer the management lists on direct editor links");
+        const pagePanel = dashboard.match(/import\(["'`]\.\/(PageWorkspace\.[\w-]+\.js)["'`]\)/)?.[1];
+        assert.ok(pagePanel, "Defer page management");
+        const pageScript = readFileSync(join(dist, "_astro", pagePanel), "utf8");
+        const listScript = readFileSync(join(dist, "_astro", writingList), "utf8");
+        assert.doesNotMatch(listScript, /\/admin\/editor\/draft\/|data-content-editor|data-taxonomy-review/);
         for (const [script, sections] of [
-          [dashboard, ["AlbumWorkspace", "PageWorkspace", "MemberWorkspace", "FriendWorkspace", "TaxonomyManager",
-            "MediaLibrary", "writing-tools", "MarkdownImport", "DiscussionModeration", "WritingGuide",
+          [listScript, ["TaxonomyManager"]],
+          [pageScript, ["WritingEditor"]],
+          [dashboard, ["AlbumWorkspace", "PageWorkspace", "MemberWorkspace", "FriendWorkspace", "WritingList",
+            "MediaLibrary", "PostStudio", "MomentComposer", "MarkdownImport", "DiscussionModeration", "WritingGuide",
             "Projects", "Devices", "Skills", "Compass", "Anime", "Timeline"]],
           [settingsScript, ["account-settings", "StorageSettings", "NavigationSettings"]],
         ]) {
@@ -657,7 +666,7 @@ try {
         assert.ok(!dashboard.includes("/admin/editor/draft/"), "Writing tools must not be part of the overview");
         for (const path of hints) {
           assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
-          assert.doesNotMatch(path, /AdminDashboard|Workbench|admin-(?:en|ja|zh_CN|zh_TW)\.|editor-markdown|video-directive|translation\.|Icon\./);
+          assert.doesNotMatch(path, /AdminDashboard|Workbench|WritingList|admin-(?:en|ja|zh_CN|zh_TW)\.|editor-markdown|video-directive|translation\.|Icon\./);
           readFileSync(join(dist, path));
         }
         checkAdminStyles(join(dist, "_astro"), html, !checkedAdminBundles);

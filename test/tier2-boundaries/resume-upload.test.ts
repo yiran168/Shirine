@@ -111,6 +111,7 @@ test("client retry after lost part acknowledgement and lost commit returns a sin
   let fail = true,
     drop = true;
   globalThis.fetch = (async (path: string, options: RequestInit) => {
+    expect(new Headers(options.headers).get("X-Shirine-Reader")).toBe("1");
     const match = /\/(\d+)$/.exec(path);
     if (match) parts.push(+match[1]);
     const result = await env.request(path, { ...options, headers: { ...options.headers, Cookie: cookie } });

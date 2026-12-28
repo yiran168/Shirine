@@ -10,9 +10,10 @@
     type HealthDetail,
     type HealthProposal,
   } from "../../../../../shared/content-health";
-  import { dateLabel, edition, type EditionProps } from "./edition-api";
+  import { dateLabel, editionClient, type EditionProps } from "./edition-api";
 
   let { lang, message, edit }: EditionProps = $props();
+  const { edition } = editionClient();
   const t = $derived(maintenanceText(lang)),
     e = $derived(editionsText(lang)),
     p = $derived(preflightText(lang));

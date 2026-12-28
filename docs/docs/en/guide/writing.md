@@ -4,6 +4,10 @@ Open **Posts** or **Moments** in `/admin/`. The overview lists your recent worki
 
 Bookmark `/admin/write/post/new/` or `/admin/write/moment/new/` to open a dedicated writing page after sign-in. An existing document uses its numeric ID in place of `new`. The URL contains no unsaved text. Press `Ctrl/⌘ + S` and wait for confirmation before leaving.
 
+When you return to a list, it keeps your search, category, tag and page, then refreshes the entry you edited. Select **Posts** or **Moments** in the sidebar again to load new entries from other editors. Direct writing links fetch a single document. You can start typing while the tag suggestions load.
+
+If a photo or video cannot be read, the original moment is still stored. Export a [content backup](./publishing) and check the image addresses and video positions. If your account changed in another tab, copy any unsaved edits before refreshing the page to confirm your identity.
+
 Long titles wrap. Press Enter to move into the body. The text grows with the document so you can scroll from the title to the last line. Switching views or entering focus mode keeps your place within the current section when possible.
 
 ## Publish a post

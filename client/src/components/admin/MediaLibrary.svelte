@@ -13,7 +13,6 @@
     estimatedBytes, collectMediaPages, editorMediaPath, matchesMedia, mediaName, namedPresets, mergeMediaFiles, missingPresets, orderMedia, runMediaBatch, sourceName, type MediaOrder,
     type MediaFile, type PresetFile, type UploadSource, type FailedUpload,
   } from "@utils/media-library";
-  import { storageChoices } from "../../services/storage";
   import UrlTransfer from "./UrlTransfer.svelte";
   import MediaReplacement from "./MediaReplacement.svelte";
   import { mediaUpgradeText } from "@i18n/mediaUpgrade";
@@ -21,7 +20,8 @@
   import MediaNameDialog from "./MediaNameDialog.svelte";
   import StoragePicker from "./StoragePicker.svelte";
   import { getAdminText } from "@i18n/adminI18n";
-  import { mediaApi } from "@services/api";
+  import { workspace } from "./workspace-context";
+  const { mediaApi, storage: { storageChoices } } = workspace();
 
   let { active, actor, adminLang, manager, editor, mediaStorage = $bindable(), uploadFile, copyToClipboard,
     showMessage, errorMsg, successMsg }: {

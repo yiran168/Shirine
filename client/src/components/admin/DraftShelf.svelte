@@ -6,7 +6,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Icon from "./workspace-icons";
-  import { request } from "@/services/api";
+  import { workspace } from "./workspace-context";
   import { getAdminText } from "@i18n/adminI18n";
   import { changedLines } from "@utils/editor-tools";
   import { orderedMedia } from "@utils/moment-form";
@@ -22,6 +22,7 @@
   const ui = $derived(getAdminText(lang));
   const tr = $derived(ui.writing);
   const draftHint = $derived(moment ? ui.revisionInfo.moment : tr.scope);
+  const { request } = workspace();
   const path = $derived("/admin/editor/draft/" + slot);
   const serialized = $derived(JSON.stringify(doc));
   let savedText = $state(untrack(() => serialized));

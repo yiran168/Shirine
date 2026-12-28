@@ -1,5 +1,6 @@
 import { momentGroups, momentVideo, type PlacedVideo } from "../../../shared/moment-video";
-import { editorMediaPath } from "./media-library";
+import { editorMediaPath, stableEditorMedia } from "./media-library";
+import type { MomentDocument } from "../../../shared/writing";
 
 export type MediaPhoto={kind:"photo";src:string;alt:string};
 export type MediaVideo={kind:"video";url:string;title:string;cover:string};
@@ -8,6 +9,14 @@ export function emptyMoment() {
   return {id:0,media:[] as MomentMedia[],content:"",mood:"✨",category:"",location:"",tags:"",pinned:false,draft:false,imageUrl:""};
 }
 export type MomentForm = ReturnType<typeof emptyMoment>;
+
+export function momentFormFrom(source: MomentDocument): MomentForm {
+  const { id, content, images, videos, mood, category, location, tags, draft, pinned } = source;
+  return {
+    id, media: orderedMedia(images, videos), imageUrl: "", tags: tags.join(", "),
+    content: stableEditorMedia(content), mood, category, location, draft, pinned,
+  };
+}
 
 export function orderedMedia(photos:{src:string;alt:string}[],videos?:PlacedVideo[],first?:unknown) {
   const legacy=momentVideo(first);

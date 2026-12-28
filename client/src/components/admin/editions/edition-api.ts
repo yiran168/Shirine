@@ -1,4 +1,4 @@
-import { request } from "@services/api";
+import { workspace } from "../workspace-context";
 import type { editionsText } from "@i18n/editions";
 export type Labels = ReturnType<typeof editionsText>;
 export type PublishKind = "post" | "moment";
@@ -10,14 +10,20 @@ export type EditionProps = {
   edit: (kind: PublishKind, id: number, resume?: boolean) => void;
 };
 export type EditionPanel = { changed?: () => boolean; busy?: () => boolean };
-export function edition<T = unknown>(path: string, body?: unknown, method = "PUT", signal?: AbortSignal) {
-  return request<T>("/admin/editions/" + path, {
-    method: body === undefined ? "GET" : method,
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    cache: "no-store",
-    signal,
-  });
+// Capture the dashboard session during component initialization. The same
+// reader owns every page of an export, preview, schedule or restore.
+export function editionClient() {
+  const { request } = workspace();
+  function edition<T = unknown>(path: string, body?: unknown, method = "PUT", signal?: AbortSignal) {
+    return request<T>("/admin/editions/" + path, {
+      method: body === undefined ? "GET" : method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal,
+    });
+  }
+  return { edition, request };
 }
+export type EditionClient = ReturnType<typeof editionClient>;
 export const dateLabel = (time?: number | null) =>
   time
     ? new Date(1000 * time).toLocaleString(undefined, {

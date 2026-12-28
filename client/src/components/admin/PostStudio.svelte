@@ -17,7 +17,7 @@
   import DiscussionPolicy from "./DiscussionPolicy.svelte";
 
   import { postFormFrom, type PostForm } from "@utils/post-review";
-  import type { PostDetailDto } from "@/types/dto";
+  import type { PostDocument } from "../../../../shared/writing";
   import SharedReview from "./SharedReview.svelte";
   import CoverFocus from "./CoverFocus.svelte";
   import PublishReview from "./PublishReview.svelte";
@@ -29,7 +29,7 @@
   }
   let { lang, liveToken, resume = false, openReview = false, form = $bindable(), policy = $bindable(), storage = $bindable(), changeStorage, upload,
     busy, saving, savedPassword, categories, tags, onclose, onsave, error, message, live, manager, onreview, onapprove, onreviewbusy }: {
-    live: PostDetailDto | null; manager:boolean;
+    live: PostDocument | null; manager:boolean;
     onreview:(status?:"pending"|"returned",saved?:boolean)=>void;
     onapprove:()=>void; onreviewbusy:(value:boolean)=>void;
     lang: string; liveToken: string; resume?: boolean; openReview?: boolean; form: PostForm; policy: string; storage: string; changeStorage: () => void;

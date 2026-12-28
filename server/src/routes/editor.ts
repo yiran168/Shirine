@@ -9,6 +9,7 @@ import { requireAdmin } from "../core/middleware";
 import { positiveId } from "../core/positive-id";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
 import { backfillPublicText } from "../core/post-search";
+import { writingDocument, writingSuggestions } from "../core/writing-document";
 
 // Admin-only. Drafts belong to the current editor. Historical published text is shared by admins.
 export const editorRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -25,6 +26,23 @@ const validSlot = (slot: string) => {
   return key === "new" || positiveId(key) !== null;
 };
 const ttl = 30 * 86400;
+
+editorRouter.get("/document/:kind/:id", async c => {
+  const kind = c.req.param("kind");
+  const id = positiveId(c.req.param("id"));
+  if (!id || (kind !== "post" && kind !== "moment")) return c.json(invalid, 400);
+  const data = await writingDocument(c.env.DB, c.get("user")!, kind, id);
+  if (data === null)
+    return c.json({ success: false, code: "INVALID_ATTACHMENTS", error: "无法完整读取动态附件，已保留原始数据。" }, 422);
+  if (!data) return c.json(invalid, 404);
+  return c.json({ success: true, data });
+});
+
+editorRouter.get("/labels/:kind", async c => {
+  const kind = c.req.param("kind");
+  if (kind !== "post" && kind !== "moment") return c.json(invalid, 400);
+  return c.json({ success: true, data: await writingSuggestions(c.env.DB, kind) });
+});
 
 editorRouter.get("/history/:id", async c => {
   const id = positiveId(c.req.param("id"));

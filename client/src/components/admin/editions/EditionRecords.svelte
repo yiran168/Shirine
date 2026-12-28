@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { editionsText } from "@i18n/editions";
-  import { localInput, dateLabel, edition, type EditionProps, type Labels, type ShelfKind } from "./edition-api";
+  import { preflightText } from "@i18n/preflight";
+  import { localInput, dateLabel, editionClient, type EditionProps, type Labels, type ShelfKind } from "./edition-api";
   import { publicationCheck } from "./preflight";
   const check = publicationCheck();
   type Tab = "schedule" | "journal" | "trash" | "incidents";
@@ -30,6 +31,7 @@
     lastAt: number;
   };
   let { lang, tab, edit, message }: EditionProps & { tab: Tab } = $props();
+  const { edition } = editionClient();
   const t = $derived(editionsText(lang));
   const name = (key: string) => (Object.hasOwn(t, key) ? t[key as keyof Labels] : key);
   const dataLabel = (key: string, value: Log["before"]) =>
@@ -177,7 +179,7 @@
           <b>{row.title}</b>
           {#if tab==="trash"}
             <small>{t.expires} {dateLabel(row.expiresAt)} · {t.comments} {row.comments} · {t.receipts} {row.receipts}</small>
-          {:else if row.issue}<small class="error">{row.issue==="media"?t.mediaPaused:t.paused}</small>{/if}
+          {:else if row.issue}<small class="error">{row.issue === "media" ? t.mediaPaused : row.issue === "attachments" ? preflightText(lang).invalidAttachments : t.paused}</small>{/if}
         </div>
         {#if tab==="trash"}
           <button type="button" disabled={saving||loading} onclick={()=>submit(row)} class="m3-state-layer primary">{t.restore}</button>

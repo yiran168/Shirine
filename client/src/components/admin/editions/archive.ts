@@ -10,9 +10,9 @@ import {
   type Assessment,
   type ReviewBatch,
 } from "../../../../../shared/content-backup";
-import { loadStorageChoices } from "@services/storage";
-import { mediaApi } from "@services/api";
-import { edition } from "./edition-api";
+import { validStorageConfig, type StorageConfig } from "@services/storage";
+import { mediaListPath } from "@services/media";
+import type { EditionClient } from "./edition-api";
 import type { MediaFile } from "@utils/media-library";
 
 const limit = 128 * 1024 * 1024;
@@ -29,6 +29,7 @@ const empty = (created: number): Archive => ({
 });
 
 export async function buildArchive(
+  { edition, request }: EditionClient,
   inventory: boolean,
   signal: AbortSignal,
   progress: (stage: string, n: number) => void,
@@ -75,8 +76,8 @@ export async function buildArchive(
     } while (true);
   }
   if (inventory) {
-    const config = await loadStorageChoices(true);
-    if (!config) throw new Error();
+    const { success, data: config } = await request<StorageConfig>("/storage", { signal });
+    if (!success || !validStorageConfig(config)) throw new Error();
     const keys = [...(config.r2Available ? ["r2"] : []), ...config.channels.map(c => c.id)];
     let total = 0;
     for (const storage of keys) {
@@ -84,7 +85,9 @@ export async function buildArchive(
       let cursor: string | undefined;
       do {
         signal.throwIfAborted();
-        const result = await mediaApi.list(cursor, signal, storage);
+        const result = await request(mediaListPath(cursor, storage), { signal });
+        if (result.code === "ACCESS_CHANGED" || result.httpStatus === 401 || result.httpStatus === 403)
+          throw new Error(result.error);
         if (!file.buckets.includes(storage)) file.buckets.push(storage);
         if (!result.success || !Array.isArray(result.objects)) {
           file.incomplete.push(storage);
@@ -146,6 +149,7 @@ export async function readArchive(raw: File) {
   return file;
 }
 export async function previewRecords(
+  { edition }: EditionClient,
   records: ArchiveRecord[],
   signal: AbortSignal,
   progress: (n: number) => void,

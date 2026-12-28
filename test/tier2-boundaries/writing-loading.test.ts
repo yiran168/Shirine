@@ -12,8 +12,8 @@ test("fast editor switches share the tools, but cancel earlier document reads", 
     return tools.promise;
   }, value => results.push(value), () => results.push("error"));
 
-  const first = writer.open();
-  const second = writer.open();
+  const first = writer.open("post");
+  const second = writer.open("post");
   expect(first.aborted).toBe(true);
   expect(second.aborted).toBe(false);
   expect(requests).toBe(1);
@@ -21,11 +21,37 @@ test("fast editor switches share the tools, but cancel earlier document reads", 
   tools.resolve("ready");
   await tools.promise;
   expect(results).toEqual(["ready"]);
-  const third = writer.open();
+  const third = writer.open("post");
   expect(second.aborted).toBe(true);
   expect(requests).toBe(1);
+  expect(results).toEqual(["ready", "ready"]);
   writer.cancel();
   expect(third.aborted).toBe(true);
+});
+
+test("a delayed module and its error cannot replace a different editor", async () => {
+  for (const broken of [true, false]) {
+    const post = Promise.withResolvers<string>();
+    const moment = Promise.withResolvers<string>();
+    const calls: string[] = [];
+    const writer = createEditorLoad(kind => (kind === "post" ? post : moment).promise,
+      value => calls.push(value), () => calls.push("error"));
+    const a = writer.open("post");
+    const b = writer.open("moment");
+    moment.resolve("moment");
+    await moment.promise;
+    if (broken) post.reject(new Error("cancelled"));
+    else post.resolve("post");
+    await post.promise.catch(() => {});
+    expect(a.aborted).toBe(true);
+    expect(b.aborted).toBe(false);
+    expect(calls).toEqual(["moment"]);
+    if (!broken) {
+      writer.open("post");
+      expect(calls).toEqual(["moment", "post"]);
+      expect(b.aborted).toBe(true);
+    }
+  }
 });
 
 test("leaving before a module settles cannot reopen a writer or surface a stale error", async () => {
@@ -33,7 +59,7 @@ test("leaving before a module settles cannot reopen a writer or surface a stale 
     const tools = Promise.withResolvers<string>();
     const calls: string[] = [];
     const writer = createEditorLoad(() => tools.promise, value => calls.push(value), () => calls.push("error"));
-    const signal = writer.open();
+    const signal = writer.open("post");
     writer.cancel();
     if (reject) tools.reject(new Error("module unavailable"));
     else tools.resolve("ready");
@@ -50,12 +76,12 @@ test("a failed editor module stops the active read and allows retry", async () =
     if (fail) throw new Error("module unavailable");
     return "ready";
   }, value => calls.push(value), () => calls.push("failed"));
-  const signal = writer.open();
+  const signal = writer.open("post");
   await Promise.resolve();
   expect(signal.aborted).toBe(true);
   expect(calls).toEqual(["failed"]);
   fail = false;
-  const next = writer.open();
+  const next = writer.open("post");
   await Promise.resolve();
   expect(next.aborted).toBe(false);
   expect(calls).toEqual(["failed", "ready"]);

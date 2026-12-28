@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { getAdminText } from "@i18n/adminI18n";
   import { getContentText } from "@i18n/adminContent";
-  import { momentsApi, postsApi } from "@services/api";
+  import { workspace } from "./workspace-context";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { taxonomyItems, type Labels, type WritingRow } from "@utils/admin-writing-list";
   import type { WritingKind } from "../../../../shared/writing-calendar";
@@ -26,6 +26,7 @@
     applied: (plan: TaxonomyPlan) => void;
   } = $props();
 
+  const { writing: api } = workspace();
   const at = $derived(getAdminText(adminLang));
   const copy = $derived(getContentText(adminLang));
   const taxonomyRows = $derived(labels[taxonomy]);
@@ -76,8 +77,7 @@
     tagBusy = true;
     taxPending = true;
     try {
-      const writer = taxSource === "moments" ? momentsApi : postsApi;
-      await runTaxonomy(plan, (id, data) => writer.update(id, data), () => taxPaused);
+      await runTaxonomy(plan, (id, data) => api.save(taxSource, id, data), () => taxPaused);
       if (!plan.rows.every(row => row.status === "saved" || row.status === "skipped")) return;
       applied(plan);
       if (!plan.rows.length) taxPlan = undefined;

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { editionsText } from "@i18n/editions";
-  import { edition, type EditionProps } from "./edition-api";
+  import { editionClient, type EditionProps } from "./edition-api";
 
   type Series = { id: number; title: string; summary: string; version: string; posts: number[] };
   type Entry = { id: number; title: string; draft: number };
   const blank = (): Series => ({ id: 0, title: "", summary: "", version: "", posts: [] });
   let { lang, manager, message }: EditionProps = $props();
+  const { edition } = editionClient();
   const t = $derived(editionsText(lang));
   let current = $state(blank());
   let initial = $state(JSON.stringify(blank()));

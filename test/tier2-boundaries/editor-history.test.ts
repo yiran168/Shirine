@@ -30,7 +30,8 @@ test("moments reject stale saves, duplicate bodies and invalid fields without re
   expect((await api("moments", "POST", { content: "new", mood: {} })).status).toBe(400);
   expect((await api(url, "PUT", { location: null })).status).toBe(400);
   for (const fields of [{ draft: "false" }, { pinned: [] }, { tags: {} }, { images: "broken" },
-    { images: false }, { images: [{}] }, { photos: ["a", null] }, { photos: [{ src: "url", alt: [] }] }]) {
+    { images: false }, { images: [{}] }, { photos: ["a", null] }, { photos: [{ src: "url", alt: [] }] },
+    { images: null }, { images: [], photos: false }, { video: null, videos: [] }, { videos: null }]) {
     expect((await api(url, "PUT", fields)).status).toBe(400);
     expect((await api("moments", "POST", { content: "rejected", ...fields })).status).toBe(400);
   }

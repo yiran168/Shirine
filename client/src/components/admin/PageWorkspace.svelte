@@ -281,9 +281,9 @@
 
 <!-- Page Edit/Create Modal -->
 {#if pageModalOpen}
-  {#await import("./writing-tools")}
+  {#await import("./WritingEditor.svelte")}
     {@render pendingDialog("post", at.opening.editor, closeEditor)}
-  {:then { WritingEditor }}
+  {:then { default: WritingEditor }}
     <dialog use:showModalDialog out:dialogExit data-record-dialog class="admin-modal" closedby="any"
       oncancel={e => { e.preventDefault(); closeEditor(); }}
       aria-labelledby="page-editor-title" data-content-editor="page"

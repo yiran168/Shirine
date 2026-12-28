@@ -1,7 +1,7 @@
 import { live, moveToTrash } from "../core/content-lifecycle";
 import { recordChange } from "../core/journal";
 import { coverSource, postCover, postGrant } from "../core/post-visibility";
-import { reviewMarkers } from "../core/review-access";
+import { reviewMarkers, writingMarkers } from "../core/review-access";
 import { contentWindow } from "../core/content-window";
 import { planPostCards, postWordCount, publicPostDirectory } from "../core/post-directory";
 import { readCardRange } from "../../../shared/post-listing";
@@ -78,11 +78,11 @@ postsRouter.get("/", async (c) => {
       ? c.req.query("projection") : undefined;
     const includeWords = c.req.query("words") !== "0";
     if (projection === "directory") {
-      return c.json(await publicPostDirectory(db, orderBy, c.req.query("offset"), includeWords));
+      return c.json(await publicPostDirectory(db, c.req.query("offset"), includeWords));
     }
     const range = projection === "cards" ? readCardRange(c.req.query("cardStart"), c.req.query("cardSize")) : null;
     if (projection === "cards" && !range) return c.json({ success: false, error: "Invalid card range" }, 400);
-    const selection = range ? await planPostCards(db, orderBy, c.req.query("offset"), range, includeWords) : null;
+    const selection = range ? await planPostCards(db, c.req.query("offset"), range, includeWords) : null;
     if (selection && !selection.ids.length) {
       return c.json({ success: true, data: selection.data, cards: [], nextOffset: selection.nextOffset });
     }
@@ -121,29 +121,8 @@ postsRouter.get("/", async (c) => {
     // Keep purchases and draft comparisons scoped to this window, even for long-lived accounts.
     const unlockedPostIds = await purchasedIds(db, "post", user, allPosts);
 
-    // Only the current editor's changed working copies belong in the dashboard.
-    // Compare inside D1, so listing never downloads another copy of any body.
-    const pending = new Set<number>();
-    let reviews:Awaited<ReturnType<typeof reviewMarkers>> | undefined;
-    if (metadata && dashboard && user && canEdit(user) && allPosts.length) {
-      const pageIds = JSON.stringify(allPosts.map(post => post.id));
-      const drafts = c.env.DB.prepare(`SELECT p.id FROM editor_drafts d
-        JOIN posts p ON p.id = d.post_id
-        WHERE d.user_id = ? AND p.draft = 0 AND p.id IN (SELECT value FROM json_each(?))
-          AND d.updated_at > unixepoch()-2592000 AND (
-          json_extract(d.document, '$.content') IS NOT p.content OR
-          coalesce(json_extract(d.document, '$.title'), p.title) IS NOT p.title OR
-          coalesce(json_extract(d.document, '$.description'), p.description) IS NOT p.description OR
-          coalesce(json_extract(d.document, '$.image'), p.image) IS NOT p.image OR
-          coalesce(json_extract(d.document, '$.coverFocus'), p.cover_focus) IS NOT p.cover_focus OR
-          coalesce(json_extract(d.document, '$.category'), p.category) IS NOT p.category OR
-          (json_extract(d.document, '$.tags') IS NOT NULL AND json_extract(d.document, '$.tags') IS NOT
-            coalesce((SELECT group_concat(value, ', ') FROM json_each(CASE WHEN json_valid(p.tags) THEN p.tags ELSE '[]' END)), ''))
-        )`).bind(user.id,pageIds).all<{id: number}>();
-      const [rows, markers] = await Promise.all([drafts,reviewMarkers(c.env.DB,user,pageIds)]);
-      reviews = markers;
-      for (const { id } of rows.results) pending.add(id);
-    }
+    const markers = metadata && dashboard && user
+      ? await writingMarkers(c.env.DB, user, allPosts.map(post => post.id)) : undefined;
 
     // Map posts with permission flags
     const grants = readPostGrants(c.req.header("Cookie") || "");
@@ -182,8 +161,7 @@ postsRouter.get("/", async (c) => {
         words,
         ...(metadata && dashboard && !post.draft ? { publishedAt: post.publishedAt ?? post.createdAt } : {}),
         ...("commentCount" in post && typeof post.commentCount === "number" ? { commentCount: post.commentCount } : {}),
-        ...reviews?.get(post.id),
-        ...(pending.has(post.id) ? { unpublishedChanges: true } : {}),
+        ...markers?.get(post.id),
         ...("memberBlock" in post && post.memberBlock ? { hasMemberContent: true } : {}),
         ...("searchExcerpt" in post && typeof post.searchExcerpt === "string"
           ? { searchExcerpt: publicExcerpt(post.searchExcerpt) } : {}),
@@ -536,7 +514,7 @@ function validPostFields(input: unknown): input is Record<string, any> {
 const invalidFields = { success: false, error: "请检查文章标题、正文及其他字段格式" };
 
 // Admin: Create Post
-postsRouter.post("/", requireEditor, async (c) => {
+postsRouter.post("/", requireEditor, matchReader, async (c) => {
   try {
     const user = c.get("user")!;
     const db = getDb(c.env.DB);
@@ -662,6 +640,10 @@ postsRouter.post("/", requireEditor, async (c) => {
     }
 
     if (inserted[0]) await recordChange(c,"post",inserted[0].id,"create",{},inserted[0]);
+    if (inserted[0] && c.req.query("result") === "receipt") {
+      const { id, slug } = inserted[0];
+      return c.json({ success: true, data: { id, slug } }, 201);
+    }
     const result = { ...inserted[0], password: undefined };
     return c.json({ success: true, data: result, post: result }, 201);
   } catch (err: any) {
@@ -673,7 +655,7 @@ postsRouter.post("/", requireEditor, async (c) => {
 });
 
 // Admin: Update Post
-postsRouter.put("/:id", requireEditor, async (c) => {
+postsRouter.put("/:id", requireEditor, matchReader, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));
@@ -701,7 +683,7 @@ postsRouter.put("/:id", requireEditor, async (c) => {
     };
 
     if (body.title !== undefined) updates.title = body.title.trim();
-    if (body.slug?.trim()) {
+    if (body.slug?.trim() && body.slug !== existing.slug) {
       updates.slug = body.slug.trim().replace(/[^\w\u4e00-\u9fa5\-]+/g, "-").replace(/^-+|-+$/g, "");
       if (!updates.slug) return c.json(invalidFields, 400);
     }
@@ -784,6 +766,8 @@ postsRouter.put("/:id", requireEditor, async (c) => {
 
     if (!updated) return c.json(conflict, 409);
     await recordChange(c,"post",id,"edit",existing,updates);
+    if (c.req.query("result") === "receipt")
+      return c.json({ success: true, data: { id, slug: updated.slug } });
     if (body.taxonomyOnly === true) return c.json({ success: true });
     const result = { ...updated, password: undefined };
     return c.json({ success: true, data: result, post: result });
@@ -796,7 +780,7 @@ postsRouter.put("/:id", requireEditor, async (c) => {
 });
 
 // Admin: Delete Post
-postsRouter.delete("/:id", requireAdmin, async (c) => {
+postsRouter.delete("/:id", requireAdmin, matchReader, async (c) => {
   try {
     const db = getDb(c.env.DB);
     const id = positiveId(c.req.param("id"));

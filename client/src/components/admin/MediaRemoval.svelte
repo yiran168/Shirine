@@ -5,7 +5,8 @@
   import { getAdminText } from "../../i18n/adminI18n";
   import { editionsText } from "@i18n/editions";
   import { dateLabel } from "./editions/edition-api";
-  import { mediaApi } from "../../services/api";
+  import { workspace } from "./workspace-context";
+  const { mediaApi } = workspace();
 
   let { objectKey, name, bucket, lang, inspectOnly, onclose, onremoved, removing = $bindable(false) }: {
     objectKey: string; name: string; bucket: string; lang: string; inspectOnly: boolean;

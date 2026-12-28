@@ -10,9 +10,12 @@ export type PublicationInput = {
   cover?: string;
   media?: string[];
   restricted?: boolean;
+  invalidAttachments?: boolean;
 };
 export type IssueCode =
   | "malformedAccess"
+  | "invalidAttachments"
+  | "accessChanged"
   | "blank"
   | "noTitle"
   | "noCover"
@@ -37,9 +40,10 @@ export interface PublicationIssue {
 export type PublicationReport = { issues: PublicationIssue[]; objects: number; links: number };
 export type StoredCheck = { kind: "post" | "moment"; id: number; stored: true; revision?: string };
 
-const requiredChecks = ["noTitle", "blank", "malformedAccess"] as const;
+const requiredChecks = ["noTitle", "blank", "malformedAccess", "invalidAttachments"] as const;
 export function blocksPublication(code: IssueCode, schedule: boolean) {
-  return requiredChecks.some(item => item === code) || code === "draftChanged" || (schedule && code === "checkingFailed");
+  return requiredChecks.some(item => item === code) || code === "draftChanged" || code === "accessChanged" ||
+    (schedule && code === "checkingFailed");
 }
 export function publicationBlockers(doc: PublicationInput) {
   const errors: (typeof requiredChecks)[number][] = [];
@@ -47,6 +51,7 @@ export function publicationBlockers(doc: PublicationInput) {
   if (doc.kind !== "moment" && !readable(doc.title)) errors.push("noTitle");
   if (doc.kind === "album" ? !doc.media?.length : !readable(doc.content)) errors.push("blank");
   if (malformedLogin(doc.content) || malformedLogin(doc.description || "")) errors.push("malformedAccess");
+  if (doc.kind === "moment" && doc.invalidAttachments) errors.push("invalidAttachments");
   return errors;
 }
 

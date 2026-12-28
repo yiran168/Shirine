@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-  filterWriting, momentRows, postRows, taxonomyItems, writingLabels, type WritingQuery,
+  filterWriting, initialWritingQuery, updateWritingRows, momentRows, postRows, taxonomyItems, writingLabels, type WritingQuery,
 } from "../../client/src/utils/admin-writing-list";
 import { siteDay } from "../../shared/writing-calendar";
 
@@ -84,4 +84,17 @@ test("invalid records cannot produce a blank editor, a phantom filter or a parti
   expect(postRows([{ ...post, permissionType: "unknown" }])).toBeNull();
   expect(postRows([post, { ...post, id: 2, title: null }])).toBeNull();
   expect(postRows([])).toEqual([]);
+});
+
+test("returning from an edit preserves unrelated rows and restores the pinned order before filtering", () => {
+  const rows = postRows([{ ...post, id: 3 }, { ...post, id: 2 }, post])!;
+  const changed = { ...rows[1], pinned: true, title: "Update", category: "" };
+  const result = updateWritingRows(rows, [changed], 2);
+  expect(result.map(item => item.id)).toEqual([2, 3, 1]);
+  expect(rows.map(item => item.id)).toEqual([3, 2, 1]);
+  expect(result[1]).toBe(rows[0]);
+  expect(filterWriting(result, { ...initialWritingQuery(), category: false })).toEqual([changed]);
+  const appended = updateWritingRows(result, [{ ...changed, pinned: false, id: 4 }], 4);
+  expect(appended.map(item => item.id)).toEqual([2, 4, 3, 1]);
+  expect(updateWritingRows(appended, [], 2).map(item => item.id)).toEqual([4, 3, 1]);
 });

@@ -1,4 +1,5 @@
 import { digest, partBytes, partCount, resumeFor } from "../../../shared/transfer";
+import { readerHeaders } from "./session-headers";
 import { browserStorage } from "../utils/browser-storage";
 
 type Ticket = { until: number; ticket: string };
@@ -82,14 +83,14 @@ async function transfer(
   const all = activeTickets();
   const { ticket } = (all[key] ??= { until: Date.now() + (resumeFor - 120) * 1000, ticket: crypto.randomUUID() });
   browserStorage.setItem(ticketsKey, JSON.stringify(all));
-  const send = async (path: string, body?: BodyInit, headers?: HeadersInit) => {
+  const send = async (path: string, body?: BodyInit, headers?: Record<string, string>) => {
     signal?.throwIfAborted();
     const deadline = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(180_000) : undefined;
     return fetch(url + "/resume" + path, {
       method: "POST",
       credentials: "include",
       body,
-      headers,
+      headers: { ...headers, ...(ui.actor ? readerHeaders(ui.actor) : {}) },
       signal:
         deadline && signal && typeof AbortSignal.any === "function"
           ? AbortSignal.any([deadline, signal])

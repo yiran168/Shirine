@@ -1,5 +1,6 @@
 import { and, eq, or, sql, type SQLWrapper } from "drizzle-orm";
 import { schema, type getDb } from "../db";
+import { publishedPublicSql } from "./content-policy";
 import { memberContent } from "../../../shared/member-content";
 import { readerSummary } from "../../../shared/content-summary";
 import type { SearchBucket, SearchFilters } from "../../../shared/dto";
@@ -16,7 +17,7 @@ const missing = sql`NOT EXISTS (SELECT 1 FROM post_public_text WHERE post_id = $
 
 // Used in the overview response and in the editor's maintenance endpoint.
 const pendingRows = `FROM posts p
-  WHERE p.draft=0 AND p.permission_type='public' AND p.encrypted=0 AND coalesce(p.password,'')=''
+  WHERE ${publishedPublicSql("p.")}
   AND NOT EXISTS (SELECT 1 FROM post_public_text WHERE post_id=p.id)`;
 export const pendingPublicText = `SELECT count(*) AS remaining ${pendingRows}`;
 
@@ -35,8 +36,7 @@ export function publicText(markdown: string) {
 export function indexPublicText(d1: D1Database, key: number | string, content: string) {
   return d1.prepare(`INSERT OR REPLACE INTO post_public_text(post_id, body)
     SELECT id, ? FROM posts WHERE ${typeof key === "number" ? "id" : "slug"} = ?
-    AND draft = 0 AND permission_type = 'public' AND encrypted = 0
-    AND coalesce(password, '') = '' AND content = ?`).bind(publicText(content), key, content);
+    AND ${publishedPublicSql()} AND content = ?`).bind(publicText(content), key, content);
 }
 
 export async function backfillPublicText(d1: D1Database) {

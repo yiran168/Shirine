@@ -6,7 +6,7 @@ import { Hono, type Context } from "hono";
 import type { Replacement, ReplacementResult } from "../../../shared/media-references";
 import { planReplacement, replacementBatch, replacementTargets, validImageKey } from "../core/media-replacement";
 import type { Env, Variables } from "../types";
-import { requireAdmin, requireEditor, requireReader } from "../core/middleware";
+import { matchReader, requireAdmin, requireEditor, requireReader } from "../core/middleware";
 import { permittedUpload, prepareMedia } from "../core/media-payload";
 import { resumeRouter } from "./resume";
 import { handleBlobStream } from "../core/blob-handler";
@@ -22,7 +22,7 @@ uploadRouter.route("/resume",resumeRouter);
 export { getPublicR2Url } from "../core/r2-config";
 
 // GET /api/upload (List files in the selected media library)
-uploadRouter.get("/", requireReader, async (c) => {
+uploadRouter.get("/", requireReader, matchReader, async (c) => {
   try {
     const options: R2ListOptions & { include: ("httpMetadata" | "customMetadata")[] } = {
       limit: 100, cursor: c.req.query("cursor") || undefined, include: ["httpMetadata", "customMetadata"],
@@ -49,11 +49,11 @@ uploadRouter.get("/", requireReader, async (c) => {
   }
 });
 
-uploadRouter.get("/preset-names", requireReader, async (c) => {
+uploadRouter.get("/preset-names", requireReader, matchReader, async (c) => {
   return c.json({ success: true, names: await presetNames(c.env) });
 });
 
-uploadRouter.put("/name", requireEditor, async (c) => {
+uploadRouter.put("/name", requireEditor, matchReader, async (c) => {
   try {
     const { name, conflict } = await renameMedia(c.env, await c.req.json().catch(() => null));
     if (conflict) return c.json({ success: false, code: "MEDIA_NAME_CONFLICT", name }, 409);
@@ -65,7 +65,7 @@ uploadRouter.put("/name", requireEditor, async (c) => {
 });
 
 // DELETE /api/upload/:key{.+$} (Delete from the original bucket)
-uploadRouter.delete("/:key{.+$}", requireAdmin, async (c) => {
+uploadRouter.delete("/:key{.+$}", requireAdmin, matchReader, async (c) => {
   const key = c.req.param("key");
   if (!key) {
     return c.json({ success: false, error: "Key is required" }, 400);
@@ -93,7 +93,7 @@ uploadRouter.delete("/:key{.+$}", requireAdmin, async (c) => {
   }
 });
 
-uploadRouter.post("/usage", requireAdmin, async c => {
+uploadRouter.post("/usage", requireAdmin, matchReader, async c => {
   const body = await c.req.json().catch(() => null);
   if (typeof body?.storage !== "string" || !Array.isArray(body.keys) || body.keys.length > 30 || !body.keys.length)
     return c.json({ success: false, error: "请按存储桶分批检查，每批最多 30 个文件" }, 400);
@@ -110,7 +110,7 @@ uploadRouter.post("/usage", requireAdmin, async c => {
   }
 });
 
-uploadRouter.get("/references", requireAdmin, async (c) => {
+uploadRouter.get("/references", requireAdmin, matchReader, async (c) => {
   const key = c.req.query("key");
   if (!key) return c.json({ success: false, error: "请选择要检查的文件" }, 400);
   try {
@@ -125,7 +125,7 @@ uploadRouter.get("/references", requireAdmin, async (c) => {
 });
 
 // List eligible targets before accepting any replacement bytes.
-uploadRouter.get("/replacement", requireAdmin, async c=>{
+uploadRouter.get("/replacement", requireAdmin, matchReader, async c=>{
   const key=c.req.query("key");
   const page=Number(c.req.query("page") || 1);
   if (!validImageKey(key) || !Number.isInteger(page) || page<1 || page>100)
@@ -137,8 +137,8 @@ uploadRouter.get("/replacement", requireAdmin, async c=>{
 
 // A replacement always starts from a new file, never an existing public URL.
 // One private object per selected record also separates mixed access rules.
-uploadRouter.post("/replacement",requireAdmin,c=>upload(c,true));
-uploadRouter.post("/",requireEditor,c=>upload(c,false));
+uploadRouter.post("/replacement",requireAdmin, matchReader,c=>upload(c,true));
+uploadRouter.post("/",requireEditor, matchReader,c=>upload(c,false));
 
 async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:boolean) {
   try {

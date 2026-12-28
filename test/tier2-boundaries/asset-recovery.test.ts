@@ -130,7 +130,7 @@ test("local retry controls avoid duplicate alerts without disabling recovery for
   const options = { retryVisible: true };
   const p = page(options);
   p.send("pointerdown");
-  p.send("vite:preloadError", { payload: new Error("Failed to fetch dynamically imported module: " + origin + "/_astro/writing-tools.a.js") });
+  p.send("vite:preloadError", { payload: new Error("Failed to fetch dynamically imported module: " + origin + "/_astro/PostStudio.a.js") });
   p.flush();
   expect(p.status()).toMatchObject({ reloads: 0, notices: 0 });
   options.retryVisible = false;

@@ -3,7 +3,7 @@
   import {toPostCheck} from "../../../../shared/publication-check";
   const check=publicationCheck();
   import { onMount } from "svelte";
-  import { request } from "@/services/api";
+  import { workspace } from "./workspace-context";
   import { getAdminText } from "@i18n/adminI18n";
   import { reviewText } from "@i18n/adminReview";
   import { editorDocument } from "@utils/media-library";
@@ -20,6 +20,7 @@
   } = $props();
   const t = $derived(reviewText(lang));
   const ui = $derived(getAdminText(lang));
+  const { request } = workspace();
   const path = $derived("/admin/editor/reviews/" + form.id);
   let review = $state.raw<PostReview | null>(null);
   let reviewers = $state.raw<Reviewer[]>([]);

@@ -89,12 +89,17 @@ export function momentVideos(raw:unknown,imageCount:number):PlacedVideo[]|null {
   }
   return out;
 }
-export function readMomentVideos(raw:string|null) {
+export function storedMomentVideos(raw: string | null, imageCount: number): PlacedVideo[] | null {
+  if (!raw) return [];
   try {
-    const data=raw?JSON.parse(raw):null;
-    const legacy=momentVideo(data);
-    return legacy?[{...legacy,after:0}]:momentVideos(data,Number.MAX_SAFE_INTEGER)??[];
-  } catch { return []; }
+    const data = JSON.parse(raw);
+    if (data === null) return [];
+    const legacy = momentVideo(data);
+    return legacy ? [{ ...legacy, after: 0 }] : momentVideos(data, imageCount);
+  } catch { return null; }
+}
+export function readMomentVideos(raw:string|null) {
+  return storedMomentVideos(raw, Number.MAX_SAFE_INTEGER) ?? [];
 }
 export function videoFields(raw:string|null) {
   const videos=readMomentVideos(raw);

@@ -2,7 +2,7 @@
   import { selectionMotion } from "@utils/selection-motion";
   import { onDestroy, untrack } from "svelte";
   import Icon from "./workspace-icons";
-  import { mediaApi } from "@/services/api";
+  import { workspace } from "./workspace-context";
   import { getAdminText } from "@i18n/adminI18n";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { collectMediaPages, editorMediaPath, fileName, imageAddress, matchesMedia, mediaName, namedPresets, orderMedia,
@@ -10,6 +10,7 @@
   import { audioLabel, audioSource, type AudioClip } from "@utils/audio-embed";
   import UrlTransfer from "./UrlTransfer.svelte";
   import StoragePicker from "./StoragePicker.svelte";
+  const { mediaApi } = workspace();
 
   let { lang, storage, single = false, oninsert, onaudio, onclose, oninserted }: {
     oninserted?: () => void;

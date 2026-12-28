@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
 import { digest, partLength, resumeFor, type Manifest } from "../../../shared/transfer";
-import { requireEditor } from "../core/middleware";
+import { matchReader, requireEditor } from "../core/middleware";
 import { inBackground } from "../core/background";
 import { storageAdapter, StorageError } from "../core/storage";
 import { clearParts, finishUpload, stagingKey, uploadManifest, type UploadSession } from "../core/upload-session";
 
 export const resumeRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-resumeRouter.use("*", requireEditor, async (c, next) => {
+resumeRouter.use("*", requireEditor, matchReader, async (c, next) => {
   c.header("Cache-Control", "private, no-store");
   await next();
 });

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
-import { canManage } from "../../../shared/workspace-access";
-import { requireAdmin, requireReader } from "../core/middleware";
+import { canEdit, canManage } from "../../../shared/workspace-access";
+import { matchReader, requireAdmin, requireReader } from "../core/middleware";
 import {
   storageConfig,
   saveStorageConfig,
@@ -11,23 +11,25 @@ import {
   type StorageChannel,
 } from "../core/storage";
 export const storageRouter = new Hono<{ Bindings: Env; Variables: Variables }>();
-storageRouter.use("*", requireReader);
-const clean = (channel: StorageChannel) => ({
-  ...channel,
-  accessKeyId: "",
-  secretAccessKey: "",
-  hasCredentials: !!channel.accessKeyId && !!channel.secretAccessKey,
-});
+storageRouter.use("*", requireReader, matchReader);
+function destination(channel: StorageChannel, editor: boolean, manager: boolean) {
+  const { id, name, enabled, accessKeyId, secretAccessKey, provider, endpoint, bucket, region, pathStyle } = channel;
+  const hasCredentials = !!accessKeyId && !!secretAccessKey;
+  const choice = { id, name, enabled, canUpload: editor && enabled && hasCredentials };
+  if (!manager) return choice;
+  return { ...choice, provider, endpoint, bucket, region, pathStyle, accessKeyId: "", secretAccessKey: "", hasCredentials };
+}
 storageRouter.get("/", async (c) => {
   try {
     const config = await storageConfig(c.env);
+    const editor = canEdit(c.get("user")), manager = canManage(c.get("user"));
     return c.json({
       success: true,
       data: {
         defaultId: config.defaultId,
         r2Available: !!c.env.STORAGE,
-        channels: canManage(c.get("user")) ? config.channels.map(clean)
-          : config.channels.map(({ id, name, enabled }) => ({ id, name, enabled })),
+        canUpload: editor,
+        channels: config.channels.map(channel => destination(channel, editor, manager)),
       },
     });
   } catch (e) {

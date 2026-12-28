@@ -1,9 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { getAdminText } from "@i18n/adminI18n";
-  import { mediaApi } from "@/services/api";
+  import { workspace } from "./workspace-context";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
   import { fileName, type MediaFile } from "@utils/media-library";
+  const { mediaApi } = workspace();
 
   let { file, lang, legacy, onclose, onname }: {
     file: MediaFile; lang: string; legacy?: string;
