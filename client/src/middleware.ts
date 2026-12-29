@@ -15,6 +15,7 @@ export const onRequest = defineMiddleware((context, next) =>
     const request = context.request;
     const plan = renderPlan(request);
     if (plan === "passthrough") return next();
+    const started = performance.now();
     const admin = plan === "admin";
     if (admin && request.method === "GET" && /^\/admin\/?$/.test(context.url.pathname)) void getPublicSystemConfig(request);
     if (plan === "reader") {
@@ -61,8 +62,16 @@ export const onRequest = defineMiddleware((context, next) =>
         // HTML embeds permission state and can change immediately after publishing
         // or unlocking. Static assets retain their independent cache policy.
         response.headers.set("Cache-Control", "private, no-store");
-        response.headers.append("Vary", "Cookie");
-        response.headers.append("Vary", "X-Requested-With");
+        // A rewrite through /admin/ or /404/ visits this middleware twice.
+        // Retain existing dimensions and report only the outer elapsed time.
+        const vary = (response.headers.get("Vary") ?? "").toLowerCase().split(",").map(v => v.trim());
+        for (const name of ["Cookie", "X-Requested-With"]) {
+          if (!vary.includes("*") && !vary.includes(name.toLowerCase())) response.headers.append("Vary", name);
+        }
+        // Only the aggregate elapsed time belongs in browser diagnostics.
+        // Do not expose upstream URLs, query timings or session identifiers.
+        const elapsed = Math.max(0, Math.round(performance.now() - started));
+        response.headers.set("Server-Timing", "shirine;dur=" + elapsed);
       }
       return response;
     });

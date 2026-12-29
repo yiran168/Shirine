@@ -16,6 +16,11 @@ export function productionOrigin(output, project) {
 export function entryProbes(directory) {
   const names = readdirSync(directory);
   const bundles = [];
+  // The build keeps the original Vite output for any lazy references.
+  // Probe the public shell that's actually linked in the HTML.
+  for (const name of names.filter(file => /^index\.[a-f0-9]{16}\.css$/.test(file))) {
+    bundles.push({ name, bytes: readFileSync(join(directory, name)) });
+  }
   for (const base of ["UserNavMenu", "reading", "Live2DControl", "AccountDialogs", "AuthModal",
     "AdminEntry", "AdminDashboard", "Series", "WritingEditor", "admin-shell"]) {
     for (const name of names) {

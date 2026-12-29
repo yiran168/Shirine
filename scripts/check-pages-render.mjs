@@ -522,24 +522,35 @@ try {
         assert.equal(calls.get("/api/config/system") - systemReads, 1, route + " needs a single appearance read");
       }
       assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, route);
+      assert.match(response.headers.get("server-timing") ?? "", /^shirine;dur=\d+$/, route + " render timing");
+      assert.equal(response.headers.get("cache-control"), "private, no-store", route + " HTML must not be shared");
+      const vary = (response.headers.get("vary") ?? "").toLowerCase().split(",").map(v => v.trim());
+      for (const name of ["cookie", "x-requested-with"]) {
+        assert.equal(vary.filter(key => key === name).length, 1, route + " vary " + name);
+      }
       const html = await response.text();
-      const criticalCss = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)]
-        .map(hit => hit[1]).find(path => /^\/_astro\/(?:index|admin-shell)\.[\w-]+\.css$/.test(path));
-      assert.ok(criticalCss, route + " missing the blocking stylesheet");
+      const sheets = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)]
+        .map(hit => hit[1]);
+      const shells = sheets.filter(path => /^\/_astro\/(?:index|admin-shell)\.[\w-]+\.css$/.test(path));
+      assert.equal(shells.length, 1, route + " should have one blocking shell stylesheet");
+      const [criticalCss] = shells;
+      const shellCss = readFileSync(join(dist, criticalCss), "utf8");
+      const sharedSelector = mode === "admin" ? ".media-replacement.svelte-" : ".site-drawer.svelte-";
+      assert.ok(shellCss.includes(sharedSelector), route + " missing shared component styles");
+      assert.ok(!html.includes(sharedSelector), route + " repeats static styles in personalized HTML");
+      if (mode === "guest") {
+        assert.ok(!sheets.some(file => /^\/_astro\/(?:fancybox-module|ProgressIndicator|IconButton)\./.test(file)),
+          route + " blocks rendering on a duplicate component stylesheet");
+      }
       assert.equal(response.headers.get("link"), "<" + criticalCss + ">; rel=preload; as=style",
         route + " should announce just its own blocking sheet before the document");
       if (route === "/") {
         if (visible) checkHomeBundles(join(dist, "_astro"), html);
-        const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)]
-          .map(match => [match[1], readFileSync(join(dist, match[1]), "utf8").trim()]);
+        const styles = [...html.matchAll(/<link\b[^>]*\bhref="(\/_astro\/[\w.-]+\.css)"/g)];
         assert.equal(styles.length, 1, "The homepage drawer and cursor styles should not delay first paint");
-        assert.ok(!styles[0][0].includes("/admin-shell."), "The public homepage needs the public stylesheet");
-        const styled = styles[0][1]+html;
-        assert.ok(styled.includes(".site-drawer__panel") && styled.includes(".cursor-layer"), "Missing drawer or cursor styles");
-        for (const [i, [file, css]] of styles.entries()) {
-          assert.ok(!styles.slice(0, i).some(([, earlier]) => earlier.includes(css)),
-            "Homepage blocks on a duplicated stylesheet " + file);
-        }
+        assert.match(criticalCss, /^\/_astro\/index\.[a-f0-9]{16}\.css$/, "The homepage must use the shared reader sheet");
+        assert.ok(Buffer.byteLength(shellCss) <= 540 * 1024, "Reader shell CSS exceeded 540 KiB");
+        assert.ok(shellCss.includes(".site-drawer__panel") && shellCss.includes(".cursor-layer"), "Missing drawer or cursor styles");
       }
       assert.doesNotMatch(html, /@@SHIRINE_(?:MENU|ADMIN)_PRELOAD@@/, "Unresolved login or navigation modules");
       const sessionScripts = [...html.matchAll(/<script\s+data-(admin|initial)-session\b/g)];

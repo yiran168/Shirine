@@ -107,6 +107,15 @@ test("the real project alias comes from the Wrangler URL, never a redirect or an
   }
 });
 
+test("readiness probes include the fingerprinted reader shell but skip the original Vite stylesheet", () => {
+  const { dir } = setup();
+  const name = "index.31b07a4c1f057d33.css";
+  writeFileSync(join(dir, name), ".menu{display:grid}");
+  writeFileSync(join(dir, "index.DlnPT4UM.css"), ".menu{display:block}");
+  const shell = entryProbes(dir).filter((probe: { name: string }) => probe.name.startsWith("index."));
+  expect(shell).toEqual([{ name, bytes: Buffer.from(".menu{display:grid}") }]);
+});
+
 test("post-deploy checks verify MIME and exact bytes, retry only missing assets and stop after bounded attempts", async () => {
   const { dir } = setup();
   const bundles = entryProbes(dir);

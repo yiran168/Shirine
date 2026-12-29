@@ -12,6 +12,7 @@ import { defineConfig } from "astro/config";
 import expressiveCode from "astro-expressive-code";
 import icon from "astro-icon";
 import { adminStyles, deferredAdminStyles } from "./admin-styles.mjs";
+import { readerStyleFilter, installReaderStyles } from "./shell-styles.mjs";
 import { browserChunks } from "./browser-chunks.mjs";
 import { adminNavigationLabels } from "./src/i18n/navigation-labels.ts";
 import { readerIcons } from "./reader-icons.mjs";
@@ -139,9 +140,7 @@ const adminPreloadPlugin = {
 	},
 };
 
-// Astro can emit a component stylesheet both inside the shared CSS and as a
-// blocking link. Keep the files for lazy imports and routes without the shared
-// sheet. Only drop a later link when its entire CSS is already present.
+// Only remove links covered by the shared stylesheet or their lazy import.
 function dedupeComponentStyles(manifest, dir) {
 	const sources = new Map();
 	const read = file => {
@@ -158,18 +157,11 @@ function dedupeComponentStyles(manifest, dir) {
 			if (panels.has(name.split(".")[0])) authStyles.add(name);
 		}
 	}
+	const filter = readerStyleFilter(read);
 	for (const page of manifest.routes) {
 		if (!page.styles?.length) continue;
-		let shared = "";
-		page.styles = page.styles.filter(style => {
-			if (style.type !== "external") return true;
-			if (authStyles.has(style.src)) return false;
-			if (/^_astro\/index\.[\w-]+\.css$/.test(style.src)) shared = read(style.src);
-			if (!shared || !/^_astro\/(fancybox-module|IconButton|ProgressIndicator)\.[\w-]+\.css$/.test(style.src)) {
-				return true;
-			}
-			return !shared.includes(read(style.src));
-		});
+		page.styles = filter(page.styles.filter(style =>
+			style.type !== "external" || !authStyles.has(style.src)));
 	}
 }
 
@@ -225,9 +217,13 @@ const cloudflareWorkerManifestIntegration = {
 			const workerFile = join(fileURLToPath(dir), "_worker.js", "index.js");
 			if (!existsSync(workerFile)) return;
 			dedupeComponentStyles(ssrManifest, dir);
-			workspaceStyles.install(ssrManifest, fileURLToPath(dir));
 			let content = readFileSync(workerFile, "utf-8");
 			content = content.replaceAll("@@SHIRINE_ADMIN_PRELOAD@@", adminPreloads(ssrManifest, dir));
+			workspaceStyles.install(ssrManifest, fileURLToPath(dir));
+			const readerStyle = installReaderStyles(ssrManifest, fileURLToPath(dir));
+			// MDX can also propagate the original link from the server module.
+			if (readerStyle) content = content.replaceAll(
+				JSON.stringify("/" + readerStyle.src), JSON.stringify("/" + readerStyle.output));
 			// Resolve exactly the stylesheet the renderer will emit, after the
 			// admin split. Never hint the full reader bundle to a login page.
 			for (const [route, token, prefix] of [

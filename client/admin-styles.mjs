@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { transform } from "lightningcss";
+import { emitShell } from "./shell-styles.mjs";
 
 // Defer only assets owned by a lazy admin chunk and explicitly requested by
 // Vite on import. Preserve shared dependencies of every initially mounted island.
@@ -76,11 +76,7 @@ export function adminStyles() {
     const original = readFileSync(join(dir, shared.file), "utf8").trim();
     const css = adminStyleSubset(shared.ids, styles, imports, original);
     if (!css) return;
-    const hash = createHash("sha256").update(css).digest("hex").slice(0, 16);
-    const src = "_astro/admin-shell." + hash + ".css";
-    writeFileSync(join(dir, src), css);
-    admin.styles = admin.styles.map(style => style === sheet ? { ...style, src } : style);
-    if (Array.isArray(manifest.assets)) manifest.assets.push("/" + src);
+    emitShell(manifest, dir, "admin-shell", css.toString(), admin, shared.file, 260 * 1024 - 1);
   }
 
   return { plugin, install };
