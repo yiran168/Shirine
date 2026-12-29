@@ -2,11 +2,12 @@ import path from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 
 const MiB = 1024 * 1024;
+export const pagesFileLimit = 20_000;
 
 // https://developers.cloudflare.com/pages/platform/limits/
 // https://developers.cloudflare.com/changelog/post/2026-09-04-increased-worker-size-limit/
 export function checkCloudflareSizes(statics, workerFiles, sizeOf = file => statSync(file).size) {
-  if (statics.length > 20_000) {
+  if (statics.length > pagesFileLimit) {
     throw new Error(`Pages has ${statics.length} files, exceeding the Free plan 20,000 limit`);
   }
   let total = 0, max = 0, maxFile = "";

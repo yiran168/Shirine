@@ -16,6 +16,8 @@
 
 import { buildRecord, stampPagesConfig } from "./release-info";
 import { checkBindings } from "./cloudflare-sizes.mjs";
+import { stagePagesRollout } from "./pages-rollout.mjs";
+import { checkEntryProbes, entryProbes, productionOrigin } from "./pages-readiness.mjs";
 import { serverReport } from "./check-cloudflare-server.mjs";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -492,10 +494,23 @@ export async function deployClient(): Promise<void> {
     process.exit(buildProc.exitCode ?? 1);
   }
   console.log(`✅ Client built successfully into ./client/dist`);
-  const limits = Bun.spawnSync([bunExec, path.join(rootDir, "scripts/check-cloudflare-limits.mjs")], { stdout: "pipe", stderr: "inherit" });
-  if (limits.exitCode !== 0) throw new Error("Cloudflare size validation failed; deployment stopped");
-
-  const report = JSON.parse(limits.stdout.toString());
+  function preflight() {
+    const limits = Bun.spawnSync([bunExec, path.join(rootDir, "scripts/check-cloudflare-limits.mjs")], { stdout: "pipe", stderr: "inherit" });
+    if (limits.exitCode !== 0) throw new Error("Cloudflare size validation failed; deployment stopped");
+    return JSON.parse(limits.stdout.toString());
+  }
+  // The new release must stand on its own. Only then add compatibility files
+  // and stamp the size and file count of what is actually being published.
+  let report = preflight();
+  const onMain = process.env.GITHUB_REF === "refs/heads/main";
+  const probes = onMain ? entryProbes(path.join(clientDir, "dist", "_astro")) : [];
+  if (process.env.SHIRINE_PAGES_ROLLOUT === "1") {
+    const rollout = stagePagesRollout({
+      root: rootDir, project: PAGES_NAME, commit: process.env.GITHUB_SHA, staticFiles: report.staticFiles,
+    });
+    console.log("Pages bundle continuity", rollout);
+    if (rollout.retained) report = preflight();
+  }
   console.log("Cloudflare Pages preflight", report);
   const release = buildRecord(report.workerBytes,{staticFiles:report.staticFiles,largestBytes:report.largestBytes});
 
@@ -550,6 +565,18 @@ export async function deployClient(): Promise<void> {
   console.log(`✅ Frontend deployed successfully to Cloudflare Pages!`);
   if (pagesRes.stdout) {
     console.log(pagesRes.stdout.trim());
+  }
+  if (onMain) {
+    const origin = productionOrigin(pagesRes.stdout, PAGES_NAME);
+    if (!origin || !probes.length) {
+      console.warn("::warning::Unable to identify the production Pages origin or entry bundles. Check the site manually.");
+      return;
+    }
+    const readiness = await checkEntryProbes(origin, probes);
+    console.log("Pages entry readiness", readiness);
+    if (readiness.missing.length) {
+      console.warn("::warning::Pages did not serve the expected public bundles after retries. Check access rules and deployment propagation.");
+    }
   }
 }
 

@@ -103,8 +103,22 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
+      # Keep only the public, fingerprinted files from a successful main job.
+      # A new key also lets a partial restore save the fresh build on success.
+      - name: Restore previous Pages bundles
+        id: pages-bundles
+        if: github.ref == 'refs/heads/main' && vars.PAGES_ROLLOUT != 'off'
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/shirine-pages/snapshot.json
+          key: shirine-pages-v1/${{ vars.PAGES_NAME || 'shirine' }}/${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            shirine-pages-v1/${{ vars.PAGES_NAME || 'shirine' }}/
+
       - name: Deploy Frontend
         env:
+          SHIRINE_PAGES_ROLLOUT: ${{ steps.pages-bundles.outcome == 'success' && '1' || '0' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PUBLIC_API_URL: ${{ secrets.PUBLIC_API_URL || vars.PUBLIC_API_URL }}

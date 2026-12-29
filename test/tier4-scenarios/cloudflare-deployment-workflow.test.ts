@@ -50,6 +50,23 @@ describe("Tier 4 - Scenario: Shirine deployment workflows", () => {
     }
   });
 
+  it("restores only public Pages bundles on main and keeps private R2 checks after publication", () => {
+    const jobs = Bun.YAML.parse(readFileSync(deployYmlPath, "utf8")).jobs;
+    const steps = jobs["deploy-client"].steps;
+    const cache = steps.find((s: any) => s.id === "pages-bundles");
+    expect(cache.uses).toMatch(/^actions\/cache@[a-f0-9]{40}$/);
+    expect(cache.if).toBe("github.ref == 'refs/heads/main' && vars.PAGES_ROLLOUT != 'off'");
+    expect(cache["continue-on-error"]).toBe(true);
+    expect(cache.with.path).toBe(".cache/shirine-pages/snapshot.json");
+    const prefix = cache.with["restore-keys"].trim();
+    expect(prefix).toBe("shirine-pages-v1/${{ vars.PAGES_NAME || 'shirine' }}/");
+    expect(cache.with.key).toBe(prefix + "${{ github.run_id }}-${{ github.run_attempt }}");
+    const deploy = steps.findIndex((s: any) => s.run === "bun run deploy:client");
+    expect(steps.indexOf(cache)).toBeLessThan(deploy);
+    expect(steps[deploy].env.SHIRINE_PAGES_ROLLOUT).toContain("steps.pages-bundles.outcome == 'success'");
+    expect(steps.findIndex((s: any) => s.run === "bun scripts/secure-r2.mjs")).toBeGreaterThan(deploy);
+  });
+
   it("keeps Worker secrets and deployment credentials out of the client build", async () => {
     const { clientBuildEnvironment, publicApiEndpoint } = await import("../../scripts/deploy");
     const keys = ["JWT_SECRET", "SETUP_TOKEN", "ADMIN_PASSWORD", "ADMIN_USERNAME", "PUBLIC_R2_URL",
