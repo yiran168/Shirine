@@ -24,6 +24,7 @@
   import { readGlass } from "../../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
+  import { editorMediaLines, editorMediaPath } from "@utils/media-library";
   import { createSettingsReader } from "@utils/settings-load";
   import { settingsAnchor } from "@utils/settings-anchor";
   import type { cursorSettings } from "@utils/cursor-settings.svelte";
@@ -229,18 +230,14 @@
           texturePreset: s.texture?.defaultPreset ?? siteConfigState.texturePreset,
           textureOpacity: s.texture?.defaultOpacity ?? siteConfigState.textureOpacity,
           bannerFocus: { desktop: s.bannerFocus?.desktop || "", mobile: s.bannerFocus?.mobile || "" },
-          bannerDesktop: Array.isArray(s.banner?.src?.desktop)
-            ? s.banner.src.desktop.join("\n")
-            : (s.banner?.src?.desktop ?? siteConfigState.bannerDesktop),
-          bannerMobile: Array.isArray(s.banner?.src?.mobile)
-            ? s.banner.src.mobile.join("\n")
-            : (s.banner?.src?.mobile ?? siteConfigState.bannerMobile),
+          bannerDesktop: editorMediaLines(s.banner?.src?.desktop, siteConfigState.bannerDesktop),
+          bannerMobile: editorMediaLines(s.banner?.src?.mobile, siteConfigState.bannerMobile),
           bannerSubtitles: Array.isArray(s.banner?.homeText?.subtitle)
             ? s.banner.homeText.subtitle.join("\n")
             : siteConfigState.bannerSubtitles,
           authorName: p.name ?? siteConfigState.authorName,
           bio: p.bio ?? siteConfigState.bio,
-          avatar: p.avatar ?? siteConfigState.avatar,
+          avatar: editorMediaPath(p.avatar ?? siteConfigState.avatar),
           profileLinks: Array.isArray(p.links) ? p.links : siteConfigState.profileLinks,
           announcementEnable: a.enable ?? siteConfigState.announcementEnable,
           announcementTitle: a.title ?? siteConfigState.announcementTitle,
@@ -259,6 +256,8 @@
             ? m.tracks.map((track: any, index: number) => ({
                 ...(track && typeof track === "object" ? track : {}),
                 id: trackId(track?.id, index),
+                ...(typeof track?.cover === "string" ? { cover: editorMediaPath(track.cover) } : {}),
+                ...(typeof track?.source === "string" ? { source: editorMediaPath(track.source) } : {}),
               }))
             : siteConfigState.musicTracks,
         };

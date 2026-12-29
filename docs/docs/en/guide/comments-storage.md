@@ -63,6 +63,8 @@ Managers configure storage. Editors can select any writable R2 or S3 destination
 
 Under System settings → Media storage, configure an R2 binding or named S3-compatible channels. Set the endpoint, bucket, region, credentials and addressing style, save, test connectivity and choose the default upload bucket. You can choose a destination for images in posts and standalone pages, moments, albums, covers, banners, profile images and music. A temporary selection is shared across the current admin session without changing the global default. Each batch keeps its original destination. In the media library the same picker controls browsing and uploading. Disabled channels remain available for browsing. Uploads stop if the chosen bucket is unavailable.
 
+You can select files as soon as the library opens. When a duplicate check or batch recovery is needed, uploads wait for the complete bucket list. Retry if the list fails to load, or cancel the selection. Switching panels or buckets pauses a waiting selection. Return to the original bucket and choose **Resume upload**. New audio-only batches can start immediately.
+
 Batch uploads show the current file and progress. To retry only the failed items, return to the original bucket and use the retry button. Pending files stay in memory until you refresh or sign out. If the connection dropped, refresh the list first to check whether the bucket already received the file.
 
 Saving a media display name makes it searchable in the post, moment, page and music pickers. The original filename, storage key and published links stay unchanged. Review legacy browser-only names on the original device before syncing them.

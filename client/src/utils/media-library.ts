@@ -70,6 +70,12 @@ export function editorMediaPath(value: string): string {
   return value.replace(/^(\/api\/(?:upload\/)?blob\/[^?#]+)\?expires=\d+(?:&|&amp;)signature=[a-f0-9]{64}$/, "$1");
 }
 
+/** Banner settings accept either an array of paths or one path per line. */
+export function editorMediaLines(value: unknown, fallback: string): string {
+  const text = Array.isArray(value) ? value.join("\n") : typeof value === "string" ? value : fallback;
+  return text.split(/\r?\n/).map(editorMediaPath).join("\n");
+}
+
 /** The editor can read the stable path through the admin session. Exclude
  * expiring presentation signatures from drafts, diffs and Markdown exports. */
 export function stableEditorMedia(value: string): string {
@@ -113,7 +119,7 @@ async function loadPreset(preset: PresetFile): Promise<File> {
 /** Serialize the batch to limit memory, retaining references only for failed items. */
 export async function runMediaBatch(
   sources: UploadSource[], destination: string,
-  upload: (file: File, destination: string) => Promise<{ success: boolean; error?: string }>,
+  upload: (file: File, destination: string, preset: boolean) => Promise<{ success: boolean; error?: string }>,
   progress: (index: number, name: string) => void,
 ) {
   const failures: FailedUpload[] = [];
@@ -121,7 +127,7 @@ export async function runMediaBatch(
     progress(index + 1, sourceName(source));
     try {
       const file = "key" in source ? await loadPreset(source) : source;
-      const result = await upload(file, destination);
+      const result = await upload(file, destination, "key" in source);
       if (!result.success) throw new Error(result.error || "上传失败");
     } catch (err) {
       failures.push({ source, error: err instanceof Error ? err.message : "上传失败" });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { TestEnvironment } from "../helpers/test-env";
-import { collectMediaPages, editorMediaPath, mergeMediaFiles, missingPresets, runMediaBatch, type MediaFile, type PresetFile } from "../../client/src/utils/media-library";
+import { collectMediaPages, editorMediaLines, editorMediaPath, mergeMediaFiles, missingPresets, runMediaBatch, type MediaFile, type PresetFile } from "../../client/src/utils/media-library";
 import { ownerPreviews, presetMedia } from "../../client/public-assets.mjs";
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -207,6 +207,11 @@ test("the editor strips only local presentation signatures and leaves external l
   expect(editorMediaPath("https://example.com" + url)).toBe("https://example.com" + url);
   expect(editorMediaPath(path + "?width=70")).toBe(path + "?width=70");
   expect(editorMediaPath(path)).toBe(path);
+  const external = "https://example.com" + url;
+  expect(editorMediaLines([url, external], "")).toBe(path + "\n" + external);
+  expect(editorMediaLines(url + "\r\n" + url, "")).toBe(path + "\n" + path);
+  expect(editorMediaLines(undefined, url)).toBe(path);
+  expect(editorMediaLines([], url)).toBe("");
 });
 
 test("existing media keys containing spaces and URL punctuation remain previewable", async () => {

@@ -680,7 +680,7 @@
       const res = await uploadFile(file);
       if (res.success && res.url) {
         showMessage("上传成功！");
-        onUploaded(res.url);
+        onUploaded(editorMediaPath(res.url));
       } else {
         showMessage(res.error || "上传失败", true);
       }

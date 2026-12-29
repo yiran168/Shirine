@@ -95,6 +95,7 @@ export function createMusicRuntime(
 	const knownDurations = new Map<string, number>();
 	let metingFetched = false;
 	let mixedStart: number | undefined;
+	let leaving: BeforeUnloadEvent | undefined;
 	let cancelBuffering: (() => void) | undefined;
 	let cancelAutoplayResume = () => {};
 
@@ -160,6 +161,15 @@ export function createMusicRuntime(
 	}
 	let playingOnLeave = false;
 	let pageHidden = false;
+	// WebKit can keep sending timeupdate while the next document loads, even
+	// though it already rejects fetches from this one. Listen only during
+	// automatic playlist expansion. Never prompt or block navigation.
+	const onLeaving = (event: BeforeUnloadEvent) => { leaving = event; };
+	function stopExpansion() {
+		mixedStart = undefined;
+		leaving = undefined;
+		if (typeof window !== "undefined") window.removeEventListener?.("beforeunload", onLeaving);
+	}
 	const onHide = () => {
 		pageHidden = true;
 		playingOnLeave = !!options.autoplay && playbackRequested &&
@@ -168,6 +178,7 @@ export function createMusicRuntime(
 	};
 	const onReturn = (event: PageTransitionEvent) => {
 		pageHidden = false;
+		if (event.persisted) leaving = undefined;
 		const restart = event.persisted && playingOnLeave && playbackRequested && audio?.paused;
 		playingOnLeave = false;
 		if (!restart) return;
@@ -262,7 +273,7 @@ export function createMusicRuntime(
 	}
 
 	function removeMediaListeners(): void {
-		mixedStart = undefined;
+		stopExpansion();
 		stopBuffering();
 		if (!audio || !mediaListeners) return;
 		for (const [event, listener] of Object.entries(mediaListeners)) {
@@ -329,7 +340,8 @@ export function createMusicRuntime(
 				remember();
 				// WebKit can resolve play() while discarding the old document.
 				// Only expand a mixed list once local playback actually advances.
-				if (mixedStart !== undefined && !pageHidden && playbackRequested && !audio.paused && state.status === "playing") {
+				if (mixedStart !== undefined && !pageHidden && (!leaving || leaving.defaultPrevented) &&
+					playbackRequested && !audio.paused && state.status === "playing") {
 					if (time < mixedStart) mixedStart = time;
 					if (time - mixedStart >= .5) void initialize();
 				}
@@ -385,7 +397,7 @@ export function createMusicRuntime(
 
 	async function initialize(): Promise<void> {
 		// Explicit playlist requests and saved online tracks take priority.
-		mixedStart = undefined;
+		stopExpansion();
 		prepareAudio();
 		if (!hasMeting || (metingFetched && currentPlaylist.length > 0)) return;
 		if (initializePromise) return initializePromise;
@@ -552,7 +564,7 @@ export function createMusicRuntime(
 	}
 
 	async function playLoadedSource(): Promise<void> {
-		mixedStart = undefined;
+		stopExpansion();
 		cancelAutoplayResume();
 		stopBuffering();
 		playbackRequested = true;
@@ -571,6 +583,8 @@ export function createMusicRuntime(
 		}
 		beginBuffering();
 		if (attempt !== playbackAttemptGeneration || generation !== sourceGeneration) return;
+		if (options.provider === "mixed" && hasMeting && !metingFetched && !initializePromise &&
+			typeof window !== "undefined") window.addEventListener?.("beforeunload", onLeaving);
 		try {
 			await audio.play();
 			if (
@@ -583,7 +597,7 @@ export function createMusicRuntime(
 			if (options.provider === "mixed" && hasMeting && !metingFetched &&
 				!initializePromise && audio && !audio.paused && attempt === playbackAttemptGeneration) {
 				mixedStart = queuedSeek ?? finiteMediaValue(audio.currentTime);
-			}
+			} else stopExpansion();
 		} catch (error) {
 			if (
 				attempt !== playbackAttemptGeneration ||
@@ -591,6 +605,7 @@ export function createMusicRuntime(
 			) {
 				return;
 			}
+			stopExpansion();
 			stopBuffering();
 			playbackRequested = false;
 			if (isAutoplayError(error)) {
@@ -727,7 +742,7 @@ export function createMusicRuntime(
 			await playLoadedSource();
 		},
 		pause() {
-			mixedStart = undefined;
+			stopExpansion();
 			cancelAutoplayResume();
 			stopBuffering();
 			playbackRequested = false;

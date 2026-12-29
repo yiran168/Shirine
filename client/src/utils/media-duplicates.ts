@@ -45,6 +45,22 @@ export function duplicateImages(files: MediaFile[]) {
 }
 
 type Completed = { key: string; until: number };
+
+// A retry includes failed files only. Keep the receipts of earlier successes
+// with the failure list so that finishing it removes exactly those receipts.
+export function settleMediaReceipts(
+  history: { complete(saved: Map<string, string>): void },
+  previous: Map<string, string> | undefined,
+  current: Map<string, string>,
+  retry: boolean,
+  filesFailed: boolean,
+) {
+  if (filesFailed) return new Map([...(previous ?? []), ...current]);
+  if (current.size) history.complete(current);
+  if (!retry) return previous;
+  if (previous?.size) history.complete(previous);
+}
+
 export function batchHistory(actor: number, storage: string) {
   const name = "shirine:media-batch:" + actor + ":" + storage;
   function read() {

@@ -131,7 +131,7 @@
         title: a.title || "",
         slug: a.slug || "",
         description: a.description || "",
-        cover: a.cover || "",
+        cover: editorMediaPath(a.cover || ""),
         coverFocus: a.coverFocus || "",
         layout: a.layout || "masonry",
         columns: a.columns || 3,

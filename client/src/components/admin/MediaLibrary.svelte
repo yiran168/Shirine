@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { batchHistory, duplicateImages, localImageIdentity } from "@utils/media-duplicates";
+  import { batchHistory, duplicateImages, localImageIdentity, settleMediaReceipts } from "@utils/media-duplicates";
+  import { MediaSelectionQueue, needsMediaCatalog } from "@utils/media-selection";
   import { transfersText } from "@i18n/transfers";
   import { fileManifest, type TransferUI } from "@services/resumable";
   import { audioSizeLimit } from "../../../../shared/audio-format";
@@ -43,7 +44,10 @@
   const PRESET_MEDIA = __SHIRINE_PRESET_MEDIA__;
 
   let mediaCanUpload = $state(false);
+  const queued = new MediaSelectionQueue();
+  const selection = $derived(queued.get(mediaStorage, actor));
   export function changeMediaStorage() {
+    queued.pause();
     if (!removingMedia) mediaInspection = null;
     mediaLoadController?.abort();
     mediaLoading = false;
@@ -192,7 +196,7 @@
     bucketFiles = mergeMediaFiles([...bucketFiles, file], []);
   }
 
-  export function transferring() { return batchBusy || removingMedia || savingLink || replacing; }
+  export function transferring() { return batchBusy || selection?.state === "waiting" || removingMedia || savingLink || replacing; }
   export function removing() { return removingMedia || savingLink || replacing; }
   export function loading() { return mediaLoading; }
   export function refresh() { if (active && mediaStorage) void loadMediaLibrary(); }
@@ -203,6 +207,7 @@
     if (!active) return;
     untrack(refresh);
     return () => {
+      queued.pause();
       mediaLoadController?.abort();
       mediaLoading = false;
       replacement = mediaInspection = renaming = previewModalImage = null;
@@ -219,6 +224,7 @@
     clearScan();
     mediaLoadController?.abort();
     const controller = new AbortController();
+    const selectedStorage = mediaStorage;
     mediaLoadController = controller;
     const previousUploads = bucketFiles;
     legacyNames = editor ? oldNames() : {};
@@ -233,7 +239,6 @@
     mediaLoadError = "";
     mediaLoading = true;
     try {
-      const selectedStorage = mediaStorage || undefined;
       await collectMediaPages((cursor,signal)=>mediaApi.list(cursor,signal,selectedStorage), (files, complete) => {
         bucketFiles = mergeMediaFiles([
           ...(complete ? [] : previousUploads), ...files, ...uploadsDuringMediaLoad.values(),
@@ -245,7 +250,10 @@
       mediaLoadError = err.message || "媒体列表加载失败";
       showMessage(mediaLoadError, true);
     } finally {
-      if (mediaLoadController === controller) mediaLoading = false;
+      if (mediaLoadController === controller) {
+        mediaLoading = false;
+        if (!controller.signal.aborted && selectedStorage === mediaStorage) finishSelection();
+      }
     }
   }
 
@@ -289,12 +297,16 @@
     batchHistory(actor,mediaStorage).reset();
     historyToken++;
   }
-  type BatchStatus = { paused:boolean; done: number; total: number; skipped: number; failures: FailedUpload[] };
+  type BatchStatus = {
+    paused: boolean; done: number; total: number; skipped: number; failures: FailedUpload[];
+    receipts?: Map<string, string>;
+  };
   let batchResults = $state.raw<Record<string, BatchStatus>>({});
   let batchProgress = $state<{ destination: string; index: number; name: string; total: number } | null>(null);
   let mediaSyncing = $state(false);
   const currentBatch = $derived(batchResults[mediaStorage]);
   const batchBusy = $derived(mediaUploading || mediaSyncing);
+  const intakeLocked = $derived(batchBusy || !!selection);
 
   function clearBatch(destination: string) {
     const next = { ...batchResults };
@@ -302,24 +314,45 @@
     batchResults = next;
   }
 
+  function finishSelection() {
+    const item = selection;
+    if (!item || item.state !== "waiting" || mediaLoading) return;
+    const allowed = active && editor && mediaCanUpload && !batchBusy;
+    const ready = queued.finish(item, actor, mediaStorage, !allowed ? "paused" : mediaLoadError ? "failed" : "ready");
+    if (ready) void submitMedia([...ready.files], false, ready.separate);
+  }
+
+  function resumeSelection() {
+    if (!active || !editor || !mediaCanUpload || batchBusy || !selection || !queued.retry(selection)) return;
+    if (mediaLoadError) void loadMediaLibrary();
+    else finishSelection();
+  }
+
+  let picker: { actor: number; destination: string } | undefined;
   function handleMediaLibraryUpload(e: Event) {
     const input = e.target as HTMLInputElement;
     const files = Array.from(input.files || []);
     input.value = "";
-    if (files.length) void submitMedia(files);
+    const opened = picker;
+    picker = undefined;
+    if (!files.length || !active || !editor || !actor || !mediaCanUpload || !mediaStorage || intakeLocked) return;
+    if (opened && (opened.actor !== actor || opened.destination !== mediaStorage)) {
+      showMessage(tx.reselect, true);
+      return;
+    }
+    if ((mediaLoading || mediaLoadError) && needsMediaCatalog(files, allowCopies, interrupted)) {
+      queued.add(actor, mediaStorage, files, allowCopies, !!mediaLoadError);
+      return;
+    }
+    void submitMedia(files);
   }
 
-  async function submitMedia(sources: UploadSource[], retry = false) {
-    if (!mediaStorage || !mediaCanUpload || batchBusy) return;
+  async function submitMedia(sources: UploadSource[], retry = false, separate = allowCopies) {
+    if (!active || !editor || !actor || !mediaStorage || !mediaCanUpload || batchBusy) return;
     const destination = mediaStorage;
     const presets = sources.some(file => "key" in file);
     if (presets && (mediaLoading || mediaLoadError)) {
       showMessage("请先完整加载当前存储桶，再同步预设。", true);
-      return;
-    }
-    const separate=allowCopies;
-    if (!presets && !separate && (mediaLoading||mediaLoadError)) {
-      showMessage(tx.loaded,true);
       return;
     }
     const previous = currentBatch;
@@ -334,10 +367,10 @@
     const account=actor;
     const saved=new Map<string,string>();
     const progress=(value:number)=>{fraction=value;};
-    const uploadOne=async(file:File,storage:string)=>{
+    const uploadOne=async(file:File,storage:string,preset:boolean)=>{
       const stopped=()=>controller.signal.aborted || account!==actor;
       if (stopped()) throw new Error(tx.paused);
-      if (presets || file.size>(file.type.startsWith("audio/")?audioSizeLimit:imageLimit)) return uploadFile(file,storage,{actor:account,signal:controller.signal,progress});
+      if (preset || file.size>(file.type.startsWith("audio/")?audioSizeLimit:imageLimit)) return uploadFile(file,storage,{actor:account,signal:controller.signal,progress});
       const identity=!separate && globalThis.crypto?.subtle ? await localImageIdentity(file) : undefined;
       const duplicate=identity && known.has(identity);
       if (duplicate && !Object.keys(tracked).length) { skipped++; return {success:true}; }
@@ -364,14 +397,19 @@
       const done = sources.length - failures.length - skipped;
       const retained = retry ? [] : (previous?.failures || []).filter(f => !("key" in f.source) || !presets);
       const remaining = [...retained, ...failures];
-      if (!presets && !remaining.length) recovery.complete(saved);
-      batchResults = { ...batchResults, [destination]: { paused:controller.signal.aborted, done, total:sources.length-skipped, skipped, failures: remaining } };
+      const receipts = settleMediaReceipts(recovery, previous?.receipts, saved, retry,
+        failures.some(failure => !("key" in failure.source)));
+      historyToken++;
+      batchResults = { ...batchResults, [destination]: {
+        paused: controller.signal.aborted, done, total: sources.length - skipped, skipped, failures: remaining, receipts,
+      } };
       if (!active || mediaStorage !== destination) return;
       if (done) {
         // Reveal successful uploads even when the list was filtered to presets.
         mediaFilter = "uploaded";
         mediaSearch = "";
-        await loadMediaLibrary();
+        mediaOrder = "recent";
+        void loadMediaLibrary();
       }
     } finally {
       abortBatch=undefined;
@@ -404,7 +442,7 @@
       {#if manager}
         <button
           type="button"
-          disabled={!mediaCanUpload || batchBusy || mediaLoading || !!mediaLoadError}
+          disabled={!mediaCanUpload || intakeLocked || mediaLoading || !!mediaLoadError}
           onclick={syncPresetsToStorage}
           class="px-4 py-2.5 rounded-full border border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold shadow-xs flex items-center gap-1.5 transition-all active:scale-98 disabled:opacity-50"
           title="将预设音频和封面同步到当前存储桶，已有副本会跳过"
@@ -414,17 +452,19 @@
       {/if}
       <StoragePicker lang={adminLang} bind:value={mediaStorage} bind:canUpload={mediaCanUpload} onchange={changeMediaStorage} label={editor ? at.storagePicker.browse : levels.storage} />
       {#if editor}
-        <button type="button" class="px-4 min-h-11 text-sm text-primary rounded-full m3-state-layer" disabled={batchBusy || savingLink}
+        <button type="button" class="px-4 min-h-11 text-sm text-primary rounded-full m3-state-layer" disabled={intakeLocked || savingLink}
           aria-expanded={importing} onclick={()=>importing=!importing}>{upgrade.transfer}</button>
-        <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer flex items-center gap-1.5 transition-all active:scale-98">
+        <label class="media-input px-5 py-2.5 rounded-full bg-primary text-on-primary text-xs font-semibold shadow hover:brightness-105 cursor-pointer has-[:disabled]:opacity-50 has-[:disabled]:cursor-not-allowed flex items-center gap-1.5 transition-all active:scale-98">
           <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
           <span>{mediaUploading ? "正在上传中..." : "上传文件到存储桶"}</span>
           <input
             type="file"
             multiple
             accept="image/jpeg,image/png,image/webp,image/gif,image/avif,audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac"
-            disabled={!mediaCanUpload || mediaUploading || mediaSyncing}
+            disabled={!mediaCanUpload || intakeLocked}
             class="sr-only"
+            onclick={() => { picker = { actor, destination: mediaStorage }; }}
+            oncancel={() => { picker = undefined; }}
             onchange={handleMediaLibraryUpload}
           />
         </label>
@@ -435,10 +475,10 @@
   {#if editor && mediaStorage}
     <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--on-surface-variant)]">
       <label class="inline-flex min-h-11 items-center gap-2 text-[var(--on-surface)]">
-        <input type="checkbox" bind:checked={allowCopies} disabled={batchBusy} class="accent-primary" />{tx.independent}
+        <input type="checkbox" bind:checked={allowCopies} disabled={intakeLocked} class="accent-primary" />{tx.independent}
       </label>
       <span>{tx.hint}</span>
-      {#if interrupted}
+      {#if interrupted && !selection}
         <span class="text-primary">{tx.continueBatch}</span>
         <button type="button" class="m3-state-layer px-3 min-h-10 rounded-full text-primary" onclick={forgetHistory}>{tx.forget}</button>
       {/if}
@@ -447,6 +487,29 @@
   {#if editor && importing}
     <div class="mb-4 p-4 rounded-2xl bg-[var(--surface-container)]">
       <UrlTransfer lang={adminLang} storage={mediaStorage} bind:busy={savingLink} onstored={()=>refresh()}/>
+    </div>
+  {/if}
+  {#if editor && selection}
+    {@const item = selection}
+    <div data-media-selection={item.state} class="mb-4 flex flex-wrap items-center gap-2 p-4 rounded-2xl bg-[var(--surface-container)] text-[var(--on-surface)] text-sm">
+      <div role="status" class="flex min-w-0 flex-1 basis-60 items-center gap-3">
+        {#if item.state === "waiting"}
+          <span aria-hidden="true" class="size-5 shrink-0 rounded-full border-2 border-primary/25 border-t-primary motion-safe:animate-spin"></span>
+        {/if}
+        <div class="min-w-0">
+          <p>{(item.state === "waiting" ? tx.waiting : item.state === "failed" ? tx.failedSelection : tx.pausedSelection).replace("{count}", String(item.files.length))}</p>
+          <p class="truncate text-xs text-[var(--on-surface-variant)]" dir="auto">{item.files[0].name}</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1">
+        {#if item.state !== "waiting"}
+          <button type="button" data-resume-selection disabled={!mediaCanUpload || batchBusy}
+            class="m3-state-layer px-4 min-h-11 rounded-full bg-primary text-on-primary disabled:opacity-50"
+            onclick={resumeSelection}>{mediaLoadError ? tx.retrySelection : tx.resume}</button>
+        {/if}
+        <button type="button" data-cancel-selection class="m3-state-layer px-3 min-h-11 rounded-full text-primary"
+          onclick={() => queued.cancel(item)}>{tx.cancelSelection}</button>
+      </div>
     </div>
   {/if}
   {#if batchProgress && batchProgress.destination === mediaStorage}
@@ -468,7 +531,7 @@
         </span>
         {#if currentBatch.failures.length}
           <button type="button" class="px-4 min-h-11 rounded-xl bg-primary text-on-primary disabled:opacity-50"
-            disabled={!mediaCanUpload || batchBusy || mediaLoading}
+            disabled={!mediaCanUpload || intakeLocked || mediaLoading || !!mediaLoadError}
             onclick={() => submitMedia(currentBatch.failures.map(item => item.source), true)}>{currentBatch.paused?tx.resume:"只重试失败项"}</button>
         {/if}
         <button type="button" class="px-3 min-h-11 text-primary" onclick={() => clearBatch(mediaStorage)}>

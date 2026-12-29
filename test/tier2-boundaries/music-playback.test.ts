@@ -367,6 +367,14 @@ describe("Music playback recovery", () => {
       await Bun.sleep(0);
       expect(requests).toBe(0);
       await widget.play();
+      // The next document can take seconds to arrive. WebKit forbids fetch
+      // in the old document during that interval, before pagehide fires.
+      const leaving = new Event("beforeunload", { cancelable: true });
+      browser.dispatchEvent(leaving);
+      expect(leaving.defaultPrevented).toBeFalse();
+      update(26.75);
+      await Bun.sleep(0);
+      expect(requests).toBe(0);
       browser.dispatchEvent(new Event("pagehide"));
       update(27);
       await Bun.sleep(0);
@@ -386,6 +394,36 @@ describe("Music playback recovery", () => {
       expect(widget.getSnapshot().currentTrack?.id).toBe("two");
     } finally {
       shared.destroy();
+      if (original) Object.defineProperty(globalThis, "window", original);
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
+  it("still loads the mixed list after a cancelled navigation and removes the temporary listener", async () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const browser = new EventTarget();
+    Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+    const audio = new FakeAudio();
+    const remove = spyOn(browser, "removeEventListener");
+    let requests = 0;
+    const player = createMusicRuntime({ ...presetOptions, provider: "mixed", meting: { id: "1" } }, {
+      createAudio: () => audio as any, getStorage: () => null,
+      fetch: (async () => { requests++; return Response.json([]); }) as typeof fetch,
+    });
+    try {
+      await player.play();
+      browser.addEventListener("beforeunload", event => event.preventDefault(), { once: true });
+      browser.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      remove.mockClear();
+      audio.currentTime = 1;
+      audio.dispatchEvent(new Event("timeupdate"));
+      await Bun.sleep(0);
+      expect(requests).toBe(1);
+      expect(remove.mock.calls.some(([type]) => type === "beforeunload")).toBeTrue();
+      expect(player.getSnapshot().status).toBe("playing");
+    } finally {
+      player.destroy();
+      remove.mockRestore();
       if (original) Object.defineProperty(globalThis, "window", original);
       else Reflect.deleteProperty(globalThis, "window");
     }
