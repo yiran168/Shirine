@@ -5,6 +5,11 @@ import recovery from "../../utils/asset-recovery.js?raw";
 
 const { lang } = Astro.props as { lang: string };
 ---
+<!-- Native dialogs make the page inert. Keep the alert out of view while
+     a retry dialog is replaced by its loaded form, even if styles fail. -->
+<style is:inline>
+  body:has(dialog[open]) #shirine-asset-notice { display: none !important; }
+</style>
 <script is:inline data-asset-recovery
   data-message={i18n(I18nKey.pageAssetsFailed, lang)}
   data-reload={i18n(I18nKey.reloadPage, lang)}

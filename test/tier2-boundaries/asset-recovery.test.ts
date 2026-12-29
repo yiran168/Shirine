@@ -8,9 +8,10 @@ const origin = "https://shirine.example";
 function page(options: {
   offline?: boolean; hidden?: boolean; editing?: boolean; noStorage?: boolean;
   refreshed?: boolean; last?: number; elapsed?: number;
-  streaming?: boolean; responseEnd?: number; historyVisit?: boolean; retryVisible?: boolean;
+  streaming?: boolean; responseEnd?: number; historyVisit?: boolean; retryVisible?: boolean; modal?: boolean;
 } = {}) {
   const handlers = new Map<string, (e: any) => void>();
+  const actions = new Map<string, () => void>();
   const timers: (() => void)[] = [];
   let reloads = 0, notices = 0, listeners = 0;
   let stored = options.last ? String(options.last) : "";
@@ -34,9 +35,16 @@ function page(options: {
       addEventListener, baseURI: location.href,
       visibilityState: options.hidden ? "hidden" : "visible",
       currentScript: { dataset: { reload: "Reload", close: "Close", message: "Failed" } },
-      querySelector: (selector: string) =>
-        (selector === "button[data-asset-retry]" ? options.retryVisible : options.editing) ? {} : null,
-      createElement: () => ({ style: {}, setAttribute() {}, append() {}, addEventListener() {} }),
+      querySelector: (selector: string) => {
+        if (selector === "button[data-asset-retry]") return options.retryVisible ? {} : null;
+        return options.editing || options.modal ? {} : null;
+      },
+      createElement: () => ({
+        style: {}, textContent: "", setAttribute() {}, append() {}, remove() { actions.clear(); },
+        addEventListener(type: string, action: () => void) {
+          if (type === "click") actions.set(this.textContent, action);
+        },
+      }),
       readyState: options.streaming ? "loading" : "complete",
       body: options.streaming ? null : { append: () => notices++ },
     },
@@ -55,9 +63,11 @@ function page(options: {
   const send = (type: string, event = {}) => handlers.get(type)?.(event);
   return {
     send, install, location,
+    click: (label: string) => actions.get(label)!(),
     bodyArrived: () => { context.document.body = { append: () => notices++ }; },
-    css: (href = "/_astro/index.123.css", optional = false) =>
-      send("error", { target: { tagName: "LINK", rel: "stylesheet", href, hasAttribute: () => optional } }),
+    css: (href = "/_astro/index.123.css", optional = false, panel = false) =>
+      send("error", { target: { tagName: "LINK", rel: "stylesheet", href,
+        hasAttribute: (attr: string) => attr === "data-shirine-panel-style" ? panel : optional } }),
     flush: () => { for (const timer of timers.splice(0)) timer(); },
     status: () => ({ reloads, notices, listeners, timers: timers.length, stored }),
   };
@@ -126,17 +136,49 @@ test("failed bundles coalesce into a single retry and subsequent loads offer a m
   expect(later.status().reloads).toBe(1);
 });
 
-test("local retry controls avoid duplicate alerts without disabling recovery for later failures", () => {
-  const options = { retryVisible: true };
-  const p = page(options);
-  p.send("pointerdown");
-  p.send("vite:preloadError", { payload: new Error("Failed to fetch dynamically imported module: " + origin + "/_astro/PostStudio.a.js") });
+test("closing an asset notice re-arms the watcher without refreshing the user's work", () => {
+  const p = page();
+  p.send("input");
+  p.css();
   p.flush();
-  expect(p.status()).toMatchObject({ reloads: 0, notices: 0 });
-  options.retryVisible = false;
   p.css();
   p.flush();
   expect(p.status()).toMatchObject({ reloads: 0, notices: 1 });
+  p.click("Close");
+  p.send("error", { target: { tagName: "SCRIPT", src: "/_astro/admin.xyz.js" } });
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 2 });
+  p.click("Reload");
+  expect(p.status().reloads).toBe(1);
+});
+
+test("a panel retry belongs only to its own failed files, including slow parallel style imports", () => {
+  const options = { retryVisible: true };
+  const p = page(options);
+  p.send("pointerdown");
+  const error = new Error("Failed to fetch dynamically imported module: " + origin + "/_astro/PostStudio.a.js");
+  p.css("/_astro/PostStudio.a.css", false, true);
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 0 });
+  p.send("vite:preloadError", { payload: error });
+  p.send("shirine:asset-handled", { detail: error });
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 0 });
+  // The failed panel is still open when an unrelated page style fails.
+  p.css();
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 1 });
+});
+
+test("a native modal protects against automatic reload, even if the user has not typed", () => {
+  const p = page({ modal: true });
+  p.css();
+  p.flush();
+  p.css();
+  p.flush();
+  expect(p.status()).toMatchObject({ reloads: 0, notices: 1 });
+  p.click("Close");
+  expect(p.status().notices).toBe(1);
 });
 
 test("a dismissed panel can consume its own failed import without disabling later retries", () => {

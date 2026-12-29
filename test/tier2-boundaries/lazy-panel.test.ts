@@ -9,6 +9,8 @@ test("reopening a failed panel restores only missing styles before the view can 
     // A failed load may still expose a stylesheet in the CSSOM.
     sheet = {};
     rel = "stylesheet";
+    attrs = new Set<string>();
+    setAttribute(name: string) { this.attrs.add(name); }
     constructor(public href: string, private loaded = false) {}
     addEventListener(type: string, fn: () => void) {
       if (type === "load" && this.loaded) queueMicrotask(fn);
@@ -45,6 +47,9 @@ test("reopening a failed panel restores only missing styles before the view can 
     const first = open();
     expect(open()).toBe(first);
     await expect(first).rejects.toThrow("CSS unavailable");
+    expect(missing.attrs.has("data-shirine-panel-style")).toBe(true);
+    expect(other.attrs.size).toBe(0);
+    expect(script.attrs.size).toBe(0);
     const failed = open();
     expect(links.has(missing)).toBe(false);
     const replacement = [...links].at(-1)!;

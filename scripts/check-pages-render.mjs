@@ -562,6 +562,8 @@ try {
       assert.equal(html.includes("/_astro/AdminEntry."), mode === "admin", route + " unexpected admin code");
       assert.ok(/^<!doctype html>[\s\S]*<body\b[\s\S]*<\/body>\s*<\/html>\s*$/i.test(html), route + " incomplete HTML");
       assert.ok(html.includes("data-asset-recovery"), route + " lacks the asset recovery script");
+      assert.match(html, /body:has\(dialog\[open\]\)\s*#shirine-asset-notice\s*\{\s*display:\s*none\s*!important/,
+        route + " leaves a page-level retry behind an active modal");
       assert.equal(html.includes("<section data-admin-pending"), mode === "admin", route + " wrong admin fallback");
       const welcome = html.match(/<div data-admin-welcome\b/);
       assert.equal(Boolean(welcome), route === "/admin/", route + " unexpected welcome screen");

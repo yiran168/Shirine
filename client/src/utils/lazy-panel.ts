@@ -67,6 +67,10 @@ export function lazyPanel<T extends object>(
         }
         continue;
       }
+      // Vite waits for all of a panel's styles. A slow sibling can delay
+      // the rejection well past the global watcher's timeout. Claim just
+      // these links up front, including the clones made by a manual retry.
+      link.setAttribute("data-shirine-panel-style", "");
       styles.add(link);
       link.addEventListener("load", () => styles.delete(link), { once: true });
     }

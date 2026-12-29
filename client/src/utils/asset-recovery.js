@@ -51,12 +51,6 @@
   }
 
   function notice() {
-    // A failed lazy panel may already offer a localized retry in the active
-    // dialog. Leave subsequent, unrelated asset failures eligible for recovery.
-    if (document.querySelector("button[data-asset-retry]")) {
-      failed = false;
-      return;
-    }
     const box = document.createElement("div");
     box.setAttribute("role", "alert");
     box.id = "shirine-asset-notice";
@@ -65,7 +59,11 @@
     message.style.cssText = "flex:1 1 230px;overflow-wrap:anywhere";
     message.textContent = labels.message;
     box.append(message);
-    for (const [text, action] of [[labels.reload, () => location.reload()], [labels.close, () => box.remove()]]) {
+    const dismiss = () => {
+      box.remove();
+      failed = false;
+    };
+    for (const [text, action] of [[labels.reload, () => location.reload()], [labels.close, dismiss]]) {
       const button = document.createElement("button");
       button.type = "button";
       button.style.cssText = "min-height:44px;min-width:44px;padding:6px 12px;border:0;border-radius:22px;background:#f2f3ff;color:#212439;font:inherit;cursor:pointer";
@@ -107,7 +105,10 @@
   window.addEventListener("error", event => {
     const node = event.target;
     if (node?.tagName === "SCRIPT") recover(node.src);
-    if (node?.tagName === "LINK" && node.rel === "stylesheet" && !node.hasAttribute("data-swup-optional")) {
+    // An open retry button says nothing about a different failed stylesheet.
+    // Ignore only links whose owner can repair them independently.
+    if (node?.tagName === "LINK" && node.rel === "stylesheet" &&
+        !node.hasAttribute("data-swup-optional") && !node.hasAttribute("data-shirine-panel-style")) {
       recover(node.href);
     }
   }, true);
