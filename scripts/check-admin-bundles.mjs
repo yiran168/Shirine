@@ -45,12 +45,22 @@ export function moduleGraph(read) {
   };
 }
 
+// Discover what the page needs without the hints. Counting <link> elements as
+// entry points would let preloading a lazy panel accidentally justify itself.
+export function documentModules(graph, html) {
+  const entries = [...html.matchAll(/\b(?:component-url|renderer-url|src)="\/_astro\/([\w.-]+\.js)"/g)].map(match => match[1]);
+  const result = graph(entries);
+  for (const [, file] of html.matchAll(/<link\b[^>]*\bhref="\/_astro\/([\w.-]+\.js)"/g)) {
+    assert.ok(result.loaded.includes(file), "Preload outside the initial module graph: " + file);
+  }
+  return result;
+}
+
 // A request count catches tiny split helpers that easily fit a byte budget
 // but can add several round trips to hydration on a cold mobile connection.
 export function checkHomeBundles(dir, html) {
   const graph = moduleGraph(name => readFileSync(join(dir, name), "utf8"));
-  const entries = [...html.matchAll(/\b(?:component-url|renderer-url|src|href)="\/_astro\/([\w.-]+\.js)"/g)].map(match => match[1]);
-  const { loaded, bytes } = graph(entries);
+  const { loaded, bytes } = documentModules(graph, html);
   for (const name of ["UserNavMenu", "Live2DControl", "TopAppBar"]) {
     assert.ok(loaded.some(file => file.startsWith(name + ".")), "Missing home script " + name);
   }
@@ -58,7 +68,7 @@ export function checkHomeBundles(dir, html) {
     assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|WritingList|PostStudio|MomentComposer|WritingEditor|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary|NavigationSettings|content-icons|workspace-icons|admin-(?:zh_CN|zh_TW|en|ja))\./);
   }
   console.log("Home static module count and bytes", loaded.length, bytes);
-  assert.ok(loaded.length <= 50, "The homepage needs more than 50 initial modules");
+  assert.ok(loaded.length <= 47, "The homepage needs more than 47 initial modules");
   assert.ok(bytes < 600 * 1024, "Initial homepage scripts exceeded 600 KiB");
 }
 
@@ -93,6 +103,7 @@ export function checkAdminBundles(dir, hints) {
   const overviews = locales.map(file => graph([...login.loaded, dashboard, file]));
   for (const entry of [login, ai, ...overviews]) {
     const loaded = new Set(entry.loaded);
+    assert.ok(!entry.loaded.some(name => name.startsWith("palette-controls.")), "Reader palette leaked into the admin entry");
     const expected = overviews.includes(entry) ? 1 : 0;
     assert.equal(locales.filter(file => loaded.has(file)).length, expected, "Unexpected admin dictionary");
     assert.equal(loaded.has(dashboard), expected === 1, "Dashboard leaked into another workspace");

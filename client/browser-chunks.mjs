@@ -10,9 +10,14 @@ const groups = [
   // Keep the offline registry independent of both reader and admin labels.
   { name: "OfflineIcon", test: /\/(?:src\/utils\/page-icons\.ts|@iconify\/svelte\/dist\/(?:offline-functions\.js|OfflineIcon\.svelte))$/ },
   { name: "selection-motion", test: /\/(?:src\/utils\/selection-motion|shared\/page-path)\.ts$/ },
+  // Do not make every icon (including provider buttons) import the palette.
+  { name: "Icon", test: /\/src\/components\/atoms\/display\/Icon\.svelte$/ },
+  // These two controls share the palette entry and their CSS fits in
+  // the same inline block as the original adjacent component styles.
+  { name: "palette-controls", test: /\/src\/components\/atoms\/selection\/(?:SegmentedButton|Slider)\.svelte$/ },
   {
     name: "reader",
-    test: /\/(?:src\/(?:utils\/(?:active-page|content-date|copy-page-link|date-utils|fancybox-config|fancybox-runtime|layout-mode|masonry|permalink-utils|url-utils|snackbar)|i18n\/i18nKey|config\/(?:postList|permalink)Config)|shared\/profile-links)\.ts$/,
+    test: /\/(?:src\/(?:utils\/(?:active-page|content-date|copy-page-link|date-utils|fancybox-config|fancybox-runtime|layout-mode|masonry|permalink-utils|reading-view|url-utils|snackbar)|i18n\/i18nKey|config\/(?:postList|permalink)Config)|shared\/profile-links)\.ts$/,
   },
   {
     name: "mascot",

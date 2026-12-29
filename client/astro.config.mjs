@@ -237,10 +237,13 @@ const cloudflareWorkerManifestIntegration = {
 			}
 			const component = path => Object.entries(ssrManifest.entryModules)
 				.find(([id]) => id.replaceAll("\\", "/").endsWith(path))?.[1];
-			// Both islands are present in every full public document. Only prefetch
-			// the small controller here. The tab's preference gates the model itself.
+			// The toolbar always needs the local icons. Hint only its static import,
+			// so a future lazy icon set stays deferred. The mascot controller still
+			// decides whether this visitor wants to download the model.
+			const toolbar = component("/organisms/DisplaySettings.svelte");
+			const icons = clientImports.get(toolbar)?.find(file => /^_astro\/Icon\.[\w-]+\.js$/.test(file));
 			content = content.replaceAll("@@SHIRINE_MENU_PRELOAD@@", modulePreloads(ssrManifest,
-				component("/organisms/UserNavMenu.svelte"), component("/features/pio/Live2DControl.svelte")));
+				component("/organisms/UserNavMenu.svelte"), component("/features/pio/Live2DControl.svelte"), icons));
 			if (content.includes("@@ASTRO_MANIFEST_REPLACE@@")) {
 				const replaceExp = /['"`]@@ASTRO_MANIFEST_REPLACE@@['"`]/g;
 				content = content.replace(replaceExp, () => JSON.stringify(ssrManifest));

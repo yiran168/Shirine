@@ -1,7 +1,26 @@
 import { expect, test } from "bun:test";
 import { adminStyleSubset, deferredAdminStyles } from "../../client/admin-styles.mjs";
-import { moduleGraph } from "../../scripts/check-admin-bundles.mjs";
+import { documentModules, moduleGraph } from "../../scripts/check-admin-bundles.mjs";
 import { checkBundleLinks } from "../../scripts/check-bundle-links.mjs";
+
+test("the toolbar may only hint modules its initial render will use", () => {
+  const chunks: Record<string, string> = {
+    "toolbar.js": 'import "./icon.js";const open=()=>import("./editor.js");',
+    "icon.js": 'export * from "./offline.js";',
+    "offline.js": "export const icons = [];",
+    "renderer.js": "export default {};",
+    "page.js": "export const page = true;",
+  };
+  const graph = moduleGraph((name: string) => chunks[name]);
+  const page = '<astro-island component-url="/_astro/toolbar.js" renderer-url="/_astro/renderer.js"></astro-island>' +
+    '<script type="module" src="/_astro/page.js"></script>';
+  const initial = documentModules(graph, page);
+  expect(initial.loaded).toEqual(["toolbar.js", "renderer.js", "page.js", "icon.js", "offline.js"]);
+  expect(initial.deferred).toEqual(["editor.js"]);
+  expect(documentModules(graph, '<link rel="modulepreload" href="/_astro/icon.js">' + page)).toEqual(initial);
+  expect(() => documentModules(graph, page + '<link href="/_astro/editor.js" rel="modulepreload">'))
+    .toThrow("Preload outside the initial module graph: editor.js");
+});
 
 test("admin size checks follow re-exports and cycles once and exclude deferred preloads", () => {
   const chunks: Record<string, string> = {

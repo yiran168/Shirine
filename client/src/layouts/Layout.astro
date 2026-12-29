@@ -62,8 +62,8 @@ const [{ site: siteConfig, profile: profileConfig }, publicSystemConfig] = await
 	isVisit ? null : getPublicSystemConfig(Astro.request),
 ]);
 
-// Warm the menu and mascot controller on a full document. Profile editors, OAuth
-// forms and the dashboard remain on-demand imports.
+// Warm the menu, toolbar icons and mascot controller on a full document.
+// Profile editors, OAuth forms and the dashboard remain on-demand imports.
 const menuModules = !isVisit && import.meta.env.PROD
 	? "@@SHIRINE_MENU_PRELOAD@@".split(",").filter(Boolean)
 	: [];

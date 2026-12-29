@@ -563,6 +563,7 @@ try {
         assert.ok(menu && hints.includes(menu) && hints.some(path => path.startsWith("/_astro/auth.")), route + " should discover the user menu early");
         assert.equal(new Set(hints).size, hints.length, "Duplicate user menu module hints");
         assert.ok(hints.some(path => path.startsWith("/_astro/Live2DControl.")), "Discover the controller early");
+        assert.ok(hints.some(path => path.startsWith("/_astro/Icon.")), route + " should discover toolbar icons early");
         assert.ok(!hints.some(path => path.startsWith("/_astro/reader.")), "Menu must not depend on the full reader dictionary");
         for (const path of hints) {
           assert.match(path, /^\/_astro\/[\w.-]+\.js$/);
