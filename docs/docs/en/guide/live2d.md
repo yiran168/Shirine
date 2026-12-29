@@ -22,7 +22,9 @@ An unavailable external model temporarily falls back to NOIR. Use the circular a
 
 The blog and admin panel show a transparent preview of the selected character. The Mao and Hiyori previews are still frames rendered from the official samples linked above. The complete model and textures remain on the external CDN.
 
-On faster connections, the browser requests the preview and manifest first. Once the main stylesheet loads, it fetches the model data and textures in parallel. Mao uses one texture and Hiyori uses two. These background downloads let the page finish loading while the large images are still in transit. On 3G or slower connections, model data and textures wait until the renderer starts. Data Saver also skips the early manifest request.
+The local preview gets priority. In a visible tab on a reported 4G connection with Data Saver off, model data and textures can download alongside the main stylesheet. If the browser reports a downlink estimate, it must be at least 3 Mbps for this early start. Unknown connections and lower estimates wait for the stylesheet. On 3G or slower connections the renderer starts the downloads. Selecting Data Saver also skips the early manifest request.
+
+Mao uses one texture and Hiyori uses two. You can read, navigate, drag the preview or fill in forms during the transfer. Hiding a character while it loads cancels pending prefetches. Showing it again starts the selected model. A fully loaded character stays in memory on the current page and can return without another download.
 
 Mao and Hiyori prefetch expressions, motions and related files in batches. The limit is 18 concurrent prefetches when the manifest uses HTTP/2 or HTTP/3, and 12 for other or unknown protocols. Data Saver in the palette or browser and connections of 3G or slower lower the limit to 5. The renderer may request a queued file directly when it needs it. The queue then skips that file.
 

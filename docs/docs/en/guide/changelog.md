@@ -2,6 +2,11 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-29 Page loading and the mascot
+
+- Reader and admin pages reuse versioned stylesheets across visits. The `Server-Timing` header reports server rendering time separately from the network wait.
+- On fast connections, [mascot](./live2d) textures can download alongside the main stylesheet. Hiding a character cancels unfinished prefetches. A loaded character can return immediately on the same page.
+
 ## 2026-12-27 Publishing and reading history
 
 - [Publishing](./publishing) adds scheduling, series, maintenance, trash, activity history, alerts and backups. Deploy the API Worker, D1 schema and scheduled trigger together.

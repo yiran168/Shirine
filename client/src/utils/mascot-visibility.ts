@@ -30,3 +30,17 @@ export function saveMascotVisibility(mode: MascotMode, visible: boolean): void {
   try { window.sessionStorage.setItem(`shirine_mascot_visible_${mode}`, String(visible)); }
   catch { /* The mounted component still keeps the user's current choice. */ }
 }
+
+type SampleScript = HTMLScriptElement & {
+  shirineSample?: { url: string; cancel(): void };
+};
+
+// Until the renderer takes the prefetch it belongs to the document. Once
+// taken, the frame's pagehide handler is responsible for its own requests.
+export function cancelPendingMascot(model: string, root: Pick<Document, "querySelector"> = document) {
+  const script = root.querySelector<SampleScript>("script[data-model-connection]");
+  if (script?.shirineSample?.url !== model) return;
+  const pending = script.shirineSample;
+  delete script.shirineSample;
+  pending.cancel();
+}

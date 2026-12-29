@@ -20,7 +20,7 @@ const files = sampleTextureFiles(model);
       try {
         if (sessionStorage.getItem("shirine_mascot_visible_" + script.dataset.previewMode) === "false") return;
       } catch {}
-      // Only the small local image belongs on the first network turn.
+      // Only the small local preview gets high priority.
       hints.replaceWith(hints.content);
     })();
   </script>
@@ -55,8 +55,8 @@ const files = sampleTextureFiles(model);
     // Avoid competing with the main page for bandwidth on slower links.
     if (["slow-2g", "2g", "3g"].includes(navigator.connection?.effectiveType)) return;
     if (!script.dataset.sampleImages) return;
-    // The inline frame bootstrap runs after the blocking stylesheet.
-    // Let the preview and user menu get ahead of multi-megabyte textures.
+    // The head and the frame bootstrap share a single start. Whichever
+    // runs first owns the downloads, even when hydration races the parser.
     const sample = script.shirineSample;
     sample.warm = () => {
       delete sample.warm;
@@ -95,5 +95,11 @@ const files = sampleTextureFiles(model);
         images.set(src, { src, ready: texture(src) });
       }
     };
+    // On a fast connection the CDN can start the large texture while the
+    // document is still arriving. The preview and stylesheet have priority.
+    // Unknown networks keep the existing post-stylesheet start.
+    const network = navigator.connection;
+    if (!document.hidden && !network?.saveData && network?.effectiveType === "4g" &&
+        (network.downlink == null || network.downlink >= 3)) sample.warm();
   })();
 </script>}

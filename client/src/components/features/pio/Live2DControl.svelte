@@ -10,7 +10,7 @@
   import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
   import {
     defaultMascotModel as builtIn, isMascotEnabled, mascotPresentation, mascotPreview, readMascotVisibility,
-    saveMascotVisibility, mascotConfigKey, type PreviewState,
+    saveMascotVisibility, cancelPendingMascot, mascotConfigKey, type PreviewState,
   } from "@utils/mascot-visibility";
   import type { PublicSystemConfig } from "../../../utils/system-config";
 
@@ -106,6 +106,7 @@
   });
   async function retry() {
     if (!enabled || !visible || loaded || !(failed || stalled)) return;
+    cancelPendingMascot(model);
     failed = false;
     stalled = false;
     if (previewState === "error") previewState = "pending";
@@ -116,6 +117,7 @@
     init();
   }
   function resetFrame(path: string) {
+    cancelPendingMascot(model);
     stopDrag();
     clearTimeout(speechTimer);
     speech = "";
@@ -156,6 +158,12 @@
       previewState = "pending";
       clearTimeout(speechTimer);
       speechVisible = false;
+      // An unfinished iframe can keep megabytes in flight after dismissal.
+      // Remove it so its own transfers stop. A painted model can wake instantly.
+      if (!loaded) {
+        started = false;
+        resetFrame(requestedModel);
+      }
       return;
     }
     started = true;
@@ -319,6 +327,7 @@
     return () => {
       mounted = false;
       alive = false;
+      cancelPendingMascot(model);
       stopDrag();
       clearTimeout(speechTimer);
       cancelAnimationFrame(pointerFrame);
@@ -344,7 +353,7 @@
     <span id="shirine-model-credit" lang="en" hidden>{mascotSampleCredit}</span>
   {/if}
   <button type="button" class="mascot-toggle" onclick={toggle} style:z-index={layer + 1}
-    aria-expanded={visible} aria-controls="shirine-mascot" aria-label={visible ? labels.hide : labels.show}
+    aria-expanded={visible} aria-controls={started ? "shirine-mascot" : undefined} aria-label={visible ? labels.hide : labels.show}
     aria-describedby={isMascotSample(model) ? "shirine-model-credit" : undefined}
     title={(visible ? labels.hide : labels.show) + (isMascotSample(model) ? "\n" + mascotSampleCredit : "")}>
     <span aria-hidden="true">✦</span>

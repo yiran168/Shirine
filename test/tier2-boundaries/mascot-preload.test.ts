@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { defaultMascotLibrary, sampleTextureFiles } from "../../shared/mascot-models";
+import { cancelPendingMascot } from "../../client/src/utils/mascot-visibility";
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
@@ -269,6 +270,46 @@ test("only visible preset textures warm on unconstrained connections and pass to
   }
   expect(sampleTextureFiles("https://other.example/Mao/Mao.model3.json")).toEqual([]);
   expect(sampleTextureFiles(mao.url + "?different")).toEqual([]);
+});
+
+test("fast, visible tabs overlap the texture with CSS and reuse the early requests exactly once", async () => {
+  for (const mode of ["guest", "admin"] as const) {
+    for (const state of ["fast", "slow", "unknown", "background", "saving", "hidden", "prerender"]) {
+      const requests: string[] = [];
+      const signals: AbortSignal[] = [];
+      const files = sampleTextureFiles(manifest);
+      const script = { dataset: { modelConnection: mode, sampleUrl: manifest, sampleImages: files.join(" ") } };
+      const root = { querySelector: () => script } as unknown as Document;
+      runInNewContext(connection, {
+        AbortController, Response, URL, window: { setTimeout, clearTimeout },
+        document: { currentScript: script, hidden: state === "background", prerendering: state === "prerender" },
+        navigator: { connection: state === "unknown" ? undefined :
+          { effectiveType: "4g", downlink: state === "slow" ? 1.5 : 8, saveData: state === "saving" } },
+        sessionStorage: { getItem: () => state === "hidden" ? "false" : null },
+        fetch: (path: string, options: RequestInit) => {
+          requests.push(path);
+          signals.push(options.signal!);
+          return new Promise<Response>((_, reject) =>
+            options.signal!.addEventListener("abort", () => reject(new Error("cancelled")), { once: true }));
+        },
+      });
+      if (["saving", "hidden", "prerender"].includes(state)) {
+        expect(requests).toEqual([]);
+        continue;
+      }
+      const expected = [manifest, sampleBase + "Mao.moc3", sampleBase + files[0]];
+      expect(requests).toEqual(state === "fast" ? expected : [manifest]);
+      start(mode, "none", script, manifest);
+      expect(requests).toEqual(expected);
+      cancelPendingMascot(hiyori.url, root);
+      expect(signals.every(signal => !signal.aborted)).toBe(true);
+      cancelPendingMascot(manifest, root);
+      expect(signals.every(signal => signal.aborted)).toBe(true);
+      expect("shirineSample" in script).toBe(false);
+      start(mode, "none", script, manifest);
+      expect(requests).toEqual(expected);
+    }
+  }
 });
 
 test("a failed or mismatched early binary falls back to the exact requested model once", async () => {
