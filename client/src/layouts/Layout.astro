@@ -41,6 +41,7 @@ import type { Favicon } from "../types/config";
 import { createFontRoleStyle } from "../utils/font-options";
 import { resolvePageWidth } from "../utils/responsive-utils";
 import "../styles/main.css";
+import "../styles/reader-covers.css";
 import "../styles/font-faces.css";
 import "../styles/textures.css";
 
@@ -335,10 +336,12 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 
 <script>
   import "@utils/media-refresh";
+  import { watchReaderCovers } from "@utils/cover-fallback";
   import { watchGlass } from "@utils/glass";
   import { bindPressFeedback } from "@utils/interaction-feedback";
   watchGlass();
   bindPressFeedback();
+  watchReaderCovers();
 import { watchReading } from "@utils/reading-count";
 import { initLastUpdatedNotices } from "../utils/last-updated-notice";
 import {getHue, getStoredTheme, setHue, setTheme} from "../utils/setting-utils";

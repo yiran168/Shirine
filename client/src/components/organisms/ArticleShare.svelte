@@ -146,7 +146,7 @@ async function startGeneratePoster() {
 			typeof document !== "undefined"
 		) {
 			const imgEl = document.querySelector<HTMLImageElement>(coverSelector);
-			if (imgEl) {
+			if (imgEl && !imgEl.hasAttribute("data-cover-unavailable") && (!imgEl.complete || imgEl.naturalWidth > 0)) {
 				coverUrl = imgEl.currentSrc || imgEl.src;
 			}
 		}

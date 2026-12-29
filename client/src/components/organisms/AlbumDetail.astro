@@ -211,6 +211,17 @@ const protectedContent = isLocked || resolvedAlbum.protected || permissionType !
 
 		&__hero:not([data-locked]) > :global(.locked-preview)
 			display: none
+		&__hero:not([data-locked]) :global(button[data-reading-intent="save"])
+			align-self: flex-start
+			margin-top: 0.75rem
+			color: white
+			background: unquote("rgb(12 20 39 / 0.72)")
+			&[aria-pressed="true"]
+				color: var(--on-primary-container)
+				background: var(--primary-container)
+			&:focus-visible
+				outline: 2px solid white
+				outline-offset: 2px
 		&__hero[data-locked]
 			--scene-height: clamp(12rem, 23vw, 18rem)
 			border-radius: var(--shape-corner-l) var(--shape-corner-l) 0 0

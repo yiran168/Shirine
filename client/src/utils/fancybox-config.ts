@@ -105,7 +105,7 @@ export const getDefaultFancyboxConfig = (): FancyboxConfig => ({
 // Fancybox 选择器
 export const FANCYBOX_SELECTORS = {
 	// 文章正文图片和封面图（排除画廊内图片，避免被整篇轮播组重复捕获）
-	articleImages: ":is(.custom-md, .custom-md-content, #post-cover) img:not(.image-grid img, a[href] img, button img, [data-github-avatar], [data-fancybox], [data-fancybox] img)",
+	articleImages: ":is(.custom-md, .custom-md-content, #post-cover) img:not(.image-grid img, a[href] img, button img, [data-cover-unavailable], [data-github-avatar], [data-fancybox], [data-fancybox] img)",
 
 	// 画廊网格内带独立分组 ID 的链接（按 data-fancybox 值分组轮播）
 	imageGrids: ".image-grid [data-fancybox]",

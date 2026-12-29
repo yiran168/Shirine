@@ -246,8 +246,8 @@
   {/if}
 {:else if unlockedContent !== null}
   {#if postCover}
-    <div class="relative mb-8 rounded-xl overflow-hidden banner-container onload-animation">
-      <img id="post-cover" class="w-full" src={url(postCover)} alt={sourceTitle} decoding="async" referrerpolicy="no-referrer" />
+    <div id="post-cover" class="relative mb-8 rounded-xl overflow-hidden banner-container onload-animation">
+      <img class="w-full" src={url(postCover)} alt={sourceTitle} decoding="async" referrerpolicy="no-referrer" />
     </div>
   {/if}
   <div class="my-6 w-full onload-animation prose prose-neutral dark:prose-invert max-w-none text-[var(--on-surface)] leading-relaxed custom-md markdown-content">

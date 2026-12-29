@@ -1,0 +1,17 @@
+/* The file may still be restricted by another post or album. Keep the
+   original frame, never put the requested image in a background. */
+img[data-cover-unavailable] {
+    visibility: hidden;
+    pointer-events: none;
+}
+:is(#post-cover, .album-detail__hero, .album-card__cover, .m3-blog-postcard__cover):has(img[data-cover-unavailable]),
+.album-gallery .album-gallery__item[data-unavailable] {
+    background: var(--cover-placeholder, none) center 72% / cover,
+        linear-gradient(140deg, var(--surface-container-high), var(--primary-container));
+}
+#post-cover:has(img[data-cover-unavailable]) {
+    aspect-ratio: 16 / 9;
+}
+#post-cover:has(img[data-cover-unavailable]) > .image-bloom-layer {
+    display: none;
+}

@@ -2,6 +2,7 @@
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { openFancyboxGallery } from "@utils/fancybox-runtime";
 import { url } from "@utils/url-utils";
 import type { AlbumLayout, AlbumPhoto } from "@/types/album";
@@ -17,6 +18,7 @@ let {
 } = $props();
 
 let measuredRatios = $state<Record<string, number>>({});
+const photoState = new SvelteMap<AlbumPhoto, "original" | "unavailable">();
 
 function photoRatio(photo: AlbumPhoto): number | undefined {
 	if (photo.width && photo.height) return photo.width / photo.height;
@@ -51,14 +53,27 @@ function rememberNaturalRatio(photo: AlbumPhoto, event: Event) {
 	measuredRatios[photo.id] = image.naturalWidth / image.naturalHeight;
 }
 
-function openPhoto(event: MouseEvent, index: number) {
+function photoFailed(photo: AlbumPhoto) {
+	// The URL may have been renewed while loading. Track the attempt by
+	// photo rather than comparing the browser's current signed address.
+	const useOriginal = !photoState.has(photo) && photo.thumbnail && photo.src &&
+		url(photo.thumbnail) !== url(photo.src);
+	photoState.set(photo, useOriginal ? "original" : "unavailable");
+}
+
+function openPhoto(event: MouseEvent, selected: AlbumPhoto) {
 	event.preventDefault();
 	event.stopPropagation();
-	void openFancyboxGallery(visiblePhotos.map(photo => ({
+	if (photoState.get(selected) === "unavailable") {
+		photoState.delete(selected);
+		return;
+	}
+	const available = visiblePhotos.filter(photo => photoState.get(photo) !== "unavailable");
+	void openFancyboxGallery(available.map(photo => ({
 		src: photo.src ? url(photo.src) : "",
-		thumbSrc: photo.thumbnail ? url(photo.thumbnail) : undefined,
+		thumbSrc: photo.thumbnail && !photoState.has(photo) ? url(photo.thumbnail) : undefined,
 		caption: photo.title || photo.description || photo.alt,
-	})), index, event.currentTarget as HTMLButtonElement);
+	})), available.indexOf(selected), event.currentTarget as HTMLButtonElement);
 }
 
 function ratio(photo: AlbumPhoto): string {
@@ -75,27 +90,32 @@ function ratio(photo: AlbumPhoto): string {
 		aria-label={i18n(I18nKey.imageViewer)}
 	>
 		{#each visiblePhotos as photo, index (photo.id)}
+			{@const state = photoState.get(photo)}
+			{@const unavailable = state === "unavailable"}
 			<button
 				type="button"
 				class="album-gallery__item"
+				data-unavailable={unavailable || undefined}
 				style={`--album-photo-ratio: ${ratio(photo)}`}
-				aria-label={`${i18n(I18nKey.openImage)} ${index + 1}: ${photo.alt}`}
-				aria-haspopup="dialog"
-				onclick={(event) => openPhoto(event, index)}
+				aria-label={`${i18n(unavailable ? I18nKey.retry : I18nKey.openImage)} ${index + 1}: ${photo.alt}`}
+				aria-haspopup={unavailable ? undefined : "dialog"}
+				onclick={(event) => openPhoto(event, photo)}
 			>
-				<img
-					src={url(photo.thumbnail || photo.src)}
-					alt={photo.alt}
-					width={photo.width}
-					height={photo.height}
-					loading="lazy"
-					decoding="async"
-					referrerpolicy="no-referrer"
-					onload={(event) => rememberNaturalRatio(photo, event)}
-					onerror={event => {
-						if (photo.thumbnail && event.currentTarget.getAttribute("src") === url(photo.thumbnail)) event.currentTarget.setAttribute("src", url(photo.src));
-					}}
-				/>
+				{#if unavailable}
+					<span class="album-gallery__retry">{i18n(I18nKey.retry)}</span>
+				{:else}
+					<img
+						src={url(state === "original" ? photo.src : photo.thumbnail || photo.src)}
+						alt={photo.alt}
+						width={photo.width}
+						height={photo.height}
+						loading="lazy"
+						decoding="async"
+						referrerpolicy="no-referrer"
+						onload={(event) => rememberNaturalRatio(photo, event)}
+						onerror={() => photoFailed(photo)}
+					/>
+				{/if}
 			</button>
 		{/each}
 	</div>
@@ -149,6 +169,19 @@ function ratio(photo: AlbumPhoto): string {
 		.album-gallery--masonry & > img
 			aspect-ratio: auto
 			object-fit: cover
+		&[data-unavailable]
+			display: grid
+			place-items: center
+			aspect-ratio: var(--album-photo-ratio)
+			min-height: 3rem
+			cursor: pointer
+
+	&__retry
+		padding: 0.5rem 1rem
+		background: var(--surface)
+		color: var(--on-surface)
+		border-radius: var(--shape-corner-full)
+		font: var(--m3e-type-label-large)
 
 	&__empty
 		display: grid

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createImageRenewal } from "../../client/src/utils/media-refresh";
+import { syncCover } from "../../client/src/utils/cover-fallback";
 import { momentPreviews } from "../../client/moment-previews.mjs";
 
 const origin = "https://blog.example.test";
@@ -13,6 +14,29 @@ function picture(path: string) {
   });
   return img as unknown as HTMLImageElement;
 }
+
+test("partial or denied shared covers never replace an image source or start another download", () => {
+  const changes: boolean[] = [];
+  const src = origin + link("shared", 600);
+  const image = {
+    complete: false, naturalWidth: 0, src,
+    toggleAttribute(key: string, value: boolean) {
+      expect(key).toBe("data-cover-unavailable");
+      changes.push(value);
+      return value;
+    },
+  };
+  const sync = () => syncCover(image as unknown as HTMLImageElement);
+  sync();
+  expect(changes).toEqual([]);
+  image.complete = true;
+  sync();
+  expect(changes).toEqual([true]);
+  image.naturalWidth = 800;
+  sync();
+  expect(changes).toEqual([true, false]);
+  expect(image.src).toBe(src);
+});
 
 test("build previews cover local gallery assets, never signed, remote or dev URLs", () => {
   expect(momentPreviews(false).manifest).toEqual({});

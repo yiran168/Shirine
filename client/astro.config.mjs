@@ -88,6 +88,7 @@ const isBuildCommand = process.argv.includes("build");
 const isDevCommand = process.argv.includes("dev");
 const workspaceStyles = adminStyles();
 const previews = momentPreviews(isBuildCommand);
+const scenes = await lockedScenes();
 const ownerImages = ownerPreviews(isBuildCommand);
 const images = await readingImages(isBuildCommand);
 const mascot = packagedMascot(isBuildCommand);
@@ -391,7 +392,7 @@ export default defineConfig({
 		...(isDevCommand ? { cacheDir: fileURLToPath(new URL("./node_modules/.vite-dev", import.meta.url)) } : {}),
 		define: {
 			__SHIRINE_MOMENT_PREVIEWS__: JSON.stringify(previews.manifest),
-			__SHIRINE_LOCK_SCENES__: JSON.stringify(await lockedScenes()),
+			__SHIRINE_LOCK_SCENES__: JSON.stringify(scenes),
 			__SHIRINE_OWNER_IMAGES__: JSON.stringify(ownerImages.manifest),
 			__SHIRINE_READING_IMAGES__: JSON.stringify(images.manifest),
 			__SHIRINE_PACKED_MASCOT__: JSON.stringify(mascot.src),
@@ -418,6 +419,16 @@ export default defineConfig({
 		},
 		plugins: [
 			workspaceStyles.plugin,
+			{
+				name: "shirine-reader-cover",
+				enforce: "pre",
+				transform(css, id) {
+					// Cache one public landscape in the reader sheet. Astro's
+					// define:vars would repeat it on every node in the layout.
+					if (!scenes.length || !id.endsWith("/styles/reader-covers.css")) return;
+					return { code: `:root{--cover-placeholder:url("${scenes[0]}")}\n${css}`, map: null };
+				},
+			},
 			browserChunks,
 			readerIcons(iconCollections),
 			adminPreloadPlugin,

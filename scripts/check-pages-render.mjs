@@ -332,14 +332,15 @@ async function fixture(path,request,searchParams) {
   if (path === "/api/posts/slug/qa-previous" || path === "/api/posts/slug/qa-old.html") {
     return Response.json({success:true,redirected:true,data:{id:1,slug:"qa-locked",isUnlocked:false,content:""}});
   }
-  if (/^\/api\/posts\/slug\/qa-(enabled|disabled|locked)$/.test(path)) {
+  if (/^\/api\/posts\/slug\/qa-(enabled|disabled|locked|granted|public-cover)$/.test(path)) {
     const slug = path.split("/").pop();
     const locked = slug === "qa-locked";
     return Response.json({ success: true, data: {
       id: 1, slug, title: "Shirine", published: true, createdAt: "2026-11-12T00:00:00Z",
       content: locked ? "" : '## Preview heading\n\n::github{repo="yiran168/Shirine"}',
-      image: locked ? "/images/qa-private-article.webp" : "",
-      isUnlocked: !locked, permissionType: locked ? "password" : "public",
+      image: locked || slug === "qa-granted" ? "/images/qa-private-article.webp"
+        : slug === "qa-public-cover" ? "/images/qa-public-article.webp" : "",
+      isUnlocked: !locked, permissionType: locked ? "password" : slug === "qa-granted" ? "points_required" : "public",
       commentEnabled: slug !== "qa-disabled",
       interaction: slug === "qa-enabled" ? {
         likes: 17, liked: true, comments: 31, authenticated: false, policy: "public",
@@ -538,9 +539,14 @@ try {
       const sharedSelector = mode === "admin" ? ".media-replacement.svelte-" : ".site-drawer.svelte-";
       assert.ok(shellCss.includes(sharedSelector), route + " missing shared component styles");
       assert.ok(!html.includes(sharedSelector), route + " repeats static styles in personalized HTML");
+      assert.ok(!html.includes("--cover-placeholder:"), route + " repeats the fallback in the response");
+      const placeholder = /--cover-placeholder:\s*url\(["']?([^"')]+)["']?\)/.exec(shellCss)?.[1];
       if (mode === "guest") {
+        assert.ok(publicScenes.has(placeholder), route + " must use a built-in fallback in the cached reader sheet");
         assert.ok(!sheets.some(file => /^\/_astro\/(?:fancybox-module|ProgressIndicator|IconButton)\./.test(file)),
           route + " blocks rendering on a duplicate component stylesheet");
+      } else {
+        assert.equal(placeholder, undefined, "Reader cover duplicated in the admin sheet");
       }
       assert.equal(response.headers.get("link"), "<" + criticalCss + ">; rel=preload; as=style",
         route + " should announce just its own blocking sheet before the document");
@@ -916,6 +922,17 @@ try {
     assert.doesNotMatch(html, /This post is password-protected\./, "no premature password instruction");
     assert.equal(full.includes("qa-card-cover.webp"), member, "locked cards must drop even legacy image fields");
     if (member) assert.match(html, /id="post-list"[^>]*data-protected-content="true"[^>]*data-no-swup-cache="true"/);
+  }
+  for (const restricted of [true, false]) {
+    const slug = restricted ? "qa-granted" : "qa-public-cover";
+    const response = await runtime.dispatchFetch("https://shirine.example/posts/" + slug + "/");
+    const html = await response.text();
+    assert.equal(response.status, 200);
+    const cover = restricted ? "qa-private-article.webp" : "qa-public-article.webp";
+    const [head, body] = html.split("</head>");
+    assert.ok(body.includes(cover) && body.includes('id="post-cover"'), "An authorized reader should see the cover");
+    assert.equal(head.includes(cover), !restricted, "A personal grant is not a social preview");
+    assert.equal(body.includes("#post-cover img"), !restricted, "Keep private covers out of the poster");
   }
   console.log("Member and guest album and article permissions verified");
   assert.ok(siteViews.length && siteViews.every(view => view === "view=layout"), "ordinary pages should read only the layout");
