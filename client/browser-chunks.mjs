@@ -23,7 +23,7 @@ const groups = [
   },
   {
     name: "mascot",
-    test: /\/(?:src\/(?:utils\/mascot-(?:position|visibility)|constants\/constants)|shared\/mascot-models)\.ts$/,
+    test: /\/(?:src\/(?:utils\/mascot-(?:position|preferences|visibility)|constants\/constants)|shared\/mascot-models)\.ts$/,
   },
   {
     name: "music-controls",

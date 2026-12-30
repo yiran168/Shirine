@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-30 Mascot, appearance and albums
+
+- The [mascot](./live2d) preview can appear before the controls finish loading. Hiding a loaded character pauses drawing and keeps the model ready to resume.
+- The reader palette now follows the wallpaper and texture settings in the admin panel. Changing the theme color requires fewer calculations.
+- [Preflight checks](./publishing) flag external photos reused across albums. If access rules differ, upload a separate private image for restricted content.
+
 ## 2026-12-29 Page loading and the mascot
 
 - Reader and admin pages reuse versioned stylesheets across visits. The `Server-Timing` header reports server rendering time separately from the network wait.

@@ -14,6 +14,7 @@ import icon from "astro-icon";
 import { adminStyles, deferredAdminStyles } from "./admin-styles.mjs";
 import { readerStyleFilter, installReaderStyles } from "./shell-styles.mjs";
 import { browserChunks } from "./browser-chunks.mjs";
+import { mascotBootstrap } from "./mascot-bootstrap.mjs";
 import { adminNavigationLabels } from "./src/i18n/navigation-labels.ts";
 import { readerIcons } from "./reader-icons.mjs";
 import { readingImages } from "./reading-images.mjs";
@@ -397,6 +398,7 @@ export default defineConfig({
 			__SHIRINE_READING_IMAGES__: JSON.stringify(images.manifest),
 			__SHIRINE_PACKED_MASCOT__: JSON.stringify(mascot.src),
 			__SHIRINE_MASCOT_HOST__: JSON.stringify(mascot.host),
+			__SHIRINE_MASCOT_BOOTSTRAP__: JSON.stringify(mascotBootstrap()),
 			__SHIRINE_ADMIN_NAV_LABELS__: JSON.stringify(adminNavigationLabels()),
 			__SHIRINE_PRESET_MEDIA__: JSON.stringify(presetMedia()),
 		},

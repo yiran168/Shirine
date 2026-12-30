@@ -284,6 +284,12 @@ window.addEventListener("DOMContentLoaded", function() {
   var loadingConfigKey = '';
   var widgetLoaded = false;
   var painted = false;
+  var dismissed = false;
+  function syncDrawing() {
+    // Finish initialization before pausing. Visibility never changes the
+    // reader's choice, including when switching tabs or returning from history.
+    if (widgetLoaded && painted) widgetInstance?.l2d?.shirineSetPaused?.(dismissed || document.hidden);
+  }
   var baseContentHeight = 500;
   var lastContentHeight = 500;
   var floatingContentPadding = 12;
@@ -390,7 +396,7 @@ window.addEventListener("DOMContentLoaded", function() {
       var rect = canvas.getBoundingClientRect();
       characterBounds = { x: rect.left + left / 140 * rect.width, y: rect.top + top / 180 * rect.height, width: (right - left + 1) / 140 * rect.width, height: (bottom - top + 1) / 180 * rect.height };
       parent.postMessage({ type: 'l2d-bounds', bounds: characterBounds }, location.origin);
-      if (!painted) { painted = true; notifyLoaded(); }
+      if (!painted) { painted = true; syncDrawing(); notifyLoaded(); }
     } catch (error) { console.warn('Could not measure mascot bounds', error); }
   }
 
@@ -457,7 +463,14 @@ window.addEventListener("DOMContentLoaded", function() {
       return;
     }
     if (e.data.type === 'l2d-talk') { menuActions.talk(widgetInstance); return; }
+    if (e.data.type === 'l2d-pause') {
+      dismissed = true;
+      syncDrawing();
+      return;
+    }
     if (e.data.type === 'l2d-wake') {
+      dismissed = false;
+      syncDrawing();
       try {
         if (widgetInstance && typeof widgetInstance.wake === 'function') {
           widgetInstance.wake();
@@ -613,7 +626,10 @@ window.addEventListener("DOMContentLoaded", function() {
 
   // Delayed first paint (e.g. background tabs) may come after all the
   // short layout checks. Keep trying until some pixels are actually visible.
-  document.addEventListener('visibilitychange', scheduleLayoutMeasurement);
+  document.addEventListener('visibilitychange', function() {
+    syncDrawing();
+    if (!document.hidden && !dismissed) scheduleLayoutMeasurement();
+  });
   window.addEventListener('resize', scheduleLayoutMeasurement);
   parent.postMessage({ type: 'l2d-ready' }, location.origin);
 });

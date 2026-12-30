@@ -4,9 +4,10 @@
   import { prefersReducedMotion } from "@utils/motion";
   import { isMascotSample, mascotSampleCredit } from "../../../../../shared/mascot-models";
   import {
-    adminMascotPosition, clampMascotPosition, guestMascotPosition,
+    mascotViewport, placeMascot,
     mascotScale, mascotSpeechTop, mascotToolbarTop, scaledMascotBounds, writingBarResize,
   } from "@utils/mascot-position";
+  import { mascotPositionKey, onMascotActivation, savedMascotPosition } from "@utils/mascot-preferences";
   import { WALLPAPER_MODE_CHANGE_EVENT } from "@constants/constants";
   import {
     defaultMascotModel as builtIn, isMascotEnabled, mascotPresentation, mascotPreview, readMascotVisibility,
@@ -36,7 +37,7 @@
   let requestedModel = $state(untrack(() => model));
   const usingBackup = $derived(requestedModel !== model);
   let previewState = $state<PreviewState>("pending");
-  const { preview, canDrag } = $derived(mascotPresentation(mounted && visible, model, loaded, previewState));
+  const { preview, canDrag } = $derived(mascotPresentation(visible, model, loaded, previewState));
   let lang = $state("zh_CN");
   let quotes: string[] = [];
   let quoteLanguage = "";
@@ -55,7 +56,7 @@
   let speechTimer: ReturnType<typeof setTimeout>;
   let stopDrag = () => {};
   const width = 280;
-  const positionKey = $derived(mode === "admin" ? "shirine_live2d_admin_pos" : "shirine_live2d_pos");
+  const positionKey = $derived(mascotPositionKey(mode));
   let manuallyPositioned = false;
   // Keep the character above page content, below navigation and account dialogs.
   const layer = $derived(mode === "admin" ? 25 : 45);
@@ -76,6 +77,15 @@
     ? { show: "顯示看板娘", hide: "收起看板娘", loading: "看板娘載入中…", retry: "重試載入看板娘", move: "拖曳看板娘", talk: "互動", top: "回到頂部" }
     : { show: "显示看板娘", hide: "收起看板娘", loading: "看板娘加载中…", retry: "重试加载看板娘", move: "拖动看板娘", talk: "互动", top: "返回顶部" });
 
+  // The inline script may have finished loading this exact element before
+  // hydration. Only set src ourselves for a late start, retry or model switch.
+  function attachPreview(image: HTMLImageElement, src: string) {
+    $effect(() => {
+      if (!mounted || !visible || !enabled || loaded) return;
+      if (image.getAttribute("src") !== src) image.src = src;
+      if (image.complete) previewState = image.naturalWidth ? "ready" : "error";
+    });
+  }
   function send(type: string, extra: Record<string, unknown> = {}) {
     frame?.contentWindow?.postMessage({ type, ...extra }, window.location.origin);
   }
@@ -136,18 +146,10 @@
     init();
   }
   function clampPosition() {
-    viewport = { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
+    viewport = mascotViewport();
     // Wait for the model's measured silhouette before clamping a restored position.
     if (!loaded && !artwork) return;
-    if (!manuallyPositioned && mode === "admin") {
-      const bar = document.querySelector<HTMLElement>("[data-writing-page] [data-content-editor] > footer");
-      ({ x, y } = adminMascotPosition(bounds, height, viewport, bar?.offsetHeight));
-    } else if (!manuallyPositioned) {
-      const contentTop = document.getElementById("main-layout")?.offsetTop ?? 0;
-      const gutter = document.getElementById("main-grid")?.getBoundingClientRect().left ?? 0;
-      ({ x, y } = guestMascotPosition(bounds, height, viewport, contentTop, gutter));
-    }
-    ({ x, y } = clampMascotPosition({ x, y }, bounds, height, viewport));
+    ({ x, y } = placeMascot(mode, bounds, height, viewport, manuallyPositioned ? { x, y } : null));
   }
   // Only the two explicit controls may change this tab's visibility choice.
   async function toggle() {
@@ -160,7 +162,8 @@
       speechVisible = false;
       // An unfinished iframe can keep megabytes in flight after dismissal.
       // Remove it so its own transfers stop. A painted model can wake instantly.
-      if (!loaded) {
+      if (loaded) send("l2d-pause");
+      else {
         started = false;
         resetFrame(requestedModel);
       }
@@ -235,14 +238,13 @@
     const moves: Record<string, number[]> = { ArrowLeft: [-10,0], ArrowRight: [10,0], ArrowUp: [0,10], ArrowDown: [0,-10] };
     if (moves[event.key]) { event.preventDefault(); manuallyPositioned = true; x += moves[event.key][0]; y += moves[event.key][1]; clampPosition(); savePosition(); }
   }
-  onMount(() => {
+  onMount(() => onMascotActivation(connect));
+  function connect() {
     let alive = true;
     visible = readMascotVisibility(mode);
     mounted = true;
-    try {
-      const pos = JSON.parse(localStorage.getItem(positionKey) || "null");
-      if (Number.isFinite(pos?.x) && Number.isFinite(pos?.y)) { manuallyPositioned = true; x = pos.x; y = pos.y; }
-    } catch {}
+    const pos = savedMascotPosition(mode);
+    if (pos) { manuallyPositioned = true; x = pos.x; y = pos.y; }
     lang = (document.documentElement.dataset.uiLang || document.documentElement.lang).replace("-", "_");
     const layout = mode === "guest" ? document.getElementById("main-layout") : null;
     let placementFrame = 0;
@@ -345,7 +347,7 @@
       window.removeEventListener("shirine-config-updated", refresh);
       window.removeEventListener("storage", storage);
     };
-  });
+  }
 </script>
 
 {#if enabled}
@@ -359,7 +361,7 @@
     <span aria-hidden="true">✦</span>
   </button>
   {#if started}
-    <div id="shirine-mascot" data-fallback={usingBackup || undefined} class="mascot" class:mascot-hidden={!visible}
+    <div id="shirine-mascot" data-mounted={mounted || undefined} data-fallback={usingBackup || undefined} class="mascot" class:mascot-hidden={!visible}
       inert={!visible} style:z-index={layer} style:left={x + "px"} style:bottom={y + "px"} aria-hidden={!visible}>
       {#key frameVersion}
         <iframe bind:this={frame} data-mascot-src={host} data-sample={isMascotSample(model) ? model : undefined}
@@ -369,7 +371,8 @@
       {/key}
       {#if preview && artwork}
         {#key artwork.src}
-          <img class="mascot-preview" src={artwork.src} alt={labels.loading}
+          <img class="mascot-preview" data-preview-src={artwork.src} data-bounds={JSON.stringify(artwork.bounds)}
+            use:attachPreview={artwork.src} class:decoded={previewState === "ready"} alt={labels.loading}
             width="280" height="360" fetchpriority="high"
             onload={() => { previewState = "ready"; }} onerror={() => { previewState = "error"; }}
             style:transform={"scale(" + scale + ")"} style:transform-origin={measured.x + measured.width / 2 + "px " + (measured.y + measured.height / 2) + "px"} />
@@ -420,6 +423,7 @@
   .mascot-hidden { opacity: 0; visibility: hidden; transition: opacity 350ms ease, visibility 0s 350ms; }
   iframe { border: 0; display: block; pointer-events: none; }
   .mascot-preview { position: absolute; inset: 0; width: 280px; height: 360px; max-width: none; pointer-events: none; }
+  .mascot-preview:not(.decoded):not([data-painted]), .mascot:not([data-mounted]) p { visibility: hidden; }
   p { position: absolute; bottom: 10px; padding: 8px; border-radius: 12px; background: var(--surface-container-high); color: var(--on-surface); font-size: 12px; }
   .mascot-body { position: absolute; appearance: none; padding: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; border: 0; outline: none !important; box-shadow: none !important; -webkit-tap-highlight-color: transparent; }
   .mascot-body:active { cursor: grabbing; }

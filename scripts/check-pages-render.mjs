@@ -719,6 +719,10 @@ try {
         assert.equal(previewHints.length, 1, route + " must hint the preview only once");
         assert.ok(html.indexOf(previewHints[0]) < stylesheet, route + " preview must be discoverable before blocking styles");
         assert.match(previewHints[0], /fetchpriority="high"/, route + " needs an early draggable preview");
+        const firstFrame = html.match(/<img\b[^>]*data-preview-src="[^"]+"[^>]*>/g) ?? [];
+        assert.equal(firstFrame.length, 1, route + " needs one reusable preview");
+        assert.match(firstFrame[0], /data-preview-src="\/pio\/models\/NOIR\/noir-preview\.webp"/);
+        assert.doesNotMatch(firstFrame[0], /\s(?:src|srcset)=/, "respect a dismissed mascot before hydration");
         assert.ok(!html.includes('class="mascot-body '), route + " cannot intercept input before the artwork loads");
         assert.ok(html.includes('data-mascot-src="' + mascotHost + '#' + packed + '"'), route + " must use the direct Pages host and matching model");
         assert.ok(html.includes('data-packed="' + packed + '"'), route + " mismatched preload");
@@ -739,6 +743,8 @@ try {
         route + " unexpected built-in assets for " + name);
       const hints = [...html.matchAll(/href="(\/pio\/models\/\w+-preview\.webp)"/g)].map(match => match[1]);
       assert.deepEqual(hints, name === "custom" ? [] : ["/pio/models/" + name.toLowerCase() + "-preview.webp"]);
+      const previews = [...html.matchAll(/<img\b[^>]*\bdata-preview-src="([^"]+)"/g)].map(match => match[1]);
+      assert.deepEqual(previews, hints, route + " early preview must match the model hint");
       if (name !== "custom") assert.ok(html.indexOf(hints[0]) < html.indexOf('rel="stylesheet"'), route + " late preview");
       assert.equal(html.includes("data-model-connection="), name !== "custom", route + " unexpected CDN fetch");
       assert.equal(html.match(/data-sample-url="([^"]*)"/)?.[1], name === "custom" ? undefined : url);

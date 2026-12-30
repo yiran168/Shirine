@@ -5,6 +5,7 @@ declare const __SHIRINE_ADMIN_NAV_LABELS__: ReturnType<typeof import("./i18n/nav
 declare const __SHIRINE_PRESET_MEDIA__: import("./utils/media-library").PresetFile[];
 declare const __SHIRINE_PACKED_MASCOT__: string;
 declare const __SHIRINE_MASCOT_HOST__: string;
+declare const __SHIRINE_MASCOT_BOOTSTRAP__: string;
 
 declare namespace App {
 	interface Locals {

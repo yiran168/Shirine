@@ -3,8 +3,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
-import { defaultMascotLibrary, sampleTextureFiles } from "../../shared/mascot-models";
+import { defaultMascotLibrary, mascotPreview, sampleTextureFiles } from "../../shared/mascot-models";
+import { mascotScale, scaledMascotBounds } from "../../client/src/utils/mascot-position";
 import { cancelPendingMascot } from "../../client/src/utils/mascot-visibility";
+import { mascotBootstrap } from "../../client/mascot-bootstrap.mjs";
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");
@@ -14,7 +16,7 @@ const connection = connectionSource.match(/<script is:inline data-model-connecti
 const loader = host.match(/<script>([\s\S]*?)<\/script>/)![1];
 const hintsScript = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][1][1];
 const resources = [...host.matchAll(/<script>([\s\S]*?)<\/script>/g)][2][1];
-const bootstrap = preload.match(/<script is:inline data-mascot-mode=\{mode\}>([\s\S]*?)<\/script>/)![1];
+const bootstrap = mascotBootstrap();
 const origin = "https://shirine.example";
 const original = "/pio/models/NOIR/noir.moc3";
 const payload = "MOC3 sample model for round-trip testing";
@@ -543,7 +545,7 @@ test("a missing manifest, broken model or failed texture signals fallback only o
 
 function start(mode: "guest" | "admin", dismissed: string, script = {}, sample = "", prerendering = false) {
   let inserted = false;
-  const frame = { dataset: { mascotSrc: "/pio/live2d-host#" + packed, sample }, src: "", hasAttribute: () => false };
+  const frame = { dataset: { mascotSrc: "/pio/live2d-host#" + packed, sample }, src: "", hasAttribute: () => false, closest: () => null };
   const hints = {
     matches: () => true,
     content: {},
@@ -556,10 +558,11 @@ function start(mode: "guest" | "admin", dismissed: string, script = {}, sample =
   });
   runInNewContext(bootstrap, {
     document: {
+      prerendering, addEventListener: () => {},
       querySelector: (selector: string) => selector.startsWith("script") ? script : frame,
       currentScript: { dataset: { mascotMode: mode } },
     },
-    sessionStorage,
+    window: { sessionStorage },
   });
   return { inserted, src: frame.src };
 }
@@ -570,7 +573,7 @@ test("a late bootstrap cannot warm a different sample or an inactive frame", () 
   start("guest", "guest", script, mao.url);
   start("admin", "guest", script, hiyori.url);
   expect(calls).toBe(0);
-  expect(start("guest", "admin", {}, "", true).inserted).toBe(false);
+  expect(start("guest", "admin", {}, "", true)).toEqual({ inserted: false, src: "" });
   start("guest", "admin", script, mao.url);
   expect(calls).toBe(1);
 });
@@ -581,6 +584,106 @@ test("the inactive surface does not preload and does not suppress the other surf
     expect(start(surface, surface)).toEqual({ inserted: false, src: "" });
     expect(start(surface, other)).toEqual({ inserted: true, src: "/pio/live2d-host#" + packed });
   }
+});
+
+test("activation rechecks the tab setting and never races the interactive controller", () => {
+  for (const state of ["ready", "dismissed", "started"] as const) {
+    let activate = () => {};
+    let dismissed = false, attached = false, starts = 0;
+    const frame = {
+      dataset: { mascotSrc: "/pio/live2d-host" },
+      set src(value: string) { starts++; attached = !!value; },
+      hasAttribute: () => attached,
+      closest: () => null,
+    };
+    runInNewContext(bootstrap, {
+      document: {
+        prerendering: true,
+        currentScript: { dataset: { mascotMode: "guest" } },
+        addEventListener: (key: string, callback: () => void) => { if (key === "prerenderingchange") activate = callback; },
+        querySelector: (selector: string) => selector.includes("iframe") ? frame : null,
+      },
+      window: { sessionStorage: { getItem: () => dismissed ? "false" : null } },
+    });
+    expect(starts).toBe(0);
+    dismissed = state === "dismissed";
+    attached = state === "started";
+    activate();
+    expect(starts).toBe(state === "ready" ? 1 : 0);
+  }
+});
+
+function earlyImage(url: string, mode: "guest" | "admin", saved: string | null, previewUrl?: string) {
+  const art = mascotPreview(url)!;
+  let paint = () => {};
+  let painted = false;
+  let mounted = false;
+  const image = {
+    isConnected: true, src: "", getAttribute: (key: string) => key === "height" ? "360" : null, naturalWidth: 280,
+    dataset: { previewSrc: previewUrl ?? art.src, bounds: JSON.stringify(art.bounds) },
+    style: { transform: "" },
+    hasAttribute: (name: string) => name === "src" && !!image.src,
+    addEventListener: (name: string, fn: () => void) => { if (name === "load") paint = fn; },
+    setAttribute: (name: string) => { if (name === "data-painted") painted = true; },
+  };
+  const root = {
+    isConnected: true, style: { left: "", bottom: "" },
+    hasAttribute: (name: string) => name === "data-mounted" && mounted,
+    querySelector: () => image,
+  };
+  const frame = {
+    dataset: { mascotSrc: "/pio/live2d-host" }, src: "", hasAttribute: () => false, closest: () => root,
+  };
+  const context = {
+    document: {
+      documentElement: { clientWidth: 390 }, currentScript: { dataset: { mascotMode: mode } },
+      getElementById: () => null, querySelector: (selector: string) => selector.includes("iframe") ? frame : null,
+    },
+    window: { innerHeight: 844, sessionStorage: { getItem: () => null } },
+    localStorage: { getItem: (key: string) => key === (mode === "admin" ? "shirine_live2d_admin_pos" : "shirine_live2d_pos") ? saved : null },
+  };
+  runInNewContext(bootstrap, context);
+  return { image, frame, root, paint, painted: () => painted, takeOver: () => { mounted = true; } };
+}
+
+test("the early frame uses the saved anchor and the controller scale for all presets on both surfaces", () => {
+  for (const { url } of defaultMascotLibrary()) for (const mode of ["guest", "admin"] as const) {
+    const view = earlyImage(url, mode, '{"x":54,"y":126}');
+    expect(view.image.src).toBe(mascotPreview(url)!.src);
+    expect(view.painted()).toBe(false);
+    view.paint();
+    expect(view.painted()).toBe(true);
+    expect(view.root.style).toEqual({ left: "54px", bottom: "126px" });
+    const scale = mascotScale({ width: 390, height: 844 }, mode);
+    expect(view.image.style.transform).toBe("scale(" + scale + ")");
+  }
+});
+
+test("a missing, failed or late first frame cannot cover the page or reposition the controller", () => {
+  for (const state of ["mounted", "failed", "replaced", "external"] as const) {
+    const view = earlyImage(mao.url, "guest", null, state === "external" ? "https://example.com/mao-preview.webp" : undefined);
+    if (state === "mounted") view.takeOver();
+    if (state === "failed") view.image.naturalWidth = 0;
+    if (state === "replaced") view.image.isConnected = false;
+    if (state === "external") expect(view.image.src).toBe("");
+    view.paint();
+    expect(view.painted()).toBe(false);
+    expect(view.root.style.left).toBe("");
+    expect(view.frame.src).toBe("/pio/live2d-host");
+  }
+});
+
+test("bad stored positions fall back to the normal gutter and old screen coordinates stay in bounds", () => {
+  const body = scaledMascotBounds(mascotPreview(mao.url)!.bounds, mascotScale({ width: 390, height: 844 }, "guest"));
+  for (const value of [null, "{", '{"x":"bad","y":13}', '{"x":1e400,"y":0}']) {
+    const view = earlyImage(mao.url, "guest", value);
+    view.paint();
+    expect(parseFloat(view.root.style.left) + body.x).toBeCloseTo(12);
+  }
+  const edge = earlyImage(mao.url, "guest", '{"x":5000,"y":-600}');
+  edge.paint();
+  expect(parseFloat(edge.root.style.left) + body.x + body.width).toBeCloseTo(390);
+  expect(parseFloat(edge.root.style.bottom) + 360 - body.y - body.height).toBeCloseTo(0);
 });
 
 test("the model frame alone preloads its assets and skips all default resources on custom models", () => {

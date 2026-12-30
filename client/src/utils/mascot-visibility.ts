@@ -1,7 +1,8 @@
 import type { PublicSystemConfig } from "./system-config";
 import { defaultMascotModel, mascotPreview } from "../../../shared/mascot-models";
+import type { MascotMode } from "./mascot-preferences";
 
-export type MascotMode = "guest" | "admin";
+export { type MascotMode, readMascotVisibility, saveMascotVisibility } from "./mascot-preferences";
 export { defaultMascotModel, mascotPreview };
 export const mascotConfigKey = "shirine_mascot_updated";
 export type PreviewState = "pending" | "ready" | "error";
@@ -18,17 +19,6 @@ export function mascotPresentation(
 
 export function isMascotEnabled(config: PublicSystemConfig | null, mode: MascotMode): boolean {
   return !!config && (mode === "admin" ? config.live2dAdminEnabled : config.live2dGuestEnabled) !== false;
-}
-
-// A dismiss applies to this tab's visit, not every future visit or the other surface.
-export function readMascotVisibility(mode: MascotMode): boolean {
-  try { return window.sessionStorage.getItem(`shirine_mascot_visible_${mode}`) !== "false"; }
-  catch { return true; }
-}
-
-export function saveMascotVisibility(mode: MascotMode, visible: boolean): void {
-  try { window.sessionStorage.setItem(`shirine_mascot_visible_${mode}`, String(visible)); }
-  catch { /* The mounted component still keeps the user's current choice. */ }
 }
 
 type SampleScript = HTMLScriptElement & {

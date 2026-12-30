@@ -26,6 +26,49 @@ test("a widget update cannot silently leave a partially optimized renderer", () 
   expect(served.match(/this\.shirineBlendIndex\(/g)).toHaveLength(2);
   expect(() => prepareMascotRenderer(original.replace("registerBlendShader(){", "newName(){"))).toThrow("renderer changed");
   expect(() => prepareMascotRenderer(served)).toThrow("blend consumers");
+  expect(() => prepareMascotRenderer(original.replace("startDraw(){", "differentLoop(){"))).toThrow("renderer changed");
+});
+
+test("pause and resume touch only the active draw loop, once, without replaying time spent hidden", () => {
+  const start = served.indexOf("shirineSetPaused(paused)");
+  const end = served.indexOf("playMotion(e,t,n)", start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  for (const legacy of [false, true]) {
+    const cancelled: number[] = [];
+    const clock = { lastFrame: 10, deltaTime: 45 };
+    const Renderer = runInNewContext("(class {" + served.slice(start, end) + "})", {
+      window: { cancelAnimationFrame: (id: number) => cancelled.push(id) },
+      Date: { now: () => 46_000 }, Nt: clock,
+    });
+    let starts = 0;
+    const model = {
+      _drawFrameId: 0 as number | null, isDrawStart: true, _destroyed: false, _released: false,
+      startDraw() { expect(legacy).toBe(true); expect(this.isDrawStart).toBe(false); this.isDrawStart = true; this._drawFrameId = ++starts; },
+      run() { expect(legacy).toBe(false); this._drawFrameId = ++starts; },
+    };
+    const host = new Renderer();
+    host._state = legacy ? { l2d2Model: model } : { l2d6Model: model };
+    host.shirineSetPaused(false);
+    expect(starts).toBe(0);
+    for (let i = 0; i < 4; i++) {
+      host.shirineSetPaused(true);
+      host.shirineSetPaused(true);
+      expect(model._drawFrameId).toBeNull();
+      expect(cancelled).toHaveLength(i + 1);
+      host.shirineSetPaused(false);
+      host.shirineSetPaused(false);
+      expect(starts).toBe(i + 1);
+      expect(model._drawFrameId).toBe(i + 1);
+    }
+    expect(cancelled).toEqual([0, 1, 2, 3]);
+    if (!legacy) expect(clock).toEqual({ lastFrame: 46_000, deltaTime: 0 });
+    host.shirineSetPaused(true);
+    if (legacy) model._destroyed = true;
+    else model._released = true;
+    host.shirineSetPaused(false);
+    expect(starts).toBe(4);
+  }
 });
 
 test("the served renderer uploads cached or pending textures once and falls back on image errors", async () => {

@@ -32,7 +32,9 @@ Reloading with the character hidden or disabled skips model downloads. Switching
 
 The character renders inside a same-origin iframe. On Cloudflare Pages, `/pio/packed/live2d-host-<hash>` combines the page and renderer in one request. The URL changes with the file contents so the browser can reuse unchanged versions. The development server uses `/pio/live2d-host.html`. The default model descriptor is `client/public/pio/models/NOIR/noir.model3.json`. Keep its textures, motions, physics and model files together. Use trusted scripts for the same-origin renderer.
 
-Drag NOIR, Mao or Hiyori as soon as the preview appears. Tap the character or speech icon to see a line of dialogue. Back to top and hide are also available. You can keep dragging as the model takes over. Eye tracking and expressions start once the model is ready. Custom models become draggable after loading.
+The NOIR, Mao and Hiyori previews appear at the last saved position. You can drag a preview once the controls are ready, even while the model is downloading. Until then, you can click through the preview to use buttons and form fields. Keep dragging as the model takes over. Eye tracking and expressions start once the model is ready. Custom models become draggable after loading.
+
+Tap the character or speech icon for dialogue. The two other buttons scroll to the top and hide the character. Hiding a loaded character or switching tabs pauses drawing. When you return, the character resumes only if it was visible. Use the star in the lower left to bring back a hidden character. The blog and the admin panel remember their positions and visibility separately.
 
 If the model fails to load or stops responding during startup, select the circular arrow next to the character to retry. If the preview is missing, the arrow appears next to the star in the lower-left corner. Retrying reloads only the character and preserves your comment draft. The star still hides and restores the character.
 

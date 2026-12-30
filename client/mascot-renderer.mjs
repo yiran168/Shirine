@@ -2,11 +2,15 @@
 // variants. A model using only the standard modes needs none of these.
 // Leave the distributed file untouched and transform the served copy only.
 export function prepareMascotRenderer(source) {
-  function replaceOnce(marker, replacement) {
+  function locate(marker) {
     const at = source.indexOf(marker);
     if (at < 0 || source.indexOf(marker, at + marker.length) !== -1) {
-      throw new Error("Live2D renderer changed. Review lazy blend compilation before deploying: " + marker);
+      throw new Error("Live2D renderer changed. Review the served optimizations before deploying: " + marker);
     }
+    return at;
+  }
+  function replaceOnce(marker, replacement) {
+    const at = locate(marker);
     source = source.slice(0, at) + replacement + source.slice(at + marker.length);
   }
   const get = "this._blendShaderSetMap.get(";
@@ -30,6 +34,35 @@ export function prepareMascotRenderer(source) {
   replaceOnce("this.generateBlendShader(n,a,r)," + register + "r)", register + "{base:r,color:n,alpha:a})");
   const program = "this._shaderSets[e].shaderProgram";
   replaceOnce("this.gl.deleteProgram(" + program + ")", program + "&&this.gl.deleteProgram(" + program + ")");
+  // Both runtimes normally keep submitting WebGL frames behind a hidden
+  // iframe. Pause only their draw loop, leaving the canvas and model intact.
+  // A changed runtime must fail the build, not silently break wake-up.
+  locate("startDraw(){if(!this._destroyed&&!this.isDrawStart)");
+  locate("run(){let e=t=>{Eo(t),!this._modelLoadedEmitted");
+  locate("function Eo(e){e!==To&&(To=e,Nt.updateTime())}");
+  replaceOnce("getCanvas(){return this.canvas}", `getCanvas(){return this.canvas}
+    shirineSetPaused(paused) {
+      const legacy = this._state.l2d2Model;
+      const active = legacy || this._state.l2d6Model;
+      if (!active || active._destroyed || active._released) return;
+      if (paused) {
+        if (active._drawFrameId == null) return;
+        window.cancelAnimationFrame(active._drawFrameId);
+        active._drawFrameId = null;
+        active.shirinePaused = true;
+        if (legacy) legacy.isDrawStart = false;
+      } else if (active.shirinePaused) {
+        active.shirinePaused = false;
+        if (active._drawFrameId != null) return;
+        if (legacy) legacy.startDraw();
+        else {
+          // Never integrate the entire time spent asleep as one animation step.
+          Nt.lastFrame = Date.now();
+          Nt.deltaTime = 0;
+          active.run();
+        }
+      }
+    }`);
   // Detached texture images do not bubble load failures up to the document.
   // Forward the failure in both runtime versions, without sharing asset URLs.
   const signal = '()=>window.dispatchEvent(new Event("shirine-texture-error"))';

@@ -1,3 +1,5 @@
+import type { MascotMode } from "./mascot-preferences";
+
 export interface MascotBounds { x: number; y: number; width: number; height: number }
 
 type Viewport = { width: number; height: number };
@@ -5,7 +7,28 @@ type Viewport = { width: number; height: number };
 export const toolbarHeight = 3 * 44;
 export const writingBarResize = "shirine-writing-bar-resize";
 
-export function mascotScale(viewport: Viewport, mode: "guest" | "admin") {
+type Point = { x: number; y: number };
+
+export function mascotViewport() {
+  return { width: document.documentElement.clientWidth || window.innerWidth, height: window.innerHeight };
+}
+
+/** The first paint and the interactive controller share one placement rule.
+ * Dragging never needs to remeasure the surrounding page. */
+export function placeMascot(mode: MascotMode, bounds: MascotBounds, height: number, viewport: Viewport, manual: Point | null) {
+  let position = manual;
+  if (!position && mode === "admin") {
+    const bar = document.querySelector<HTMLElement>("[data-writing-page] [data-content-editor] > footer");
+    position = adminMascotPosition(bounds, height, viewport, bar?.offsetHeight);
+  } else if (!position) {
+    const contentTop = document.getElementById("main-layout")?.offsetTop ?? 0;
+    const gutter = document.getElementById("main-grid")?.getBoundingClientRect().left ?? 0;
+    position = guestMascotPosition(bounds, height, viewport, contentTop, gutter);
+  }
+  return clampMascotPosition(position, bounds, height, viewport);
+}
+
+export function mascotScale(viewport: Viewport, mode: MascotMode) {
   if (mode === "admin") {
     return Math.min(1, viewport.width / 620, viewport.height / 660);
   }
