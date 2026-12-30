@@ -21,6 +21,35 @@ async function setup() {
   };
 }
 
+test("wallpapers and textures round-trip from the dashboard and reject unknown options", async () => {
+  const { env, save, read } = await setup();
+  try {
+    for (const mode of ["none", "banner", "full"]) {
+      expect((await save({ wallpaperMode: mode })).status).toBe(200);
+      expect((await read()).site.wallpaperMode.defaultMode).toBe(mode);
+    }
+    for (const preset of ["dot", "grid", "topography", "cyber-dots", "sakura", "geometric", "starlight", "none"]) {
+      expect((await save({ texturePreset: preset, textureOpacity: 0.27 })).status).toBe(200);
+      expect((await read()).site.texture).toMatchObject({ enable: preset !== "none", defaultPreset: preset, defaultOpacity: 0.27 });
+    }
+    for (const bad of [{ wallpaperMode: "misspelled" }, { texturePreset: "checker" },
+      { wallpaperMode: { defaultMode: "full" } }, { site: { wallpaperMode: "banner" } },
+      { textureOpacity: null }, { textureOpacity: 1.01 }, { textureOpacity: -1 },
+      { themeHue: 361 }, { themeHue: false }, { themeHue: " " }, { themeHue: "NaN" },
+      { site: { themeColor: { hue: -1 } } }, { domain: "site", config: { texture: { defaultOpacity: 2 } } },
+      { site: { wallpaperMode: { defaultMode: "unsupported" } } },
+      { domain: "site", config: { texture: { defaultPreset: "other" } } }]) {
+      expect((await save(bad)).status).toBe(400);
+    }
+    expect((await read()).site.wallpaperMode.defaultMode).toBe("full");
+    expect((await read()).site.texture.defaultPreset).toBe("none");
+    expect((await save({ themeHue: "0", textureOpacity: "1" })).status).toBe(200);
+    expect((await read()).site).toMatchObject({ themeColor: { hue: 0 }, texture: { defaultOpacity: 1 } });
+    expect((await save({ site: { wallpaperMode: { defaultMode: "banner" }, themeColor: { hue: 360 } } })).status).toBe(200);
+    expect((await read()).site).toMatchObject({ wallpaperMode: { defaultMode: "banner" }, themeColor: { hue: 360 } });
+  } finally { env.close(); }
+});
+
 test("a snapshot is detached from mutable form lists, expiring links and unrelated settings", () => {
   const site = {
     title: "Shirine", subtitle: "", lang: "zh_CN", githubUrl: "", liquidGlassMode: "none",

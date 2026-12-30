@@ -35,7 +35,10 @@ import {
 	DEFAULT_THEME,
 	LIGHT_MODE,
 	MAIN_PANEL_OVERLAPS_BANNER_HEIGHT,
+	TEXTURE_PRESETS,
+	WALLPAPER_MODE_OPTIONS,
 } from "../constants/constants";
+import { validWallpaper } from "../../../shared/appearance";
 import { defaultFavicons } from "../constants/icon";
 import type { Favicon } from "../types/config";
 import { createFontRoleStyle } from "../utils/font-options";
@@ -91,12 +94,15 @@ const candidateOgImage = ogImage || banner || defaultSocialImage;
 const resolvedOgImage = await resolveAsset(candidateOgImage);
 const absoluteOgImage = toAbsoluteUrl(resolvedOgImage, canonicalUrl);
 
-const configHue = siteConfig.themeColor.hue;
+const configuredHue = siteConfig.themeColor.hue;
+const configHue = Number.isFinite(configuredHue) && configuredHue >= 0 && configuredHue <= 360 ? configuredHue : 240;
+const fixedColor = siteConfig.themeColor.fixed;
 const lightTheme =
 	expressiveCodeConfig.lightTheme ?? expressiveCodeConfig.theme;
 const darkTheme = expressiveCodeConfig.darkTheme ?? expressiveCodeConfig.theme;
-const defaultWallpaperMode = siteConfig.wallpaperMode.defaultMode;
-const textureOptions = resolveTextureOptions();
+const configuredWallpaper = siteConfig.wallpaperMode.defaultMode;
+const defaultWallpaperMode = validWallpaper(configuredWallpaper) ? configuredWallpaper : "banner";
+const textureOptions = resolveTextureOptions(siteConfig.texture, siteConfig.displaySettings?.texture);
 const defaultTexturePreset = textureOptions.defaultPreset;
 const defaultTextureOpacity = textureOptions.defaultOpacity;
 const textureEnabled = textureOptions.enable;
@@ -170,7 +176,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 			/>
 		))}
 
-		<script is:inline define:vars={{DEFAULT_THEME, LIGHT_MODE, DARK_MODE, AUTO_MODE, BANNER_HEIGHT_EXTEND, configHue, lightTheme, darkTheme, defaultWallpaperMode, defaultTexturePreset, defaultTextureOpacity, textureEnabled}}>
+		<script is:inline define:vars={{DEFAULT_THEME, LIGHT_MODE, DARK_MODE, AUTO_MODE, BANNER_HEIGHT_EXTEND, configHue, fixedColor, lightTheme, darkTheme, defaultWallpaperMode, WALLPAPER_MODE_OPTIONS, defaultTexturePreset, TEXTURE_PRESETS, defaultTextureOpacity, textureEnabled}}>
 			function readPreference(key) { try { const fallback = window[Symbol.for('shirine.browser.preferences')]; return fallback?.has(key) ? fallback.get(key) : localStorage.getItem(key); } catch { return null; } }
 			const theme = readPreference('theme') || DEFAULT_THEME;
 			let isDark = false;
@@ -195,29 +201,28 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 			const storedHue = readPreference('hue');
 			const legacyHue = (storedHue === '315' || storedHue === '320') && readPreference('shirine-hue-default-v2') !== '1';
 			const parsedHue = storedHue === null || storedHue.trim() === '' ? NaN : Number(storedHue);
-			const hue = !legacyHue && Number.isFinite(parsedHue) && parsedHue >= 0 && parsedHue <= 360 ? parsedHue : configHue;
+			const hue = !fixedColor && !legacyHue && Number.isFinite(parsedHue) && parsedHue >= 0 && parsedHue <= 360 ? parsedHue : configHue;
 			document.documentElement.style.setProperty('--hue', hue);
 			if (readPreference('mc-motion') === 'reduced') {
 				document.documentElement.classList.add('motion-reduced');
 			}
 			const storedWallpaperMode = readPreference('wallpaper-mode');
-			const wallpaperMode = storedWallpaperMode === 'banner' || storedWallpaperMode === 'none'
+			const wallpaperMode = WALLPAPER_MODE_OPTIONS.includes(storedWallpaperMode)
 				? storedWallpaperMode
 				: defaultWallpaperMode;
 			document.documentElement.dataset.wallpaperMode = wallpaperMode;
 
 			if (textureEnabled) {
 				const storedTexturePreset = readPreference('texture-preset');
-				const validPresets = ['none', 'starlight', 'cyber-dots', 'topography', 'geometric', 'sakura'];
-				const texturePreset = storedTexturePreset && validPresets.includes(storedTexturePreset)
+				const texturePreset = TEXTURE_PRESETS.includes(storedTexturePreset)
 					? storedTexturePreset
 					: defaultTexturePreset;
 				document.documentElement.dataset.texturePreset = texturePreset;
 				const storedTextureOpacity = readPreference('texture-opacity');
-				const textureOpacity = storedTextureOpacity ? parseFloat(storedTextureOpacity) : defaultTextureOpacity;
-				if (!isNaN(textureOpacity)) {
-					document.documentElement.style.setProperty('--texture-opacity', String(textureOpacity));
-				}
+				const textureOpacity = storedTextureOpacity ? Number(storedTextureOpacity) : defaultTextureOpacity;
+				document.documentElement.style.setProperty('--texture-opacity', String(
+					textureOpacity >= 0 && textureOpacity <= 1 ? textureOpacity : defaultTextureOpacity
+				));
 			}
 
 			let offset = Math.floor(window.innerHeight * (BANNER_HEIGHT_EXTEND / 100));
@@ -281,6 +286,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 		{textureEnabled && (
 			<div
 				id="m3e-texture-canvas"
+				data-motion={textureOptions.allowMotion ? undefined : "off"}
 				class="fixed inset-0 pointer-events-none -z-20 transition-opacity duration-500"
 				aria-hidden="true"
 			></div>
@@ -344,19 +350,14 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
   watchReaderCovers();
 import { watchReading } from "@utils/reading-count";
 import { initLastUpdatedNotices } from "../utils/last-updated-notice";
-import {getHue, getStoredTheme, setHue, setTheme} from "../utils/setting-utils";
+import {applyThemeToDocument, getStoredTheme} from "../utils/setting-utils";
 import { WALLPAPER_MODE_CHANGE_EVENT, BANNER_HEIGHT, BANNER_HEIGHT_EXTEND } from "../constants/constants";
 import { copyPageLink } from "../utils/copy-page-link";
 import { createNavigationProgress } from "../utils/navigation-progress";
 
-function loadTheme() { setTheme(getStoredTheme()); }
-function loadHue() { setHue(getHue()); }
-
-function init() {
-	loadTheme();
-	loadHue();
-}
-init();
+// The inline script has already selected the initial hue. Resolve the full
+// palette once without turning today's site defaults into visitor overrides.
+applyThemeToDocument(getStoredTheme());
 initLastUpdatedNotices();
 watchReading();
 
@@ -372,6 +373,11 @@ const setup = () => {
 	if (!swup || window.__shirineNavigationBound) return;
 	window.__shirineNavigationBound = true;
 	const initialLanguage = document.documentElement.dataset.uiLang;
+	// These defaults are read once by the persistent header, palette and background.
+	// Swup can otherwise leave the controls bound to the previous site's defaults.
+	const paletteKeys = ["hue", "colorStyle", "colorSpec", "colorFixed", "wallpaperMode",
+		"texturePreset", "textureOpacity", "textureMotion", "paletteOptions"];
+	const initialPalette = document.getElementById("config-carrier")?.dataset;
 	const progress = createNavigationProgress(
 		document.getElementById('furina-top-progress-bar'),
 		document.getElementById('furina-top-progress-line'),
@@ -385,8 +391,10 @@ const setup = () => {
 	swup.hooks.before('content:replace', (visit: { to: { document?: Document } }) => {
 		const next = visit.to.document;
 		const nextLanguage = next?.documentElement.dataset.uiLang;
-		if (nextLanguage && nextLanguage !== initialLanguage) {
-			// A link or a preference saved in another tab changed the language.
+		const nextPalette = next?.getElementById("config-carrier")?.dataset;
+		const paletteChanged = initialPalette && nextPalette &&
+			paletteKeys.some(key => initialPalette[key] !== nextPalette[key]);
+		if ((nextLanguage && nextLanguage !== initialLanguage) || paletteChanged) {
 			// Swup has updated history, but would leave the old shell in place.
 			window.location.reload();
 			return;
@@ -418,7 +426,7 @@ function scrollFunction() {
 	const scrollTop = Math.max(document.body.scrollTop, document.documentElement.scrollTop);
 	const backToTopThreshold = window.innerHeight * (BANNER_HEIGHT / 100);
 	backToTopBtn?.classList.toggle('hide', scrollTop <= backToTopThreshold);
-	const bannerVisible = document.body.dataset.bannerVisible === 'true';
+	const bannerVisible = document.body.dataset.bannerTopAppBar === 'true';
 	const navbar = document.getElementById('navbar');
 	const bannerStage = document.getElementById('banner-wrapper');
 	const bannerBottom = bannerStage?.getBoundingClientRect().height ?? 0;
@@ -433,7 +441,7 @@ window.addEventListener('resize', () => {
 	document.documentElement.style.setProperty('--banner-height-extend', `${offset}px`);
 	scrollFunction();
 });
-new MutationObserver(scrollFunction).observe(document.body, { attributes: true, attributeFilter: ['data-banner-visible', 'data-banner-layout'] });
+new MutationObserver(scrollFunction).observe(document.body, { attributes: true, attributeFilter: ['data-banner-top-app-bar', 'data-banner-layout'] });
 window.addEventListener(WALLPAPER_MODE_CHANGE_EVENT, () => requestAnimationFrame(scrollFunction));
 document.addEventListener('swup:page:view', scrollFunction);
 scrollFunction();

@@ -21,7 +21,7 @@
   import GlassSettings from "../GlassSettings.svelte";
   import { publishGlass, onGlassCommit } from "@utils/glass";
   import { defaultLayout, readLayout } from "../../../../../shared/reading-layout";
-  import { readGlass } from "../../../../../shared/appearance";
+  import { readGlass, validTexture, validWallpaper } from "../../../../../shared/appearance";
   import { changedSiteCursor, publishCursorPreference } from "@utils/cursor-effects";
   import { accountSettings, changedSettings, settingsSnapshot } from "@utils/settings-patch";
   import { editorMediaLines, editorMediaPath } from "@utils/media-library";
@@ -226,8 +226,9 @@
           themeHue: s.themeColor?.hue ?? siteConfigState.themeHue,
           themeStyle: s.themeColor?.style ?? siteConfigState.themeStyle,
           topAppBarAlign: s.topAppBar?.contentAlign ?? siteConfigState.topAppBarAlign,
-          wallpaperMode: s.wallpaperMode?.defaultMode ?? siteConfigState.wallpaperMode,
-          texturePreset: s.texture?.defaultPreset ?? siteConfigState.texturePreset,
+          wallpaperMode: validWallpaper(s.wallpaperMode?.defaultMode) ? s.wallpaperMode.defaultMode : "banner",
+          texturePreset: s.texture?.enable === false ? "none" :
+            validTexture(s.texture?.defaultPreset) ? s.texture.defaultPreset : "starlight",
           textureOpacity: s.texture?.defaultOpacity ?? siteConfigState.textureOpacity,
           bannerFocus: { desktop: s.bannerFocus?.desktop || "", mobile: s.bannerFocus?.mobile || "" },
           bannerDesktop: editorMediaLines(s.banner?.src?.desktop, siteConfigState.bannerDesktop),
@@ -1041,6 +1042,10 @@
             <option value="starlight">星光细砂 (Starlight)</option>
             <option value="dot">波点阵列 (Dot)</option>
             <option value="grid">极细网格 (Grid)</option>
+            <option value="cyber-dots">极客点阵 (Cyber dots)</option>
+            <option value="topography">流光等高线 (Topography)</option>
+            <option value="geometric">几何晶体 (Geometric)</option>
+            <option value="sakura">落樱微瓣 (Sakura)</option>
             <option value="none">无纹理 (None)</option>
           </select>
         </div>
@@ -1055,7 +1060,7 @@
           <input id="config-site-texture-opacity"
             type="range"
             min="0"
-            max="0.5"
+            max="1"
             step="0.01"
             bind:value={siteConfigState.textureOpacity}
             class="w-full accent-primary mt-2"

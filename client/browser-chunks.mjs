@@ -9,7 +9,9 @@ const groups = [
   },
   // Keep the offline registry independent of both reader and admin labels.
   { name: "OfflineIcon", test: /\/(?:src\/utils\/page-icons\.ts|@iconify\/svelte\/dist\/(?:offline-functions\.js|OfflineIcon\.svelte))$/ },
-  { name: "selection-motion", test: /\/(?:src\/utils\/selection-motion|shared\/page-path)\.ts$/ },
+  // Toolbar navigation, appearance and search helpers are also used by
+  // the dashboard. Keep them separate from login and translated labels.
+  { name: "toolbar", test: /\/(?:src\/utils\/(?:selection-motion|cursor-settings\.svelte|cursor-effects)|shared\/(?:page-path|content-excerpt))\.ts$/ },
   // Do not make every icon (including provider buttons) import the palette.
   { name: "Icon", test: /\/src\/components\/atoms\/display\/Icon\.svelte$/ },
   // These two controls share the palette entry and their CSS fits in

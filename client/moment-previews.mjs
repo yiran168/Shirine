@@ -2,6 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+// Vite may close its module runner before Astro calls build:done.
+import sharp from "sharp";
 
 // Only public assets shipped with this build are eligible. Uploaded objects
 // always keep their own media access checks and never enter this manifest.
@@ -11,7 +13,6 @@ const images = join(publicRoot, "images", "moments");
 // A locked cover must never rely on a filter over the actual photo. Only these
 // bundled landscapes can reach the visitor, already defocused at build time.
 export async function lockedScenes() {
-	const { default: sharp } = await import("sharp");
 	const scenes = [];
 	for (const index of [1, 2, 3, 4]) {
 		const source = join(images, "scenery", `scene-${index}.webp`);
@@ -42,7 +43,6 @@ export function momentPreviews(enabled) {
 			hooks: {
 				"astro:build:done": async ({ dir, logger }) => {
 					const root = fileURLToPath(dir);
-					const { default: sharp } = await import("sharp");
 					let count = 0;
 					for (const [original, previews] of Object.entries(manifest)) {
 						// Process one original at a time to bound memory usage in CI.

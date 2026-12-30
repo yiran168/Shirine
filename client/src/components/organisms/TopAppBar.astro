@@ -10,6 +10,7 @@ import type { ResolvedNavBarLink } from "@utils/nav-utils";
 import { resolvePageKey } from "@utils/active-page";
 import { url } from "@utils/url-utils";
 import type { DynamicSiteConfigResult } from "@utils/dynamic-config";
+import { resolveDisplaySettings } from "@/config/siteConfig";
 import { getCurrentLang, i18n } from "@i18n/translation";
 import Key from "@i18n/i18nKey";
 import { Icon } from "astro-icon/components";
@@ -98,7 +99,8 @@ function isActive(link: (typeof links)[number]): boolean {
 			<IconButton id="display-settings-switch" label={i18n(Key.displaySettings, currentLang)} ariaExpanded={false} ariaControls="display-setting" class="shrink-0">
 				<Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
 			</IconButton>
-			<DisplaySettings client:only="svelte" fixedColor={siteConfig.themeColor.fixed} class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0"></DisplaySettings>
+			<DisplaySettings client:only="svelte" displayConfig={resolveDisplaySettings(siteConfig)}
+				fixedColor={siteConfig.themeColor.fixed} class="top-full right-4 max-w-[calc(100vw-2rem)] md:right-0" />
 			<LightDarkSwitch client:only="svelte"></LightDarkSwitch>
 			<UserNavMenu client:only="svelte" />
 		</div>

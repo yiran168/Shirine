@@ -68,7 +68,7 @@ export function checkHomeBundles(dir, html) {
     assert.doesNotMatch(name, /^(?:AdminEntry|AdminDashboard|Workbench|WritingList|PostStudio|MomentComposer|WritingEditor|AuthModal|OAuthButtons|TurnstileGate|MediaLibrary|NavigationSettings|content-icons|workspace-icons|admin-(?:zh_CN|zh_TW|en|ja))\./);
   }
   console.log("Home static module count and bytes", loaded.length, bytes);
-  assert.ok(loaded.length <= 47, "The homepage needs more than 47 initial modules");
+  assert.ok(loaded.length <= 45, "The homepage needs more than 45 initial modules");
   assert.ok(bytes < 600 * 1024, "Initial homepage scripts exceeded 600 KiB");
 }
 
@@ -91,6 +91,7 @@ export function checkAdminStyles(dir, html, inspect) {
 export function checkAdminBundles(dir, hints) {
   const graph = moduleGraph(name => readFileSync(join(dir, name), "utf8"));
   const login = graph(hints.map(path => path.slice("/_astro/".length)));
+  assert.ok(!login.loaded.some(name => name.startsWith("toolbar.")), "Reader toolbar leaked into sign-in");
   const dashboard = login.deferred.find(name => name.startsWith("AdminDashboard."));
   const workbench = login.deferred.find(name => name.startsWith("Workbench."));
   assert.ok(dashboard && workbench, "Keep the dashboard and workbench off the sign-in path");

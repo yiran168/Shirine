@@ -8,23 +8,18 @@ import {
 	TEXTURE_CHANGE_EVENT,
 	TEXTURE_OPACITY_KEY,
 	TEXTURE_PRESET_KEY,
-	TEXTURE_PRESETS,
 	THEME_CHANGE_EVENT,
 	WALLPAPER_MODE_CHANGE_EVENT,
 	WALLPAPER_MODE_KEY,
 } from "@constants/constants.ts";
-import { applyCurrentScheme } from "@utils/theme-utils";
+import { applyCurrentScheme, isColorFixed } from "@utils/theme-utils";
+import { validTexture, validWallpaper } from "../../../shared/appearance";
 import { expressiveCodeConfig } from "@/config/expressiveCodeConfig";
 import { siteConfig } from "@/config/siteConfig";
 import type { LIGHT_DARK_MODE, WallpaperMode } from "@/types/config";
 import type { TexturePreset } from "@/types/textureConfig";
 
-export function isTexturePreset(value: unknown): value is TexturePreset {
-	return (
-		typeof value === "string" &&
-		(TEXTURE_PRESETS as readonly string[]).includes(value)
-	);
-}
+export { validTexture as isTexturePreset, validWallpaper as isWallpaperMode };
 
 export function getDefaultTexturePreset(): TexturePreset {
 	const textureCfg =
@@ -32,16 +27,17 @@ export function getDefaultTexturePreset(): TexturePreset {
 	const fallback = textureCfg?.defaultPreset ?? "starlight";
 	const value =
 		document.getElementById("config-carrier")?.dataset.texturePreset;
-	return isTexturePreset(value) ? value : fallback;
+	return validTexture(value) ? value : fallback;
 }
 
 export function getStoredTexturePreset(): TexturePreset {
 	const value = browserStorage.getItem(TEXTURE_PRESET_KEY);
-	return isTexturePreset(value) ? value : getDefaultTexturePreset();
+	return validTexture(value) ? value : getDefaultTexturePreset();
 }
 
 export function setTexturePreset(preset: TexturePreset): void {
-	browserStorage.setItem(TEXTURE_PRESET_KEY, preset);
+	if (preset === getDefaultTexturePreset()) browserStorage.removeItem(TEXTURE_PRESET_KEY);
+	else browserStorage.setItem(TEXTURE_PRESET_KEY, preset);
 	document.documentElement.dataset.texturePreset = preset;
 	window.dispatchEvent(
 		new CustomEvent(TEXTURE_CHANGE_EVENT, {
@@ -78,7 +74,8 @@ export function getStoredTextureOpacity(): number {
 
 export function setTextureOpacity(opacity: number): void {
 	const clamped = Math.min(Math.max(opacity, 0), 1);
-	browserStorage.setItem(TEXTURE_OPACITY_KEY, String(clamped));
+	if (clamped === getDefaultTextureOpacity()) browserStorage.removeItem(TEXTURE_OPACITY_KEY);
+	else browserStorage.setItem(TEXTURE_OPACITY_KEY, String(clamped));
 	document.documentElement.style.setProperty(
 		"--texture-opacity",
 		String(clamped),
@@ -90,23 +87,20 @@ export function setTextureOpacity(opacity: number): void {
 	);
 }
 
-export function isWallpaperMode(value: unknown): value is WallpaperMode {
-	return value === "banner" || value === "none";
-}
-
 export function getDefaultWallpaperMode(): WallpaperMode {
 	const value =
 		document.getElementById("config-carrier")?.dataset.wallpaperMode;
-	return isWallpaperMode(value) ? value : "none";
+	return validWallpaper(value) ? value : "banner";
 }
 
 export function getStoredWallpaperMode(): WallpaperMode {
 	const value = browserStorage.getItem(WALLPAPER_MODE_KEY);
-	return isWallpaperMode(value) ? value : getDefaultWallpaperMode();
+	return validWallpaper(value) ? value : getDefaultWallpaperMode();
 }
 
 export function setWallpaperMode(mode: WallpaperMode): void {
-	browserStorage.setItem(WALLPAPER_MODE_KEY, mode);
+	if (mode === getDefaultWallpaperMode()) browserStorage.removeItem(WALLPAPER_MODE_KEY);
+	else browserStorage.setItem(WALLPAPER_MODE_KEY, mode);
 	document.documentElement.dataset.wallpaperMode = mode;
 	window.dispatchEvent(
 		new CustomEvent(WALLPAPER_MODE_CHANGE_EVENT, { detail: { mode } }),
@@ -120,12 +114,13 @@ export function getDefaultHue(): number {
 }
 
 export function getHue(): number {
+	if (isColorFixed()) return getDefaultHue();
 	let stored = browserStorage.getItem("hue");
 	// Migrate previous pink defaults once; later intentional choices remain valid.
 	if (browserStorage.getItem("shirine-hue-default-v2") !== "1") {
 		if (stored === "315" || stored === "320") {
-			stored = String(getDefaultHue());
-			browserStorage.setItem("hue", stored);
+			stored = null;
+			browserStorage.removeItem("hue");
 		}
 		browserStorage.setItem("shirine-hue-default-v2", "1");
 	}

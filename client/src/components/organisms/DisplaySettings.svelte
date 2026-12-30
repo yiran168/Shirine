@@ -20,13 +20,13 @@ import {
 } from "@utils/layout-mode";
 import {
 	MC_SPECS,
-	MC_STYLES,
+	previewSchemes,
 	type McSpec,
 	type McStyle,
-	resolveScheme,
 } from "@utils/mc-utils";
 import {
 	getDefaultHue,
+	getDefaultWallpaperMode,
 	getDefaultTextureOpacity,
 	getDefaultTexturePreset,
 	getHue,
@@ -40,27 +40,24 @@ import {
 	setTexturePreset,
 	setWallpaperMode,
 } from "@utils/setting-utils";
-import { getSpec, getStyle, setSpec, setStyle } from "@utils/theme-utils";
+import { getDefaultSpec, getDefaultStyle, getSpec, getStyle, setSpec, setStyle } from "@utils/theme-utils";
 import { onMount, untrack } from "svelte";
-import {
-	getDefaultSpec,
-	getDefaultStyle,
-	resolveDisplaySettings,
-	siteConfig,
-} from "@/config/siteConfig";
+import type { resolveDisplaySettings } from "@/config/siteConfig";
 import type { WallpaperMode } from "@/types/config";
 import type { PostListMode } from "@/types/postListConfig";
 import type { TexturePreset } from "@/types/textureConfig";
 
-let { class: className = "", fixedColor = false }: { class?: string; fixedColor?: boolean } = $props();
+let { class: className = "", fixedColor = false, displayConfig }: {
+	class?: string;
+	fixedColor?: boolean;
+	displayConfig: ReturnType<typeof resolveDisplaySettings>;
+} = $props();
 const cursor = cursorSettings("guest");
 const cursorText = cursorLabels();
 
-const displayConfig = resolveDisplaySettings();
-
 const defaultHue = getDefaultHue();
-const defaultStyle = getDefaultStyle() as McStyle;
-const defaultSpec = getDefaultSpec() as McSpec;
+const defaultStyle = getDefaultStyle();
+const defaultSpec = getDefaultSpec();
 let hue = $state(getHue());
 let style = $state<McStyle>(getStyle());
 let spec = $state<McSpec>(getSpec());
@@ -76,15 +73,13 @@ let network = $state(dataMode());
 const defaultLayoutMode = defaultMode();
 let postListMode = $state<PostListMode>(getStoredMode());
 let lastAppliedMode = untrack(() => postListMode);
-const defaultWallpaperMode = siteConfig.wallpaperMode.defaultMode;
+const defaultWallpaperMode = getDefaultWallpaperMode();
 let wallpaperMode = $state<WallpaperMode>(getStoredWallpaperMode());
-let lastAppliedWallpaperMode = untrack(() => wallpaperMode);
 
 // 背景纹理预设与浓度
 const defaultTexturePreset = getDefaultTexturePreset();
 const defaultTextureOpacity = getDefaultTextureOpacity();
 let texturePreset = $state<TexturePreset>(getStoredTexturePreset());
-let lastAppliedTexturePreset = untrack(() => texturePreset);
 let textureOpacity = $state<number>(getStoredTextureOpacity());
 
 const textureOptions: {
@@ -121,6 +116,16 @@ const textureOptions: {
 		value: "sakura",
 		labelKey: I18nKey.texturePresetSakura,
 		icon: "material-symbols:local-florist-outline-rounded",
+	},
+	{
+		value: "dot",
+		labelKey: I18nKey.texturePresetDot,
+		icon: "material-symbols:grain-rounded",
+	},
+	{
+		value: "grid",
+		labelKey: I18nKey.texturePresetGrid,
+		icon: "material-symbols:grid-on-rounded",
 	},
 ];
 
@@ -202,33 +207,27 @@ const isDirty = $derived(
 		textureOpacity !== defaultTextureOpacity || !cursor.following || network!=="auto" || motionReduced,
 );
 
-$effect(() => {
-	if (hue || hue === 0) setHue(hue);
-});
-$effect(() => {
-	setStyle(style);
-});
-$effect(() => {
-	setSpec(spec);
-});
-$effect(() => {
-	setMotionPreference(motionReduced);
-});
+// Hydration must not pin today's defaults in local storage. Only a change
+// made after opening the page should become a personal preference.
+function onPreferenceChange<T>(read: () => T, apply: (value: T) => void) {
+	let previous = untrack(read);
+	$effect(() => {
+		const next = read();
+		if (next === previous) return;
+		previous = next;
+		apply(next);
+	});
+}
+
+onPreferenceChange(() => hue, setHue);
+onPreferenceChange(() => style, setStyle);
+onPreferenceChange(() => spec, setSpec);
+onPreferenceChange(() => motionReduced, setMotionPreference);
+onPreferenceChange(() => wallpaperMode, setWallpaperMode);
+onPreferenceChange(() => texturePreset, setTexturePreset);
+onPreferenceChange(() => textureOpacity, setTextureOpacity);
 $effect(() => {
 	applyDataMode(network);
-});
-$effect(() => {
-	if (wallpaperMode === lastAppliedWallpaperMode) return;
-	lastAppliedWallpaperMode = wallpaperMode;
-	setWallpaperMode(wallpaperMode);
-});
-$effect(() => {
-	if (texturePreset === lastAppliedTexturePreset) return;
-	lastAppliedTexturePreset = texturePreset;
-	setTexturePreset(texturePreset);
-});
-$effect(() => {
-	setTextureOpacity(textureOpacity);
 });
 $effect(() => {
 	if (postListMode === lastAppliedMode) return;
@@ -268,33 +267,50 @@ function styleKey(s: McStyle): I18nKey {
 	}
 }
 
-/** 某个风格在当前色相/明暗/规范下的 primary/secondary/tertiary */
-function styleColors(s: McStyle, h: number, d: boolean, sp: McSpec) {
-	const scheme = resolveScheme(h, d, s, sp);
-	return {
-		primary: scheme.primary ?? "#888",
-		secondary: scheme.secondary ?? "#888",
-		tertiary: scheme.tertiary ?? "#888",
-	};
+// One tab stop per group. The color and texture grids both have three columns.
+function navigateSwatches(event: KeyboardEvent & { currentTarget: HTMLButtonElement }) {
+	if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+	const button = event.currentTarget;
+	const cells = button.parentElement?.querySelectorAll<HTMLButtonElement>('button[role="radio"]');
+	if (!cells?.length) return;
+	let next = Array.from(cells).indexOf(button);
+	switch (event.key) {
+		case "ArrowLeft": next--; break;
+		case "ArrowRight": next++; break;
+		case "ArrowUp":
+			if (next < 3) next += Math.floor((cells.length - 1 - next) / 3) * 3;
+			else next -= 3;
+			break;
+		case "ArrowDown": next = next + 3 < cells.length ? next + 3 : next % 3; break;
+		case "Home": next = 0; break;
+		case "End": next = cells.length - 1; break;
+		default: return;
+	}
+	event.preventDefault();
+	const target = cells[(next + cells.length) % cells.length];
+	target.focus();
+	target.click();
 }
 
-/** 当前主色（标题右侧预览圆点） */
-const currentColor = $derived(styleColors(style, hue, dark, spec).primary);
-
-/** 9 个风格的色卡预览（3×3 网格） */
 const stylePreviews = $derived(
-	panelVisible ? MC_STYLES.map((s) => ({
-		style: s,
-		label: i18n(styleKey(s)),
-		colors: styleColors(s, previewHue, dark, spec),
-	})) : [],
+	panelVisible && displayConfig.colorStyle && !fixedColor
+		? previewSchemes(previewHue, dark, spec)
+		: [],
 );
 </script>
 
 <div id="display-setting" role="group" aria-labelledby="display-settings-switch" inert={!panelVisible}
     class:float-panel-closed={!panelVisible} class="float-panel absolute w-80 max-h-[calc(100dvh-6rem)] overflow-y-auto overflow-x-hidden overscroll-contain shadow-2xl {className}">
     <PanelStack>
-        {#if !fixedColor}
+        {#if fixedColor}
+            <div class="flex justify-end px-4 pt-3">
+                <button type="button" disabled={!isDirty} onclick={confirmReset}
+                    class="float-control inline-flex items-center gap-2 rounded-lg px-3 min-h-10 text-sm disabled:opacity-50">
+                    <Icon icon="fa6-solid:arrow-rotate-left" class="text-[0.875rem]"></Icon>
+                    {i18n(I18nKey.reset)}
+                </button>
+            </div>
+        {:else}
         <!-- 段一：主题配色（色相 + 风格九宫格 + Color Spec） -->
         <div class="p-4 flex flex-col gap-3">
             <div class="flex flex-row gap-2 items-center justify-between">
@@ -315,32 +331,35 @@ const stylePreviews = $derived(
                     </div>
                     <!-- 当前主色实时预览 -->
                     <div class="h-7 w-7 rounded-full" title={i18n(I18nKey.themeColor)}
-                         style={`background: ${currentColor}; box-shadow: inset 0 0 0 1px var(--outline-variant)`}></div>
+                         style="background: var(--mc-primary, var(--primary)); box-shadow: inset 0 0 0 1px var(--outline-variant)"></div>
                 </div>
             </div>
-            <Slider bind:value={hue} min={0} max={360} step={5} label={i18n(I18nKey.themeColor)} />
+            <Slider bind:value={hue} min={0} max={360} step={1} label={i18n(I18nKey.themeColor)} />
 
             {#if displayConfig.colorStyle}
                 <div class="flex flex-col gap-2 pt-1">
                     <span class="text-sm font-bold text-[var(--on-surface-variant)] ml-1">{i18n(I18nKey.colorStyle)}</span>
                     <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label={i18n(I18nKey.colorStyle)}>
                         {#each stylePreviews as p (p.style)}
+                            {@const label = i18n(styleKey(p.style))}
                             <button
                                 type="button"
                                 role="radio"
                                 aria-checked={style === p.style}
-                                title={p.label}
-                                aria-label={p.label}
+                                tabindex={style === p.style ? 0 : -1}
+                                onkeydown={navigateSwatches}
+                                title={label}
+                                aria-label={label}
                                 class="m3-style-cell"
                                 class:selected={style === p.style}
                                 onclick={() => (style = p.style)}
                             >
                                 <span class="m3-style-cell__dots">
-                                    <span class="m3-style-cell__dot" style={`background: ${p.colors.primary}`}></span>
-                                    <span class="m3-style-cell__dot" style={`background: ${p.colors.secondary}`}></span>
-                                    <span class="m3-style-cell__dot" style={`background: ${p.colors.tertiary}`}></span>
+                                    <span class="m3-style-cell__dot" style={`background: ${p.colors.primary ?? "#888"}`}></span>
+                                    <span class="m3-style-cell__dot" style={`background: ${p.colors.secondary ?? "#888"}`}></span>
+                                    <span class="m3-style-cell__dot" style={`background: ${p.colors.tertiary ?? "#888"}`}></span>
                                 </span>
-                                <span class="m3-style-cell__name">{p.label}</span>
+                                <span class="m3-style-cell__name">{label}</span>
                             </button>
                         {/each}
                     </div>
@@ -371,12 +390,13 @@ const stylePreviews = $derived(
         {#if displayConfig.wallpaperMode || displayConfig.layoutMode || displayConfig.texture}
             <div class="p-4 flex flex-col gap-3">
                 {#if displayConfig.wallpaperMode}
-                    <div class="flex flex-col gap-1.5">
+                    <div class="wallpaper-options flex flex-col gap-1.5">
                         <span class="text-sm font-bold text-[var(--on-surface-variant)] ml-1">{i18n(I18nKey.wallpaperMode)}</span>
                         <SegmentedButton
                             options={[
                                 { value: "none", label: i18n(I18nKey.wallpaperModeNone) },
                                 { value: "banner", label: i18n(I18nKey.wallpaperModeBanner) },
+                                { value: "full", label: i18n(I18nKey.wallpaperModeFull) },
                             ]}
                             bind:value={wallpaperMode}
                             label={i18n(I18nKey.wallpaperMode)}
@@ -403,21 +423,32 @@ const stylePreviews = $derived(
                         <span class="text-sm font-bold text-[var(--on-surface-variant)] ml-1">{i18n(I18nKey.texturePreset)}</span>
                         <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label={i18n(I18nKey.texturePreset)}>
                             {#each textureOptions as opt (opt.value)}
+                                {@const label = i18n(opt.labelKey)}
                                 <button
                                     type="button"
                                     role="radio"
                                     aria-checked={texturePreset === opt.value}
-                                    title={i18n(opt.labelKey)}
-                                    aria-label={i18n(opt.labelKey)}
+                                    tabindex={texturePreset === opt.value ? 0 : -1}
+                                    onkeydown={navigateSwatches}
+                                    title={label}
+                                    aria-label={label}
                                     class="m3-style-cell"
                                     class:selected={texturePreset === opt.value}
                                     onclick={() => (texturePreset = opt.value)}
                                 >
                                     <Icon icon={opt.icon} class="text-lg" />
-                                    <span class="m3-style-cell__name">{i18n(opt.labelKey)}</span>
+                                    <span class="m3-style-cell__name">{label}</span>
                                 </button>
                             {/each}
                         </div>
+                        {#if texturePreset !== "none"}
+                            <label class="flex items-center justify-between gap-3 text-xs">
+                                {i18n(I18nKey.textureOpacity)}
+                                <input type="range" min="0" max="1" step="0.01" bind:value={textureOpacity}
+                                    class="min-w-0 flex-1 accent-primary" aria-valuetext={Math.round(textureOpacity * 100) + "%"} />
+                                <span class="tabular-nums">{Math.round(textureOpacity * 100)}%</span>
+                            </label>
+                        {/if}
                     </div>
                 {/if}
             </div>
@@ -451,6 +482,13 @@ const stylePreviews = $derived(
 
 
 <style lang="stylus">
+    .wallpaper-options :global(.m3-segmented__segment)
+        min-width: 0
+        min-height: 2.75rem
+        height: auto
+        padding: 0.375rem 0.25rem
+        overflow-wrap: anywhere
+
     .m3-style-cell
         display: flex
         min-width: 0

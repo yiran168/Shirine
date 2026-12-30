@@ -26,12 +26,12 @@ export interface BannerState {
 
 export function resolveBannerState(input: BannerStateInput): BannerState {
 	const isHome = input.page === "home";
+	const full = input.mode === "full";
 	const visible =
-		input.mode === "banner" &&
 		input.imageCount > 0 &&
-		(input.viewport === "desktop" || isHome);
+		(full || (input.mode === "banner" && (input.viewport === "desktop" || isHome)));
 
-	const copyMode: BannerCopyMode = !visible
+	const copyMode: BannerCopyMode = !visible || full
 		? null
 		: isHome
 			? "home"
@@ -46,7 +46,7 @@ export function resolveBannerState(input: BannerStateInput): BannerState {
 			input.carouselEnabled &&
 			input.imageCount > 1 &&
 			!input.reducedMotion,
-		transparentTopAppBar: visible,
-		contentLayout: visible ? "banner" : "compact",
+		transparentTopAppBar: visible && !full,
+		contentLayout: visible && !full ? "banner" : "compact",
 	};
 }

@@ -1,5 +1,5 @@
 ---
-import { resolveTextureOptions } from "@/config";
+import { resolveDisplaySettings, resolveTextureOptions } from "@/config";
 import { getDynamicSiteConfig } from "@utils/dynamic-config";
 
 const { site: siteConfig } = await getDynamicSiteConfig(Astro.request);
@@ -9,13 +9,18 @@ const textureOptions = resolveTextureOptions(siteConfig.texture, siteConfig.disp
 <div
 	id="config-carrier"
 	data-hue={siteConfig.themeColor.hue}
+	data-color-style={siteConfig.themeColor.style}
+	data-color-spec={siteConfig.themeColor.spec}
+	data-color-fixed={siteConfig.themeColor.fixed ? "true" : undefined}
 	data-cursor-effect={JSON.stringify(siteConfig.cursorEffect)}
 	data-liquid-glass={siteConfig.liquidGlassMode || "none"}
 	data-wallpaper-mode={siteConfig.wallpaperMode.defaultMode}
+	data-palette-options={Object.values(resolveDisplaySettings(siteConfig)).map(Number).join("")}
 	{...(textureOptions.enable
 		? {
 				"data-texture-preset": textureOptions.defaultPreset,
 				"data-texture-opacity": textureOptions.defaultOpacity,
+				"data-texture-motion": textureOptions.allowMotion ? "on" : "off",
 			}
 		: {})}
 >

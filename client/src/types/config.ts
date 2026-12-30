@@ -5,7 +5,8 @@ import type { TextureConfig } from "./textureConfig";
 import type { GlassMode } from "../../../shared/appearance";
 import type { CursorEffect } from "../../../shared/cursor-effect";
 
-export type WallpaperMode = "banner" | "none";
+import type { WallpaperMode } from "../../../shared/appearance";
+export type { WallpaperMode };
 
 export type TopAppBarContentAlign = "left" | "center";
 
@@ -14,7 +15,7 @@ export type DisplaySettingsConfig = {
 	colorStyle?: boolean;
 	/** 是否在显示设置面板展示 Color Spec（调色规范 2021 / 2025）切换器（默认 true） */
 	colorSpec?: boolean;
-	/** 是否在显示设置面板展示 Page background（页面背景 纯色 / 横幅）切换器（默认 true） */
+	/** 是否在显示设置面板展示页面背景（纯色、横幅、全屏）切换器（默认 true） */
 	wallpaperMode?: boolean;
 	/** 是否在显示设置面板展示 Layout（文章列表布局 列表 / 网格）切换器（默认 true） */
 	layoutMode?: boolean;

@@ -87,6 +87,17 @@ html[data-texture-preset="sakura"] #m3e-texture-canvas {
 	animation: m3e-texture-sakura-fall 28s linear infinite;
 }
 
+/* Preserve the original Dot and Grid values saved by the admin form. */
+html[data-texture-preset="dot"] #m3e-texture-canvas {
+	background: radial-gradient(circle, var(--on-surface) 1px, transparent 1.3px) 0 0 / 16px 16px;
+}
+
+html[data-texture-preset="grid"] #m3e-texture-canvas {
+	background-image: linear-gradient(var(--on-surface) 1px, transparent 1px),
+		linear-gradient(90deg, var(--on-surface) 1px, transparent 1px);
+	background-size: 28px 28px;
+}
+
 /* 动效关键帧 */
 @keyframes m3e-texture-starlight-float {
 	0%, 100% {
@@ -128,6 +139,7 @@ html[data-texture-preset="sakura"] #m3e-texture-canvas {
 	}
 }
 
-html.motion-reduced #m3e-texture-canvas {
+html.motion-reduced #m3e-texture-canvas,
+#m3e-texture-canvas[data-motion="off"] {
 	animation: none !important;
 }

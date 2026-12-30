@@ -357,6 +357,7 @@ export const id: Translation = {
 	[Key.reduceMotion]: "Kurangi animasi",
 	[Key.wallpaperMode]: "Latar halaman",
 	[Key.wallpaperModeBanner]: "Banner",
+	[Key.wallpaperModeFull]: "Penuh",
 	[Key.wallpaperModeNone]: "Warna solid",
 	[Key.layoutMode]: "Tata letak",
 	[Key.layoutList]: "Daftar",
@@ -368,6 +369,8 @@ export const id: Translation = {
 	[Key.texturePresetTopography]: "Topografi",
 	[Key.texturePresetGeometric]: "Geometris",
 	[Key.texturePresetSakura]: "Kelopak sakura",
+	[Key.texturePresetDot]: "Titik",
+	[Key.texturePresetGrid]: "Kisi",
 	[Key.textureOpacity]: "Intensitas tekstur",
 	[Key.resetConfirmTitle]: "Atur ulang tema?",
 	[Key.resetConfirmMessage]:

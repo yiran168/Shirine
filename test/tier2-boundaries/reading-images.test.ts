@@ -73,6 +73,12 @@ describe("banner before client startup", () => {
     expect(firstImage(false, "post", "none")).toEqual({});
   });
 
+  test("a full-screen wallpaper starts the visible viewport even off the home page", () => {
+    expect(firstImage(false, "post", "full")).toEqual({ src: desktop });
+    expect(firstImage(true, "post", "full").src).toBe(mobile);
+    expect(firstImage(true, "post", "full", "")).toEqual({});
+  });
+
   test("preserves unmodified custom image URLs and ignores inherited keys", () => {
     for (const src of ["/api/blob/image?sig=x", "https://example.com/a.webp", "constructor"]) {
       expect(firstImage(true, "home", "banner", src)).toEqual({ src });

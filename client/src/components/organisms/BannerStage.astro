@@ -96,8 +96,9 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 			(() => {
 				const stage = document.currentScript.closest("#banner-wrapper");
 				const mobile = !matchMedia("(min-width: 1024px)").matches;
-				if (!stage || document.documentElement.dataset.wallpaperMode !== "banner" ||
-					(mobile && document.body.dataset.currentPage !== "home")) return;
+				const mode = document.documentElement.dataset.wallpaperMode;
+				if (!stage || (mode !== "full" &&
+					(mode !== "banner" || (mobile && document.body.dataset.currentPage !== "home")))) return;
 				const src = JSON.parse(mobile ? stage.dataset.mobileImages : stage.dataset.desktopImages)[0];
 				if (!src) return;
 				const img = stage.querySelector(".banner-stage__image--front");
@@ -974,11 +975,25 @@ const mobileFocus = focusStyle(siteConfig.bannerFocus?.mobile, siteConfig.banner
 			display: flex
 
 
+	:global(html[data-wallpaper-mode="full"]) .banner-stage
+		position: fixed
+		inset: 0
+		height: auto
+		z-index: -21
+		pointer-events: none
+
+		.banner-stage__copy,
+		:global(.banner-waves)
+			display: none
+
+		.banner-stage__scrim
+			background: unquote("color-mix(in oklab, var(--surface) 64%, transparent)")
+
 	:global(html[data-wallpaper-mode="none"]) .banner-stage
 		display: none
 
 	@media (max-width: 1023.98px)
-		:global(body:not([data-current-page="home"])) .banner-stage
+		:global(html:not([data-wallpaper-mode="full"]) body:not([data-current-page="home"])) .banner-stage
 			display: none
 
 		.banner-stage

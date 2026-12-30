@@ -1,71 +1,23 @@
 import { browserStorage } from "@utils/browser-storage";
 import {
+	MC_ROLES,
 	MC_SPECS,
 	MC_STYLES,
 	type McSpec,
 	type McStyle,
 	resolveScheme,
 } from "@utils/mc-utils";
-import { getDefaultSpec, getDefaultStyle } from "@/config/siteConfig";
+import { getDefaultSpec as fallbackSpec, getDefaultStyle as fallbackStyle } from "@/config/siteConfig";
 
 const STYLE_KEY = "mc-style";
 const SPEC_KEY = "mc-spec";
 const appliedSchemes = new WeakMap<HTMLElement, ReturnType<typeof resolveScheme>>();
 
 /** CSS custom-property names emitted for each M3/M3E role. */
-const ROLE_TO_CSS: Record<string, string> = {
-	primary: "--mc-primary",
-	onPrimary: "--mc-on-primary",
-	primaryContainer: "--mc-primary-container",
-	onPrimaryContainer: "--mc-on-primary-container",
-	inversePrimary: "--mc-inverse-primary",
-	primaryFixed: "--mc-primary-fixed",
-	primaryFixedDim: "--mc-primary-fixed-dim",
-	onPrimaryFixed: "--mc-on-primary-fixed",
-	onPrimaryFixedVariant: "--mc-on-primary-fixed-variant",
-	secondary: "--mc-secondary",
-	onSecondary: "--mc-on-secondary",
-	secondaryContainer: "--mc-secondary-container",
-	onSecondaryContainer: "--mc-on-secondary-container",
-	secondaryFixed: "--mc-secondary-fixed",
-	secondaryFixedDim: "--mc-secondary-fixed-dim",
-	onSecondaryFixed: "--mc-on-secondary-fixed",
-	onSecondaryFixedVariant: "--mc-on-secondary-fixed-variant",
-	tertiary: "--mc-tertiary",
-	onTertiary: "--mc-on-tertiary",
-	tertiaryContainer: "--mc-tertiary-container",
-	onTertiaryContainer: "--mc-on-tertiary-container",
-	tertiaryFixed: "--mc-tertiary-fixed",
-	tertiaryFixedDim: "--mc-tertiary-fixed-dim",
-	onTertiaryFixed: "--mc-on-tertiary-fixed",
-	onTertiaryFixedVariant: "--mc-on-tertiary-fixed-variant",
-	error: "--mc-error",
-	onError: "--mc-on-error",
-	errorContainer: "--mc-error-container",
-	onErrorContainer: "--mc-on-error-container",
-	surface: "--mc-surface",
-	surfaceDim: "--mc-surface-dim",
-	surfaceBright: "--mc-surface-bright",
-	surfaceContainerLowest: "--mc-surface-container-lowest",
-	surfaceContainerLow: "--mc-surface-container-low",
-	surfaceContainer: "--mc-surface-container",
-	surfaceContainerHigh: "--mc-surface-container-high",
-	surfaceContainerHighest: "--mc-surface-container-highest",
-	onSurface: "--mc-on-surface",
-	surfaceVariant: "--mc-surface-variant",
-	onSurfaceVariant: "--mc-on-surface-variant",
-	outline: "--mc-outline",
-	outlineVariant: "--mc-outline-variant",
-	inverseSurface: "--mc-inverse-surface",
-	inverseOnSurface: "--mc-inverse-on-surface",
-	shadow: "--mc-shadow",
-	scrim: "--mc-scrim",
-	surfaceTint: "--mc-surface-tint",
-	primaryDim: "--mc-primary-dim",
-	secondaryDim: "--mc-secondary-dim",
-	tertiaryDim: "--mc-tertiary-dim",
-	errorDim: "--mc-error-dim",
-};
+const roleProperties = MC_ROLES.map((role) => [
+	role,
+	"--mc-" + role.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase()),
+] as const);
 
 export function isMcStyle(v: string): v is McStyle {
 	return (MC_STYLES as readonly string[]).includes(v);
@@ -75,23 +27,43 @@ export function isMcSpec(v: string): v is McSpec {
 	return (MC_SPECS as readonly string[]).includes(v);
 }
 
+function paletteConfig() {
+	return typeof document === "undefined" ? undefined : document.getElementById("config-carrier")?.dataset;
+}
+
+export function isColorFixed(): boolean {
+	return paletteConfig()?.colorFixed === "true";
+}
+
+export function getDefaultStyle(): McStyle {
+	const value = paletteConfig()?.colorStyle || fallbackStyle();
+	return isMcStyle(value) ? value : "tonalSpot";
+}
+
+export function getDefaultSpec(): McSpec {
+	const value = paletteConfig()?.colorSpec || fallbackSpec();
+	return isMcSpec(value) ? value : "2025";
+}
+
 export function getStyle(): McStyle {
-	const stored = browserStorage.getItem(STYLE_KEY);
-	return stored && isMcStyle(stored) ? stored : (getDefaultStyle() as McStyle);
+	const stored = !isColorFixed() && browserStorage.getItem(STYLE_KEY);
+	return stored && isMcStyle(stored) ? stored : getDefaultStyle();
 }
 
 export function getSpec(): McSpec {
-	const stored = browserStorage.getItem(SPEC_KEY);
-	return stored && isMcSpec(stored) ? stored : (getDefaultSpec() as McSpec);
+	const stored = !isColorFixed() && browserStorage.getItem(SPEC_KEY);
+	return stored && isMcSpec(stored) ? stored : getDefaultSpec();
 }
 
 export function setStyle(style: McStyle): void {
-	browserStorage.setItem(STYLE_KEY, style);
+	if (style === getDefaultStyle()) browserStorage.removeItem(STYLE_KEY);
+	else browserStorage.setItem(STYLE_KEY, style);
 	applyCurrentScheme();
 }
 
 export function setSpec(spec: McSpec): void {
-	browserStorage.setItem(SPEC_KEY, spec);
+	if (spec === getDefaultSpec()) browserStorage.removeItem(SPEC_KEY);
+	else browserStorage.setItem(SPEC_KEY, spec);
 	applyCurrentScheme();
 }
 
@@ -104,17 +76,15 @@ export function applyCurrentScheme(): void {
 	const root = document.querySelector(":root") as HTMLElement | null;
 	if (!root) return;
 
-	const hue = Number.parseInt(
-		root.style.getPropertyValue("--hue") || "240",
-		10,
-	);
+	const value = Number(root.style.getPropertyValue("--hue").trim() || "240");
+	const hue = Number.isFinite(value) && value >= 0 && value <= 360 ? value : 240;
 	const isDark = root.classList.contains("dark");
 	const style = getStyle();
 	const spec = getSpec();
 	const scheme = resolveScheme(hue, isDark, style, spec);
 	if (appliedSchemes.get(root) === scheme && root.style.getPropertyValue("--mc-primary") === scheme.primary) return;
 
-	for (const [role, cssVar] of Object.entries(ROLE_TO_CSS)) {
+	for (const [role, cssVar] of roleProperties) {
 		const value = scheme[role];
 		if (value) {
 			root.style.setProperty(cssVar, value);

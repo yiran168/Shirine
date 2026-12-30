@@ -300,6 +300,7 @@ enum I18nKey {
 
 	wallpaperMode = "wallpaperMode",
 	wallpaperModeBanner = "wallpaperModeBanner",
+	wallpaperModeFull = "wallpaperModeFull",
 	wallpaperModeNone = "wallpaperModeNone",
 
 	texturePreset = "texturePreset",
@@ -309,6 +310,8 @@ enum I18nKey {
 	texturePresetTopography = "texturePresetTopography",
 	texturePresetGeometric = "texturePresetGeometric",
 	texturePresetSakura = "texturePresetSakura",
+	texturePresetDot = "texturePresetDot",
+	texturePresetGrid = "texturePresetGrid",
 	textureOpacity = "textureOpacity",
 
 	layoutMode = "layoutMode",

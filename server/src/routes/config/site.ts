@@ -7,7 +7,7 @@ import { sanitizeR2Url } from "../../utils/url";
 import { validAppearance, sameAppearance, type Appearance } from "../../../../shared/appearance-presets";
 import { writeAppearance, siteAppearance, AppearanceConflict } from "../../core/config/appearance";
 import { validLayout } from "../../../../shared/reading-layout";
-import { validGlass } from "../../../../shared/appearance";
+import { validGlass, validTexture, validWallpaper } from "../../../../shared/appearance";
 import { validBannerFocus } from "../../../../shared/cover-focus";
 import { musicTrackError, trackId, validMusicReturnMode } from "../../../../shared/music";
 import { readCursorEffect, sameCursor, validCursorEffect, type CursorEffect } from "../../../../shared/cursor-effect";
@@ -99,6 +99,12 @@ async function writeDomain(db: ConfigDb, key: string, data: unknown) {
     .onConflictDoUpdate({ target: schema.siteConfigs.key, set: { value, updatedAt } });
 }
 
+function optionalRange(value: unknown, max: number, allowNumericText: boolean) {
+  if (value === undefined) return true;
+  const n = allowNumericText && typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= max;
+}
+
 // Admin: Save Site Configs (supports both domain updates and flat admin form #23, #76)
 siteConfig.put("/site", requireAdmin, async (c) => {
   try {
@@ -130,6 +136,18 @@ siteConfig.put("/site", requireAdmin, async (c) => {
       }
     }
     for (const site of [body, body.site, body.domain === "site" ? body.config : undefined]) {
+      const flat = site === body;
+      const wallpaper = site?.wallpaperMode;
+      if (wallpaper !== undefined &&
+          !(flat ? validWallpaper(wallpaper) : isSettingsObject(wallpaper) && validWallpaper(wallpaper.defaultMode)))
+        return c.json({ success: false, error: "壁纸模式无效" }, 400);
+      if (!optionalRange(flat ? site.themeHue : site?.themeColor?.hue, 360, flat))
+        return c.json({ success: false, error: "主题色相应在 0 到 360 之间" }, 400);
+      if (!optionalRange(flat ? site.textureOpacity : site?.texture?.defaultOpacity, 1, flat))
+        return c.json({ success: false, error: "纹理不透明度应在 0 到 1 之间" }, 400);
+      if ((site?.texturePreset !== undefined && !validTexture(site.texturePreset)) ||
+          (site?.texture?.defaultPreset !== undefined && !validTexture(site.texture.defaultPreset)))
+        return c.json({ success: false, error: "背景纹理无效" }, 400);
       if (site?.readingLayout !== undefined && !validLayout(site.readingLayout))
         return c.json({ success: false, code: "INVALID_LAYOUT", error: "卡片或侧栏设置无效" }, 400);
       if (site?.liquidGlassMode !== undefined && !validGlass(site.liquidGlassMode))

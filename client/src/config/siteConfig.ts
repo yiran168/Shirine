@@ -1,5 +1,6 @@
 import type { SiteConfig } from "@/types/config";
 import { defaultCursorEffect } from "../../../shared/cursor-effect.ts";
+import { validTexture } from "../../../shared/appearance.ts";
 import type {
 	ResolvedTextureOptions,
 	TextureConfig,
@@ -43,16 +44,16 @@ export const siteConfig: SiteConfig = withUserConfig("site", {
 		// 差异仅在调色板派生（库的 colorSpec 静态为 2025 委托）
 		spec: "2025",
 	},
-	// 默认页面背景模式："banner" 使用壁纸横幅，"none" 使用主题纯色。
+	// 默认页面背景模式："banner" 横幅，"full" 全屏壁纸，"none" 纯色。
 	// 访客在“显示设置”中的选择会保存在浏览器中，并覆盖这里的默认值。
 	wallpaperMode: {
 		defaultMode: "banner",
 	},
-	// 页面背景纹理系统配置（5 大精美预设 + 零开销 HCT 动态取色）
+	// 页面背景纹理选项由 shared/appearance.ts 统一定义。
 	texture: {
 		enable: true, // 是否启用背景纹理系统
-		defaultPreset: "starlight", // 默认纹理预设："none" | "starlight" | "cyber-dots" | "topography" | "geometric" | "sakura"
-		defaultOpacity: 0.12, // 默认纹理浓度 (0.05 ~ 0.25)
+		defaultPreset: "starlight",
+		defaultOpacity: 0.12, // 默认纹理不透明度 (0 ~ 1)
 		allowMotion: true, // 是否允许背景微动效（开启 reduced-motion 时自动静止）
 	},
 	banner: {
@@ -155,8 +156,9 @@ export function resolveTextureOptions(
 	}
 
 	const enable = config.enable ?? true;
-	const defaultPreset = config.defaultPreset ?? "starlight";
-	const defaultOpacity = config.defaultOpacity ?? 0.12;
+	const defaultPreset = validTexture(config.defaultPreset) ? config.defaultPreset : "starlight";
+	const opacity = config.defaultOpacity;
+	const defaultOpacity = typeof opacity === "number" && opacity >= 0 && opacity <= 1 ? opacity : 0.12;
 	const allowMotion = config.allowMotion ?? true;
 
 	// 性能短路优化：
@@ -184,7 +186,7 @@ export function getDefaultSpec(): string {
 }
 
 /** 解析并返回显示设置面板各项开关（未配置时默认 true） */
-export function resolveDisplaySettings(): {
+export function resolveDisplaySettings(config: Pick<SiteConfig, "displaySettings" | "texture"> = siteConfig): {
 	colorStyle: boolean;
 	colorSpec: boolean;
 	wallpaperMode: boolean;
@@ -192,9 +194,9 @@ export function resolveDisplaySettings(): {
 	reduceMotion: boolean;
 	texture: boolean;
 } {
-	const cfg = siteConfig.displaySettings;
+	const cfg = config.displaySettings;
 	const textureOpts = resolveTextureOptions(
-		siteConfig.texture,
+		config.texture,
 		cfg?.texture ?? true,
 	);
 	return {

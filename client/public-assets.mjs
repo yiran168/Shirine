@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import sharp from "sharp";
 import { packMascotFrame, prepareMascotRenderer } from "./mascot-renderer.mjs";
 
 const assets = fileURLToPath(new URL("./public/assets/", import.meta.url));
@@ -79,7 +80,6 @@ export function ownerPreviews(enabled) {
       name: "shirine-owner-previews",
       hooks: {
         "astro:build:done": async ({ dir, logger }) => {
-          const { default: sharp } = await import("sharp");
           for (const { width, src } of manifest) {
             const dest = join(fileURLToPath(dir), src);
             await mkdir(dirname(dest), { recursive: true });

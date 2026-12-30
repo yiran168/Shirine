@@ -242,6 +242,9 @@ async function fixture(path,request,searchParams) {
       profile: { links: snapshot === "a" ? profileLinks : profileLinks.slice(0, 1) },
       site: {
         liquidGlassMode: snapshot === "a" ? "liquid" : "none",
+        themeColor: snapshot === "a" ? { hue: 183, style: "fidelity", spec: "2021" } : { hue: 240, style: "vibrant", spec: "2025", fixed: true },
+        wallpaperMode: { defaultMode: snapshot === "a" ? "full" : "none" },
+        texture: snapshot === "a" ? { enable: true, defaultPreset: "grid", defaultOpacity: 0.27, allowMotion: false } : { enable: false },
         readingLayout: snapshot === "a"
           ? { gap:24, radius:0, opacity:72, primary:["tags","profile","music","categories","announcement"], secondary:["calendar","toc","stats"] }
           : { gap:"8px;background:malformed-style", radius:0, opacity:72, primary:null, secondary:null },
@@ -1010,6 +1013,18 @@ try {
       assert.equal(calls.get(path) || 0, 0, path+" must share the existing snapshot");
     }
     assert.equal(html.includes('data-registration-enabled="false"'), snapshot === "b", "registration state must stay current across requests");
+    const carrier = html.match(/<div[^>]*\bid="config-carrier"[^>]*>/)?.[0] || "";
+    for (const [name, value] of Object.entries(snapshot === "a"
+      ? { hue: 183, "color-style": "fidelity", "color-spec": "2021", "wallpaper-mode": "full", "texture-preset": "grid", "texture-opacity": 0.27 }
+      : { hue: 240, "color-style": "vibrant", "color-spec": "2025", "wallpaper-mode": "none", "color-fixed": "true" })) {
+      assert.ok(carrier.includes('data-' + name + '="' + value + '"'), "Published palette must follow this request: " + name);
+    }
+    assert.equal(html.includes('id="m3e-texture-canvas"'), snapshot === "a", "Honor the site texture switch at first paint");
+    if (snapshot === "a") {
+      assert.match(html, /id="m3e-texture-canvas"[^>]*data-motion="off"/);
+      assert.match(carrier, /data-texture-motion="off"/);
+    }
+    assert.match(carrier, /data-palette-options="[01]{6}"/);
     assert.ok(html.includes('data-liquid-glass="' + (snapshot === "a" ? "liquid" : "none") + '"'));
     // Style values and sidebar order are request-scoped. Never interpolate invalid CSS from a legacy setting.
     const grid = html.match(/<div\b[^>]*id="main-grid"[^>]*>/)?.[0];
