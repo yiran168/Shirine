@@ -73,6 +73,35 @@ test("static images only warn when they occur in protected content", async () =>
   expect(issues(await check("![demo](/images/demo.webp)"))).toEqual([]);
   expect(issues(await check("::: login\n![demo](/images/demo.webp)\n:::"))).toEqual(["externalPrivate"]);
 });
+test("album checks flag shared external photos across access policies without disclosing the other album", async () => {
+  const url = "https://photos.example/p.webp?id=private-token";
+  const first = await env.createAlbum({
+    title: "Other private title", permissionType: "login_required", photos: [{ url: url + "#a" }],
+  });
+  const doc = { ...post, kind: "album", cover: url, media: [url + "#b"], restricted: true };
+  const report = await call(doc);
+  expect(issues(report)).toEqual(["sharedAlbum", "externalPrivate"]);
+  expect(report.data.data.issues[0].target).toBe("p.webp");
+  expect(JSON.stringify(report.data)).not.toMatch(/private-token|Other private title|photos\.example/);
+  expect(blocksPublication("sharedAlbum", false)).toBe(false);
+  expect(issues(await call({ ...doc, id: first.id }))).toEqual(["externalPrivate"]);
+  expect(issues(await call({ ...doc, restricted: false }))).toEqual(["sharedAlbum"]);
+  const other = "https://photos.example/p.webp?id=other";
+  expect(issues(await call({ ...doc, cover: other, media: [other] }))).toEqual(["externalPrivate"]);
+});
+test("album checks include covers but skip drafts, deleted albums and ordinary public reuse", async () => {
+  const cover = "/static/summer.webp";
+  const doc = { ...post, kind: "album", cover, media: [cover], restricted: false };
+  await env.createAlbum({ cover, draft: 1, permissionType: "login_required" });
+  const other = await env.createAlbum({ cover });
+  expect(issues(await call(doc))).toEqual([]);
+  expect(issues(await call({ ...doc, restricted: true }))).toContain("sharedAlbum");
+  const deleted = await env.requestJson("/api/albums/" + other.id, { method: "DELETE", headers: { Cookie: owner } });
+  expect(deleted.status).toBe(200);
+  expect(issues(await call({ ...doc, restricted: true }))).toEqual(["externalPrivate"]);
+  const media = Array.from({ length: 25 }, (_, i) => "/static/photo-" + i + ".webp");
+  expect(issues(await call({ ...doc, media }))).toEqual(["tooMany"]);
+});
 test("scheduled checks use the effective access policy, including a legacy password without the encrypted flag", async () => {
   const cases = [
     { slug: "ordinary", locked: false },

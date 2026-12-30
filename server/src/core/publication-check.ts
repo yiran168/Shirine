@@ -87,6 +87,24 @@ async function conflictingObjects(
   return { conflicts, complete };
 }
 
+// External and bundled images bypass the storage proxy. Match the same resource
+// across live albums without fetching it or returning another album's metadata.
+// Fragments are client-only. Keep query strings since they may select the photo.
+async function sharedAlbumImages(db: D1Database, doc: PublicationInput, urls: string[]) {
+  const { results } = await db.prepare(`
+    WITH targets(src) AS (SELECT value FROM json_each(?)),
+    refs(album_id,src) AS (
+      SELECT id,substr(cover,1,instr(cover||'#','#')-1) FROM albums WHERE cover <> ''
+      UNION ALL SELECT album_id,substr(url,1,instr(url||'#','#')-1) FROM album_photos
+    )
+    SELECT DISTINCT r.src FROM refs r JOIN albums a ON a.id=r.album_id
+    WHERE r.src IN (SELECT src FROM targets) AND a.id<>? AND a.draft=0
+      AND (?=1 OR NOT (${publishedPublicSql("a.")}))
+      AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='album' AND target_id=a.id)
+  `).bind(JSON.stringify(urls), doc.id, Number(!!doc.restricted)).all<{ src: string }>();
+  return results;
+}
+
 export async function checkPublication(env: Env, url: string, doc: PublicationInput) {
   const report: PublicationReport = { issues: [], objects: 0, links: 0 };
   const seen = new Set<string>();
@@ -104,6 +122,7 @@ export async function checkPublication(env: Env, url: string, doc: PublicationIn
   const keyOf = (source: string) => mediaKeyFromUrl(source, bases, origins);
   const images = new Set(embeddedImages(doc));
   const objects = new Map<string, number>();
+  const albumUrls = new Set<string>();
   const extra = [doc.cover, ...(doc.media ?? [])].join("\n");
   const sections = [doc.content, doc.description || ""];
   const body = sections.map(outsideExamples).join("\n");
@@ -122,7 +141,10 @@ export async function checkPublication(env: Env, url: string, doc: PublicationIn
     if (!key) {
       if (!images.has(raw)) continue;
       if (/^\/api\/(?:upload\/)?blob\//.test(raw) || !/^(?:https:\/\/|\/(?!\/))/i.test(raw)) add("invalid", raw);
-      else if (restricted) add("externalPrivate", raw);
+      else {
+        if (doc.kind === "album") albumUrls.add(raw.split("#", 1)[0]);
+        if (restricted && (doc.kind !== "album" || !doc.restricted)) add("externalPrivate", raw);
+      }
       continue;
     }
     if (
@@ -144,6 +166,16 @@ export async function checkPublication(env: Env, url: string, doc: PublicationIn
     const flag = (objects.get(key) || 0) | (restricted ? 2 : 1);
     objects.set(key, flag);
     if (flag === 3) add("exposed", key);
+  }
+  if (albumUrls.size) {
+    if (albumUrls.size > maxObjects) add("tooMany");
+    try {
+      const shared = await sharedAlbumImages(env.DB, doc, [...albumUrls].slice(0, maxObjects));
+      for (const row of shared) add("sharedAlbum", row.src);
+    } catch {
+      add("notChecked");
+    }
+    if (doc.restricted) for (const raw of albumUrls) add("externalPrivate", raw);
   }
   // A cover or attachment that also appears in a login-only block grants
   // independent visibility outside that block.

@@ -29,7 +29,7 @@
   const blocked = $derived(issues.some(item => blocksPublication(item.code, schedule)));
   const stale = $derived(issues.some(item => item.code === "draftChanged"));
   const privacy = $derived(
-    issues.some(item => ["externalPrivate", "mixed", "rawBucket", "exposed"].includes(item.code)),
+    issues.some(item => ["externalPrivate", "sharedAlbum", "mixed", "rawBucket", "exposed"].includes(item.code)),
   );
   function close(pass = false) {
     controller?.abort();

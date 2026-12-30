@@ -23,6 +23,7 @@ export type IssueCode =
   | "unavailable"
   | "mixed"
   | "externalPrivate"
+  | "sharedAlbum"
   | "exposed"
   | "privateLink"
   | "invalid"
