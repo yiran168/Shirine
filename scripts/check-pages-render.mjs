@@ -39,9 +39,9 @@ function verifyLockedPreview(html, kind, locked) {
   const preview = html.match(new RegExp('<span[^>]*data-locked-preview="' + kind + '"[^>]*>'))?.[0];
   assert.equal(Boolean(preview), locked, kind + " preview must follow the access decision");
   if (!locked) return;
-  const source = preview.match(/data:image\/webp;base64,[\w+/=]+/)?.[0];
+  const source = preview.match(/(?:data:image\/webp;base64,[\w+/=]+|\/images\/moments\/scenery\/locked-scene\.webp)/)?.[0];
   assert.ok(publicScenes.has(source), "Only bundled defocused landscapes may be shown");
-  assert.ok(source.length < 1024, "Locked scenes should be smaller than 1 KiB inline");
+  assert.ok(source.startsWith("/") || source.length < 1024, "Locked scenes should stay small and public");
   return source;
 }
 async function verifyReadingImages(html) {
