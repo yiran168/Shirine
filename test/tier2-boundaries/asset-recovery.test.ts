@@ -1,14 +1,37 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { assetRecovery } from "../../client/inline-scripts.mjs";
+import { reuseRecoveredShell } from "../../client/src/utils/shell-style";
 
-const script = readFileSync(new URL("../../client/src/utils/asset-recovery.js", import.meta.url), "utf8");
+const script = assetRecovery();
 const origin = "https://shirine.example";
+const reader = "/_astro/index.f4351eb6895e7063.css";
+const admin = "/_astro/admin-shell.5b7225188461ba47.css";
+
+class Link extends EventTarget {
+  sheet = false;
+  disabled = false;
+  isConnected = true;
+  rel = "stylesheet";
+  hints: Link[] = [];
+  onload?: () => void;
+  onerror?: () => void;
+  constructor(public path: string, public attrs = "") { super(); }
+  get href() { return new URL(this.path, origin).href; }
+  set href(value: string) { this.path = value; }
+  get outerHTML() { return '<link rel="' + this.rel + '" href="' + this.path + '"' + this.attrs + '>'; }
+  getAttribute(key: string) { return key === "href" ? this.path : null; }
+  setAttribute(key: string, value: string) { if (key === "href") this.path = value; }
+  cloneNode() { return new Link(this.path, this.attrs); }
+  after(hint: Link) { this.hints.push(hint); }
+  remove() { this.isConnected = false; }
+}
 
 function page(options: {
   offline?: boolean; hidden?: boolean; editing?: boolean; noStorage?: boolean;
   refreshed?: boolean; last?: number; elapsed?: number;
   streaming?: boolean; responseEnd?: number; historyVisit?: boolean; retryVisible?: boolean; modal?: boolean;
+  links?: Link[]; save?: boolean; saveData?: boolean; network?: string; prerendering?: boolean;
 } = {}) {
   const handlers = new Map<string, (e: any) => void>();
   const actions = new Map<string, () => void>();
@@ -22,7 +45,11 @@ function page(options: {
   const location = { href: origin + "/admin/", origin, reload: () => reloads++ };
   const context = {
     URL, location,
-    navigator: { onLine: !options.offline },
+    navigator: { onLine: !options.offline, connection: { saveData: options.saveData, effectiveType: options.network } },
+    localStorage: { getItem: (key: string) => {
+      if (options.noStorage) throw Error("Unavailable");
+      return key === "shirine:network" && options.save ? "save" : null;
+    } },
     performance: {
       now: () => options.elapsed || 20,
       getEntriesByType: () => [{
@@ -33,6 +60,8 @@ function page(options: {
     window: { addEventListener },
     document: {
       addEventListener, baseURI: location.href,
+      prerendering: options.prerendering,
+      head: { querySelectorAll: () => options.links ?? [] },
       visibilityState: options.hidden ? "hidden" : "visible",
       currentScript: { dataset: { reload: "Reload", close: "Close", message: "Failed" } },
       querySelector: (selector: string) => {
@@ -52,17 +81,24 @@ function page(options: {
       getItem: () => { if (options.noStorage) throw Error("Unavailable"); return stored; },
       setItem: (_: string, value: string) => { stored = value; },
     },
-    setTimeout: (fn: () => void) => { timers.push(fn); return fn; },
+    setTimeout: (fn: () => void, ms: number) => { timers.push(fn); delays.set(fn, ms); return fn; },
     clearTimeout: (fn: () => void) => {
       const i = timers.indexOf(fn);
       if (i >= 0) timers.splice(i, 1);
     },
   };
+  const delays = new Map<() => void, number>();
   const install = () => runInNewContext(script, context);
   install();
   const send = (type: string, event = {}) => handlers.get(type)?.(event);
   return {
     send, install, location,
+    advance: (ms: number) => {
+      for (const timer of [...timers]) if (delays.get(timer)! <= ms) {
+        context.clearTimeout(timer);
+        timer();
+      }
+    },
     click: (label: string) => actions.get(label)!(),
     bodyArrived: () => { context.document.body = { append: () => notices++ }; },
     css: (href = "/_astro/index.123.css", optional = false, panel = false) =>
@@ -72,6 +108,99 @@ function page(options: {
     status: () => ({ reloads, notices, listeners, timers: timers.length, stored }),
   };
 }
+
+test("only one slow hashed stylesheet is preloaded after five seconds without replacing the page", () => {
+  for (const path of [reader, admin]) {
+    const primary = new Link(path, ' crossorigin="anonymous"');
+    const p = page({ streaming: true, responseEnd: 300, links: [primary] });
+    p.install();
+    p.bodyArrived();
+    p.advance(4999);
+    expect(primary.hints).toHaveLength(0);
+    p.advance(5000);
+    expect(primary.path).toBe(path);
+    expect(primary.hints).toHaveLength(1);
+    const [hint] = primary.hints;
+    expect(hint).toMatchObject({ rel: "preload", as: "style", fetchPriority: "high",
+      path: path + "?retry=1", attrs: primary.attrs });
+    hint.onload!();
+    expect(hint.isConnected).toBe(false);
+    expect(primary.path).toBe(path + "?retry=1");
+    p.flush();
+    expect(primary.hints).toHaveLength(1);
+    expect(p.status()).toMatchObject({ reloads: 0, notices: 0, stored: "" });
+  }
+});
+
+test("data saving, hidden, offline, history and already interactive visits make no extra request", () => {
+  for (const options of [{ network: "slow-2g" }, { network: "2g" }, { network: "3g" }, { saveData: true },
+    { save: true }, { hidden: true }, { prerendering: true }, { offline: true }, { historyVisit: true },
+    { refreshed: true }, { noStorage: true }, { streaming: false }]) {
+    const primary = new Link(reader);
+    const p = page({ streaming: true, responseEnd: 100, links: [primary], ...options });
+    p.flush();
+    expect(primary.hints).toHaveLength(0);
+  }
+  for (const type of ["input", "pointerdown", "swup:visit:start", "readystatechange"]) {
+    const primary = new Link(admin);
+    const p = page({ streaming: true, links: [primary] });
+    p.send(type);
+    p.flush();
+    expect(primary.hints).toHaveLength(0);
+  }
+});
+
+test("no alternate request for loaded, disabled, unhashed, nested, lazy, cross-origin or signed styles", () => {
+  const links = [Object.assign(new Link(reader), { sheet: true }), Object.assign(new Link(admin), { disabled: true }),
+    new Link("/_astro/index.main.css"), new Link("/_astro/sub/" + reader.slice(8)),
+    new Link(reader.replace("index.", "PostStudio.")), new Link("https://cdn.example" + reader),
+    new Link(reader + "?sig=example"), new Link(reader + "#section"), new Link("//cdn.example" + reader)];
+  const p = page({ streaming: true, responseEnd: 100, links });
+  p.flush();
+  expect(links.flatMap(link => link.hints)).toEqual([]);
+});
+
+test("a late or broken preload cannot override the original sheet, a newer visit or user input", () => {
+  for (const event of ["fail", "load", "error", "input", "swup:visit:start", "navigate", "loaded", "removed", "disabled", "changed"]) {
+    const primary = new Link(reader);
+    const p = page({ streaming: true, responseEnd: 80, links: [primary] });
+    p.advance(5000);
+    const [hint] = primary.hints;
+    if (event === "fail") hint.onerror!();
+    else if (event === "load" || event === "error") primary.dispatchEvent(new Event(event));
+    else if (event === "navigate") p.location.href = origin + "/about/";
+    else if (event === "loaded") primary.sheet = true;
+    else if (event === "removed") primary.isConnected = false;
+    else if (event === "disabled") primary.disabled = true;
+    else if (event === "changed") primary.path = admin;
+    else p.send(event);
+    hint.onload?.();
+    p.flush();
+    expect(hint.isConnected).toBe(false);
+    expect(primary.path).toBe(event === "changed" ? admin : reader);
+    expect(p.status()).toMatchObject({ notices: 0, reloads: 0 });
+  }
+});
+
+test("a partial visit only reuses the recovered sheet with the same version and attributes", () => {
+  const doc = (link: Link) => ({ head: { querySelector: (selector: string) =>
+    selector.includes('[href$=') || selector.includes('[href="' + link.path + '"]') ? link : null } }) as unknown as Document;
+  const now = new Link(reader + "?retry=1");
+  now.sheet = true;
+  const next = new Link(reader);
+  reuseRecoveredShell(doc(now), doc(next));
+  expect(next.path).toBe(now.path);
+  for (const other of [new Link(admin), new Link(reader.replace("f435", "1234")), new Link(reader, ' media="print"'),
+    new Link(reader, ' integrity="sha256-new"')]) {
+    const old = other.path;
+    reuseRecoveredShell(doc(now), doc(other));
+    expect(other.path).toBe(old);
+  }
+  now.sheet = false;
+  const unconfirmed = new Link(reader);
+  reuseRecoveredShell(doc(now), doc(unconfirmed));
+  expect(unconfirmed.path).toBe(reader);
+});
 
 test("a stalled document can retry once while the body is still missing", () => {
   const p = page({ streaming: true });

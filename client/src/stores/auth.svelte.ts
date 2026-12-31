@@ -231,6 +231,10 @@ const protectedHistory = typeof window === "undefined" ? null : createProtectedH
 );
 
 if (protectedHistory) {
+  document.addEventListener("swup:page:view", () => {
+    const enabled = document.documentElement.dataset.registrationEnabled;
+    if (enabled === "true" || enabled === "false") authStore.registrationEnabled = enabled === "true";
+  });
   window.addEventListener("pagehide", protectedHistory.hide);
   window.addEventListener("pageshow", protectedHistory.restore);
   window.addEventListener("storage", event => {

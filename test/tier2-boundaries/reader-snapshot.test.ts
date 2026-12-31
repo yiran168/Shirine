@@ -106,17 +106,48 @@ test("signs layout media from legacy, override and environment storage without p
     if (i === 3) put("site","publicR2Url","");
     const key = "assets/avatar " + i + ".webp";
     put("site","profile",{ avatar:base + "/" + encodeURI(key) });
-    for (const cookie of ["",owner.cookie]) {
-      const result = await get(readerPath(undefined,true),cookie);
+    for (const cookie of ["",owner.cookie]) for (const path of [readerPath(undefined,true), "/config/site?view=layout"]) {
+      const result = await get(path,cookie);
       expect(result.status).toBe(200);
       const output = JSON.stringify(result.data);
       for (const domain of [system,site,override,env.env.MANAGED_R2_ORIGIN]) expect(output).not.toContain(domain);
-      const url = new URL(result.data.data.layout.profile.avatar,origin);
+      const layout = path.includes("view=layout") ? result.data.data : result.data.data.layout;
+      const url = new URL(layout.profile.avatar,origin);
       expect(url.origin).toBe(origin);
       expect(url.pathname).toBe("/api/blob/"+encodeURI(key));
       expect(await verifyMediaSignature(key,url,env.env)).toBe(true);
     }
   }
+});
+
+test("a partial visit reads the latest public switches together with the layout without loading the full reader", async () => {
+  put("system", "ai_config", { apiKey:"private-llm" });
+  put("system", "turnstile", { secretKey:"private-verification" });
+  put("system", "live2d", { quotes:["private-quote"] });
+  put("site", "profile", { avatar:"https://assets.example/cover.webp" });
+  const queries: string[] = [];
+  const db = env.env.DB;
+  const prepare = db.prepare.bind(db);
+  db.prepare = statement => { queries.push(statement); return prepare(statement); };
+  for (const flag of [false, true, false]) {
+    put("system","registration",{enabled:!flag, private:"private-registration"});
+    put("system","reading_counts_v1",flag);
+    queries.length = 0;
+    const { data, status } = await get("/config/site?view=layout&section=skills");
+    expect(status).toBe(200);
+    expect(queries).toHaveLength(2);
+    expect(queries.join(" ")).not.toMatch(/FROM (?:pages|moments|posts|users)|live2d|turnstile/);
+    expect(data.policy).toEqual({ readingCountsEnabled:flag, registrationEnabled:!flag });
+    expect(Object.keys(data.data).sort()).toEqual([...layoutKeys,"skills"].sort());
+    expect(JSON.stringify(data)).not.toContain("private-");
+    const full = (await get(readerPath("skills",false))).data.data;
+    expect(full.system).toMatchObject(data.policy);
+    expect(full.layout).toEqual(data.data);
+  }
+  env.d1.sqlite.exec("UPDATE system_configs SET value='broken' WHERE key='registration'");
+  put("system","reading_counts_v1","true");
+  const fallback = await get("/config/site?view=layout");
+  expect(fallback.data.policy).toEqual({ registrationEnabled:false, readingCountsEnabled:false });
 });
 
 test("an unavailable optional counter does not force a successful empty snapshot", async () => {

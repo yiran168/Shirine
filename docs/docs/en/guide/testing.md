@@ -90,6 +90,15 @@ Delay the first Moments list request, open the overview, return to Moments and r
 
 ## Browser checks
 
+### Slow networks and navigation
+
+1. Serve a production build locally and delay the main stylesheet on the home and admin pages. Allow the same path with `?retry=1`. Each fresh visit should start one fallback preload after five seconds. If it wins, the page should render without a reload or loss of input. Visit Moments and Albums, then go back. Only one main stylesheet should remain.
+2. Let the original finish first, then simulate a failed fallback on a new visit. Both pages should keep the original stylesheet. Repeat with data saver or a simulated 3G connection and verify that no fallback request starts.
+3. Enable [read counting](./admin) in a test database. From the homepage, visit a public post, moment and album, keeping each visible for at least four seconds. Check for one read each. Locked views, short stays and visits while counting is off should add none. Turning off counting clears the totals, so keep this test off production.
+4. Switch registration on and off from a second window. Follow a link to members-only content in the first window and check the unlock card and account menu. Sign-in should remain available when registration is off.
+
+### Administration and editing
+
 - Open the model settings from the AI workbench. Delay both the account module and its requests. Check that the linked panel stays in view until you scroll or change tabs. Model inputs should remain disabled while settings load.
 - Use a silent WAV and delay the upload. Check that a failed upload keeps the old URL and duration. Switch URLs twice and respond in reverse order. A late response must not change a newer duration or a manual edit. At 320 pixels, switch the admin language and verify that the active tab and the selected playback option fit.
 - Try **Suggest tags** on a post and a moment with existing tags. Clear the result, retype it, apply and undo. Check the body and original tags. Interrupt a streaming response and verify that the incomplete text cannot be applied directly.

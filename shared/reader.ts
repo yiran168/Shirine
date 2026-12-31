@@ -22,6 +22,10 @@ export type PublicSystemConfig = {
   defaultLang?: string;
 };
 
+// Partial navigations keep the existing shell. Only these two switches
+// are needed by the persistent account menu and reading counter.
+export type ReaderPolicy = Required<Pick<PublicSystemConfig, "readingCountsEnabled" | "registrationEnabled">>;
+
 export const layoutKeys = ["site", "profile", "announcement", "music", "footer"] as const;
 export type ReaderLayout = Record<typeof layoutKeys[number], Record<string, unknown>>
   & Partial<Record<PageSection, unknown>>;

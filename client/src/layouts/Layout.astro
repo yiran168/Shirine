@@ -3,7 +3,7 @@ import { dictionaryCode, getTranslation } from "@i18n/translation";
 import Snackbar from "@components/atoms/overlay/Snackbar.svelte";
 import Live2DConnection from "@components/features/pio/Live2DConnection.astro";
 import Live2DPreload from "@components/features/pio/Live2DPreload.astro";
-import { getPublicSystemConfig } from "@utils/system-config";
+import { getPublicSystemConfig, visitPolicy } from "@utils/system-config";
 import Live2DControl from "@components/features/pio/Live2DControl.svelte";
 import AccountDialogs from "@components/auth/AccountDialogs.svelte";
 import AssetRecovery from "@components/system/AssetRecovery.astro";
@@ -61,10 +61,11 @@ interface Props {
 
 const { title, banner, ogImage, description, lang, setOGTypeArticle, page, isVisit = false } =
 	Astro.props;
-const [{ site: siteConfig, profile: profileConfig }, publicSystemConfig] = await Promise.all([
+const [{ site: siteConfig, profile: profileConfig }, policy] = await Promise.all([
 	getDynamicSiteConfig(Astro.request),
-	isVisit ? null : getPublicSystemConfig(Astro.request),
+	isVisit ? visitPolicy(Astro.request) : getPublicSystemConfig(Astro.request),
 ]);
+const publicSystemConfig = isVisit ? null : policy;
 
 // Warm the menu, toolbar icons and mascot controller on a full document.
 // Profile editors, OAuth forms and the dashboard remain on-demand imports.
@@ -128,15 +129,17 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 ---
 
 <!DOCTYPE html>
-<html lang={siteLang} data-ui-lang={uiLang} data-count-reads={publicSystemConfig?.readingCountsEnabled ? "true" : undefined} data-registration-enabled={publicSystemConfig?.registrationEnabled === false ? "false" : undefined} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
+<html lang={siteLang} data-ui-lang={uiLang} data-count-reads={policy?.readingCountsEnabled === true ? "true" : undefined} data-registration-enabled={policy?.registrationEnabled?.toString()} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
 		<meta charset="UTF-8" />
-		<AssetRecovery lang={uiLang} />
-		{!isVisit && <script is:inline data-initial-session set:html={initialSession}></script>}
-		<Live2DConnection config={publicSystemConfig} mode="guest" />
-		{menuModules.map(file => <link rel="modulepreload" href={url("/" + file)} />)}
-		<script is:inline data-gallery-hydration set:html={galleryHydration}></script>
-		<style is:inline>@layer properties, theme, base, components, utilities;</style>
+		{!isVisit && <>
+			<AssetRecovery lang={uiLang} />
+			<script is:inline data-initial-session set:html={initialSession}></script>
+			<Live2DConnection config={publicSystemConfig} mode="guest" />
+			{menuModules.map(file => <link rel="modulepreload" href={url("/" + file)} />)}
+			<script is:inline data-gallery-hydration set:html={galleryHydration}></script>
+			<style is:inline>@layer properties, theme, base, components, utilities;</style>
+		</>}
 
 
 		<title>{pageTitle}</title>
@@ -176,7 +179,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 			/>
 		))}
 
-		<script is:inline define:vars={{DEFAULT_THEME, LIGHT_MODE, DARK_MODE, AUTO_MODE, BANNER_HEIGHT_EXTEND, configHue, fixedColor, lightTheme, darkTheme, defaultWallpaperMode, WALLPAPER_MODE_OPTIONS, defaultTexturePreset, TEXTURE_PRESETS, defaultTextureOpacity, textureEnabled}}>
+		{!isVisit && <script is:inline data-theme-init define:vars={{DEFAULT_THEME, LIGHT_MODE, DARK_MODE, AUTO_MODE, BANNER_HEIGHT_EXTEND, configHue, fixedColor, lightTheme, darkTheme, defaultWallpaperMode, WALLPAPER_MODE_OPTIONS, defaultTexturePreset, TEXTURE_PRESETS, defaultTextureOpacity, textureEnabled}}>
 			function readPreference(key) { try { const fallback = window[Symbol.for('shirine.browser.preferences')]; return fallback?.has(key) ? fallback.get(key) : localStorage.getItem(key); } catch { return null; } }
 			const theme = readPreference('theme') || DEFAULT_THEME;
 			let isDark = false;
@@ -228,7 +231,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 			let offset = Math.floor(window.innerHeight * (BANNER_HEIGHT_EXTEND / 100));
 			offset = offset - offset % 4;
 			document.documentElement.style.setProperty('--banner-height-extend', `${offset}px`);
-		</script>
+		</script>}
 		<style define:vars={{
 			configHue,
 			'page-width': resolvePageWidth(),
@@ -354,6 +357,7 @@ import {applyThemeToDocument, getStoredTheme} from "../utils/setting-utils";
 import { WALLPAPER_MODE_CHANGE_EVENT, BANNER_HEIGHT, BANNER_HEIGHT_EXTEND } from "../constants/constants";
 import { copyPageLink } from "../utils/copy-page-link";
 import { createNavigationProgress } from "../utils/navigation-progress";
+import { reuseRecoveredShell } from "../utils/shell-style";
 
 // The inline script has already selected the initial hue. Resolve the full
 // palette once without turning today's site defaults into visitor overrides.
@@ -388,6 +392,10 @@ const setup = () => {
 		visit.animation.animate = false;
 		progress.start(visit, document.getElementById('swup-container'));
 	});
+	// Run before Swup compares the new head with the persistent shell.
+	swup.hooks.before('content:replace', (visit: { to: { document?: Document } }) => {
+		if (visit.to.document) reuseRecoveredShell(document, visit.to.document);
+	}, { priority: -1 });
 	swup.hooks.before('content:replace', (visit: { to: { document?: Document } }) => {
 		const next = visit.to.document;
 		const nextLanguage = next?.documentElement.dataset.uiLang;
@@ -399,9 +407,15 @@ const setup = () => {
 			window.location.reload();
 			return;
 		}
-		// Swup retains the outer document. Respect the destination's latest
-		// counting policy, including when an administrator turns it off.
-		if (next) document.documentElement.dataset.countReads = next.documentElement.dataset.countReads || "false";
+		// Swup retains the outer document. Never count without an explicit
+		// opt-in, but preserve the menu state during an older API rollout.
+		if (next) {
+			const { countReads, registrationEnabled } = next.documentElement.dataset;
+			document.documentElement.dataset.countReads = String(countReads === "true");
+			if (registrationEnabled === "true" || registrationEnabled === "false") {
+				document.documentElement.dataset.registrationEnabled = registrationEnabled;
+			}
+		}
 		next?.getElementById('swup-container')?.setAttribute('data-swapped', '');
 	});
 	swup.hooks.on('visit:end', progress.finish);

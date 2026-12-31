@@ -6,6 +6,7 @@ declare const __SHIRINE_PRESET_MEDIA__: import("./utils/media-library").PresetFi
 declare const __SHIRINE_PACKED_MASCOT__: string;
 declare const __SHIRINE_MASCOT_HOST__: string;
 declare const __SHIRINE_MASCOT_BOOTSTRAP__: string;
+declare const __SHIRINE_ASSET_RECOVERY__: string;
 
 declare namespace App {
 	interface Locals {

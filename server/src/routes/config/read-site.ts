@@ -4,7 +4,7 @@ import { getDb } from "../../db";
 import { canManage } from "../../../../shared/workspace-access";
 import { isPageSection } from "../../../../shared/site-sections";
 import { readSiteRows, sitePayload, siteSelection } from "../../core/config/read-site";
-import { readReaderSnapshot } from "../../core/config/reader";
+import { readReaderSnapshot, readVisitLayout } from "../../core/config/reader";
 
 export const siteReader = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -37,6 +37,11 @@ siteReader.get("/site", async c => {
     return c.json({ success: false, error: "Management access required" }, 403);
   }
   try {
+    if (view === "layout") {
+      const { layout, origins, policy } = await readVisitLayout(c.env, c.req.url, section);
+      c.set("publicMediaOrigins", origins);
+      return c.json({ success: true, data: layout, policy });
+    }
     const rows = await readSiteRows(getDb(c.env.DB), keys);
     const lyrics = (view === "settings" || view === "music-editor") && canManage(user);
     return c.json(sitePayload(rows, keys, c.req.url, c.env, lyrics, editing));

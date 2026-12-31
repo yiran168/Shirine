@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import { defaultMascotLibrary, mascotPreview, sampleTextureFiles } from "../../shared/mascot-models";
 import { mascotScale, scaledMascotBounds } from "../../client/src/utils/mascot-position";
 import { cancelPendingMascot } from "../../client/src/utils/mascot-visibility";
-import { mascotBootstrap } from "../../client/mascot-bootstrap.mjs";
+import { mascotBootstrap } from "../../client/inline-scripts.mjs";
 
 const host = readFileSync(new URL("../../client/public/pio/live2d-host.html", import.meta.url), "utf8");
 const preload = readFileSync(new URL("../../client/src/components/features/pio/Live2DPreload.astro", import.meta.url), "utf8");

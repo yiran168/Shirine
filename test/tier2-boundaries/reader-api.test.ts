@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { withRenderApi, fetchApi } from "../../client/src/services/ssr-api";
-import { readerLayout, readerMomentCount, readerNavigation, readerSystem, startReaderDocument } from "../../client/src/services/reader-api";
+import { readerLayout, readerMomentCount, readerNavigation, readerSystem, startReaderDocument, visitPolicy } from "../../client/src/services/reader-api";
 import { renderPlan } from "../../client/src/services/render-plan";
 import { readerPath } from "../../shared/reader";
 import { getDynamicFriendApplyInfo } from "../../client/src/utils/site-sections";
@@ -142,5 +142,32 @@ test("a partial navigation reads just its layout and failed sections remain inde
     const next = request("/");
     startReaderDocument(next,true);
     expect(await pieces(next)).toEqual([{site:{title:"works"}},[],undefined,null]);
+  });
+});
+
+test("partial navigation shares the layout fetch with policy without inheriting another visit or accepting string flags", async () => {
+  const calls: string[] = [];
+  let policy: unknown;
+  const api = { async fetch(input: string, init: RequestInit) {
+    calls.push(input);
+    expect(new Headers(init.headers).has("cookie")).toBe(false);
+    return Response.json({ success:true, data:{site:{title:"Shirine"}}, policy });
+  } };
+  await withRenderApi({ API:api }, url, async () => {
+    const path = "/posts/demo/";
+    for (const flags of [
+      { readingCountsEnabled:true, registrationEnabled:false },
+      { readingCountsEnabled:false, registrationEnabled:true },
+      { readingCountsEnabled:"true", registrationEnabled:"false" }, undefined,
+    ]) {
+      policy = flags;
+      calls.length = 0;
+      const req = request(path, { headers: { "X-Requested-With":"swup", cookie:"private=session" } });
+      const [layout, switches] = await Promise.all([readerLayout(req), visitPolicy(req)]);
+      expect(layout).toEqual({site:{title:"Shirine"}});
+      expect(switches.readingCountsEnabled === true).toBe(flags?.readingCountsEnabled === true);
+      expect(switches.registrationEnabled).toBe(typeof flags?.registrationEnabled === "boolean" ? flags.registrationEnabled : undefined);
+      expect(calls).toEqual([url+"/api/config/site?view=layout"]);
+    }
   });
 });

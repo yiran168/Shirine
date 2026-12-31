@@ -18,6 +18,13 @@ const dist = join(client, "dist");
 const config = unstable_readConfig({ config: join(client, "wrangler.toml") });
 const worker = readFileSync(join(dist, "_worker.js", "index.js"), "utf8");
 const publicScenes = new Set(await lockedScenes());
+// A selector inside an inline script can contain rel="stylesheet" as well.
+// Compare against the actual, versioned shell link in the rendered document.
+function shellOffset(html) {
+  const offset = html.search(/<link\b(?=[^>]*\brel="stylesheet")(?=[^>]*\bhref="\/_astro\/(?:index|admin-shell)\.[a-f0-9]{16}\.css")[^>]*>/);
+  assert.ok(offset >= 0 && offset < html.indexOf("</head>"), "Missing blocking stylesheet in head");
+  return offset;
+}
 let checkedAdminBundles = false;
 
 // Check the inert language payload separately so a label present only in the
@@ -171,7 +178,11 @@ async function api(request) {
       ...(searchParams.get("stats") === "1" ? {momentCount:0} : {}),
     }});
   }
-  return fixture(path, request, searchParams);
+  const response = await fixture(path, request, searchParams);
+  if (path === "/api/config/site" && searchParams.get("view") === "layout") {
+    return Response.json({ ...await response.json(), policy: { readingCountsEnabled: true, registrationEnabled: false } });
+  }
+  return response;
 }
 async function fixture(path,request,searchParams) {
   const snapshot = layoutFixture === "images" ? undefined : layoutFixture;
@@ -713,8 +724,8 @@ try {
       assert.equal(html.includes("noir-preview.webp"), visible, route + " wrong guest or admin preview");
       assert.ok(!html.includes("/pio/l2d-widget.min.js"), route + " must load the renderer in the frame only");
       if (visible) {
-        const stylesheet = html.indexOf('rel="stylesheet"');
-        assert.ok(stylesheet >= 0 && stylesheet < html.indexOf(marker), route + " loads mascot before styles");
+        const stylesheet = shellOffset(html);
+        assert.ok(stylesheet < html.indexOf(marker), route + " loads mascot before styles");
         const previewHints = html.match(/<link\b(?=[^>]*\bnoir-preview\.webp)[^>]*>/g) ?? [];
         assert.equal(previewHints.length, 1, route + " must hint the preview only once");
         assert.ok(html.indexOf(previewHints[0]) < stylesheet, route + " preview must be discoverable before blocking styles");
@@ -745,12 +756,12 @@ try {
       assert.deepEqual(hints, name === "custom" ? [] : ["/pio/models/" + name.toLowerCase() + "-preview.webp"]);
       const previews = [...html.matchAll(/<img\b[^>]*\bdata-preview-src="([^"]+)"/g)].map(match => match[1]);
       assert.deepEqual(previews, hints, route + " early preview must match the model hint");
-      if (name !== "custom") assert.ok(html.indexOf(hints[0]) < html.indexOf('rel="stylesheet"'), route + " late preview");
+      if (name !== "custom") assert.ok(html.indexOf(hints[0]) < shellOffset(html), route + " late preview");
       assert.equal(html.includes("data-model-connection="), name !== "custom", route + " unexpected CDN fetch");
       assert.equal(html.match(/data-sample-url="([^"]*)"/)?.[1], name === "custom" ? undefined : url);
       assert.equal(html.match(/data-sample-images="([^"]*)"/)?.[1],
         name === "custom" ? undefined : sampleTextureFiles(url).join(" "), "Only pinned models get early images");
-      if (name !== "custom") assert.ok(html.indexOf("data-model-connection=") < html.indexOf('rel="stylesheet"'));
+      if (name !== "custom") assert.ok(html.indexOf("data-model-connection=") < shellOffset(html));
       assert.equal(frame.match(/data-sample="([^"]*)"/)?.[1], name === "custom" ? undefined : url,
         route + " only trusted sample manifests can start before renderer init");
     }
@@ -848,6 +859,10 @@ try {
     assert.match(response.headers.get("cache-control") || "", /private, no-store/);
     const html = await response.text();
     assert.doesNotMatch(html, /data-reader-messages=/, "Swup must reuse the shell dictionary");
+    assert.match(html, /<html\b[^>]*data-count-reads="true"/, route + " lost the enabled reading counter");
+    assert.match(html, /<html\b[^>]*data-registration-enabled="false"/, route + " reopened registration");
+    assert.doesNotMatch(html, /<script\b[^>]*data-(?:asset-recovery|gallery-hydration|theme-init)\b/,
+      route + " repeats scripts from the persistent reader shell");
     for (const selector of [/<main\b/g, /\bid="toc"/g, /\bid="config-carrier"/g]) {
       assert.equal(html.match(selector)?.length, 1, route + " expected one navigation target " + selector);
     }

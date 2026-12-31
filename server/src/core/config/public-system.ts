@@ -1,6 +1,6 @@
 import { readGlass } from "../../../../shared/appearance";
 import type { LegalLinks } from "../../../../shared/legal-pages";
-import type { PublicSystemConfig } from "../../../../shared/reader";
+import type { PublicSystemConfig, ReaderPolicy } from "../../../../shared/reader";
 import { isSettingsObject } from "../../../../shared/site-sections";
 import type { Env } from "../../types";
 import { legalKey, publicLegal, storedLegal } from "../legal-pages";
@@ -34,8 +34,15 @@ function setting(rows: ConfigRow[], key: string, fallback?: unknown) {
   catch { return key === "registration" ? { enabled: false } : fallback; }
 }
 
-export function systemForReader(rows: ConfigRow[], glass: unknown, links: LegalLinks): PublicSystemConfig {
+export function readerPolicy(rows: ConfigRow[]): ReaderPolicy {
   const registration = setting(rows, "registration", defaultSystemConfig.registration);
+  return {
+    readingCountsEnabled: rows.some(row => row.key === "reading_counts_v1" && row.value === "true"),
+    registrationEnabled: isSettingsObject(registration) && registration.enabled === true,
+  };
+}
+
+export function systemForReader(rows: ConfigRow[], glass: unknown, links: LegalLinks): PublicSystemConfig {
   const security = setting(rows, "turnstile");
   const turnstile = isSettingsObject(security) ? security : defaultSystemConfig.turnstile;
   const lang = setting(rows, "i18n");
@@ -44,8 +51,7 @@ export function systemForReader(rows: ConfigRow[], glass: unknown, links: LegalL
   return {
     liquidGlassMode: readGlass(glass),
     ...(Object.keys(links).length ? { legalLinks: links } : {}),
-    readingCountsEnabled: rows.some(row => row.key === "reading_counts_v1" && row.value === "true"),
-    registrationEnabled: isSettingsObject(registration) && registration.enabled === true,
+    ...readerPolicy(rows),
     turnstileEnabled: Boolean(turnstile.enabled),
     commentTurnstileEnabled: commentTurnstileEnabled(turnstile),
     recoveryTurnstileEnabled: recoveryTurnstileEnabled(turnstile),

@@ -1,4 +1,4 @@
-import { isReaderLayout, readerPath, type NavigationPage, type PublicSystemConfig, type ReaderSnapshot } from "../../../shared/reader";
+import { isReaderLayout, readerPath, type NavigationPage, type PublicSystemConfig, type ReaderPolicy, type ReaderSnapshot } from "../../../shared/reader";
 import { isSettingsObject, layoutConfigPath, pageSection, type PageSection } from "../../../shared/site-sections";
 import { createRequestCache } from "../utils/request-cache";
 import { fetchApi } from "./ssr-api";
@@ -48,15 +48,30 @@ async function loadSnapshot(section: PageSection | undefined, stats: boolean, si
 // During a rolling deployment the Worker can still be on the previous
 // interface. All fallback reads share the initial deadline and remain
 // independent, so an unavailable table does not drop unrelated settings.
-export function readerLayout(request?: Request): Promise<Record<string, unknown> | null> {
+function layoutResponse(request?: Request) {
   return reads.get(request, "layout", async () => {
     const doc = request && documents.get(request);
     const snapshot = await doc?.snapshot;
-    if (snapshot) return snapshot.layout;
+    if (snapshot) return { layout: snapshot.layout, policy: snapshot.system };
     const result = await read(layoutConfigPath(request), doc?.signal);
     const layout = result?.data ?? result?.config ?? result?.site;
-    return isSettingsObject(layout) ? layout : null;
+    return { layout: isSettingsObject(layout) ? layout : null, policy: result?.policy };
   });
+}
+
+export async function readerLayout(request?: Request): Promise<Record<string, unknown> | null> {
+  return (await layoutResponse(request)).layout;
+}
+
+// Only an explicit boolean can enable counting. Older or unavailable APIs
+// must not start counting or silently reopen a disabled registration form.
+export async function visitPolicy(request: Request): Promise<Partial<ReaderPolicy>> {
+  const { policy } = await layoutResponse(request);
+  if (!isSettingsObject(policy)) return {};
+  return {
+    readingCountsEnabled: policy.readingCountsEnabled === true,
+    registrationEnabled: typeof policy.registrationEnabled === "boolean" ? policy.registrationEnabled : undefined,
+  };
 }
 
 export function readerSystem(request: Request): Promise<PublicSystemConfig | null> {

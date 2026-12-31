@@ -1,3 +1,5 @@
+import { resumeStalledShell } from "./shell-style";
+
 // Kept inline so it runs even when the new deployment's bundles are unavailable.
 (() => {
   if (window.__shirineAssetWatch) return;
@@ -39,6 +41,12 @@
   // A stalled HTML stream can stop inside <head> without an error event.
   // Never retry an already rendered page, a completed response or a back/forward visit.
   if (!document.body && document.readyState === "loading") {
+    // A pending stylesheet can block the parser even after <body> arrived.
+    // Race only that file once. Never reload or replace the document for it.
+    const waiting = () => !failed && !interacted && location.href === start && document.readyState === "loading";
+    const style = setTimeout(() => {
+      if (waiting()) resumeStalledShell(waiting);
+    }, 5000);
     const stalled = setTimeout(() => {
       if (failed || document.body || document.readyState !== "loading") return;
       const navigation = performance.getEntriesByType("navigation")[0];
@@ -47,7 +55,10 @@
         location.reload();
       }
     }, 12000);
-    document.addEventListener("readystatechange", () => clearTimeout(stalled), { once: true });
+    document.addEventListener("readystatechange", () => {
+      clearTimeout(style);
+      clearTimeout(stalled);
+    }, { once: true });
   }
 
   function notice() {

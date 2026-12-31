@@ -2,6 +2,12 @@
 
 Dates use Beijing time (UTC+8). Before updating a site, [review the migration guide](./migration), check the deployment target and back up D1.
 
+## 2026-12-31 Navigation and page loading
+
+- Fixed missed reads when navigating to posts, moments and albums. In-site navigation now picks up the latest [read counting](./admin) and registration settings.
+- Page transitions reuse the theme, gallery and recovery scripts. A first visit to the blog or dashboard can retry a stalled main stylesheet once without reloading the page.
+- Partial pages read the layout and storage configuration in one D1 batch. The media service still handles reader URLs. No database migration is required.
+
 ## 2026-12-30 Mascot, appearance and albums
 
 - The [mascot](./live2d) preview can appear before the controls finish loading. Hiding a loaded character pauses drawing and keeps the model ready to resume.

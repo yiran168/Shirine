@@ -1,2 +1,2 @@
 export type { PublicSystemConfig } from "../../../shared/reader";
-export { readerSystem as getPublicSystemConfig } from "../services/reader-api";
+export { readerSystem as getPublicSystemConfig, visitPolicy } from "../services/reader-api";
