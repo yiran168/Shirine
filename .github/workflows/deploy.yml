@@ -72,6 +72,11 @@ jobs:
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'shirine-storage' }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           CF_TURNSTILE_SECRET: ${{ secrets.CF_TURNSTILE_SECRET }}
+          ANALYTICS_TOKEN: ${{ secrets.ANALYTICS_TOKEN }}
+          ANALYTICS_ACCOUNT: ${{ secrets.ANALYTICS_TOKEN && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+          ANALYTICS_SCRIPT: ${{ secrets.ANALYTICS_TOKEN && (vars.WORKER_NAME || 'shirine-server') || '' }}
+          ANALYTICS_DATABASE: ${{ secrets.ANALYTICS_TOKEN && (secrets.D1_DATABASE_ID || vars.D1_DATABASE_ID) || '' }}
+          ANALYTICS_BUCKET: ${{ secrets.ANALYTICS_TOKEN && vars.ANALYTICS_BUCKET || '' }}
           ADMIN_USERNAME: ${{ secrets.ADMIN_USERNAME || vars.ADMIN_USERNAME }}
           SETUP_TOKEN: ${{ secrets.SETUP_TOKEN }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}

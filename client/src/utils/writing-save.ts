@@ -18,7 +18,7 @@ type Prepared = {
 type Result =
   | { status: "invalid"; issue: Issue }
   | { status: "cancelled" }
-  | { status: "failed"; error?: string; accessChanged: boolean }
+  | { status: "failed"; conflict?: boolean; error?: string; accessChanged: boolean }
   | { status: "saved"; receipt: WritingReceipt; draft: boolean };
 type Save = Pick<WritingApi, "save"> & {
   check: (input: PublicationInput) => Promise<boolean>;
@@ -84,6 +84,7 @@ export async function saveWriting(entry: Entry, policy: string, actions: Save): 
   if (result.success === true && result.data) return { status: "saved", receipt: result.data, draft };
   return {
     status: "failed", error: result.error,
+    ...(["POST_CONFLICT","MOMENT_CONFLICT"].includes(result.code)?{conflict:true}:{}),
     accessChanged: result.code === "ACCESS_CHANGED" || result.httpStatus === 401 || result.httpStatus === 403,
   };
 }

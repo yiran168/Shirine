@@ -1,3 +1,4 @@
+import { issueSession } from "../core/device-login";
 import { workspaceAccess, canManage } from "../../../shared/workspace-access";
 import { Hono } from "hono";
 import { eq, desc, and } from "drizzle-orm";
@@ -5,7 +6,7 @@ import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
 import { claimSmsBudget, SmsError } from "../core/sms-registration";
 import { matchReader, requireAuth } from "../core/middleware";
-import { hashPassword, generateSalt, verifyPassword, signToken, isManagedAdmin } from "../core/auth";
+import { hashPassword, generateSalt, verifyPassword, isManagedAdmin } from "../core/auth";
 import { validDisplayName } from "../core/display-name";
 import { isPresetAvatar } from "../core/avatar-presets";
 import { getCheckinCalendar } from "../core/checkin-calendar";
@@ -269,10 +270,7 @@ userRouter.put("/profile", requireAuth, async (c) => {
 
     let token: string | undefined;
     if (newPassword) {
-      token = await signToken(
-        { id: u.id, username: u.username, role: u.role, sessionVersion: u.sessionVersion },
-        c.env.JWT_SECRET, c.env
-      );
+      token = await issueSession(c, { id: u.id, username: u.username, role: u.role, sessionVersion: u.sessionVersion }, "password");
       let isLoopback = false;
       try {
         const url = new URL(c.req.url);

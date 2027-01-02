@@ -155,7 +155,8 @@ export const authApi = {
     return res;
   },
   login: async (body: { username: string; password: string; turnstileToken?: string }) => {
-    const res = await request("/auth/login", { method: "POST", body: JSON.stringify(body) });
+    let res = await request("/auth/login", { method: "POST", body: JSON.stringify(body) });
+    if (res.code === "SECOND_FACTOR") res = await (await import("./second-factor")).finishSignIn({id:res.id,options:res.options});
     if (res.success) sessionChanged();
     return res;
   },

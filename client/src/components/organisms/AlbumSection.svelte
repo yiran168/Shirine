@@ -101,8 +101,8 @@ onMount(() => {
 
 	{#if filtered.length > 0}
 		<div class="album-section__grid">
-			{#each filtered as album, index (album.dbId ?? album.id)}
-				<div class="album-section__item" style={`--album-delay: ${Math.min(index, 4) * 18}ms`}>
+			{#each filtered as album (album.dbId ?? album.id)}
+				<div class="album-section__item">
 					<AlbumCard {album} />
 				</div>
 			{/each}
@@ -161,8 +161,6 @@ onMount(() => {
 			grid-template-columns: repeat(3, minmax(0, 1fr))
 	&__item
 		min-width: 0
-		animation: album-card-in 205ms var(--m3e-easing-emphasized-decelerate) backwards
-		animation-delay: var(--album-delay)
 	&__empty
 		display: grid
 		place-items: center
@@ -174,19 +172,4 @@ onMount(() => {
 		> :global(svg)
 			width: 2rem
 			height: 2rem
-
-@keyframes album-card-in
-	from
-		opacity: .7
-		translate: 0 5px
-	to
-		opacity: 1
-		translate: 0 0
-
-:global(html.motion-reduced) .album-section__item
-	animation: none
-
-@media (prefers-reduced-motion: reduce)
-	.album-section__item
-		animation: none
 </style>

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { imageDefaults, prepareImage, type ImageOptions } from "@utils/batch-image";
+  let process=$state({...imageDefaults});
+  const recipes=new WeakMap<File,ImageOptions>();
   import { batchHistory, duplicateImages, localImageIdentity, settleMediaReceipts } from "@utils/media-duplicates";
   import { MediaSelectionQueue, needsMediaCatalog } from "@utils/media-selection";
   import { transfersText } from "@i18n/transfers";
@@ -355,6 +358,8 @@
       showMessage("请先完整加载当前存储桶，再同步预设。", true);
       return;
     }
+    const recipe={...process};
+    for(const file of sources) if(file instanceof File&&!recipes.has(file)) recipes.set(file,recipe);
     const previous = currentBatch;
     const toSync = new Set(missingPresets(sources.filter((file): file is PresetFile => "key" in file), bucketFiles));
     const pending = sources.filter(source => !("key" in source) || toSync.has(source));
@@ -370,6 +375,10 @@
     const uploadOne=async(file:File,storage:string,preset:boolean)=>{
       const stopped=()=>controller.signal.aborted || account!==actor;
       if (stopped()) throw new Error(tx.paused);
+      if(!preset && recipes.get(file)?.active) {
+        file=await prepareImage(file,recipes.get(file)!);
+        if (stopped()) throw new Error(tx.paused);
+      }
       if (preset || file.size>(file.type.startsWith("audio/")?audioSizeLimit:imageLimit)) return uploadFile(file,storage,{actor:account,signal:controller.signal,progress});
       const identity=!separate && globalThis.crypto?.subtle ? await localImageIdentity(file) : undefined;
       const duplicate=identity && known.has(identity);
@@ -473,6 +482,17 @@
   </div>
 
   {#if editor && mediaStorage}
+    <details class="mb-4 rounded-2xl bg-[var(--surface-container-low)] p-4">
+      <summary class="cursor-pointer text-sm">图片批量处理 · {process.active ? process.format.toUpperCase()+" / "+process.max+"px" : "保留原件"}</summary>
+      <fieldset disabled={intakeLocked} class="flex flex-wrap items-center gap-4 mt-3 text-sm">
+        <label><input type="checkbox" bind:checked={process.active}/> 上传前处理</label>
+        <label>格式 <select bind:value={process.format}><option value="webp">WebP</option><option value="jpeg">JPEG</option><option value="png">PNG</option></select></label>
+        <label>最长边 <select bind:value={process.max}>{#each [512,1024,1600,2048,2560,3840,8192] as px}<option value={px}>{px}px</option>{/each}</select></label>
+        {#if process.format!=="png"}<label>质量 {process.quality}% <input type="range" min="45" max="100" bind:value={process.quality}/></label>{/if}
+        <label>右下角水印 <input class="p-2 rounded-xl bg-[var(--surface)]" placeholder="可选" maxlength="48" bind:value={process.watermark}/></label>
+      </fieldset>
+      <p class="text-xs mt-3">静态 JPEG、PNG 和 WebP 在本机重新编码，移除原始定位信息。JPEG 用白色填充透明区域。动图、其他格式和超过 32 MiB 的文件保留原件及元数据。</p>
+    </details>
     <div class="mb-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--on-surface-variant)]">
       <label class="inline-flex min-h-11 items-center gap-2 text-[var(--on-surface)]">
         <input type="checkbox" bind:checked={allowCopies} disabled={intakeLocked} class="accent-primary" />{tx.independent}

@@ -29,11 +29,11 @@
   import WritingAssistant from "./WritingAssistant.svelte";
 
   let {
-    lang, surface, content = $bindable(), mediaStorage = $bindable(), changeMediaStorage,
+    lang, surface, postId=0, content = $bindable(), mediaStorage = $bindable(), changeMediaStorage,
     upload, onattach, onvideo, oncommit, title = "", privatePost = false, onmetadata, metadataKey = "", undoMetadata,
     onfocusmode, focusMode = false, busy = false, id, placeholder,
   }: {
-    lang: string; surface: Exclude<Surface, "comment">; content: string; mediaStorage: string;
+    postId?:number; lang: string; surface: Exclude<Surface, "comment">; content: string; mediaStorage: string;
     changeMediaStorage: () => void;
     upload: (files: File[], destination: string) => Promise<string[]>;
     onattach?: (urls: string[]) => void;
@@ -123,6 +123,14 @@
   let fault = $state("");
   let mounts = $state(0);
   let library = $state(false);
+  let materials=$state(false);
+  function pasteMaterial(text:string){
+    materials=false;
+    if(rich&&isVisual){pasteInSource(text);return}
+    const start=input?.selectionStart??content.length,end=input?.selectionEnd??start;
+    snapshot(content);content=content.slice(0,start)+text+content.slice(end);
+    void select(start+text.length);
+  }
   let slash = $state(false);
   let slashStart = 0;
   let slashQuery = $state("");
@@ -781,7 +789,11 @@
     previousAI = undefined;
   }
 </script>
-
+{#if materials}
+  {#await import("./WriterShelf.svelte") then {default: WriterShelf}}
+    <WriterShelf {lang} {content} {postId} insert={pasteMaterial} close={()=>materials=false} media={()=>{materials=false;library=true}}/>
+  {/await}
+{/if}
 <div class="writing" class:compact class:continuous class:focus={focusMode}>
   <div class="tools-dock" bind:this={toolbar}>
   <div class="heading">
@@ -792,6 +804,11 @@
       {/each}
     </div>
     <div class="actions">
+      {#if surface==="post"||surface==="moment"}
+        <button type="button" class="m3-state-layer" disabled={busy} aria-label={lang==="en"?"Writer’s shelf":lang==="ja"?"執筆素材":"写作素材"} title={lang==="en"?"Writer’s shelf":lang==="ja"?"執筆素材":"写作素材"} onclick={()=>materials=true}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4v16M8 4v16M12 4v16M16 5l4 14"/></svg>
+        </button>
+      {/if}
       <button type="button" class="m3-state-layer" class:chosen={finding} aria-expanded={finding}
         title={findLabels.tools+" (Ctrl+F)"} aria-label={findLabels.tools} onclick={()=>finding?finding=false:openFind()}>
         <Icon icon="material-symbols:search-rounded" width="20"/>

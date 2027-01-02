@@ -142,12 +142,12 @@ html.motion-reduced #furina-top-progress-line { transform: none !important; back
 /* Native dialogs keep the backdrop and the hit area fixed. Move only the
    card on full-screen overlays and the dialog itself on bounded forms. */
 @keyframes shirine-dialog-in {
-    from { opacity: .45; translate: 0 .5rem; scale: .986; }
+    from { opacity: .32; translate: 0 1rem; scale: .962; }
     to { opacity: 1; translate: 0 0; scale: 1; }
 }
 dialog[data-shirine-dialog][open]:not(.account-modal, .media-preview),
 dialog:is(.account-modal, .media-preview)[open] > :is(div, form):not([aria-hidden]) {
-    animation: shirine-dialog-in 205ms var(--m3e-easing-emphasized-decelerate);
+    animation: shirine-dialog-in 380ms cubic-bezier(.34, 1.26, .64, 1);
 }
 dialog[data-shirine-dialog][open]::backdrop {
     opacity: var(--dialog-veil, 1);

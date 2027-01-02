@@ -4,6 +4,7 @@ import { withRequestLanguage } from "./utils/request-language";
 import { getDynamicSiteConfig } from "./utils/dynamic-config";
 import { getNavigationPages, getPublishedMomentCount } from "./utils/content-utils";
 import { getPostMetadata } from "./services/post-reader";
+import { visitPolicy } from "./services/reader-api";
 import { getPublicSystemConfig } from "./utils/system-config";
 import { sidebarConfig } from "./config/sidebarConfig";
 import { withRenderApi } from "./services/ssr-api";
@@ -57,6 +58,14 @@ export const onRequest = defineMiddleware((context, next) =>
 
     context.locals.lang = lang;
     return withRequestLanguage(lang, async () => {
+      if (!admin) {
+        // Partial visits and feeds already request the lightweight layout.
+        // Its policy avoids an extra API request for each exported page.
+        const policy = await (plan === "reader" ? getPublicSystemConfig(request) : visitPolicy(request));
+        if (policy?.maintenance) {
+          return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Shirine</title><main style="margin:20vh auto;max-width:34rem;padding:2rem;font:1rem/1.8 system-ui;color:#244467"><b>Shirine</b><h1>站点维护中</h1><p>请稍后再访问。<br>Scheduled maintenance. Please check back later.</p><a href="/admin/">管理后台</a></main>',{status:503,headers:{"content-type":"text/html;charset=utf-8","retry-after":"600","cache-control":"no-store"}});
+        }
+      }
       const response = await next();
       if (response.headers.get("Content-Type")?.includes("text/html")) {
         // HTML embeds permission state and can change immediately after publishing

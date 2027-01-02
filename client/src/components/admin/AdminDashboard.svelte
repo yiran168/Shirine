@@ -132,6 +132,50 @@
   const index = new WritingIndex(api.list);
   onDestroy(() => index.cancel());
 
+  function openHit(hit:{kind:string;id:number;title:string;target:string}){
+    const {kind,id}=hit;
+    if(kind==="due"){
+      switchTab("editions");
+      if(currentTab==="editions"){
+        let tries=0;
+        const showReviews=()=>{
+          if(currentTab!=="editions")return;
+          const tab=listElement?.querySelector<HTMLButtonElement>("[data-edition=desk]");
+          if(tab)tab.click();else if(++tries<45)setTimeout(showReviews,90);
+        };
+        void tick().then(showReviews);
+      }
+      return;
+    }
+    if(kind==="comment"){
+      openComments(hit.target,hit.target);
+      if(currentTab==="comments"&&sourceFilter?.target===hit.target)sourceFilter={...sourceFilter,locate:id};
+      return;
+    }
+    if(kind==="user"&&manager){
+      switchTab("users",true);
+      if(currentTab==="users"){userSearch=hit.title;void loadUsers(1,hit.title)}
+      return;
+    }
+    if(kind==="post"||kind==="moment"){
+      if(editor)return editEdition(kind,id);
+      const list=kind==="post"?"posts":"moments";
+      index.reset(list,{search:hit.title.slice(0,50)});switchTab(list);
+      return;
+    }
+    const tab=kind==="album"?"albums":"pages";
+    switchTab(tab);
+    if(tab!==currentTab)return;
+    let checks=0;
+    const locate=()=>{
+      if(currentTab!==tab||!listElement?.isConnected)return;
+      const target=listElement.querySelector<HTMLElement>('[data-find-record="'+kind+'-'+id+'"]');
+      if(!target){if(++checks<45)setTimeout(locate,90);return}
+      target.scrollIntoView({block:"center"});
+      target.focus({preventScroll:true});
+    };
+    void tick().then(locate);
+  }
   function editEdition(kind: "post" | "moment", id: number, resume = false) {
     const tab = kind === "post" ? "posts" : "moments";
     switchTab(tab, true);
@@ -569,6 +613,21 @@
     } catch {showMessage(copy.readFailure,true);return false;}
   });
 
+  let merging = $state.raw<import("@utils/merge-writing").DocumentMerge>();
+  function mergeChanges(fields:Record<string,unknown>) {
+    if(!merging||!activeEditor||actor!==authStore.user?.id||activeEditor!==merging.remote.kind)return;
+    const doc=merging.remote;
+    if(doc.kind==="post"){
+      editingPost=doc;
+      originalContent=JSON.stringify([postFormFrom(doc),postCommentPolicy]);
+      Object.assign(postForm,fields);
+    }else{
+      editingMoment=doc;
+      originalContent=JSON.stringify([momentFormFrom(doc),momentCommentPolicy]);
+      Object.assign(momentForm,fields);
+    }
+    merging=undefined;
+  }
   async function saveCurrentDocument() {
     if (!activeEditor || !writing || !editor || signingOut) return;
     const entry = activeEditor === "post"
@@ -589,6 +648,11 @@
         return showMessage(message, true);
       }
       if (result.status === "failed") {
+        if(result.conflict&&entry.live){
+          const [latest,{planMerge}]=await Promise.all([api.document({kind:entry.kind,id:entry.live.id},new AbortController().signal),import("@utils/merge-writing")]);
+          if(!current())return;
+          if(latest.ok){merging=planMerge(entry.form,entry.live,latest.data);return;}
+        }
         return showMessage(result.accessChanged ? copy.accessChanged : result.error || at.inbox.failed, true);
       }
 
@@ -729,6 +793,7 @@
     if (activeEditor === "post") { postForm.password = ""; editingPost = null; }
     if (activeEditor === "moment") editingMoment = null;
     originalContent = "";
+    merging=undefined;
     activeEditor = null;
     returnToList(navigated, destination, savedId);
   }
@@ -865,10 +930,15 @@
   {/if}
 {/snippet}
 
+    {#if merging && activeEditor}
+      {#await import("./MergeReview.svelte") then {default: MergeReview}}
+        <MergeReview plan={merging} local={activeEditor==="post"?postForm:momentForm} lang={adminLang} apply={mergeChanges} cancel={()=>merging=undefined}/>
+      {/await}
+    {/if}
     <!-- Main Admin Layout -->
     <div class="admin-workspace flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden"
       hidden={!!writing} inert={!!writing}>
-      <AdminNavigation {currentTab} {manager} {editor} {adminLang} {unreadComments} {navigate} select={switchTab} />
+      <AdminNavigation {currentTab} {manager} {editor} {adminLang} {unreadComments} {navigate} {openHit} select={switchTab} />
 
       <!-- Main Workspace -->
       <main bind:this={listElement} use:panelChange={writing ? "" : currentTab}

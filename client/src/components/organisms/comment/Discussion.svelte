@@ -192,6 +192,14 @@
       void load(1, { kind: "posted", id: Number(hash[3]) });
       return true;
     };
+    const quote=(e:Event)=>{
+      const value=(e as CustomEvent).detail;
+      if(value?.target!==target||typeof value?.excerpt!=="string"||policy==="off"||content||imageUrls||busy||reply)return;
+      e.preventDefault();
+      open=true;content="「"+value.excerpt.slice(0,350)+"」\n";
+      void tick().then(()=>{discussion?.scrollIntoView({block:"start"});input?.focus({preventScroll:true})});
+    };
+    window.addEventListener("shirine:quote",quote);
     window.addEventListener("hashchange", deepLink);
     if (!deepLink()) {
       if (open) void load(1);
@@ -244,7 +252,7 @@
         : linkedId ? { kind: "posted", id: linkedId } : undefined);
       else if (!personalized) void refreshSummary();
     });
-    return () => { revision++; voteRevision++; clearTimeout(copyTimer); unsubscribe(); window.removeEventListener("hashchange", deepLink); };
+    return () => { window.removeEventListener("shirine:quote",quote);revision++; voteRevision++; clearTimeout(copyTimer); unsubscribe(); window.removeEventListener("hashchange", deepLink); };
   });
 
   async function load(next = page, focus?: { kind: "reply" | "posted"; id: number }) {

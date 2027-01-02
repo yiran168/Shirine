@@ -13,7 +13,6 @@
  * 无 note 时副行回退为域名（hostname，解析失败原样显示）。
  */
 import Icon from "@iconify/svelte";
-import { reveal } from "@utils/motion";
 import type { CompassEntry } from "../../data/compass";
 
 let {
@@ -51,7 +50,7 @@ const host = $derived.by(() => {
 });
 </script>
 
-<article class="compass-tile" use:reveal={{ delay }}>
+<article class="compass-tile" data-shirine-pop={delay}>
 	<a
 		class="compass-tile__link"
 		href={entry?.href || "#"}

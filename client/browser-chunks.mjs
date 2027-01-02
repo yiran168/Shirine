@@ -7,6 +7,9 @@ const groups = [
     name: "auth",
     test: /\/(?:src\/(?:stores\/auth(?:\.svelte)?|utils\/(?:protected-history|browser-storage|motion|navigation-menu|writing-page|modal-dialog|media-refresh|interaction-feedback|glass)|i18n\/(?:current-language|permission|userMenu|language-options))|shared\/(?:appearance|workspace-access|cursor-effect))\.ts$|\/i18n\/i18nKey-runtime\.mjs$/,
   },
+  // Share the navigation and its icon paths with the lazy search dialog.
+  // Neither the public toolbar nor sign-in needs the admin menu.
+  { name: "admin-navigation", test: /\/src\/components\/admin\/admin-tabs\.ts$/ },
   // Keep the offline registry independent of both reader and admin labels.
   { name: "OfflineIcon", test: /\/(?:src\/utils\/page-icons\.ts|@iconify\/svelte\/dist\/(?:offline-functions\.js|OfflineIcon\.svelte))$/ },
   // Toolbar navigation, appearance and search helpers are also used by
@@ -19,7 +22,7 @@ const groups = [
   { name: "palette-controls", test: /\/src\/components\/atoms\/selection\/(?:SegmentedButton|Slider)\.svelte$/ },
   {
     name: "reader",
-    test: /\/(?:src\/(?:utils\/(?:active-page|content-date|copy-page-link|date-utils|fancybox-config|fancybox-runtime|layout-mode|masonry|permalink-utils|reading-view|url-utils|snackbar)|i18n\/i18nKey|config\/(?:postList|permalink)Config)|shared\/profile-links)\.ts$/,
+    test: /\/(?:src\/(?:services\/reader-tools|utils\/(?:active-page|content-date|copy-page-link|date-utils|fancybox-config|fancybox-runtime|layout-mode|masonry|permalink-utils|reading-view|url-utils|snackbar)|i18n\/i18nKey|config\/(?:postList|permalink)Config)|shared\/profile-links)\.ts$/,
   },
   {
     name: "mascot",

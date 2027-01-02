@@ -1,7 +1,9 @@
+import { bindViewportReveal } from "./viewport-reveal";
 import { prefersReducedMotion } from "./motion";
 
 /** One press origin and one bounded release, without extra nodes or a move listener. */
 export function bindPressFeedback() {
+  const stopReveals = bindViewportReveal();
   let target: HTMLElement | null = null;
   let pointer: number | undefined;
   let timer: number | undefined;
@@ -44,5 +46,5 @@ export function bindPressFeedback() {
   document.addEventListener("swup:visit:start", clear, options);
   window.addEventListener("blur", clear, { signal: events.signal });
   window.addEventListener("pagehide", clear, options);
-  return () => { clear(); events.abort(); };
+  return () => { clear(); events.abort(); stopReveals(); };
 }

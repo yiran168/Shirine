@@ -1,5 +1,10 @@
 export interface Env {
   DB: D1Database;
+  ANALYTICS_TOKEN?:string;
+  ANALYTICS_ACCOUNT?:string;
+  ANALYTICS_SCRIPT?:string;
+  ANALYTICS_DATABASE?:string;
+  ANALYTICS_BUCKET?:string;
   STORAGE?: R2Bucket;
   JWT_SECRET: string;
   SHIRINE_RELEASE?: string;

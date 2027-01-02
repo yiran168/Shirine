@@ -2,6 +2,13 @@ import type { getDb } from "./index";
 import { discussionSchema } from "./discussion-schema";
 import { storageSchema } from "./storage-schema";
 import { inboxSchema } from "./inbox-schema";
+import { accountGuardSchema } from './account-guard-schema';
+import { deskSchema } from './desk-schema';
+import { signalsSchema } from './signals-schema';
+import { readerToolsSchema } from './reader-tools-schema';
+import { editorLibrarySchema } from './editor-library-schema';
+import { studioSchema } from './studio-schema';
+import { transfersSchema } from './transfers-schema';
 import { securitySchema } from "./security-schema";
 import { notificationSchema } from "./notification-schema";
 import { workbenchSchema } from "./workbench-schema";
@@ -20,6 +27,13 @@ export async function ensureD1Schema(d1?: D1Database, db?: ReturnType<typeof get
     ...editorSchema,
     ...notificationSchema,
     ...securitySchema,
+    ...transfersSchema,
+    ...studioSchema,
+    ...editorLibrarySchema,
+    ...readerToolsSchema,
+    ...signalsSchema,
+    ...deskSchema,
+    ...accountGuardSchema,
     ...workbenchSchema,
     `CREATE TABLE IF NOT EXISTS pages (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

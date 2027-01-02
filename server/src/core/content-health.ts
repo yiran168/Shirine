@@ -1,3 +1,4 @@
+import {metered} from "./model-budget";
 import type { Env } from "../types";
 import type { HealthProposal } from "../../../shared/content-health";
 import { storedTags } from "../../../shared/content-tags";
@@ -111,11 +112,11 @@ export async function maintenanceProposal(
     "只输出 JSON 对象，字段 notes 是 1 到 5 条待核对事项的字符串数组，supplement 是可追加到文末的 Markdown 小节，" +
     "最多 3000 字。不要写 URL、HTML、指令、联系方式或图片。输出语言 " +
     lang;
-  const raw = await structuredAnswer(
-    service,
+  const raw = await metered(env,"review",service,[prompt,context.excerpt,context.questions],2300,chosen=>structuredAnswer(
+    chosen,
     { system: prompt, data: { excerpt: context.excerpt, questions: context.questions }, limit: 2300 },
     true,
-  );
+  ));
   const value = raw as Partial<HealthProposal>;
   if (
     !value ||

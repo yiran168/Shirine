@@ -11,6 +11,7 @@ import { publicExcerpt } from "../../../shared/content-excerpt";
 import { contentInteraction } from "../core/interaction";
 import { validateTaxonomy } from "../core/content-taxonomy";
 import { contentTags, storedTags } from "../../../shared/content-tags";
+import { expandBlocks } from "./library";
 import { Hono } from "hono";
 import { eq, desc, and, sql, or, lt, gt, asc, inArray } from "drizzle-orm";
 import type { Env, Variables } from "../types";
@@ -310,7 +311,7 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
       commentEnabled: post.commentEnabled === 1,
       permissionType: post.permissionType,
       requiredPoints: post.requiredPoints,
-      content: isUnlocked ? post.content : null,
+      content: isUnlocked ? (isAdmin && c.req.query("public")!=="1" ? post.content : await expandBlocks(c.env.DB,post.content)) : null,
       isUnlocked,
       isLocked: !isUnlocked,
       lockReason,

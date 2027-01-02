@@ -237,6 +237,23 @@ try {
   assert.ok(cookie);
   const read = async path => (await api(path)).data;
   const save = (path,body) => api(path,body,"PUT");
+  // Verify settings on workerd as well as the unit-test D1 adapter.
+  {
+    const health = "signals/control";
+    const before = (await read(health)).config;
+    const maintenance = { ...before, maintenance:true, performance:true };
+    await save(health,{previous:before,config:maintenance});
+    await api(health,{previous:before,config:before},"PUT",409);
+    assert.equal((await read("config/system")).data.maintenance,true);
+    assert.equal((await read("config/reader")).data.system.maintenance,true);
+    assert.equal((await read("config/site?view=layout")).policy.maintenance,true);
+    await save(health,{previous:maintenance,config:before});
+    assert.ok(!(await read("config/system")).data.maintenance);
+    for (const path of ["admin/ops", "admin/studio", "admin/editions/desk/items", "admin/library"]) {
+      assert.equal((await read(path)).success,true,path);
+      await api(path,undefined,"GET",401,"");
+    }
+  }
   const ai = "admin/workbench";
   assert.equal((await read(ai + "/status")).data.policy.enabled,false);
   await save("config/system",{aiApiUrl:"https://ai.example/v1",aiApiKey:"test-only",aiModel:"qa-model",aiEnabled:true});

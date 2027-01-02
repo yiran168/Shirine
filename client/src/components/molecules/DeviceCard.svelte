@@ -15,7 +15,6 @@
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
-import { reveal } from "@utils/motion";
 import type { DeviceItem, DeviceStatus } from "@/types/devicesConfig";
 
 let { device, delay = 0 }: { device: DeviceItem; delay?: number } = $props();
@@ -56,7 +55,7 @@ const showImage = $derived(Boolean(device.image) && !coverFailed);
 	class={`device-card ${showImage ? "device-card--with-image" : "device-card--without-image"} ${device.featured ? "device-card--featured" : ""}`}
 	data-device={device.id}
 	style={`--device-status-color: ${meta.color};`}
-	use:reveal={{ delay }}
+	data-shirine-pop={delay}
 >
 	{#if showImage}
 		<div class="device-card__media">

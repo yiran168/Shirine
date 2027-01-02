@@ -181,7 +181,7 @@
               </button>
             </div>
           {/if}
-          <WritingEditor bind:this={editor} {lang} id="post-body" surface="post"
+          <WritingEditor bind:this={editor} {lang} id="post-body" surface="post" postId={form.id}
             bind:content={form.content} title={form.title} metadataKey={key} onmetadata={metadata}
             undoMetadata={() => { if (previous) Object.assign(form, previous); }}
             privatePost={form.draft || form.encrypted || form.permissionType !== "public"}

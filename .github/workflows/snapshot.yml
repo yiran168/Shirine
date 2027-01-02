@@ -1,0 +1,45 @@
+name: Shirine private backup
+on:
+  schedule:
+    - cron: '41 19 * * *'
+  workflow_dispatch:
+    inputs:
+      archive:
+        description: 'Verify a previous archive by name, or leave blank to create one'
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: shirine-backup
+  cancel-in-progress: false
+jobs:
+  archive:
+    if: github.ref == 'refs/heads/main' && vars.SNAPSHOT_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - name: Verify an encrypted archive
+        if: inputs.archive != ''
+        run: bun scripts/snapshot.ts drill
+        env:
+          SNAPSHOT_NAME: ${{ inputs.archive }}
+          SNAPSHOT_KEY: ${{ secrets.SNAPSHOT_KEY }}
+          SNAPSHOT_DESTINATION: ${{ secrets.SNAPSHOT_DESTINATION }}
+      - name: Back up and test in memory
+        if: inputs.archive == ''
+        run: bun scripts/snapshot.ts save
+        env:
+          SNAPSHOT_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SNAPSHOT_DB: ${{ secrets.D1_DATABASE_ID || vars.D1_DATABASE_ID }}
+          SNAPSHOT_TOKEN: ${{ secrets.SNAPSHOT_TOKEN }}
+          SNAPSHOT_KEY: ${{ secrets.SNAPSHOT_KEY }}
+          SNAPSHOT_SOURCES: ${{ secrets.SNAPSHOT_SOURCES }}
+          SNAPSHOT_DESTINATION: ${{ secrets.SNAPSHOT_DESTINATION }}
+          SNAPSHOT_DAYS: ${{ vars.SNAPSHOT_DAYS }}

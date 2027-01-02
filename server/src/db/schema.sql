@@ -531,6 +531,115 @@ AFTER DELETE ON discussion_mutes BEGIN
   DELETE FROM workbench_undo WHERE user_id=OLD.user_id;
 END;
 
+CREATE TABLE IF NOT EXISTS login_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL, jti TEXT NOT NULL UNIQUE, label TEXT NOT NULL,
+  via TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch()), expires INTEGER NOT NULL,
+  unfamiliar INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS login_devices_owner ON login_devices(user_id,version,created);
+CREATE INDEX IF NOT EXISTS login_devices_expiry ON login_devices(expires);
+CREATE TABLE IF NOT EXISTS sign_in_factors (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, secret TEXT NOT NULL,
+  last_step INTEGER NOT NULL, credential TEXT, created INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS factor_challenges (
+  id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+  purpose TEXT NOT NULL, value TEXT NOT NULL, expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS factor_deadline ON factor_challenges(expires);
+CREATE TABLE IF NOT EXISTS recovery_tokens (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL, PRIMARY KEY(user_id,token)
+);
+
+CREATE TABLE IF NOT EXISTS desk_drafts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL, target_id INTEGER NOT NULL,
+  revision TEXT NOT NULL, payload TEXT NOT NULL, updated INTEGER NOT NULL,
+  PRIMARY KEY(user_id,kind,target_id)
+);
+CREATE INDEX IF NOT EXISTS desk_draft_expiration ON desk_drafts(updated);
+CREATE TABLE IF NOT EXISTS desk_jobs (
+  kind TEXT NOT NULL, target_id INTEGER NOT NULL, action TEXT NOT NULL, due INTEGER NOT NULL,
+  actor INTEGER REFERENCES users(id) ON DELETE SET NULL, state TEXT NOT NULL DEFAULT 'scheduled',
+  source_version INTEGER NOT NULL, PRIMARY KEY(kind,target_id,action)
+);
+CREATE INDEX IF NOT EXISTS desk_due ON desk_jobs(state,due);
+CREATE TABLE IF NOT EXISTS desk_scans (
+  kind TEXT NOT NULL, target_id INTEGER NOT NULL, issues TEXT NOT NULL,
+  checked INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY(kind,target_id)
+);
+CREATE TABLE IF NOT EXISTS desk_library (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL,
+  UNIQUE(actor,kind,name)
+);
+
+CREATE TABLE IF NOT EXISTS site_signals (
+  day INTEGER NOT NULL, metric TEXT NOT NULL, segment TEXT NOT NULL,
+  samples INTEGER NOT NULL, total INTEGER NOT NULL, peak INTEGER NOT NULL,
+  PRIMARY KEY(day,metric,segment)
+);
+
+CREATE TABLE IF NOT EXISTS reader_marks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, excerpt TEXT NOT NULL, note TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created INTEGER DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS mark_lookup ON reader_marks(user_id,post_id,kind);
+CREATE TABLE IF NOT EXISTS reader_trail (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, target TEXT NOT NULL, visited INTEGER NOT NULL,
+  PRIMARY KEY(user_id,target)
+);
+CREATE INDEX IF NOT EXISTS trail_recent ON reader_trail(user_id,visited DESC);
+CREATE TABLE IF NOT EXISTS post_ballots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,post_id INTEGER NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
+  question TEXT NOT NULL, choices TEXT NOT NULL, multiple INTEGER NOT NULL, members INTEGER NOT NULL, deadline INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ballot_votes (
+  ballot INTEGER NOT NULL REFERENCES post_ballots(id) ON DELETE CASCADE,
+  voter TEXT NOT NULL, choices TEXT NOT NULL, PRIMARY KEY(ballot,voter)
+);
+CREATE TABLE IF NOT EXISTS release_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  version TEXT NOT NULL,summary TEXT NOT NULL,details TEXT NOT NULL,created INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS release_by_post ON release_notes(post_id,id);
+
+CREATE TABLE IF NOT EXISTS draft_invitations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, token TEXT NOT NULL UNIQUE,
+  secret TEXT NOT NULL, salt TEXT NOT NULL, remaining INTEGER NOT NULL, expires INTEGER NOT NULL,
+  fingerprint TEXT NOT NULL, created INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS invitation_deadline ON draft_invitations(expires);
+
+CREATE TABLE IF NOT EXISTS studio_spend (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, month TEXT NOT NULL, task TEXT NOT NULL, model TEXT NOT NULL,
+ units INTEGER NOT NULL, cost INTEGER NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL DEFAULT(unixepoch())
+);
+CREATE INDEX IF NOT EXISTS studio_budget ON studio_spend(month,task);
+CREATE TABLE IF NOT EXISTS studio_results (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+ language TEXT NOT NULL, sources TEXT NOT NULL, content TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'draft',
+ actor INTEGER REFERENCES users(id) ON DELETE SET NULL, created INTEGER NOT NULL DEFAULT(unixepoch()),
+ reviewed INTEGER REFERENCES users(id) ON DELETE SET NULL, revision INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS studio_article ON studio_results(post_id,task,state);
+CREATE TABLE IF NOT EXISTS studio_runs (
+ task TEXT NOT NULL, week INTEGER NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL DEFAULT(unixepoch()),
+ PRIMARY KEY(task,week)
+);
+
+CREATE TABLE IF NOT EXISTS media_transfers (
+ source TEXT PRIMARY KEY, destination TEXT UNIQUE NOT NULL, state TEXT NOT NULL,
+ bytes INTEGER NOT NULL, checksum TEXT NOT NULL, actor INTEGER REFERENCES users(id) ON DELETE SET NULL,
+ updated INTEGER NOT NULL DEFAULT(unixepoch())
+);
+CREATE TABLE IF NOT EXISTS cloud_usage (
+ day TEXT PRIMARY KEY, payload TEXT NOT NULL, captured INTEGER NOT NULL DEFAULT(unixepoch())
+);
+
 -- Editorial and reader services
 CREATE TABLE IF NOT EXISTS content_trash (
   kind TEXT NOT NULL CHECK(kind IN ('post','moment','album','page')),

@@ -1,3 +1,4 @@
+import { defaultMascotModel } from "../../../../shared/mascot-models";
 import { readGlass } from "../../../../shared/appearance";
 import type { LegalLinks } from "../../../../shared/legal-pages";
 import type { PublicSystemConfig, ReaderPolicy } from "../../../../shared/reader";
@@ -23,7 +24,7 @@ export function systemStatement(db: D1Database, mode: "system" | "reader") {
     WHEN key='turnstile' THEN json_remove(value,'$.secretKey')
     WHEN key='live2d' THEN json_remove(value,'$.models')
     ELSE value END AS value FROM system_configs
-    WHERE key IN ('registration','turnstile','i18n','live2d','reading_counts_v1',?)
+    WHERE key IN ('registration','turnstile','i18n','live2d','reading_counts_v1','desk_preferences_v1',?)
     UNION ALL ${extra}`).bind(legalKey);
 }
 
@@ -35,8 +36,14 @@ function setting(rows: ConfigRow[], key: string, fallback?: unknown) {
 }
 
 export function readerPolicy(rows: ConfigRow[]): ReaderPolicy {
+  const extras=setting(rows,"desk_preferences_v1");
+  const opts=isSettingsObject(extras)?extras:{};
   const registration = setting(rows, "registration", defaultSystemConfig.registration);
   return {
+    ...(opts.maintenance===true?{maintenance:true}:{}),
+    ...(opts.performance===true?{performance:true}:{}),
+    ...(opts.search===true?{searchAnalytics:true}:{}),
+    ...(opts.model==="light"||opts.model==="auto"?{mascotQuality:opts.model as "light"|"auto"}:{}),
     readingCountsEnabled: rows.some(row => row.key === "reading_counts_v1" && row.value === "true"),
     registrationEnabled: isSettingsObject(registration) && registration.enabled === true,
   };
@@ -60,7 +67,7 @@ export function systemForReader(rows: ConfigRow[], glass: unknown, links: LegalL
       ? lang.defaultLang : defaultSystemConfig.i18n.defaultLang,
     live2dGuestEnabled: mascot.guestEnabled,
     live2dAdminEnabled: mascot.adminEnabled,
-    live2dModel: mascot.model,
+    live2dModel: readerPolicy(rows).mascotQuality==="light"?defaultMascotModel:mascot.model,
     live2dLang: mascot.lang,
     live2dQuotes: mascot.quotes,
   };

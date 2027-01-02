@@ -12,7 +12,6 @@ import ProgressIndicator from "@components/atoms/feedback/ProgressIndicator.svel
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
 import { ANIME_STATUS_META } from "@utils/anime/status";
-import { reveal } from "@utils/motion";
 import { url } from "@utils/url-utils";
 import type { AnimeItem } from "../../data/anime";
 
@@ -38,7 +37,7 @@ const metaLine = $derived(
 	class="anime-card"
 	data-status={anime.status}
 	style={`--anime-status-color: ${statusMeta.color};`}
-	use:reveal={{ delay }}
+	data-shirine-pop={delay}
 >
 	<!-- 封面内部内容（img/占位 + 播放层 + 评分）：link/非 link 两分支共享，避免重复维护 -->
 	{#snippet coverContent()}

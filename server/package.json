@@ -13,10 +13,12 @@
     "db:migrate:remote": "wrangler d1 execute shirine-db --remote --file=./src/db/schema.sql -y"
   },
   "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
     "aws4fetch": "1.0.20",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.6.9",
-    "jose": "^5.9.6"
+    "jose": "^5.9.6",
+    "otpauth": "9.6.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241106.0",

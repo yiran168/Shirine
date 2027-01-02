@@ -7,7 +7,6 @@
  * - 响应式断点自适应（桌面/平板宽幅、手机紧凑）。
  */
 import Icon from "@iconify/svelte";
-import { reveal } from "@utils/motion";
 import type { TimelineItem } from "@/types/timelineConfig";
 
 let {
@@ -31,7 +30,7 @@ const markerIcon = $derived(
 
 <article
 	class={`timeline-card ${item.featured ? "timeline-card--featured" : ""} ${isLast ? "timeline-card--last" : ""}`}
-	use:reveal={{ delay }}
+	data-shirine-pop={delay}
 >
 	<!-- 左侧时间线轨道与节点图标 -->
 	<div class="timeline-card__rail" aria-hidden="true">

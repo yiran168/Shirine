@@ -1,11 +1,13 @@
 <script lang="ts">
+  import QuickFind from "./QuickFind.svelte";
   import { selectionMotion } from "@utils/selection-motion";
   import { workspaceText } from "@i18n/workspace";
   import { getAdminText } from "@i18n/adminI18n";
   import { editionEntryText } from "@i18n/editionEntry";
   import { adminTabs, type AdminTab } from "./admin-tabs";
 
-  let { currentTab, manager, editor, adminLang, unreadComments, navigate, select }: {
+  let { currentTab, manager, editor, adminLang, unreadComments, navigate, openHit, select }: {
+    openHit:(hit:{kind:string;id:number;title:string;target:string})=>void;
     currentTab: AdminTab;
     manager: boolean;
     editor: boolean;
@@ -21,6 +23,7 @@
 </script>
 
 <aside use:selectionMotion={currentTab} class="admin-navigation w-full md:w-64 border-r border-[var(--outline-variant)]/20 bg-[var(--surface-container-lowest)] p-4 md:pb-20 flex md:flex-col gap-1 overflow-x-auto shrink-0 md:h-full md:overflow-y-auto relative z-20 pointer-events-auto">
+  <QuickFind lang={adminLang} {manager} {editor} {select} open={openHit}/>
   {#each adminTabs as tab (tab.key)}
     {@const key = tab.key}
     {#if manager || (!tab.management && (key!=="editions" || editor))}

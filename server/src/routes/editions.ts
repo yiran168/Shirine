@@ -1,3 +1,4 @@
+import { desk } from "./desk";
 import { Hono } from "hono";
 import type { Env, Variables } from "../types";
 import { requireAdmin, requireEditor } from "../core/middleware";
@@ -15,6 +16,7 @@ import { readBot, validBot } from "../core/notifications";
 import { readEmailConfig } from "../core/email-config";
 
 export const editions = new Hono<{ Bindings: Env; Variables: Variables }>();
+editions.route("/desk",desk);
 editions.route("/backup", archives);
 editions.route("/health", health);
 const changed = { success: false, code: "CHANGED", error: "内容或排期已变更，请刷新后再操作" };

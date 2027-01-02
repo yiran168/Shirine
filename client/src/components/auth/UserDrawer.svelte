@@ -4,6 +4,7 @@
   import { getCurrentLang } from "@i18n/translation";
   import { getUserMenuText, pointUnit } from "@i18n/userMenu";
   import { dialogExit, showModalDialog } from "@utils/modal-dialog";
+  import MemberInbox from "./MemberInbox.svelte";
   import AccountSecurity from "./AccountSecurity.svelte";
   import ReadingShelf from "./ReadingShelf.svelte";
   import CommentActivity from "./CommentActivity.svelte";
@@ -210,6 +211,7 @@
 
       {#key authStore.user.id}
         <ReadingShelf uid={authStore.user.id} member={authStore.user.role==="user"} />
+        <MemberInbox uid={authStore.user.id} />
         <AccountSecurity userId={authStore.user.id} />
         <CommentActivity />
       {/key}

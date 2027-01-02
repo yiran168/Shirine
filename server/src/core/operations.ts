@@ -3,7 +3,11 @@ import { sweepUploads } from "./upload-session";
 import { expireTrash, publishDue } from "./content-lifecycle";
 import { incidentMail, readBot, sendBotText, validBot } from "./notifications";
 
+import { captureCloud } from "./cloud-metrics";
+import { scheduledStudio } from "./studio";
+import { dueDeskJobs, rotateScan } from "./desk";
 const descriptions = {
+  usage:"Cloudflare 用量已达到设置的提醒值，请查看系统任务面板。",
   upload: "上传未完成，请检查存储桶的写入权限和剩余空间。",
   storage: "存储桶连接异常，请在媒体库检查连接和配置。",
   schedule: "定时发布失败，请在排期中检查草稿和操作人员权限。",
@@ -65,6 +69,21 @@ export async function scheduledMaintenance(env: Env, dispatchTime: number) {
     throw new Error("Publication check failed");
   }
   const minute = new Date(dispatchTime).getUTCMinutes();
+  try {
+    await dueDeskJobs(env.DB,now);
+    if(minute===27&&await captureCloud(env))await reportIncident(env,"usage");
+    if(minute===23)await scheduledStudio(env,now);
+    if(minute%5===2)await rotateScan(env);
+    if(minute===17)await env.DB.prepare("DELETE FROM site_signals WHERE rowid IN (SELECT rowid FROM site_signals WHERE day<=(unixepoch()+28800)/86400-7 LIMIT 200)").run();
+    if(minute===18)await env.DB.batch([
+      env.DB.prepare("DELETE FROM draft_invitations WHERE expires<=unixepoch()"),
+      env.DB.prepare("DELETE FROM studio_spend WHERE id IN (SELECT id FROM studio_spend WHERE created<unixepoch()-15552000 LIMIT 200)"),
+      env.DB.prepare("DELETE FROM cloud_usage WHERE captured<unixepoch()-2678400"),
+      env.DB.prepare("DELETE FROM factor_challenges WHERE expires<=unixepoch()"),
+      env.DB.prepare("DELETE FROM login_devices WHERE expires<=unixepoch()")
+    ]);
+    if(minute===16)await env.DB.prepare("DELETE FROM desk_drafts WHERE rowid IN (SELECT rowid FROM desk_drafts WHERE updated<=unixepoch()-2592000 LIMIT 40)").run();
+  } catch { await reportIncident(env,"maintenance"); }
   if (minute % 5 === 0) {
     try {
       if (minute === 0) await expireTrash(env.DB);

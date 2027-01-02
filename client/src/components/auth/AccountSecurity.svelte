@@ -103,6 +103,7 @@
         </form>
       {:else}
         {#if account}
+          {#await import("./DeviceGuard.svelte") then { default: Guard }}<Guard />{/await}
           {#if account.maskedEmail}
             <p dir="auto">{account.maskedEmail} · {account.verified ? t.verified : t.unverified}</p>
             {#if account.canVerify}<button type="button" disabled={busy} onclick={() => show("verify")}>{t.verifyEmail}</button>{/if}

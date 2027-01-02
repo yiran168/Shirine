@@ -69,6 +69,9 @@ export async function visitPolicy(request: Request): Promise<Partial<ReaderPolic
   const { policy } = await layoutResponse(request);
   if (!isSettingsObject(policy)) return {};
   return {
+    ...(policy.maintenance===true?{maintenance:true}:{}),
+    ...(policy.performance===true?{performance:true}:{}),
+    ...(policy.searchAnalytics===true?{searchAnalytics:true}:{}),
     readingCountsEnabled: policy.readingCountsEnabled === true,
     registrationEnabled: typeof policy.registrationEnabled === "boolean" ? policy.registrationEnabled : undefined,
   };

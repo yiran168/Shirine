@@ -26,6 +26,14 @@
   let visible = $state(true);
   let started = $state(initiallyEnabled);
   let loaded = $state(false);
+  let quality=$state<"auto"|"light"|undefined>();
+  let startedAt=0;
+  $effect(()=>{
+    const version=frameVersion;
+    if(!mounted||!visible||!enabled||loaded||failed||model===builtIn||quality!=="auto")return;
+    const timer=setTimeout(()=>{if(version===frameVersion&&!loaded&&visible)void changeFrame(builtIn)},9500);
+    return ()=>clearTimeout(timer);
+  });
   let failed = $state(false);
   let loadProgress = $state(0);
   let stalled = $state(false);
@@ -127,6 +135,7 @@
     init();
   }
   function resetFrame(path: string) {
+    startedAt=performance.now();
     cancelPendingMascot(model);
     stopDrag();
     clearTimeout(speechTimer);
@@ -266,7 +275,8 @@
     const applyConfig = async (conf: PublicSystemConfig) => {
       if (!alive) return;
       enabled = isMascotEnabled(conf, mode);
-      requestedModel = conf.live2dModel || builtIn;
+      quality=conf.mascotQuality;
+      requestedModel = quality==="light" ? builtIn : conf.live2dModel || builtIn;
       if (requestedModel !== model || !enabled || failed) resetFrame(requestedModel);
       quoteLanguage = conf.live2dLang || "";
       const configuredQuotes = conf.live2dQuotes;
@@ -303,6 +313,7 @@
         const b = e.data.bounds;
         if ([b?.x, b?.y, b?.width, b?.height].every(Number.isFinite) && b.width > 0 && b.height > 0) { measured = b; clampPosition(); }
       }
+      if(e.data?.type==="l2d-loaded"&&!loaded) window.dispatchEvent(new CustomEvent("shirine:model-ready",{detail:Math.round(performance.now()-startedAt)}));
       if (e.data?.type === "l2d-loaded") { loaded = true; failed = false; height = Math.min(600, Number(e.data.contentHeight) || 400); clampPosition(); }
       if (visible && e.data?.type === "l2d-speech" && typeof e.data.text === "string") {
         showSpeech(e.data.text);

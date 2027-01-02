@@ -124,6 +124,7 @@
       </button>
     {/if}
   </div>
+  {#await import("./ReaderTools.svelte") then {default: Tools}}<Tools {id} />{/await}
   {#if column && index>=0}
     <div class="series">
       <details>

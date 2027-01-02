@@ -73,6 +73,8 @@ uploadRouter.delete("/:key{.+$}", requireAdmin, matchReader, async (c) => {
   try {
     const destination = parseStorageObjectKey(key);
     if (reservedPreview(destination.key)) return c.json({ success: false, error: "请通过原图管理缩略图" }, 400);
+    if(await c.env.DB.prepare("SELECT 1 FROM media_transfers WHERE source=?").bind(key).first())
+      return c.json({success:false,error:"请先回退迁移并清理副本"},409);
     const adapter = await storageAdapter(c.env,destination.id);
     const { report, pauseSchedules } = await inspectMedia(c.env, c.req.url, key);
     const confirmation = c.req.query("confirmedReferences");

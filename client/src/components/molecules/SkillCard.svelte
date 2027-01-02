@@ -4,7 +4,6 @@
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
-import { reveal } from "@utils/motion";
 import type { SkillItem, SkillLevel } from "@/types/skillsConfig";
 
 let { skill, delay = 0 }: { skill: SkillItem; delay?: number } = $props();
@@ -21,7 +20,7 @@ const levelLabel = $derived(i18n(meta.key));
 const fallback = $derived((skill.name.charAt(0) || "?").toUpperCase());
 </script>
 
-<article class="skill-card" data-level={skill.level} use:reveal={{ delay }}>
+<article class="skill-card" data-level={skill.level} data-shirine-pop={delay}>
 	<div class="skill-card__header">
 		<span class="skill-card__icon" aria-hidden="true">
 			{#if skill.icon}

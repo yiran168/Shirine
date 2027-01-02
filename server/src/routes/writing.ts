@@ -1,3 +1,4 @@
+import {metered} from "../core/model-budget";
 import { sourceNotes, sourcePrompt } from "../../../shared/writing-sources";
 import { writingLabels } from "../core/workbench-labels";
 import { canManage } from "../../../shared/workspace-access";
@@ -113,13 +114,15 @@ for (const action of ["models", "generate"] as const) {
         payload.messages[1].content += "\n" + JSON.stringify({ examples });
       }
       const timeout = AbortSignal.timeout(models ? 12000 : 120000);
-      const upstream = await fetch(apiUrl + (models ? "/models" : "/chat/completions"), {
+      const send = (selected:string) => fetch(apiUrl + (models ? "/models" : "/chat/completions"), {
         method: models ? "GET" : "POST",
         headers: { Authorization: "Bearer " + apiKey, ...(models ? {} : { "Content-Type": "application/json" }) },
-        body: payload && JSON.stringify(payload),
+        body: payload && JSON.stringify({...payload,model:selected}),
         redirect: "manual",
         signal: typeof AbortSignal.any === "function" ? AbortSignal.any([timeout, c.req.raw.signal]) : timeout,
       });
+      const upstream = payload ? await metered(c.env,"writing",{apiUrl,apiKey,model},payload.messages,payload.max_tokens,
+        service=>send(service.model),false,!!input.apiUrl||!!input.apiKey) : await send(model);
       if (!upstream.ok) {
         await upstream.body?.cancel();
         return c.json({ success: false, error: `AI 服务返回 ${upstream.status}，请检查接口、密钥、模型或额度` }, 502);

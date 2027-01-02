@@ -38,7 +38,7 @@ async function readLayout(env: Env, url: string, section: PageSection | undefine
 // Visits do not need to re-read navigation, legal pages, mascot or statistics.
 export async function readVisitLayout(env: Env, url: string, section?: PageSection) {
   const switches = env.DB.prepare(
-    "SELECT key,value FROM system_configs WHERE key IN ('registration','reading_counts_v1','publicR2Url')");
+    "SELECT key,value FROM system_configs WHERE key IN ('registration','reading_counts_v1','publicR2Url','desk_preferences_v1')");
   const { layout, origins, system } = await readLayout(env, url, section, switches, []);
   return { layout, origins, policy: readerPolicy(system) };
 }

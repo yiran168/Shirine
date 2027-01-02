@@ -93,6 +93,7 @@
   width: auto;
   max-width: 100%;
 }
+.editions summary { cursor: pointer; padding-block: .35rem; font-weight: 650; }
 .editions .panel {
   min-width: 0;
   padding: 1rem 1.2rem;

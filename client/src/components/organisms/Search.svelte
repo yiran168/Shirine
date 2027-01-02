@@ -97,6 +97,8 @@ function schedule(value: string) {
 			panelResults = response.data.filter((post: PostListDto) => !post.draft).map((post: PostListDto) => searchItem(post, term));
 			total = response.pagination?.total ?? panelResults.length;
 			status = panelResults.length ? "" : i18n(I18nKey.searchNoResults);
+          if(document.documentElement.dataset.searchAnalytics==="1")
+            window.dispatchEvent(new CustomEvent("shirine:query",{detail:{q:term,empty:!panelResults.length}}));
 		}
 		if (expanded) panelVisible = true;
 	}, 180);

@@ -129,7 +129,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 ---
 
 <!DOCTYPE html>
-<html lang={siteLang} data-ui-lang={uiLang} data-count-reads={policy?.readingCountsEnabled === true ? "true" : undefined} data-registration-enabled={policy?.registrationEnabled?.toString()} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
+<html data-signals={policy?.performance?"1":undefined} data-search-analytics={policy?.searchAnalytics?"1":undefined} lang={siteLang} data-ui-lang={uiLang} data-count-reads={policy?.readingCountsEnabled === true ? "true" : undefined} data-registration-enabled={policy?.registrationEnabled?.toString()} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
 		<meta charset="UTF-8" />
 		{!isVisit && <>
@@ -463,6 +463,9 @@ scrollFunction();
 
 <script>
 import { bindFancyboxRuntime } from "../utils/fancybox-runtime";
+import "../utils/reader-signals";
+import {watchTrail} from "../services/reader-tools";
+watchTrail();
 import { applyStoredLayoutMode } from "../utils/layout-mode";
 
 bindFancyboxRuntime();

@@ -47,6 +47,7 @@
   ],
   "devDependencies": {
     "drizzle-orm": "^0.45.2",
+    "otpauth": "9.6.0",
     "wrangler": "4.144.0"
   },
   "overrides": {

@@ -1,9 +1,11 @@
+import { afterPassword } from "./factors";
+import { issueSession } from "../core/device-login";
 import { workspaceAccess } from "../../../shared/workspace-access";
 import { Hono, type Context } from "hono";
 import { eq, sql } from "drizzle-orm";
 import type { Env, Variables } from "../types";
 import { getDb, schema } from "../db";
-import { hashPassword, verifyPassword, generateSalt, signToken, managedAdminName, isManagedAdmin } from "../core/auth";
+import { hashPassword, verifyPassword, generateSalt, managedAdminName, isManagedAdmin } from "../core/auth";
 import { registrationClosed, registrationOpen, registrationOpenSql } from "../core/registration";
 import { validDisplayName } from "../core/display-name";
 import { verifyTurnstile } from "../core/turnstile";
@@ -130,10 +132,7 @@ authRouter.post("/register", authAttemptBudget(10, 600), async (c) => {
     if (!inserted && !await registrationOpen(c.env)) return c.json(registrationClosed, 403);
     if (!inserted) return c.json({ success: false, error: smsProof || emailProof ? "账号或联系方式已注册，或验证码已失效" : "Username or email is already registered" }, 400);
     const newUser = (await db.query.users.findFirst({ where: eq(schema.users.id, inserted.id) }))!;
-    const token = await signToken(
-      { id: newUser.id, username: newUser.username, role: newUser.role, sessionVersion: newUser.sessionVersion },
-      c.env.JWT_SECRET
-    );
+    const token = await issueSession(c, { id: newUser.id, username: newUser.username, role: newUser.role, sessionVersion: newUser.sessionVersion }, "register");
 
     const isLoopback = isLoopbackRequest(c);
     const secureFlag = isLoopback && c.env.ENVIRONMENT !== "production" ? "" : "; Secure";
@@ -305,10 +304,7 @@ authRouter.post("/setup/admin", authAttemptBudget(10, 600), async (c) => {
 
     await initializeAdminContent(db, c.env.DB, newUser.id);
 
-    const token = await signToken(
-      { id: newUser.id, username: newUser.username, role: newUser.role, sessionVersion: newUser.sessionVersion },
-      c.env.JWT_SECRET
-    );
+    const token = await issueSession(c, { id: newUser.id, username: newUser.username, role: newUser.role, sessionVersion: newUser.sessionVersion }, "setup");
 
     const secureFlag = isProduction || !isLoopback ? "; Secure" : "";
 
@@ -425,12 +421,11 @@ authRouter.post("/login", authAttemptBudget(20, 60), async (c) => {
       }
     }
 
+    const challenge = await afterPassword(c,user);
+    if(challenge)return challenge;
     const checkedInToday = Boolean(user.role === "user" && user.lastCheckinDate &&
       user.lastCheckinDate === (await getCheckinCalendar(c.env)).today);
-    const token = await signToken(
-      { id: user.id, username: user.username, role: user.role, sessionVersion: user.sessionVersion },
-      c.env.JWT_SECRET, c.env
-    );
+    const token = await issueSession(c, { id: user.id, username: user.username, role: user.role, sessionVersion: user.sessionVersion }, "login");
 
     const isLoopback = isLoopbackRequest(c);
     const isProduction = c.env.ENVIRONMENT === "production";

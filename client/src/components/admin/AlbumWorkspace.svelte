@@ -1,4 +1,6 @@
 <script lang="ts">
+  import RecordResume from "./RecordResume.svelte";
+  let recovery = $state<RecordResume>();
   import { publicationCheck } from "./editions/preflight";
   const check=publicationCheck();
   import { onDestroy, onMount } from "svelte";
@@ -77,6 +79,7 @@
     albumModalOpen = true;
   }
   function finishEditor(saved = false) {
+    recovery?.clear(saved);
     const files=uploads.end();
     if (!saved && manager) review=files;
     albumForm.password = "";
@@ -287,7 +290,7 @@
       <AdminProgress compact label={at.opening.section.replace("{section}", at.albums)}/>
     {/if}
     {#each albums as album (album.id)}
-      <div class="rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] overflow-hidden shadow-sm flex flex-col">
+      <div tabindex="-1" data-find-record={"album-"+album.id} class="rounded-2xl border border-[var(--outline-variant)]/30 bg-[var(--surface)] overflow-hidden shadow-sm flex flex-col">
         <div class="h-40 bg-[var(--surface-container)] relative overflow-hidden">
           {#if album.cover}
             <img src={album.cover} alt={album.title} class="w-full h-full object-cover" />
@@ -365,6 +368,8 @@
       </div>
 
       <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
+          <RecordResume bind:this={recovery} kind="album" lang={adminLang} form={albumForm} enabled={!editorBusy}
+            restore={data=>{ albumForm={...albumForm,...data}; }} />
         {#if albumForm.id}
           <DiscussionPolicy lang={adminLang} target={`album:${albumForm.id}`} />
         {:else}

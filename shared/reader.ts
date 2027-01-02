@@ -7,6 +7,10 @@ import { isSettingsObject, type PageSection } from "./site-sections";
 export type NavigationPage = { slug: string; title: string; icon?: string | null };
 export type PublicSystemConfig = {
   liquidGlassMode?: GlassMode;
+  performance?: boolean;
+  searchAnalytics?:boolean;
+  maintenance?:boolean;
+  mascotQuality?:"auto"|"light";
   readingCountsEnabled?: boolean;
   registrationEnabled?: boolean;
   legalLinks?: LegalLinks;
@@ -22,9 +26,8 @@ export type PublicSystemConfig = {
   defaultLang?: string;
 };
 
-// Partial navigations keep the existing shell. Only these two switches
-// are needed by the persistent account menu and reading counter.
-export type ReaderPolicy = Required<Pick<PublicSystemConfig, "readingCountsEnabled" | "registrationEnabled">>;
+// Partial navigations retain the shell and need only the public feature switches.
+export type ReaderPolicy = Required<Pick<PublicSystemConfig, "readingCountsEnabled" | "registrationEnabled">> & Pick<PublicSystemConfig, "performance"|"maintenance"|"searchAnalytics"|"mascotQuality">;
 
 export const layoutKeys = ["site", "profile", "announcement", "music", "footer"] as const;
 export type ReaderLayout = Record<typeof layoutKeys[number], Record<string, unknown>>

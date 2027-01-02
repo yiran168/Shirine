@@ -2,6 +2,9 @@
   import { adminPanel, type PanelStatus } from "@utils/admin-panel.svelte";
 
   const tools = {
+    studio: adminPanel("Intelligence", () => import("./Intelligence.svelte")),
+    ops: adminPanel("Operations", () => import("./Operations.svelte")),
+    desk: adminPanel("ControlDesk", () => import("./ControlDesk.svelte")),
     health: adminPanel("Maintenance", () => import("./Maintenance.svelte")),
     backup: adminPanel("Backup", () => import("./Backup.svelte")),
     series: adminPanel("Series", () => import("./Series.svelte")),
@@ -19,7 +22,7 @@
   let { lang, manager, edit, message, moduleStatus }: EditionProps & { moduleStatus: PanelStatus } = $props();
   const heading = $derived(editionEntryText(lang).workspace);
   const t = $derived(editionsText(lang));
-  const panels = ["schedule", "series", "health", "trash", "journal", "incidents", "backup"] as const;
+  const panels = ["schedule", "desk", "studio", "ops", "series", "health", "trash", "journal", "incidents", "backup"] as const;
   type Tab = (typeof panels)[number];
   let tab = $state<Tab>("schedule");
   let record = $state<EditionPanel>();
@@ -34,14 +37,14 @@
   <h1>{heading}</h1>
   <nav class="edition-tabs" use:selectionMotion={tab} aria-label={heading}>
     {#each panels as name}
-      {#if manager || name==="health" || name==="schedule" || name==="series"}
+      {#if manager || name==="desk" || name==="health" || name==="schedule" || name==="series"}
         <button class="m3-state-layer" type="button" onclick={()=>switchTo(name)}
-          aria-pressed={tab===name} disabled={busy()}>{t[name]}</button>
+          data-edition={name} aria-pressed={tab===name} disabled={busy()}>{t[name]}</button>
       {/if}
     {/each}
   </nav>
   {#key tab}
-    {#if tab === "health" || tab === "series" || (tab === "backup" && manager)}
+    {#if tab === "desk" || tab === "health" || tab === "series" || ((tab === "backup" || tab==="studio" || tab==="ops") && manager)}
       {@const panel = tools[tab]}
       {#await panel.open()}
         {@render moduleStatus(t[tab])}
@@ -50,7 +53,7 @@
       {:catch}
         {@render moduleStatus(t[tab], panel)}
       {/await}
-    {:else if tab!=="backup"}
+    {:else if tab!=="backup" && tab!=="studio" && tab!=="ops"}
       <EditionRecords {tab} {manager} {lang} {edit} {message} bind:this={record} />
     {/if}
   {/key}

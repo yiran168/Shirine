@@ -2,6 +2,10 @@ import type { Context } from "hono";
 import type { Env, Variables } from "../types";
 import { verifyMediaSignature } from "./media-access";
 import { storageAdapter, parseStorageObjectKey, StorageError, StorageRangeError, mediaMimeType } from "./storage";
+import { inBackground } from "./background";
+import { optionsFor, sample, mediaTicket } from "./signals";
+import { digest } from "./crypto";
+import { transferPrefix } from "./media-transfer";
 import { mediaDenial } from "./media-permissions";
 
 /**
@@ -21,7 +25,8 @@ export async function handleBlobStream(
 
     let objectKey: string;
     try { objectKey = decodeURIComponent(key); } catch { return c.text("Invalid media key",400); }
-    if (!c.env.STORAGE && !objectKey.startsWith("_storage/")) return c.text("Storage bucket not bound",404);
+    if (!c.env.STORAGE && !objectKey.startsWith("_storage/") && !c.get("user") && !new URL(c.req.url).search) return c.text("Storage bucket not bound",404);
+    if (parseStorageObjectKey(objectKey).key.startsWith(transferPrefix)) return c.text("Not found",404);
 
     // Reject browser hotlinks before any database or R2 access. A short-lived
     // signature limits replay of copied public links; protected media still
@@ -33,8 +38,17 @@ export async function handleBlobStream(
     const denied = await mediaDenial(c, objectKey);
     if (denied) return denied;
 
+    const settings=await optionsFor(c.env).catch(()=>null);
+    if(!settings)return c.text("Media policy unavailable",503);
+    if(!adminPreview&&settings.limit&&!await mediaTicket(c.env,c.req.header("CF-Connecting-IP")||"",settings.limit)){
+      c.header("Retry-After","60");
+      if(settings.traffic)await inBackground(c,sample(c.env.DB,"denied","429",1).run().then(()=>{}));
+      return c.text("Too many requests",429);
+    }
     // Fetch only after checking access. Forward one byte range, never client credentials.
-    const destination = parseStorageObjectKey(objectKey);
+    const migrated=await c.env.DB.prepare("SELECT destination FROM media_transfers WHERE source=? AND state='active'").bind(objectKey).first<string>("destination");
+    const destination = parseStorageObjectKey(migrated||objectKey);
+    if(!migrated&&destination.id==="r2"&&!c.env.STORAGE)return c.text("Storage bucket not bound",404);
     const { bucket } = await storageAdapter(c.env, destination.id);
     const requested = c.req.header("Range");
     const ranged = requested && !c.req.header("If-Range") && /^bytes=(?:\d{1,16}-\d{0,16}|-\d{1,16})$/i.test(requested);
@@ -82,6 +96,11 @@ export async function handleBlobStream(
     headers.set("Cache-Control", "private, no-cache, no-store, must-revalidate");
     headers.set("Cross-Origin-Resource-Policy", "same-origin");
 
+    if(settings.traffic && !adminPreview) {
+      const code=(await digest(objectKey)).slice(0,12);
+      const bytes=Number(headers.get("Content-Length"))||0;
+      await inBackground(c,sample(c.env.DB,"media",code,bytes).run().then(()=>{}));
+    }
     return new Response(object.body, { status:range && options ? 206 : 200, headers });
   } catch (err: unknown) {
     if (err instanceof StorageRangeError) {

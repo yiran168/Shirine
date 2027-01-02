@@ -4,6 +4,8 @@
 </script>
 
 <script lang="ts">
+  import RecordResume from "./RecordResume.svelte";
+  let recovery = $state<RecordResume>();
   import { publicationCheck } from "./editions/preflight";
   const check=publicationCheck();
   import { untrack } from "svelte";
@@ -54,7 +56,8 @@
     original = JSON.stringify(pageForm);
     pageModalOpen = true;
   }
-  function finishEditor() {
+  function finishEditor(saved=false) {
+    recovery?.clear(saved);
     pageModalOpen = false;
     editingPage = null;
     original = "";
@@ -157,7 +160,7 @@
       }
       if (res.success) {
         showMessage(ui.pageSaved.replace("{url}", () => pagePath(payload.slug, isDraft)));
-        if (current === pageForm) finishEditor();
+        if (current === pageForm) finishEditor(true);
         await refresh();
       } else {
         showMessage(res.error || ui.saveFailed, true);
@@ -222,7 +225,7 @@
     <tbody class="divide-y divide-[var(--outline-variant)]/10">
       {#each pages as page (page.id)}
         {@const href = pagePath(page.slug, page.draft)}
-        <tr class="hover:bg-[var(--surface-container-lowest)] transition-colors">
+        <tr tabindex="-1" data-find-record={"page-"+page.id} class="hover:bg-[var(--surface-container-lowest)] transition-colors">
           <td class="px-6 py-4 font-semibold text-[var(--on-surface)]">
             <div class="page-name flex items-center gap-2">
               {#if page.icon}
@@ -303,6 +306,8 @@
         </div>
 
         <div class="flex-1 overflow-y-auto py-4 space-y-4 pr-2">
+          <RecordResume bind:this={recovery} kind="page" lang={adminLang} form={pageForm} enabled={!editorBusy}
+            restore={data=>{ pageForm={...pageForm,...data}; }} />
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label for="page-title" class="text-xs font-semibold block mb-1">{ui.pageTitle} *</label>

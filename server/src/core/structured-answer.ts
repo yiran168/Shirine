@@ -10,6 +10,7 @@ export async function structuredAnswer(
   service: Service,
   spec: { system: string; data: unknown; limit: number },
   writing: boolean,
+  image?: string,
 ) {
   const response = await fetch(service.apiUrl + "/chat/completions", {
     method: "POST",
@@ -23,7 +24,10 @@ export async function structuredAnswer(
       max_tokens: spec.limit,
       messages: [
         { role: "system", content: spec.system },
-        { role: "user", content: JSON.stringify(spec.data) },
+        { role: "user", content: image ? [
+          {type:"text",text:JSON.stringify(spec.data)},
+          {type:"image_url",image_url:{url:image,detail:"low"}}
+        ] : JSON.stringify(spec.data) },
       ],
     }),
   });

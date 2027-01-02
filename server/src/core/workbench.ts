@@ -1,3 +1,4 @@
+import {metered} from "./model-budget";
 import { writingLabels } from "./workbench-labels";
 import { isMemberAction, isReview, isWriting, canRunDirect, memberApplicable, validAmount,
   type WorkInput, type WorkReason } from "../../../shared/workbench";
@@ -44,7 +45,8 @@ async function run(env: Env, actor: Actor, info: WorkContext, input: WorkInput, 
   if (!id) return (await priorJob(env.DB,key)) ?? changed();
   try {
     const labels=isWriting(input.kind) ? await writingLabels(env.DB,input.kind) : undefined;
-    const result=await propose(service,input,current.comment?.content,labels);
+    const result=await metered(env,isWriting(input.kind)?"writing":"moderation",service,[input,current.comment?.content,labels],isWriting(input.kind)?9000:1800,
+      chosen=>propose(chosen,input,current.comment?.content,labels),false,true);
     if (result.moment && await env.DB.prepare("SELECT 1 FROM moments WHERE content=?").bind(result.moment.content).first())
       throw new WorkError("changed",409);
     if ((result.action==="remove" && !current.comment) ||

@@ -1,8 +1,9 @@
+import { issueSession } from "../core/device-login";
 import { Hono, type Context } from "hono";
 import { importPKCS8 } from "jose";
 import type { Env, Variables } from "../types";
 import { requireAdmin } from "../core/middleware";
-import { managedAdminName, signToken } from "../core/auth";
+import { managedAdminName } from "../core/auth";
 import { registrationOpenSql } from "../core/registration";
 import { verifyTurnstile } from "../core/turnstile";
 import { authorizeUrl, exchangeIdentity, type OAuthFlow } from "../core/oauth-providers";
@@ -156,7 +157,8 @@ oauthRouter.on(["GET", "POST"], "/:provider/callback", async c => {
       .bind(id, provider!.clientId, identity.subject).first<{ id: number; username: string; role: "superadmin" | "admin" | "user"; status: string; session_version: number }>();
     if (!user) return finish(c, target, false, "本站暂时关闭注册，请使用已关联的账号登录。");
     if (user.status !== "active") return finish(c, target, false, "该账号已被禁用，无法登录。");
-    const token = await signToken({ id: user.id, username: user.username, role: user.role, sessionVersion: user.session_version }, c.env.JWT_SECRET, c.env);
+    if(await c.env.DB.prepare("SELECT 1 FROM sign_in_factors WHERE user_id=?").bind(user.id).first())return finish(c,target,false,"请使用账号密码和二次验证登录");
+    const token = await issueSession(c, { id: user.id, username: user.username, role: user.role, sessionVersion: user.session_version }, "oauth");
     c.header("Set-Cookie", `shirine_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${flow.origin.startsWith("https://") ? "; Secure" : ""}`, { append: true });
     return finish(c, target, true, "登录成功，正在返回原页面……");
   } catch {

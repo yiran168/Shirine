@@ -17,7 +17,6 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import type { MomentItem } from "@utils/content-utils";
 import { formatDateToYYYYMMDDHHmm } from "@utils/date-utils";
-import { reveal } from "@utils/motion";
 import { enhancePreview } from "@utils/formula-runtime";
 import { tick, type Snippet } from "svelte";
 import { momentLink } from "@utils/moment-link";
@@ -80,7 +79,7 @@ async function shareMoment() {
 }
 </script>
 
-<article class="moment-card {className}" id="moment-{moment.id}" use:reveal={{ delay }}
+<article class="moment-card {className}" id="moment-{moment.id}" data-shirine-pop={delay}
 	data-protected-content={moment.hasMemberContent || undefined} data-no-swup-cache={moment.hasMemberContent || undefined}>
 	<header class="moment-card__header">
 		<a class="moment-card__author" href={author.url}>

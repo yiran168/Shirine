@@ -133,6 +133,7 @@ const leakedHeaders = [];
 let releaseReads;
 let firstVisit;
 let exportMode = false;
+let maintenance = false;
 let archiveFixture = false;
 let listingFixture;
 const listingReads = [];
@@ -180,7 +181,7 @@ async function api(request) {
   }
   const response = await fixture(path, request, searchParams);
   if (path === "/api/config/site" && searchParams.get("view") === "layout") {
-    return Response.json({ ...await response.json(), policy: { readingCountsEnabled: true, registrationEnabled: false } });
+    return Response.json({ ...await response.json(), policy: { readingCountsEnabled: true, registrationEnabled: false, maintenance } });
   }
   return response;
 }
@@ -338,7 +339,7 @@ async function fixture(path,request,searchParams) {
   }
   if (path === "/api/config/system") {
     return Response.json({ success: true, data: {
-      liquidGlassMode: enabled ? "liquid" : "none",
+      maintenance, liquidGlassMode: enabled ? "liquid" : "none",
       live2dGuestEnabled: enabled, live2dAdminEnabled: enabled, live2dModel, registrationEnabled: snapshot !== "b",
     } });
   }
@@ -518,6 +519,27 @@ try {
   assert.equal(imagePage.status, 200);
   await verifyReadingImages(await imagePage.text());
   layoutFixture = undefined;
+  maintenance = true;
+  for (const [path, headers] of [["/", {}], ["/moments/", {"X-Requested-With":"swup"}], ["/rss.xml", {}]]) {
+    const paused = await runtime.dispatchFetch("https://shirine.example" + path, { headers });
+    assert.equal(paused.status, 503, path);
+    assert.equal(paused.headers.get("cache-control"), "no-store");
+    assert.match(await paused.text(), /href="\/admin\/"/);
+  }
+  const adminDuringPause = await runtime.dispatchFetch("https://shirine.example/admin/");
+  assert.equal(adminDuringPause.status, 200, "Owner must be able to exit maintenance");
+  await adminDuringPause.text();
+  maintenance = false;
+  // Review links are standalone text previews. Their local CSS must never
+  // change the blocking stylesheet or include account UI on other routes.
+  const review = await runtime.dispatchFetch("https://shirine.example/review/");
+  assert.equal(review.status, 200);
+  assert.equal(review.headers.get("referrer-policy"), "no-referrer");
+  assert.match(review.headers.get("cache-control") ?? "", /no-store/);
+  assert.match(review.headers.get("x-robots-tag") ?? "", /noindex/);
+  const reviewHtml = await review.text();
+  assert.match(reviewHtml, /white-space:\s*pre-wrap/);
+  assert.doesNotMatch(reviewHtml, /data-initial-session|site-drawer|<link\b[^>]*rel="stylesheet"/);
   calls.clear();
   for (const visible of [true, false]) {
     enabled = visible;

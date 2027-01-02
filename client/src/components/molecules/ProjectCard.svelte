@@ -19,7 +19,6 @@
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import Icon from "@iconify/svelte";
-import { reveal } from "@utils/motion";
 import type { ProjectItem, ProjectPhase } from "@/types/projectsConfig";
 
 let { project, delay = 0 }: { project: ProjectItem; delay?: number } = $props();
@@ -80,7 +79,7 @@ const showCover = $derived(Boolean(project.cover) && !coverFailed);
 	class={`project-card ${showCover ? "project-card--with-cover" : "project-card--without-cover"} ${project.featured ? "project-card--featured" : ""} ${project.pinned ? "project-card--pinned" : ""}`}
 	data-project={project.key}
 	style={`--project-phase-color: ${phase.color};`}
-	use:reveal={{ delay }}
+	data-shirine-pop={delay}
 >
 	{#if showCover}
 		{#if project.website}

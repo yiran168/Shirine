@@ -1,6 +1,6 @@
 export type PanelName =
   | "AuthModal" | "AvatarModal" | "UserDrawer" | "AdminDashboard" | "Workbench"
-  | "EditionCenter" | "Maintenance" | "Backup" | "Series"
+  | "QuickFindDialog" | "Intelligence" | "Operations" | "ControlDesk" | "EditionCenter" | "Maintenance" | "Backup" | "Series"
   | "WritingList" | "AlbumWorkspace" | "PageWorkspace" | "FriendWorkspace" | "MemberWorkspace"
   | "SystemSettings" | "account-settings" | "StorageSettings" | "NavigationSettings"
   | "DiscussionModeration" | "MediaLibrary" | "WritingGuide" | "LegacyWritingGuide"
