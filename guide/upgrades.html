@@ -6,12 +6,12 @@
 <script>{;var defaultLang = "zh", langs = ["en","zh"];if (!/bot|spider|crawl|lighthouse/i.test(window.navigator.userAgent)) {;var firstVisitKey = 'rspress-visited', visited = localStorage.getItem(firstVisitKey);if (!visited) {;localStorage.setItem(firstVisitKey, '1');var targetLang = window.navigator.language.split('-')[0], { pathname, search } = window.location, base = "/Shirine", cleanPathname = pathname.startsWith(base) ? pathname.slice(base.length) || '/' : pathname, pathSegments = cleanPathname.split('/').filter(Boolean), currentLang = langs.includes(pathSegments[0]) ? pathSegments[0] : defaultLang;if (langs.includes(targetLang) && targetLang !== currentLang) {;var newPathSegments = pathSegments.slice();if (targetLang === defaultLang) {;newPathSegments.splice(0, 1);} else if (currentLang === defaultLang) {;newPathSegments.splice(0, 0, targetLang);} else {;newPathSegments[0] = targetLang;};;var newPathname = '/' + newPathSegments.join('/'), trailingSlash = newPathname !== '/' && cleanPathname.endsWith('/') ? '/' : '';window.location['replace'](base + newPathname + trailingSlash + search);};};};}</script>
 <script>{;const saved = localStorage.getItem('rspress-theme-appearance');const preferDark = window.matchMedia('(prefers-color-scheme: dark)').matches;const defaultTheme = 'auto';const theme = saved === 'light' || saved === 'dark' || saved === 'auto' ? saved : defaultTheme;const isDark = theme === 'auto' ? preferDark : theme === 'dark';document.documentElement.classList.toggle('dark', isDark);document.documentElement.classList.toggle('rp-dark', isDark);document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';}</script>
 <link href="/Shirine/static/css/styles.04e542d6f7.css" rel="stylesheet">
-<link rel="preload" href="/Shirine/static/js/async/route-054688291fee.02cbbb3008.js" as="script">
+<link rel="preload" href="/Shirine/static/js/async/route-054688291fee.63709cb39c.js" as="script">
 <script defer src="/Shirine/static/js/styles.185cafb93c.js"></script>
 <script defer src="/Shirine/static/js/lib-react.2466427fff.js"></script>
 <script defer src="/Shirine/static/js/lib-router.efe02d97f3.js"></script>
 <script defer src="/Shirine/static/js/7360.c7d42f9f6c.js"></script>
-<script defer src="/Shirine/static/js/index.16aeebffcc.js"></script>
+<script defer src="/Shirine/static/js/index.b074081cc4.js"></script>
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="generator" content="Rspress v2.0.21">
 <link rel="alternate" hreflang="en" href="/Shirine/en/guide/upgrades.html">
@@ -62,27 +62,30 @@
 
 
 
-<div class="rp-table-scroll-container rp-scrollbar"><table><thead><tr><th>入口</th><th>可以做什么</th></tr></thead><tbody><tr><td>后台顶栏的搜索按钮，或 Ctrl / ⌘ + K</td><td>按标题、编号查找内容，按账号权限查找评论、用户和管理页面</td></tr><tr><td>内容运营 → 内容巡检</td><td>查看失效资源和权限冲突，模拟阅读身份，设置到期提醒、定时下架与运行监控</td></tr><tr><td>内容运营 → AI 知识库</td><td>选择公开资料，生成待审稿，校正结果和译文，管理模型与月预算</td></tr><tr><td>内容运营 → 系统任务</td><td>查看排期、巡检和故障，检查友链、云用量、媒体副本及最近备份</td></tr><tr><td>文章编辑器</td><td>管理私人模板和素材，插入文章引用和公共内容块，分享已保存的草稿，处理版本冲突</td></tr><tr><td>文章的阅读工具</td><td>专注阅读、划线笔记、段落讨论、纠错、投票、更新对比与已公开的译文</td></tr><tr><td>头像菜单</td><td>消息、阅读足迹、登录设备和账号安全</td></tr></tbody></table></div>
+<div class="rp-table-scroll-container rp-scrollbar"><table><thead><tr><th>入口</th><th>可以做什么</th></tr></thead><tbody><tr><td>后台顶栏的搜索按钮，或 Ctrl / ⌘ + K</td><td>可按标题、编号、媒体原名或显示名查找。按权限搜索评论、用户和具体设置项，选择结果可直接定位。</td></tr><tr><td>内容运营 → 内容巡检</td><td>查看失效资源和权限冲突，模拟阅读身份，设置到期提醒、定时下架与运行监控</td></tr><tr><td>内容运营 → AI 知识库</td><td>选择公开资料，生成待审稿，校正结果和译文，管理模型与月预算</td></tr><tr><td>内容运营 → 系统任务</td><td>查看排期、巡检和故障，检查友链、云用量、媒体副本及最近备份</td></tr><tr><td>文章编辑器</td><td>管理私人模板和素材，插入文章引用和公共内容块，分享已保存的草稿，处理版本冲突</td></tr><tr><td>文章的阅读工具</td><td>专注阅读、划线笔记、段落讨论、纠错、投票、更新对比与已公开的译文</td></tr><tr><td>头像菜单</td><td>消息、阅读足迹、登录设备和账号安全</td></tr></tbody></table></div>
 <p>编辑和管理权限有区别。若看不到相应选项，先核对<a href="/Shirine/guide/permissions.html" class="rp-link">账号权限</a>。管理操作沿用原账号权限，未启用的统计、AI 周任务、维护模式和独立备份不会自行开启。</p>
 <h2 class="rp-toc-include" id="内容和阅读"><a href="#内容和阅读" class="rp-header-anchor rp-link" aria-hidden="true">#</a>内容和阅读</h2>
 <ul>
-<li>点击「检查本页」可手动排查。开启自动轮查后，后台每 5 分钟选取一条待查内容。身份预览只显示允许的文字节选和照片数。积分解锁与相册密码各自判断，预览不会产生扣款或真实解锁。</li>
+<li>在「内容巡检」中选择已发布的文章或相册，点击「逐项核对」切换访客、登录、已解锁身份。只读预览采用前台详情页，禁用脚本和表单。积分购买与密码验证分别模拟，不会扣款或写入解锁记录。</li>
+<li>点击「检查本页」可手动排查。打开自动轮查后，每 5 分钟选取一条待查内容。每批检查相册中的 18 张照片，中途退出可续查。替换图片前先核对引用范围，同名或位置不唯一时请打开原文确认。</li>
 <li>设定复查时间后，后台会显示到期提醒。定时下架将内容转为草稿。重新编辑后请核对排期，系统会跳过版本已变化的目标。相册和独立页的私人暂存稿保留 30 天，恢复时保留当前权限、密码和发布状态。</li>
-<li>公共内容块用于多篇文章共用的纯文字。更新后会影响所有引用位置。修改存在冲突时先逐段选取版本，再保存。草稿预览仅供审阅文字，可指定有效期、次数和可选访问码。在原稿变更、撤回链接或创建人失去管理权限后，旧链接不能继续使用。</li>
+<li>公共内容块用于多篇文章共用的纯文字。更新后会影响所有引用位置。修改存在冲突时先逐段选取版本，再保存。草稿预览仅供审阅文字，可指定有效期、次数和可选访问码。在原稿变更、撤回链接或创建人失去管理权限后，旧链接不能继续使用。 在源码或可视化编辑器输入 <code>[[</code> 和标题，选中建议后按回车插入站内链接。文章的关联列表按当前公开引用生成。启用「推荐内链」可选取相关内容，调用 AI 需单独操作。</li>
 <li>媒体库批处理在浏览器重新编码图片，可调整尺寸、格式、质量和水印。上传前请核对成片。文件重新编码后不保留原始定位元数据。</li>
-<li>阅读时先选择一段正文，再打开阅读工具。私人笔记只对本人可见，发起段落讨论仍须遵守原评论设置。可在个人菜单清除或关闭阅读足迹。</li>
-<li>点击「记住当前公开版本」后，仅在当前设备保存段落指纹。下次对比时标出新增或变化的段落，不会重现已删除文字。受限文章不提供该对比。</li>
+<li>阅读时先选择一段正文，再打开阅读工具。私人笔记只对本人可见，发起段落讨论仍须遵守原评论设置。可在个人菜单清除或关闭阅读足迹。 点击评论中的「定位原文」可回到引用位置。后台采用纠错建议前会检查原文版本。仅自动替换可唯一定位的公开纯文字，其他情况请在编辑器核对。</li>
+<li>本机比对仅保存段落指纹。登录后可在「跨设备版本对比」主动保存公开文字，再到另一台设备点击「查看变更」。每篇保留一个版本，每个账号最多 100 篇，原文上限 400,000 字节。支持删除记录，含受限段落的文章不可用。</li>
 <li>卡片首次进入视口时按行弹出，正文逐段上移，回滚同一内容不会反复播放。可使用系统「减少动态效果」关闭动效。</li>
 </ul>
 <h2 class="rp-toc-include" id="登录安全"><a href="#登录安全" class="rp-header-anchor rp-link" aria-hidden="true">#</a>登录安全</h2>
-<p>本地密码登录的后台账号可先绑定<a href="https://github.com/hectorm/otpauth" target="_blank" rel="noopener noreferrer" class="rp-link">验证器</a>，输入首个动态码后会得到 8 个一次性备用码。请立即离线保管。启用、关闭验证会使旧会话失效。重新登录后可以在常用 HTTPS 域名登记<a href="https://simplewebauthn.dev/docs/packages/server" target="_blank" rel="noopener noreferrer" class="rp-link">通行密钥</a>。换域名时保留验证器和备用码。在设备列表可撤销其他设备会话。</p>
+<p>本地密码登录的后台账号可先绑定<a href="https://github.com/hectorm/otpauth" target="_blank" rel="noopener noreferrer" class="rp-link">验证器</a>，输入首个动态码后会得到 8 个一次性备用码。请立即离线保管。启用、关闭验证会使旧会话失效。重新登录后可以在常用 HTTPS 域名登记<a href="https://simplewebauthn.dev/docs/packages/server" target="_blank" rel="noopener noreferrer" class="rp-link">通行密钥</a>。换域名时保留验证器和备用码。在设备列表可撤销其他设备会话。 设备列表和消息中心会提示新设备、短时间内多次登录或登录方式变化。核实后可标记已读，若不认识该设备，请撤销相应会话。</p>
 <h2 class="rp-toc-include" id="ai-与预算"><a href="#ai-与预算" class="rp-header-anchor rp-link" aria-hidden="true">#</a>AI 与预算</h2>
-<p>先在系统设置配置模型服务。使用知识检索、写作风格、内链、翻译和内容复核前，选择可公开的文章。含登录段落的文章不参与。只有手动批准的译文才对读者显示，来源变化会让旧译文失效。生成配图说明时可选本地图片，经你勾选同意后发送缩略图，需要服务支持<a href="https://developers.openai.com/api/docs/guides/images-vision/" target="_blank" rel="noopener noreferrer" class="rp-link">图像输入</a>。</p>
+<p>先在系统设置中配置模型。知识问答、内链和内容复核可按问题自动匹配最多 5 篇公开文章，也可手动指定。结果只代表送入模型的节选，请打开来源核实。含登录段落或未展开内容块的文章不参与。翻译一次选择一篇，超过 6000 字时分段调用，全部成功并再次核对来源后才保存待审稿。只有批准后的译文才对读者显示，来源变化会让旧译文失效。</p>
+<p>生成配图说明需要支持<a href="https://developers.openai.com/api/docs/guides/images-vision/" target="_blank" rel="noopener noreferrer" class="rp-link">图像输入</a>的模型。每批最多选择 6 张本地图片。确认后，浏览器逐张发送去掉元数据的缩略图，生成替代文本、文件名、说明和相册描述。每张图片、每段翻译分别计入用量。</p>
 <p>模型分工共用同一个服务地址。备用模型可用于生成建议。自动执行管理操作仍使用<a href="/Shirine/guide/workbench.html" class="rp-link">工作台</a>授权的模型。每周任务按 UTC+8 周一划分，每小时第 23 分钟尝试一项未处理任务。评论摘要会向已配置的模型发送公开评论节选，周报和复核结果进入待审区。</p>
-<p>月预算按 UTC 月份计算，0 表示不限额。填入每百万估算单位美元数后才可设置正数预算。预留单位包含 UTF-8 输入字节、输出上限与 128 单位开销，带图另加 1600 单位。失败与重试也占预留额度，实际费用请核对服务商账单。</p>
+<p>月预算按 UTC 月份计算，0 表示不限额。填入每百万估算单位美元数后才可设置正数预算。预留单位包含 UTF-8 输入字节、输出上限与 128 单位开销，带图另加 1600 单位。失败与重试也占预留额度，实际费用请核对服务商账单。 用量面板按日期、任务和模型显示服务商返回的 Token 及明确标注的美元费用。服务商未提供的数值保留为未知。流式写作使用 <a href="https://developers.openai.com/api/reference/resources/chat" target="_blank" rel="noopener noreferrer" class="rp-link">OpenAI 的用量选项</a>读取末尾统计，中途断开可能没有数据。</p>
 <h2 class="rp-toc-include" id="监控与运维"><a href="#监控与运维" class="rp-header-anchor rp-link" aria-hidden="true">#</a>监控与运维</h2>
-<p>在「内容巡检」下方分别启用性能、搜索词和媒体统计，先更新站点隐私说明。页面统计尊重 DNT 与 GPC，搜索词会过滤常见敏感格式。关闭相应统计将清除报表。看板娘可选原模型、固定轻量或等待 9.5 秒后降级。媒体限流设为 0 可关闭。站长启用维护后，前台页面返回 503。保留后台和 API，可从 <code>/admin/</code> 关闭维护。要保密的内容仍应设置阅读权限。</p>
-<p>在「系统任务」检查友链时，跨域响应不可读会标为未知。迁移每批最多 10 件，每件最多 16 MiB，先复制并校验，再人工切换。系统沿用原来的授权访问入口，原件保留用于回退。确认恢复原件后才能清理副本。复制、校验和留存可能产生流量与存储费用。</p>
+<p>在「内容巡检」下方分别启用性能、搜索词和媒体统计，先更新站点隐私说明。页面统计尊重 DNT 与 GPC，搜索词会过滤常见敏感格式。关闭相应统计将清除报表。看板娘可选原模型、固定轻量或等待 9.5 秒后降级。媒体限流设为 0 可关闭。站长启用维护后，前台页面返回 503。保留后台和 API，可从 <code>/admin/</code> 关闭维护。要保密的内容仍应设置阅读权限。 媒体报表分开统计成功、拒绝访问及失败请求，便于核对异常流量，不显示存储桶源地址。</p>
+<p>在「系统任务」可查看上传进度、取消本人尚未完成的上传、重试失败报告或发布任务。内容或媒体变更后需要重新核对排期。自动友链检查默认关闭，开启后轮查已通过的友链，检查网页、头像和标题变化。不能安全获取的链接需手动核对。</p>
+<p>迁移每批最多 10 件，单件上限 1 GiB。超过 16 MiB 时按 8 MiB 分片，需存储服务支持范围读取、稳定的 ETag 和分片上传。中断后可继续，校验通过后手动切换。授权入口不变，保留原件供回退。复制、校验和留存会产生请求，可能有流量与存储费用。</p>
 <p>如需云用量统计，在 GitHub Actions Secrets 添加只读分析令牌 <code>ANALYTICS_TOKEN</code>。部署复用 <code>CLOUDFLARE_ACCOUNT_ID</code>、<code>WORKER_NAME</code> 和 <code>D1_DATABASE_ID</code>，可在 Variables 指定 <code>ANALYTICS_BUCKET</code>。重新部署后在系统任务配置阈值。数据来源为 <a href="https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/" target="_blank" rel="noopener noreferrer" class="rp-link">Workers</a>、<a href="https://developers.cloudflare.com/d1/observability/metrics-analytics/" target="_blank" rel="noopener noreferrer" class="rp-link">D1</a> 和 <a href="https://developers.cloudflare.com/r2/platform/metrics-analytics/" target="_blank" rel="noopener noreferrer" class="rp-link">R2</a> 分析接口，按 UTC 日聚合。</p>
 <h2 class="rp-toc-include" id="独立加密备份与演练"><a href="#独立加密备份与演练" class="rp-header-anchor rp-link" aria-hidden="true">#</a>独立加密备份与演练</h2>
 <p>使用单独的私有目标桶和访问凭据。工作流只在 main 且 Variables 中 <code>SNAPSHOT_ENABLED</code> 为 <code>true</code> 时执行。先完成以下配置，再开启开关。</p>
