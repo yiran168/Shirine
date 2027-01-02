@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { requireAdmin, requireEditor } from "../core/middleware";
+import {resolveRepair} from "../core/audit-repair";
 import { inspect, inventory, simulate } from "../core/desk";
 import { positiveId } from "../core/positive-id";
 import { contentKind } from "../core/content-lifecycle";
@@ -18,9 +19,9 @@ desk.get("/items", async (c) => {
       `SELECT i.*,d.checked,d.issues,
     (SELECT group_concat(action||'|'||due||'|'||state) FROM desk_jobs j WHERE j.kind=i.kind AND j.target_id=i.id) jobs
     FROM (${inventory}) i LEFT JOIN desk_scans d ON d.kind=i.kind AND d.target_id=i.id
-    WHERE instr(lower(i.title),lower(?)) OR cast(i.id AS TEXT)=? ORDER BY i.kind,i.id DESC LIMIT 21 OFFSET ?`,
+    WHERE (instr(lower(i.title),lower(?)) OR cast(i.id AS TEXT)=?) AND (?=0 OR (d.issues IS NOT NULL AND d.issues!='[]')) ORDER BY i.kind,i.id DESC LIMIT 21 OFFSET ?`,
     )
-    .bind(q, q, offset)
+    .bind(q,q,Number(c.req.query("issues")==="1"),offset)
     .all();
   const enabled = !!(await db
     .prepare("SELECT 1 FROM system_configs WHERE key='desk_scan' AND value='1'")
@@ -52,13 +53,13 @@ desk.put("/item/:kind/:id", async (c) => {
     .bind(kind, id)
     .first<{ draft: number; updated_at: number }>();
   if (!found) return c.json(bad, 404);
+  if(b.action==="repair"&&canManage(u)){
+    const key=await resolveRepair(c.env,c.req.url,kind,id,b.label);
+    return key?c.json({success:true,data:key}):c.json({success:false,error:"没有找到唯一的站内图片，请重新巡检或在编辑器核对"},409);
+  }
   if (b.action === "scan") {
-    const codes = await inspect(c.env, c.req.url, kind, id);
-    const details = await db
-      .prepare("SELECT issues FROM desk_scans WHERE kind=? AND target_id=?")
-      .bind(kind, id)
-      .first<string>("issues");
-    return c.json({ success: true, data: codes, details });
+    const report=await inspect(c.env,c.req.url,kind,id);
+    return report?c.json({success:true,data:report.codes,details:report.details,scanned:report.scanned,more:report.more}):c.json(conflict,409);
   }
   if (
     b.action === "preview" &&

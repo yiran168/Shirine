@@ -120,3 +120,101 @@ it("a verified S3 mirror keeps the original media gate, rejects direct access an
     env.close();
   }
 });
+
+it("resumes an interrupted multipart S3 copy, checks every range and refuses an altered replica", async () => {
+  const e = createTestEnv(),
+    owner = await e.createSuperadmin();
+  const source = "audio/long.mp3",
+    size = 17 * 1024 * 1024,
+    original = Buffer.alloc(size, 18);
+  await e.storage.put(source, original);
+  const get = e.storage.get.bind(e.storage);
+  const stable = spyOn(e.storage, "get").mockImplementation(async (...args) => {
+    const v = await get(...args);
+    if (v) v.httpEtag = '"stable"';
+    return v;
+  });
+  await saveStorageConfig(e.env, {
+    defaultId: "r2",
+    channels: [
+      {
+        id: "library",
+        name: "test",
+        bucket: "assets",
+        region: "auto",
+        endpoint: "https://bucket.example",
+        enabled: true,
+        provider: "custom",
+        pathStyle: true,
+        accessKeyId: "local",
+        secretAccessKey: "test-only",
+      },
+    ],
+  });
+  const move = (action: string) =>
+    e.requestJson("/api/admin/ops/move", {
+      method: "PUT",
+      headers: { Cookie: owner.cookie, "Content-Type": "application/json" },
+      body: JSON.stringify({ source, action, to: "library" }),
+    });
+  let interrupt = true,
+    changed = false,
+    combined: Buffer | undefined;
+  const parts: Buffer[] = [],
+    written: number[] = [],
+    verified: number[] = [];
+  const mock = spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const r = input as Request,
+      url = new URL(r.url);
+    if (r.method === "HEAD")
+      return combined
+        ? new Response(null, { headers: { "Content-Length": String(size), etag: changed ? "bad" : "dest" } })
+        : new Response(null, { status: 404 });
+    if (r.method === "POST" && url.searchParams.has("uploads"))
+      return new Response("<UploadId>batch-id</UploadId>");
+    if (r.method === "PUT") {
+      const n = Number(url.searchParams.get("partNumber"));
+      written.push(n);
+      if (n === 2 && interrupt) {
+        interrupt = false;
+        return new Response(null, { status: 503 });
+      }
+      parts[n - 1] = Buffer.from(await r.arrayBuffer());
+      return new Response(null, { headers: { etag: '"part' + n + '"' } });
+    }
+    if (r.method === "POST") {
+      expect(await r.text()).toContain("<PartNumber>3</PartNumber>");
+      combined = Buffer.concat(parts);
+      return new Response("<CompleteMultipartUploadResult></CompleteMultipartUploadResult>");
+    }
+    const [start, end] = r.headers.get("range")!.slice(6).split("-").map(Number);
+    verified.push(start);
+    return new Response(combined!.subarray(start, end + 1), {
+      status: 206,
+      headers: {
+        etag: "dest",
+        "Content-Length": String(end - start + 1),
+        "Content-Range": "bytes " + start + "-" + end + "/" + size,
+      },
+    });
+  });
+  try {
+    expect((await move("copy")).data.more).toBe(true);
+    expect((await move("resume")).data.progress).toBeGreaterThan(0);
+    expect((await move("resume")).status).toBe(400);
+    expect((await move("activate")).status).toBe(400);
+    for (let n = 0; n < 6; n++) expect((await move("resume")).data.more).toBe(n < 5);
+    expect(written).toEqual([1, 2, 2, 3]);
+    expect(verified).toEqual([0, 8388608, 16777216]);
+    expect(combined?.equals(original)).toBe(true);
+    changed = true;
+    expect((await move("activate")).status).toBe(400);
+    changed = false;
+    expect((await move("activate")).status).toBe(200);
+    expect((await move("revert")).status).toBe(200);
+  } finally {
+    mock.mockRestore();
+    stable.mockRestore();
+    e.close();
+  }
+});

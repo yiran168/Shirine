@@ -1,3 +1,4 @@
+import { readBoundedText } from "./response-json";
 import { AwsClient } from "aws4fetch";
 import type { Env } from "../types";
 import { seal, unseal } from "./crypto";
@@ -182,7 +183,7 @@ export async function storageAdapter(env: Env, id?: string, listSignal?: AbortSi
         redirect: "manual",
         signal: stream ? controller.signal : query && listSignal ? listSignal : AbortSignal.timeout(body instanceof ReadableStream ? 165_000 : 30_000),
       }).finally(() => clearTimeout(timeout));
-      if (response.status === 404 && (method === "GET" || method === "HEAD")) {
+      if (response.status === 404 && (method === "GET" || method === "HEAD" || method==="DELETE"&&query?.uploadId)) {
         await response.body?.cancel();
         return null;
       }
@@ -202,7 +203,41 @@ export async function storageAdapter(env: Env, id?: string, listSignal?: AbortSi
     }
   }
   // Match the small R2 interface already used by uploads and the protected media proxy.
+  function resumeMultipartUpload(key:string,uploadId:string){
+    return {
+      uploadId,
+      async uploadPart(partNumber:number,bytes:ArrayBuffer){
+        if(!channel.enabled)throw new StorageError("目标存储桶已禁用");
+        const r=await call("PUT",key,{partNumber:String(partNumber),uploadId},bytes);
+        await r?.body?.cancel();
+        const etag=r?.headers.get("etag");
+        if(!etag||etag.length>240||/[<>&\r\n]/.test(etag))throw new StorageError("未取得有效的分片标识");
+        return {partNumber,etag};
+      },
+      async complete(parts:R2UploadedPart[]){
+        if(!channel.enabled)throw new StorageError("目标存储桶已禁用");
+        const xml="<CompleteMultipartUpload>"+parts.map(p=>"<Part><PartNumber>"+p.partNumber+"</PartNumber><ETag>"+p.etag+"</ETag></Part>").join("")+"</CompleteMultipartUpload>";
+        const r=await call("POST",key,{uploadId},new Uint8Array(new TextEncoder().encode(xml)).buffer,{"Content-Type":"application/xml"});
+        const result=r&&await readBoundedText(r,65536);
+        if(!result||!/<CompleteMultipartUploadResult[\s>]/.test(result)||/<Error[\s>]/.test(result))
+          throw new StorageError("目标存储桶未能合并分片");
+      },
+      async abort(){
+        const r=await call("DELETE",key,{uploadId});
+        await r?.body?.cancel();
+      }
+    }
+  }
   const bucket = {
+    resumeMultipartUpload,
+    async createMultipartUpload(key:string,options:{httpMetadata:{contentType:string}}){
+      if(!channel.enabled)throw new StorageError("目标存储桶已禁用");
+      const r=await call("POST",key,{uploads:""},undefined,{"Content-Type":options.httpMetadata.contentType});
+      const result=r&&await readBoundedText(r,65536);
+      const uploadId=result&&xmlDecode(/<UploadId>([^<]+)<\/UploadId>/.exec(result)?.[1]||"");
+      if(!uploadId||uploadId.length>4096)throw new StorageError("目标存储桶不支持分片上传");
+      return resumeMultipartUpload(key,uploadId);
+    },
     async head(key: string) {
       const response = await call("HEAD", key);
       await response?.body?.cancel();

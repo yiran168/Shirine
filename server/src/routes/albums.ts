@@ -15,6 +15,7 @@ import { matchReader, requireAuth, requireAdmin, requireEditor } from "../core/m
 import { contentInteraction } from "../core/interaction";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { albumAccess, purchasedIds } from "../core/content-access";
+import { asReader } from "../core/reader-preview";
 import { requiresPassword } from "../core/content-policy";
 import { purchaseContent, changedPurchase, insufficientPoints } from "../core/content-purchase";
 import { signAlbumGrant } from "../core/auth";
@@ -140,10 +141,8 @@ albumsRouter.get("/", async (c) => {
 // Album detail & photos
 albumsRouter.get("/:id", matchReader, async (c) => {
   try {
-    const user = c.get("user");
     const db = getDb(c.env.DB);
     const idParam = c.req.param("id");
-    const isAdmin = user && (user.role === "superadmin" || user.role === "admin");
 
     const album = await resolveAlbum(db, idParam, c.req.query("by") === "id");
 
@@ -151,17 +150,21 @@ albumsRouter.get("/:id", matchReader, async (c) => {
       return c.json({ success: false, error: "Album not found" }, 404);
     }
 
+    const preview=asReader(c,"album",album);
+    if(preview===false)return c.json({success:false},403);
+    const user=c.get("user");
+    const isAdmin=user&&(user.role==="superadmin"||user.role==="admin");
     // Check draft: non-admins cannot access draft albums (#18)
     if (album.draft === 1 && !isAdmin) {
       return c.json({ success: false, error: "Album not published" }, 404);
     }
     if (album.hidden || album.draft) c.header("X-Robots-Tag", "noindex");
 
-    const { hasPassword, isPurchased, isUnlocked, lockReason } = await albumAccess(c, album);
+    const { hasPassword, isPurchased, isUnlocked, lockReason } = preview??await albumAccess(c, album);
 
     // Get current user points if logged in
     let userPoints = 0;
-    if (user) {
+    if (user&&!preview) {
       const u = await db.query.users.findFirst({
         where: eq(schema.users.id, user.id),
         columns: { points: true },
@@ -171,7 +174,7 @@ albumsRouter.get("/:id", matchReader, async (c) => {
 
     const [photos, interaction] = await Promise.all([
       isUnlocked ? readAlbumPhotos(c.env, db, album) : [],
-      isUnlocked ? contentInteraction(c, "album:" + album.id) : undefined,
+      !preview && isUnlocked ? contentInteraction(c, "album:" + album.id) : undefined,
     ]);
 
     const totalPhotoCount = isUnlocked ? photos.length : (await c.env.DB.prepare(

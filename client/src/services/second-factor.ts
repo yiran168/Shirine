@@ -170,3 +170,10 @@ export async function finishSignIn(challenge: { id: string; options: any }) {
   });
   return result.success ? request("/auth/me", { cache: "no-store" }) : result;
 }
+
+export const securityText=()=>({
+  zh_CN:["","新设备类型","10 分钟内多次登录","新登录方式","确认是本人","有待核对的登录记录，如非本人请退出对应设备。"],
+  zh_TW:["","新裝置類型","10 分鐘內多次登入","新登入方式","確認是本人","有待核對的登入記錄，若不是本人請登出對應裝置。"],
+  en:["","New device type","Repeated sign-ins in 10 minutes","New sign-in method","This was me","Review recent sign-ins and sign out unfamiliar devices."],
+  ja:["","新しいデバイス","10 分以内に複数回ログイン","新しいログイン方法","本人です","最近のログインを確認し、不明な端末をログアウトしてください。"]
+})[normalizePermissionLang(getCurrentLang())];

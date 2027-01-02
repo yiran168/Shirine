@@ -26,6 +26,7 @@ import { canEdit, canManage } from "../../../shared/workspace-access";
 import { matchReader, requireAuth, requireAdmin, requireEditor } from "../core/middleware";
 import { initialDiscussion, validPolicy } from "../core/initial-discussion";
 import { purchasedIds, readPostGrants, resolvePostAccess, extractPostGrant } from "../core/content-access";
+import { asReader } from "../core/reader-preview";
 import { requiresPassword } from "../core/content-policy";
 import { purchaseContent, changedPurchase, insufficientPoints } from "../core/content-purchase";
 import { signPostGrant } from "../core/auth";
@@ -234,14 +235,15 @@ async function resolvePost(db: ReturnType<typeof getDb>, key = "", by?: string) 
 
 async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = false) {
   try {
-    const user = c.get("user");
     const db = getDb(c.env.DB);
     const post = await resolvePost(db, slugOrId, preferSlug ? "slug" : c.req.query("by"));
     if (!post) return c.json({ success: false, error: "Post not found" }, 404);
 
-    const grant = extractPostGrant(c, post.id);
-
-    const access = await resolvePostAccess(
+    const preview=asReader(c,"post",post);
+    if(preview===false)return c.json({success:false},403);
+    const user=c.get("user");
+    const grant=preview?undefined:extractPostGrant(c,post.id);
+    const access=preview??await resolvePostAccess(
       post,
       user,
       grant,
@@ -281,11 +283,11 @@ async function getPostDetailResponse(c: any, slugOrId: string, preferSlug = fals
         where: eq(schema.users.id, post.uid),
         columns: { id: true, username: true, nickname: true, avatar: true },
       }) : null,
-      user ? db.query.users.findFirst({
+      user&&!preview ? db.query.users.findFirst({
         where: eq(schema.users.id, user.id),
         columns: { points: true },
       }) : null,
-      isUnlocked && post.commentEnabled ? contentInteraction(c, "post:" + post.id) : undefined,
+      !preview && isUnlocked && post.commentEnabled ? contentInteraction(c, "post:" + post.id) : undefined,
     ]);
     const userPoints = viewer?.points ?? 0;
     const { isPurchased, hasPassword } = access;

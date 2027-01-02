@@ -661,7 +661,7 @@
     {@render accountSwitch("registrationEnabled", at.registrationEnabled, "registration-hint")}
     <p id="registration-hint" class="text-xs leading-relaxed text-[var(--on-surface-variant)]">{at.registrationHint}</p>
 
-    <h3 class="text-base font-bold mt-5 pt-4 border-t border-[var(--outline-variant)]/40">Cloudflare {at.turnstile}</h3>
+    <h3 id="turnstile-settings-title" class="text-base font-bold mt-5 pt-4 border-t border-[var(--outline-variant)]/40">Cloudflare {at.turnstile}</h3>
     {@render accountSwitch("turnstileEnable", at.verifyAccounts)}
     {@render accountSwitch("recoveryTurnstileEnabled", at.composer.verifyRecovery)}
     {@render accountSwitch("commentTurnstileEnabled", at.verifyComments, "verify-comments-hint")}

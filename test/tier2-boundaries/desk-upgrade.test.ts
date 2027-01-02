@@ -87,3 +87,51 @@ it("keeps metrics opt-in and hides control endpoints from readers", async () => 
   expect(JSON.stringify(metrics)).not.toContain("example.org");
   expect((await env.requestJson("/api/config/system")).data.data.maintenance).toBe(true);
 });
+
+it("scans large albums across requests, resets on edits and finds the last shared photo", async () => {
+  const db = env.d1.sqlite;
+  db.exec(`INSERT INTO albums(id,title,permission_type) VALUES(1,'Large','public'),(2,'Private','login_required');
+    INSERT INTO album_photos(album_id,url) VALUES(2,'https://example.org/last.jpg');
+    WITH RECURSIVE digits(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM digits WHERE n<505)
+    INSERT INTO album_photos(album_id,url) SELECT 1,'https://example.org/'||n||'.jpg' FROM digits;
+    INSERT INTO album_photos(album_id,url) VALUES(1,'https://example.org/last.jpg')`);
+  const scan = async () => (await desk("item/album/1", { action: "scan" })).data;
+  expect((await scan()).scanned).toBe(18);
+  db.exec("UPDATE album_photos SET alt='updated' WHERE id=3");
+  expect((await scan()).scanned).toBe(18);
+  let page = await scan();
+  for (let i = 0; i < 32 && page.more; i++) page = await scan();
+  expect(page.scanned).toBe(506);
+  expect(page.data).toContain("sharedAlbum");
+  expect(page.data).not.toContain("tooMany");
+  expect((await desk("items?issues=1")).data.data).toHaveLength(1);
+  expect(db.query("SELECT * FROM album_audits").all()).toHaveLength(0);
+});
+
+it("resolves a missing image only from the current scan and refuses ambiguous replacements", async () => {
+  env.d1.sqlite.exec(`INSERT INTO albums(id,title) VALUES(1,'A');
+   INSERT INTO album_photos(album_id,url) VALUES(1,'/api/blob/one/photo.png')`);
+  const item = "item/album/1",
+    repair = { action: "repair", label: "photo.png" };
+  expect((await desk(item, repair)).status).toBe(409);
+  expect((await desk(item, { action: "scan" })).data.data).toContain("notFound");
+  expect((await desk(item, repair)).data.data).toBe("one/photo.png");
+  expect((await desk(item, repair, reader)).status).toBe(403);
+  env.d1.sqlite.exec("INSERT INTO album_photos(album_id,url) VALUES(1,'/api/blob/two/photo.png')");
+  await desk(item, { action: "scan" });
+  expect((await desk(item, repair)).status).toBe(409);
+});
+it("counts authorized media failures by status only when opted in, never using raw URLs", async () => {
+  const url = "/api/blob/qa-missing-private.png",
+    adminHeaders = { headers: { Cookie: staff.cookie } };
+  await env.requestMedia(url, adminHeaders);
+  const prev = (await call("signals/control")).data.config;
+  expect(env.d1.sqlite.query("SELECT * FROM site_signals WHERE metric='denied'").all()).toEqual([]);
+  expect((await call("signals/control", { previous: prev, config: { ...prev, traffic: true } })).status).toBe(
+    200,
+  );
+  expect((await env.requestMedia(url, adminHeaders)).status).toBe(404);
+  const counters = (await call("signals/control")).data.data;
+  expect(counters.find((r: any) => r.metric === "denied")).toMatchObject({ segment: "404", count: 1 });
+  expect(JSON.stringify(counters)).not.toContain("qa-missing");
+});

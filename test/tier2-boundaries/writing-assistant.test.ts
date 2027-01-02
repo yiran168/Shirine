@@ -144,3 +144,25 @@ test("citation mode passes bounded notes to the configured provider without URLs
     expect(env.d1.sqlite.query("SELECT COUNT(*) AS total FROM posts").get()).toEqual({total:0});
   } finally { fetchMock.mockRestore(); }
 });
+
+test("requests and records final stream usage without forwarding billing details", async () => {
+  await save({ ...config, aiApiUrl: "https://api.openai.com/v1" });
+  const mock = spyOn(globalThis, "fetch").mockImplementation(async (_, init) => {
+    expect(JSON.parse(String(init?.body)).stream_options).toEqual({include_usage:true});
+    const chunks = [
+      { choices: [{ delta: { content: "draft" } }], usage: null },
+      { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } },
+    ];
+    return new Response(chunks.map(x => "data: " + JSON.stringify(x) + "\n\n").join("") + "data: [DONE]\n\n",
+      { headers: { "Content-Type": "text/event-stream" } });
+  });
+  try {
+    const response = await env.request("/api/admin/ai/generate", options({ prompt: "example", stream:true }));
+    const output = await response.text();
+    expect(output).toContain("draft");
+    expect(output).not.toContain("prompt_tokens");
+    expect(env.d1.sqlite.query("SELECT total_tokens,usd_micros FROM studio_usage").get()).toEqual({
+      total_tokens: 15, usd_micros: null,
+    });
+  } finally { mock.mockRestore(); }
+});

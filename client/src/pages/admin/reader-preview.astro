@@ -1,0 +1,25 @@
+---
+export const prerender = false;
+import AlbumDetail from "@components/organisms/AlbumDetail.astro";
+import PostDetail from "@components/organisms/PostDetail.astro";
+import { albumPageData } from "@utils/album-detail";
+import { fetchApi } from "@services/ssr-api";
+import { canShowCover } from "@utils/cover-visibility";
+import type { AlbumDetailDto,PostDetailDto } from "@/types/dto";
+
+const q=Astro.url.searchParams;
+const kind=q.get("kind"),view=q.get("view")||"",id=Number(q.get("id"));
+const deny=()=>new Response("无法预览，请检查发布状态和后台账号。",{status:403,headers:{"Content-Type":"text/plain; charset=utf-8","Cache-Control":"private, no-store"}});
+if(!["guest","member","paid"].includes(view)||!["album","post"].includes(kind||"")||!Number.isSafeInteger(id)||id<1)return deny();
+const response=await fetchApi("/"+kind+"s/"+id+"?by=id&asReader="+view+"&verified="+Number(q.get("verified")==="1"),Astro.request);
+if(!response?.ok||response.headers.get("X-Shirine-Preview")!==view)return deny();
+const {data}=await response.json() as {data:AlbumDetailDto|PostDetailDto};
+if(!data||data.id!==id)return deny();
+const post=kind==="post"?data as PostDetailDto:null;
+const album=kind==="album"?albumPageData(data as AlbumDetailDto,!data.isUnlocked||!canShowCover(data)):null;
+Astro.response.headers.set("Content-Security-Policy","script-src 'none'; form-action 'none'; frame-ancestors 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; connect-src 'none'");
+Astro.response.headers.set("X-Robots-Tag","noindex, nofollow");
+Astro.response.headers.set("Referrer-Policy","no-referrer");
+---
+{post && <PostDetail slug={post.slug||String(id)} dynamicDetail={post} />}
+{album && <AlbumDetail {album} />}

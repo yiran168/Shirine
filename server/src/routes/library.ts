@@ -8,6 +8,7 @@ import { digest, randomValue } from "../core/crypto";
 import { hashPassword, verifyPassword, generateSalt } from "../core/auth";
 import { memberContent } from "../../../shared/member-content";
 import { publishedPublicSql } from "../core/content-policy";
+import { related } from "../core/related";
 import { canManage } from "../../../shared/workspace-access";
 type App = { Bindings: Env; Variables: Variables };
 const bad = { success: false, error: "请核对内容，或刷新后重试" };
@@ -60,6 +61,15 @@ invites.post("/", authAttemptBudget(12, 300), async (c) => {
 });
 export const library = new Hono<App>();
 library.use("*", requireEditor, matchReader);
+library.post("/suggest",authAttemptBudget(45,60,"library-suggest"),async c=>{
+  const b=await c.req.json();
+  if(typeof b?.q!=="string"||b.q.length>600)return c.json(bad,400);
+  const except=Number.isSafeInteger(b.exclude)?b.exclude:0;
+  const data=b.mode==="title"?(await c.env.DB.prepare(`SELECT id,title,slug FROM posts WHERE ${publishedPublicSql()}
+    AND instr(lower(title),lower(?))>0 AND id!=? AND NOT EXISTS(SELECT 1 FROM content_trash WHERE kind='post' AND target_id=posts.id)
+    ORDER BY title=? DESC, updated_at DESC LIMIT 7`).bind(b.q,except,b.q).all()).results:await related(c.env.DB,b.q,except);
+  return c.json({success:true,data});
+});
 library.get("/", async (c) => {
   const db = c.env.DB,
     u = c.get("user")!,

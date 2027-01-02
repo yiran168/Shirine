@@ -124,6 +124,58 @@
   let mounts = $state(0);
   let library = $state(false);
   let materials=$state(false);
+  import {workspace} from "./workspace-context";
+  import {referencePicker,articleMarkup,permalink,type ArticleLink} from "@utils/reference-picker.svelte";
+  import {normalizePermissionLang} from "@i18n/permission";
+  import {canManage} from "../../../../shared/workspace-access";
+  import {authStore} from "../../stores/auth";
+  const {request:lookup}=workspace();
+  let thinking=$state(false),reason=$state("");
+  async function linkAdvice(){
+    const draft=content;
+    if(!canManage(authStore.user)||thinking||privatePost||hasMemberContent(draft)||!suggestions.length)return;
+    if(!confirm("将标题、末尾至多 450 字和推荐的公开文章节选发送给已配置的模型？会计入本月用量。"))return;
+    thinking=true;reason="";
+    try{
+      const result=await lookup<{sources:ArticleLink[];content:string}>("/admin/studio/generate",{method:"PUT",body:JSON.stringify({
+        task:"links",language:normalizePermissionLang(lang),question:(title+" "+draft.slice(-450)).trim(),sources:suggestions.map(s=>s.id)
+      })});
+      if(draft!==content||privatePost||!suggestLinks)return;
+      if(result.success&&result.data){suggestions=result.data.sources;reason=result.data.content}
+      else reason=result.error||"请检查模型配置和公开来源";
+    }finally{thinking=false}
+  }
+  const wiki=referencePicker(lookup,()=>postId);
+  const linkText=$derived({zh_CN:["插入文章引用","推荐内链","暂无匹配文章"],zh_TW:["插入文章引用","推薦內鏈","暫無匹配文章"],en:["Link to article","Related links","No related articles"],ja:["記事を参照","関連記事","候補なし"]}[normalizePermissionLang(lang)]);
+  let suggestLinks=$state(false),suggestions=$state.raw<ArticleLink[]>([]),fetching=$state(false);
+  $effect(()=>{
+    if(!suggestLinks)return;
+    const q=(title+" "+(privatePost||hasMemberContent(content)?"":content.slice(-450))).trim().slice(0,590);
+    const exclude=postId;
+    reason="";suggestions=[];fetching=!!q;if(!q)return;
+    const ac=new AbortController();
+    const timeout=setTimeout(async()=>{
+      const r=await lookup<ArticleLink[]>("/admin/library/suggest",{method:"POST",body:JSON.stringify({q,exclude}),signal:ac.signal});
+      if(!ac.signal.aborted){fetching=false;suggestions=r.success?r.data||[]:[];}
+    },650);
+    return ()=>{ac.abort();clearTimeout(timeout)};
+  });
+  function applyRef(p:ArticleLink,typed=true){
+    if(busy||sending)return;
+    const match=typed?wiki.match:"";wiki.close();
+    if(rich&&isVisual){
+      const end=rich.state.selection.from,start=end-match.length;
+      if(start<1||rich.state.doc.textBetween(start,end)!==match)return;
+      rich.chain().focus().insertContentAt({from:start,to:end},{type:"text",text:p.title,marks:[{type:"link",attrs:{href:permalink(p)}}]}).run();
+    }else if(input){
+      const end=input.selectionStart,start=end-match.length;
+      if(start<0||content.slice(start,end)!==match)return;
+      const link=articleMarkup(p);
+      snapshot(content);content=content.slice(0,start)+link+content.slice(end);
+      void select(start+link.length);
+    }
+  }
+  onDestroy(()=>{if(typeof window!=="undefined")wiki.close()});
   function pasteMaterial(text:string){
     materials=false;
     if(rich&&isVisual){pasteInSource(text);return}
@@ -231,7 +283,7 @@
         update: text => {
           lastRich = text;
           content = text;
-          if (slash) syncSlash();
+          if (slash) syncSlash();else if(!disposed)wiki.update(undefined,rich);
           if (hasMemberContent(text)) mode = "source";
         },
         refresh: () => {
@@ -249,7 +301,7 @@
         pasteSource: pasteInSource,
         files: files => !compact && files.length === 1 && /\.(?:md|markdown|txt)$/i.test(files[0].name) ? void importText(files[0]) : void accept(files),
         slash: e => {
-          if (slash && shortcut(e)) return true;
+          if (wiki.key(e,applyRef)||slash && shortcut(e)) return true;
           if (findShortcut(e) || commitFromBody(e)) return true;
           if (e.key === "/" && rich?.state.selection.empty && rich.state.selection.$from.parent.isTextblock &&
             !rich.state.selection.$from.parent.textContent && !rich.isActive("codeBlock")) {
@@ -483,7 +535,7 @@
   }
   function keyboard(e: KeyboardEvent) {
     if (!input || e.isComposing) return;
-    if ((slash && shortcut(e)) || findShortcut(e) || commitFromBody(e)) { e.preventDefault(); return; }
+    if (wiki.key(e,applyRef)||(slash && shortcut(e)) || findShortcut(e) || commitFromBody(e)) { e.preventDefault(); return; }
     if (e.key === "/" && input.selectionStart === input.selectionEnd &&
       !content.slice(0, input.selectionStart).split("\n").at(-1)?.trim()) {
       startSlash(input.selectionStart); return;
@@ -546,14 +598,14 @@
   }
 
   function positionCommands() {
-    if (!scrollRoot || !menu || !slash) return;
+    if (!scrollRoot || !menu || !(slash||wiki.open)) return;
     const bounds = canvas.getBoundingClientRect();
     const top = Math.max(bounds.top, toolbarBottom());
     const lowerEdge = scrollRoot.getBoundingClientRect().bottom;
     const phonePreview = mode === "split" && matchMedia("(max-width: 760px)").matches ? previewPane : null;
     const bottom = (phonePreview ? Math.min(lowerEdge, phonePreview.getBoundingClientRect().top) : lowerEdge) - 6;
     const anchor = rich?.view.coordsAtPos(rich.state.selection.from);
-    const cursor = anchor?.top ?? (input ? input.getBoundingClientRect().top + sourceOffset(input, slashStart) : top);
+    const cursor = anchor?.top ?? (input ? input.getBoundingClientRect().top + sourceOffset(input, wiki.open?wiki.start:slashStart) : top);
     const after = (anchor?.bottom ?? cursor + 31) + 5;
     const available = Math.max(cursor - top - 5, bottom - after);
     menu.style.maxHeight = Math.min(272, Math.max(44, bottom - top), Math.max(84, available)) + "px";
@@ -564,7 +616,7 @@
     menu.style.left = Math.min(Math.max(0, x - bounds.left), Math.max(0, canvas.clientWidth - menu.offsetWidth)) + "px";
   }
   $effect(() => {
-    if (!continuous || !slash) return;
+    if (!continuous || !(slash||wiki.open)) return;
     void slashQuery;
     const frame = requestAnimationFrame(positionCommands);
     return () => cancelAnimationFrame(frame);
@@ -581,7 +633,7 @@
     return scrollRoot.scrollTop + canvas.getBoundingClientRect().top - toolbarBottom();
   }
   function scrollPage() {
-    if (slash) positionCommands();
+    if (slash||wiki.open) positionCommands();
     if (scrollRoot && Math.abs(scrollRoot.scrollTop - userScroll) > 1) targetSection = -1;
     scrollPreview();
   }
@@ -595,7 +647,7 @@
       const h = getComputedStyle(toolbar).position === "sticky" ? toolbar.offsetHeight : 0;
       scroller.style.setProperty("--tools-h", h + "px");
       scroller.style.setProperty("--workspace-h", scroller.clientHeight + "px");
-      if (slash) positionCommands();
+      if (slash||wiki.open) positionCommands();
       scrollPreview();
     };
     const resize = new ResizeObserver(measure);
@@ -805,6 +857,7 @@
     </div>
     <div class="actions">
       {#if surface==="post"||surface==="moment"}
+        <button type="button" class="m3-state-layer" aria-pressed={suggestLinks} disabled={busy||mode==="preview"} title={linkText[1]+" · [["} onclick={()=>suggestLinks=!suggestLinks}>{linkText[1]}</button>
         <button type="button" class="m3-state-layer" disabled={busy} aria-label={lang==="en"?"Writer’s shelf":lang==="ja"?"執筆素材":"写作素材"} title={lang==="en"?"Writer’s shelf":lang==="ja"?"執筆素材":"写作素材"} onclick={()=>materials=true}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4v16M8 4v16M12 4v16M16 5l4 14"/></svg>
         </button>
@@ -933,7 +986,29 @@
         {/each}
       </nav>
     {/if}
-    {#if slash}
+    {#if suggestLinks&&mode!=="preview"}
+      <div class="related">
+        <small>{linkText[1]}</small>
+        {#if fetching}<progress aria-label={linkText[1]}></progress>{:else}
+          {#if canManage(authStore.user)&&!privatePost&&!hasMemberContent(content)&&suggestions.length}
+            <button type="button" disabled={thinking} onclick={linkAdvice}>{thinking?"AI…":"AI 推荐位置"}</button>
+          {/if}
+          {#each suggestions as ref,i}
+            <button type="button" class="m3-state-layer" onmousedown={e=>e.preventDefault()} onclick={()=>applyRef(ref,false)}>{i+1}. {ref.title}</button>
+          {:else}<small>{linkText[2]}</small>{/each}
+          {#if reason}<small style="white-space:pre-wrap;max-height:9rem;overflow:auto;flex-basis:100%">{reason}</small>{/if}
+        {/if}
+      </div>
+    {/if}
+    {#if wiki.open}
+      <div class="commands" bind:this={menu}>
+        <small>{linkText[0]} · [[</small>
+        {#each wiki.rows as ref,i}
+          <button type="button" class="m3-state-layer" class:chosen={i===wiki.index}
+            onmousedown={e=>e.preventDefault()} onclick={()=>applyRef(ref)}>{ref.title}</button>
+        {/each}
+      </div>
+    {:else if slash}
       <div class="commands" bind:this={menu}>
         <small>{ui.library.commands} · /{slashQuery}</small>
         {#each commands as key, index}
@@ -947,7 +1022,7 @@
     {:else if mode !== "preview"}
       <textarea {id} bind:this={input} use:growText={content} aria-label={tr.body} bind:value={content} placeholder={hint}
         onselect={trackSource} onclick={trackSource} onkeyup={trackSource} onfocus={trackSource}
-        onbeforeinput={beforeInput} oninput={() => { trackSource();syncSlash(); }} onkeydown={keyboard} onpaste={receive} onscroll={scrollPreview}
+        onbeforeinput={beforeInput} oninput={() => { trackSource();syncSlash();if(!slash)wiki.update(input); }} onkeydown={keyboard} onpaste={receive} onscroll={scrollPreview}
         ondragover={e => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} ondrop={receive}
         rows={continuous ? 1 : 20} spellcheck="false"></textarea>
     {/if}
@@ -1004,6 +1079,8 @@
   .bar { gap: .1rem; padding: .25rem; background: var(--surface-container-low); border-radius: 1rem; border: 1px solid color-mix(in srgb, var(--outline-variant) 45%, transparent); }
   .bar button, .upload { border-radius: .7rem; }
   .library { color: var(--primary); }
+  .related{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;grid-column:1/-1;padding:.5rem;overflow-wrap:anywhere}
+  .related button{background:var(--primary-container);color:var(--on-primary-container);border-radius:1rem;padding:.55rem .85rem}
   .commands small { padding: .25rem .65rem; color: var(--on-surface-variant); }
   .upload { padding-inline: .65rem; margin-left: auto; color: var(--primary); font-weight: 600; }
   .bar i { height: 1.15rem; width: 1px; margin: 0 .25rem; background: var(--outline-variant); }

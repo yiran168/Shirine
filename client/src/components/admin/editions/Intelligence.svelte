@@ -1,5 +1,6 @@
 <script lang="ts">
   import {onMount} from "svelte";
+  import {imageType} from "../../../../../shared/image-type";
   import {editionClient,dateLabel,type EditionProps} from "./edition-api";
   let {message,edit}:EditionProps=$props();
   const {request}=editionClient();
@@ -10,16 +11,25 @@
   type Source={id:number;title:string;sample:string;slug:string};
   type RecordItem={id:number;task:Key;content:string;state:string;revision:number;sources:Source[];created:number;stale:boolean;language:keyof typeof langs};
   type Plan={models:Partial<Record<keyof typeof names,string>>;rate:number;budget:number;backup:string;weekly:string[]};
-  type Dashboard={list:RecordItem[];plan:Plan;month:string;usage:{task:keyof typeof names;model:string;calls:number;units:number;cost:number;failed:number}[];runs:{task:Key;created:number;status:string}[]};
+  type Dashboard={list:RecordItem[];plan:Plan;month:string;usage:{task:keyof typeof names;day:string;input:number|null;output:number|null;tokens:number|null;billed:number|null;measured:number;priced:number;model:string;calls:number;units:number;cost:number;failed:number}[];runs:{task:Key;created:number;status:string}[]};
   let query=$state(""),question=$state(""),task=$state<Key>("answers"),language=$state("zh_CN"),pending=$state(false);
   let selected=$state<number[]>([]),sources=$state<Source[]>([]),plan=$state<Plan>(),dashboard=$state<Dashboard>();
   let baseline=$state(""),originals=$state<Record<number,string>>({});
-  let preview=$state(""),consent=$state(false);
-  async function thumbnail(file?:File){
-    consent=false;preview="";
-    if(!file)return;
-    if(!/^image\/(jpeg|webp|png)$/.test(file.type)||file.size>12*1024*1024)throw Error("仅支持 12 MiB 以内的 JPEG、WebP 和 PNG");
-    const image=await createImageBitmap(file);
+  let previews=$state<string[]>([]),consent=$state(false);
+  let batch=$state("");
+  async function prepare(files:File[]){
+    consent=false;previews=[];
+    if(files.length>6)throw Error("每批最多 6 张图片");
+    const list:string[]=[];
+    for(const file of files)list.push(await thumbnail(file));
+    previews=list;
+  }
+  async function thumbnail(file:File){
+    // Some file pickers leave File.type blank even for valid WebP files.
+    const mime = imageType(await file.slice(0, 32).arrayBuffer());
+    if (!mime || !["image/jpeg","image/webp","image/png"].includes(mime) || file.size > 12*1024*1024)
+      throw Error("仅支持 12 MiB 以内的 JPEG、WebP 和 PNG");
+    const image = await createImageBitmap(file.slice(0, file.size, mime));
     try{
       const canvas=document.createElement("canvas");
       const scale=Math.min(1,512/Math.max(image.width,image.height));
@@ -27,7 +37,10 @@
       const ctx=canvas.getContext("2d");if(!ctx)throw Error("缩略图生成失败");
       ctx.fillStyle="white";ctx.fillRect(0,0,canvas.width,canvas.height);
       ctx.drawImage(image,0,0,canvas.width,canvas.height);
-      preview=canvas.toDataURL("image/jpeg",.76);
+      const result = canvas.toDataURL("image/jpeg",.76);
+      if (!result.startsWith("data:image/jpeg;base64,") || result.length > 360000)
+        throw Error("无法生成缩略图，请缩小图片后再试");
+      return result;
     }finally{image.close()}
   }
   const scheduled=$derived(["weekly","comments"].includes(task));
@@ -52,6 +65,20 @@
   }
   async function find(){sources=await api<Source[]>("sources?q="+encodeURIComponent(query))}
   onMount(()=>{void run(async()=>{await Promise.all([load(),find()])})});
+  async function generate(){
+    const args={task,language,question:scheduled||task==="translate"?"":question,sources:scheduled?[]:selected};
+    const count=previews.length;
+    try{
+      if(task==="alt"&&consent&&count){
+        while(previews.length){
+          batch="配图 "+(count-previews.length+1)+" / "+count;
+          await api("generate",{...args,image:previews[0]});
+          previews=previews.slice(1);
+        }
+      }else await api("generate",args);
+      question="";consent=false;message("已生成待审稿");
+    }finally{batch="";await load()}
+  }
   function review(row:RecordItem,state:string){
     void run(async()=>{
       if(state==="approved"&&row.task==="translate"&&!confirm("确认公开这份译文？来源变动后会自动隐藏。"))return;
@@ -67,7 +94,7 @@
     <p class="note">使用系统设置中已保存的模型服务。只选取公开文章，包含登录段落或敏感信息的内容不参与。请勿输入私人资料。生成结果先保存为待审稿。</p>
     <fieldset disabled={pending} class="stack">
       <div class="row">
-        <select aria-label="任务" bind:value={task} onchange={()=>{selected=[];preview="";consent=false}}>{#each Object.entries(jobs) as [key,name]}<option value={key}>{name}</option>{/each}</select>
+        <select aria-label="任务" bind:value={task} onchange={()=>{selected=[];previews=[];consent=false}}>{#each Object.entries(jobs) as [key,name]}<option value={key}>{name}</option>{/each}</select>
         <select aria-label="语言" bind:value={language}>{#each Object.entries(langs) as [key,name]}<option value={key}>{name}</option>{/each}</select>
       </div>
       {#if !scheduled}
@@ -83,18 +110,19 @@
         </div>
         {#if selected.length}<button onclick={()=>selected=[]}>清除所选 · {selected.length}</button>{/if}
         {#if task==="alt"}
-          <label>可选本地配图<input type="file" accept="image/jpeg,image/png,image/webp" onchange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value="";if(file)void run(()=>thumbnail(file))}}/></label>
-          {#if preview}
-            <div class="row"><img width="84" src={preview} alt="将发送的缩略图"/><button onclick={()=>{preview="";consent=false}}>移除图片</button></div>
-            <label><input type="checkbox" bind:checked={consent}/>我同意把这张去除元数据的缩略图发送至已配置的视觉模型。</label>
+          <label>本地配图 · 每批最多 6 张<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" onchange={e=>{const files=Array.from(e.currentTarget.files||[]);e.currentTarget.value="";if(files.length)void run(()=>prepare(files))}}/></label>
+          {#if previews.length}
+            <div class="row">{#each previews as preview}<img width="84" src={preview} alt="将发送的缩略图"/>{/each}<button onclick={()=>{previews=[];consent=false}}>移除图片</button></div>
+            <label><input type="checkbox" bind:checked={consent}/>同意逐张发送去除元数据的缩略图至已配置的视觉模型，每张独立生成说明和相册描述并计费。</label>
           {/if}
         {/if}
         {#if task!=="translate"}
           <textarea rows="4" maxlength="3200" bind:value={question} placeholder={task==="alt"?"补充主体、动作与用途。未选择图片时只发送文字。":task==="style"?"填写要改写的文稿，上方勾选范文":"问题、写作需求或待插入内链的文字"}></textarea>
-        {:else}<small>一次选择一篇，最多 6000 字。译文以纯文本展示，不包含原始链接。</small>{/if}
+        {:else}<small>一次选择一篇，超过 6000 字自动分段，每段独立计费，全部完成才保存。译文以纯文本展示，不包含原始链接。</small>{/if}
       {:else}<small>统计最近七天的公开数据。评论摘要会把筛选后的公开评论节选发送给模型。</small>{/if}
-      <button class="primary m3-state-layer" disabled={!dashboard||dirtyPlan||dirtyText||!!preview&&!consent||(!scheduled&&task!=="alt"&&!selected.length)}
-        onclick={()=>run(async()=>{await api("generate",{task,language,question:scheduled||task==="translate"?"":question,sources:scheduled?[]:selected,...(task==="alt"&&consent&&preview?{image:preview}:{})});question=preview="";consent=false;await load();message("已生成待审稿")})}>{pending?"处理中…":"生成待审稿"}</button>
+      {#if ["answers","links","review"].includes(task)}<small>不选来源时，自动查找与问题相关的公开文章，最多 5 篇。</small>{/if}
+      <button class="primary m3-state-layer" disabled={!dashboard||dirtyPlan||dirtyText||!!previews.length&&!consent||(!scheduled&&task!=="alt"&&!selected.length&&!(["answers","links","review"].includes(task)&&question.trim()))}
+        onclick={()=>run(generate)}>{pending?batch||"处理中…":"生成待审稿"}</button>
     </fieldset>
   </section>
   {#if dashboard&&plan}
@@ -115,7 +143,8 @@
         </div>
         <small>以 UTC+8 周一为起点，分时执行。评论摘要会发送公开评论节选。任务只生成待审稿。</small>
         <button disabled={!dirtyPlan||dirtyText} onclick={()=>run(async()=>{await api("plan",{plan,previous:dashboard?.plan});await load();message("已保存")})}>保存分工与预算</button>
-        {#each dashboard.usage as r}<p>{names[r.task]} · {r.model} · {r.calls} 次 · {r.units} 单位 · ${(r.cost/1e6).toFixed(5)} · 失败 {r.failed}</p>{/each}
+        {#each dashboard.usage as r}<p>{r.day} · {names[r.task]} · {r.model} · {r.calls} 次 · 失败 {r.failed} · 预算估算 ${(r.cost/1e6).toFixed(5)}<br/>
+          <small>服务商回报 {r.tokens===null?"Token 未提供":r.tokens+" Token（输入 "+(r.input??"—")+" / 输出 "+(r.output??"—")+"，"+r.measured+" 次）"} · {r.billed===null?"费用未提供":"$"+(r.billed/1e6).toFixed(6)+"（"+r.priced+" 次）"}</small></p>{/each}
         {#each dashboard.runs as r}<small>{dateLabel(r.created)} · {jobs[r.task]} · {r.status}</small>{/each}
       </fieldset>
     </details>
@@ -130,7 +159,7 @@
               {#if !row.stale}<button onclick={()=>copy("["+s.title.replace(/[\[\]]/g,"")+"](/posts/"+encodeURIComponent(s.slug)+"/)")}>复制内链</button>{/if}
             </div>
           {/each}
-          <textarea aria-label="复核内容" rows="9" bind:value={row.content} maxlength="24000"></textarea>
+          <textarea aria-label="复核内容" rows="9" bind:value={row.content} maxlength={row.task==="translate"?160000:24000}></textarea>
           <div class="row">
             <button onclick={()=>copy(row.content)}>复制</button>
             <button onclick={()=>review(row,"draft")}>保存待审稿</button>

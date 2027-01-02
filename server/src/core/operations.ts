@@ -5,6 +5,7 @@ import { incidentMail, readBot, sendBotText, validBot } from "./notifications";
 
 import { captureCloud } from "./cloud-metrics";
 import { scheduledStudio } from "./studio";
+import { checkFriend } from "./friend-check";
 import { dueDeskJobs, rotateScan } from "./desk";
 const descriptions = {
   usage:"Cloudflare 用量已达到设置的提醒值，请查看系统任务面板。",
@@ -74,6 +75,7 @@ export async function scheduledMaintenance(env: Env, dispatchTime: number) {
     if(minute===27&&await captureCloud(env))await reportIncident(env,"usage");
     if(minute===23)await scheduledStudio(env,now);
     if(minute%5===2)await rotateScan(env);
+    if(minute%5===3)await checkFriend(env);
     if(minute===17)await env.DB.prepare("DELETE FROM site_signals WHERE rowid IN (SELECT rowid FROM site_signals WHERE day<=(unixepoch()+28800)/86400-7 LIMIT 200)").run();
     if(minute===18)await env.DB.batch([
       env.DB.prepare("DELETE FROM draft_invitations WHERE expires<=unixepoch()"),

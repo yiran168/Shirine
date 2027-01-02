@@ -46,7 +46,10 @@
     "😅", "😮", "😴", "🤗", "👍", "👎", "👏", "🙏", "💪", "❤️",
     "💙", "✨", "🎉", "🌸", "🐱", "🍰", "☕", "🔥", "💯", "👀",
   ];
+  import {citedText,locateQuote} from "@utils/locate-quote";
+  import {normalizePermissionLang} from "@i18n/permission";
   const language = getCurrentLang();
+  const quoteUI={zh_CN:["定位原文","原文已变化或不可见"],zh_TW:["定位原文","原文已變更或不可見"],en:["Show passage","This passage has changed or is unavailable"],ja:["本文へ","本文が変更されたか表示できません"]}[normalizePermissionLang(language)];
   const t = getDiscussionText(language);
   const ui = getTranslation(language);
   const account = getUserMenuText(language);
@@ -704,6 +707,9 @@
                     {/if}
                   {/if}
                   {#if comment.content}
+                    {#if kind==="post"&&citedText(comment.content)}
+                      <button type="button" class="thread m3-state-layer" onclick={()=>{error=locateQuote(target,citedText(comment.content))?"":quoteUI[1]}}>{quoteUI[0]}</button>
+                    {/if}
                     <p class="body" class:clamped={long && !full}>{comment.content}</p>
                     {#if long}
                       <button type="button" aria-expanded={full} class="more m3-state-layer"

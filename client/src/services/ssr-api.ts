@@ -57,6 +57,9 @@ function apiHeaders(request: Request | undefined, init: RequestInit, internal: b
 /** Service binding first. The configured HTTP origin is a fallback for reads. */
 export async function fetchApi(endpoint: string, request?: Request, init: RequestInit = {}): Promise<Response | null> {
   const path = endpoint.startsWith("/") ? endpoint : "/" + endpoint;
+  // The preview gets editor credentials only for its permission-checked
+  // detail request. Render sidebars and navigation as a public visitor.
+  if(request&&/^\/admin\/reader-preview\/?$/.test(new URL(request.url).pathname)&&!/^\/(?:posts|albums)\/\d+\?by=id&asReader=/.test(path))request=undefined;
   const api = renders.getStore();
   const signal = init.signal || AbortSignal.timeout(3500);
   if (api?.binding) {

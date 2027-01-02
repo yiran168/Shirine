@@ -16,6 +16,10 @@ const settings = new WeakMap<object, { until: number; policy: ReturnType<typeof 
 export function invalidate(env: Env) {
   settings.delete(env.DB);
 }
+export function cachedPolicy(env:Env){
+  const prior=settings.get(env.DB);
+  return prior&&prior.until>Date.now()?prior.policy:undefined;
+}
 export async function optionsFor(env: Env) {
   const cached = settings.get(env.DB);
   if (cached && cached.until > Date.now()) return cached.policy;

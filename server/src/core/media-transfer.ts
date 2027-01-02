@@ -6,6 +6,7 @@ import {
   parseStorageObjectKey,
   StorageError,
 } from "./storage";
+import { advanceTransfer,beginTransfer,checkTransfer,objectVersion } from "./transfer-steps";
 import { reservedPreview } from "./thumbnails";
 
 export const transferPrefix = "_shirine-preview/v1/transfer/";
@@ -65,9 +66,11 @@ export async function transfer(env: Env, source: string, to: string, action: str
     if (row || typeof to !== "string" || !to || to === from.id)
       throw new StorageError("需选择另一存储桶，不能重复迁移", 400);
     const target = await storageAdapter(env, to);
-    const { body, checksum } = await read(env, from.id, from.key);
     const key = transferPrefix + crypto.randomUUID() + from.key.slice(from.key.lastIndexOf("."));
     const destination = storageObjectKey(to, key);
+    const head=await objectVersion((await storageAdapter(env,from.id)).bucket,from.key);
+    if(head&&head.bytes>cap)return beginTransfer(db,source,destination,actor,head.bytes,head.etag);
+    const { body, checksum } = await read(env, from.id, from.key);
     const claimed = await db
       .prepare(
         "INSERT OR IGNORE INTO media_transfers(source,destination,state,bytes,checksum,actor) VALUES(?,?,'copying',?,?,?) RETURNING source",
@@ -97,6 +100,7 @@ export async function transfer(env: Env, source: string, to: string, action: str
   if (!row) throw new StorageError("迁移记录不存在", 400);
   const dest = parseStorageObjectKey(row.destination);
   if (!dest.key.startsWith(transferPrefix)) throw new StorageError("无效的迁移记录", 400);
+  if(row.checksum==="parts"&&(action==="resume"||action==="remove"&&["copying","removing"].includes(row.state)))return advanceTransfer(env,row,action==="remove");
   if (action === "remove" && row.state !== "active") {
     const locked = await db
       .prepare(
@@ -117,7 +121,10 @@ export async function transfer(env: Env, source: string, to: string, action: str
   if ((action !== "activate" || row.state !== "ready") && (action !== "revert" || row.state !== "active"))
     throw new StorageError("请刷新任务状态", 400);
   const check = action === "activate" ? dest : from;
-  if ((await read(env, check.id, check.key)).checksum !== row.checksum)
+  if(row.checksum==="parts"){
+    await checkTransfer(env,row,true);
+    if(action==="activate")await checkTransfer(env,row,false);
+  }else if ((await read(env, check.id, check.key)).checksum !== row.checksum)
     throw new StorageError("内容已变化，未切换", 400);
   const done = await db
     .prepare(

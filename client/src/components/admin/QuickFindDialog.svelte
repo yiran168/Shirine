@@ -16,7 +16,17 @@
   const links=$derived(adminTabs.flatMap(tab=>tab.key==="ai"||!canOpenTab(tab.key,manager,editor)?[]:
     [{tab:tab.key,label:tab.key==="comments"?at.inbox.title:tab.key==="editions"?editionEntryText(lang).workspace:at[tab.key]}]));
   const panels=$derived(links.filter(x=>x.label.toLowerCase().includes(term.trim().toLowerCase())));
-  const labels=$derived<Record<string,string>>({post:at.posts,moment:at.moments,album:at.albums,page:at.pages,comment:at.inbox.title,user:at.users});
+  const options=[
+    ["account-settings-title","账号注册 · Registration"],["oauth-settings-title","OAuth · 第三方登录"],["turnstile-settings-title","Turnstile · 人机验证"],
+    ["verify-comments-hint","评论验证 · Comments"],["email-settings-title","邮箱验证码 · SMTP"],["sms-settings-title","手机短信 · SMS"],
+    ["checkin-settings-title","签到积分 · Check-in"],["storage-settings-title","存储桶 · R2 / S3"],["domain-settings-title","域名 · Domain"],
+    ["config-system-ai-model","AI 模型 · Model"],["config-site-title","网站标题 · Title"],["config-site-lang","语言 · Language"],
+    ["settings-liquid-glass","液态玻璃 · Glass"],["cursor-settings","鼠标特效 · Cursor"],["config-system-live2d-model","看板娘 · Live2D"],
+    ["banner-settings-title","横幅 / 壁纸 · Banner"],["settings-github-url","GitHub"],["profile-settings-title","站长名片 / 头像 · Profile"],
+    ["announcement-settings-title","公告 · Announcement"],["config-site-music-provider","音乐 · Music"],["config-site-music-return","自动播放 / 断点 · Autoplay"],
+  ];
+  const settings=$derived(manager&&term.trim()?options.filter(([,label])=>label.toLowerCase().includes(term.trim().toLowerCase())):[]);
+  const labels=$derived<Record<string,string>>({media:at.media,post:at.posts,moment:at.moments,album:at.albums,page:at.pages,comment:at.inbox.title,user:at.users});
   let field=$state<HTMLInputElement>();
   onMount(()=>{field?.focus()});
   $effect(()=>{
@@ -37,10 +47,11 @@
       <button onclick={()=>close()} aria-label={t[2]}>×</button></header>
     <div>
       {#each panels as p}<button class="m3-state-layer" onclick={()=>{close();select(p.tab)}}>{p.label}</button>{/each}
+      {#each settings as [target,title]}<button class="m3-state-layer" onclick={()=>{close();open({kind:"setting",id:0,title,target})}}><small>{at.settings}</small> {title}</button>{/each}
       {#each rows as hit}<button class="m3-state-layer" onclick={()=>{close();open(hit)}}>
-        <small>{labels[hit.kind]} #{hit.id}</small> {hit.title}
+        <small>{labels[hit.kind]}{hit.id?" #"+hit.id:""}</small> {hit.title}
       </button>{/each}
-      {#if waiting}<progress aria-label={t[0]}></progress>{:else if failure}<p>{t[4]}</p>{:else if !panels.length&&!rows.length}<p>{t[3]}</p>{/if}
+      {#if waiting}<progress aria-label={t[0]}></progress>{:else if failure}<p>{t[4]}</p>{:else if !panels.length&&!settings.length&&!rows.length}<p>{t[3]}</p>{/if}
     </div>
   </dialog>
 <style>

@@ -134,6 +134,20 @@
 
   function openHit(hit:{kind:string;id:number;title:string;target:string}){
     const {kind,id}=hit;
+    if(kind==="media"||kind==="setting"&&manager){
+      const tab=kind==="media"?"media":"settings";
+      switchTab(tab);
+      let tries=0;
+      const locate=()=>{
+        if(currentTab!==tab)return;
+        if(tab==="media"&&library){library.findFile(hit.target);return}
+        const node=tab==="settings"&&document.getElementById(hit.target);
+        if(!node){if(++tries<55)setTimeout(locate,100);return}
+        for(let p=node.parentElement;p;p=p.parentElement)if(p instanceof HTMLDetailsElement)p.open=true;
+        node.scrollIntoView({block:"center"});if(node.tabIndex<0)node.tabIndex=-1;node.focus({preventScroll:true});
+      };
+      void tick().then(locate);return;
+    }
     if(kind==="due"){
       switchTab("editions");
       if(currentTab==="editions"){
@@ -176,7 +190,8 @@
     };
     void tick().then(locate);
   }
-  function editEdition(kind: "post" | "moment", id: number, resume = false) {
+  function editEdition(kind: "post" | "moment" | "album" | "page", id: number, resume = false) {
+    if(kind==="album"||kind==="page"){openHit({kind,id,title:"",target:""});return}
     const tab = kind === "post" ? "posts" : "moments";
     switchTab(tab, true);
     if (currentTab !== tab) return;

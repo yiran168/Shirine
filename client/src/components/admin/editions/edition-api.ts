@@ -7,7 +7,7 @@ export type EditionProps = {
   lang: string;
   manager: boolean;
   message: (text: string, error?: boolean) => void;
-  edit: (kind: PublishKind, id: number, resume?: boolean) => void;
+  edit: (kind: ShelfKind, id: number, resume?: boolean) => void;
 };
 export type EditionPanel = { changed?: () => boolean; busy?: () => boolean };
 // Capture the dashboard session during component initialization. The same

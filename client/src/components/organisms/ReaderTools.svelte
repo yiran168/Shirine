@@ -188,6 +188,9 @@
             <button disabled={busy||!question.trim()||!choices||!ends} onclick={()=>refresh({action:"poll",question,choices:choices.trim().split("\n"),members,multiple,deadline:Math.floor(Date.parse(ends)/1000)})}>{t[19]}</button>
           </details>
         {/if}
+        {#if uid&&!restricted}
+          {#key uid+"-"+id}{#await import("./VersionComparison.svelte") then {default: Compare}}<Compare {id}/>{/await}{/key}
+        {/if}
         {#if comparison}
           <details>
             <summary>{diffText[1]} {different?" · "+different.length:""}</summary>

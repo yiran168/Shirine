@@ -21,9 +21,9 @@ export function samePost(before: Post) {
 }
 
 export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof getDb>, before: Post, changes: Update,
-  reviewVersion?: string, reviewer?: number) {
+  reviewVersion?: string, reviewer?: number, correctionId?: number) {
   const id = before.id;
-  const unchanged = and(samePost(before), reviewVersion
+  const unchanged = and(samePost(before), correctionId ? sql`EXISTS(SELECT 1 FROM reader_marks WHERE id=${correctionId} AND post_id=${id} AND status='open' AND kind='report') AND EXISTS(SELECT 1 FROM users WHERE id=${reviewer ?? null} AND ${sql.raw(activeManager)})` : undefined, reviewVersion
     ? sql`EXISTS (SELECT 1 FROM post_reviews WHERE post_id=${id} AND version=${reviewVersion} AND state='pending'
         AND (reviewer_id IS NULL OR reviewer_id=${reviewer ?? null})
         AND EXISTS (SELECT 1 FROM users WHERE id=${reviewer ?? null} AND ${sql.raw(activeManager)}))`
@@ -44,6 +44,7 @@ export async function updateWithRevision(d1: D1Database, db: ReturnType<typeof g
   const write = db.update(schema.posts).set(changes).where(unchanged).toSQL();
   const writeIndex = statements.length;
   statements.push(d1.prepare(write.sql).bind(...write.params));
+  if(correctionId)statements.push(d1.prepare("UPDATE reader_marks SET status='adopted' WHERE id=? AND post_id=? AND changes()=1").bind(correctionId,id));
   // Only consume the reviewed version, in the same transaction as the live change.
   if (reviewVersion) statements.push(d1.prepare(
     "DELETE FROM post_reviews WHERE post_id=? AND version=? AND changes()=1").bind(id, reviewVersion));

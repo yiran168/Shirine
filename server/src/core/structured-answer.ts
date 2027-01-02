@@ -7,7 +7,7 @@ export class InvalidAnswer extends Error {}
 // Shared, single-turn transport for structured editorial suggestions. It has no
 // tool dispatch and discards provider diagnostics, extra choices and reasoning.
 export async function structuredAnswer(
-  service: Service,
+  service: Service & {reportUsage?:import("./token-usage").UsageReporter},
   spec: { system: string; data: unknown; limit: number },
   writing: boolean,
   image?: string,
@@ -36,6 +36,7 @@ export async function structuredAnswer(
     throw new Error();
   }
   const answer = await readBoundedJson(response, 160000);
+  await service.reportUsage?.(answer?.usage);
   const choice = answer?.choices?.[0],
     result = choice?.message?.content;
   if (

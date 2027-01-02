@@ -44,12 +44,14 @@ function requestBody(input: Record<string, unknown>, model: string) {
 }
 
 // Forward only visible answer text. Do not pass provider diagnostics or reasoning fields through.
-function answerStream(source: ReadableStream<Uint8Array>) {
+type UsageReporter=import("../core/token-usage").UsageReporter;
+function answerStream(source: ReadableStream<Uint8Array>, report?:UsageReporter) {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let tail = "";
   let bytes = 0;
-  let finished = false;
+  let finished = false,recorded=false;
+  let pending:Promise<void>|undefined;
   function consume(line: string, out: TransformStreamDefaultController<Uint8Array>) {
     if (finished || !line.startsWith("data:")) return;
     const data = line.slice(5).trim();
@@ -62,6 +64,7 @@ function answerStream(source: ReadableStream<Uint8Array>) {
     }
     const packet = JSON.parse(data);
     if (packet.error) throw new Error("AI stream error");
+    if(!recorded&&packet.usage&&report){recorded=true;pending=report(packet.usage)}
     const choice = packet.choices?.[0];
     const content = choice?.delta?.content ?? choice?.message?.content;
     const finish = choice?.finish_reason;
@@ -78,8 +81,9 @@ function answerStream(source: ReadableStream<Uint8Array>) {
       tail = lines.pop()!;
       if (tail.length > 262144) throw new Error("AI event too large");
       for (const line of lines) consume(line, out);
+      return pending;
     },
-    flush(out) { consume(tail + decoder.decode(), out); },
+    flush(out) { consume(tail + decoder.decode(), out);return pending; },
   }));
 }
 
@@ -117,18 +121,24 @@ for (const action of ["models", "generate"] as const) {
       const send = (selected:string) => fetch(apiUrl + (models ? "/models" : "/chat/completions"), {
         method: models ? "GET" : "POST",
         headers: { Authorization: "Bearer " + apiKey, ...(models ? {} : { "Content-Type": "application/json" }) },
-        body: payload && JSON.stringify({...payload,model:selected}),
+        body: payload && JSON.stringify({
+          ...payload,
+          model:selected,
+          ...(payload.stream && new URL(apiUrl).hostname === "api.openai.com"
+            ? {stream_options:{include_usage:true}} : {}),
+        }),
         redirect: "manual",
         signal: typeof AbortSignal.any === "function" ? AbortSignal.any([timeout, c.req.raw.signal]) : timeout,
       });
+      let report:UsageReporter|undefined;
       const upstream = payload ? await metered(c.env,"writing",{apiUrl,apiKey,model},payload.messages,payload.max_tokens,
-        service=>send(service.model),false,!!input.apiUrl||!!input.apiKey) : await send(model);
+        service=>{report=service.reportUsage;return send(service.model)},false,!!input.apiUrl||!!input.apiKey) : await send(model);
       if (!upstream.ok) {
         await upstream.body?.cancel();
         return c.json({ success: false, error: `AI 服务返回 ${upstream.status}，请检查接口、密钥、模型或额度` }, 502);
       }
       if (payload?.stream && upstream.body && upstream.headers.get("Content-Type")?.includes("text/event-stream")) {
-        return new Response(answerStream(upstream.body), {
+        return new Response(answerStream(upstream.body,report), {
           headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "private, no-store" },
         });
       }
@@ -140,6 +150,7 @@ for (const action of ["models", "generate"] as const) {
           .filter((name): name is string => typeof name === "string" && !!name.trim() && name.length <= 180);
         return c.json({ success: true, models: [...new Set(names)].sort().slice(0, 1000) });
       }
+      await report?.(data.usage);
       const choice = data.choices?.[0];
       const content = choice?.message?.content ?? choice?.text;
       if (typeof content !== "string" || !content.trim()) throw new Error();

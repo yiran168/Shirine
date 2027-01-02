@@ -40,6 +40,10 @@ export async function getAlbumForPage(request: Request, key: number | string): P
 	const album: AlbumDetailDto | undefined = payload?.data ?? payload?.album;
 	if (!album || (response.ok && !payload.success) || (typeof key === "number" && album.id !== key)) return null;
 	const isLocked = !response.ok || album.isUnlocked !== true || !canShowCover(album);
+	return albumPageData(album,isLocked);
+}
+
+export function albumPageData(album:AlbumDetailDto,isLocked:boolean):AlbumPageData{
 	const pictures = Array.isArray(album.photos) ? album.photos : [];
 	return {
 		id: album.slug || String(album.id),

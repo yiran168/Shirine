@@ -7,7 +7,8 @@
   import {momentLink} from "@utils/moment-link";
   import {onMount} from "svelte";
   let {uid}:{uid:number}=$props();
-  const t=labels();
+  import {securityText} from "@services/second-factor";
+  const t=labels(),security=securityText();
   let historyOn=$state(false),waiting=$state(false),error=$state(""),tab=$state(0),history=$state<any[]>([]),offset=$state(0),more=$state(false);
   let groups=$state<{name:string;items:any[]}[]>([]);
   onMount(()=>{historyOn=trailEnabled(uid)});
@@ -58,7 +59,7 @@
         {#each group.items as row}
           <article>
             {#if href(row)}<a data-no-swup href={href(row)} onclick={()=>authStore.closeUserDrawer()}>{row.title} {row.unread?"●":""}</a>
-            {:else}<b>{row.name||row.label}</b>{/if}
+            {:else}<b>{row.name||row.label} {row.unfamiliar?security[row.unfamiliar]:""} {row.unread?"●":""}</b>{/if}
             <p>{row.content||row.reason||""}{row.likes?" ♥ "+row.likes:""}{row.accepted===1?" ✓":row.accepted===0?" · "+t[29]:""}</p>
             <small>{new Date((row.createdAt||row.created)*1000).toLocaleDateString()}</small>
           </article>

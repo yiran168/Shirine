@@ -1,3 +1,4 @@
+import {usageReporter,type UsageReporter} from "./token-usage";
 import { AIInputError, type resolveAI } from "./ai-config";
 import type { Env } from "../types";
 
@@ -92,7 +93,7 @@ export async function metered<T>(
   service: Service,
   input: unknown,
   max: number,
-  perform: (s: Service) => Promise<T>,
+  perform: (s: Service & {reportUsage:UsageReporter}) => Promise<T>,
   allowBackup = true,
   custom = false,
 ): Promise<T> {
@@ -131,8 +132,8 @@ export async function metered<T>(
     if (!id) throw new AIInputError("超出本月估算预算或配置已变化，请检查模型用量");
     let status = "failed";
     try {
-      const value = await perform({ ...service, model });
-      status = "sent";
+      const value = await perform({ ...service, model,reportUsage:usageReporter(db,id) });
+      status = value instanceof Response&&!value.ok?"failed":"sent";
       return value;
     } catch (error) {
       if (model === models.at(-1)) throw error;

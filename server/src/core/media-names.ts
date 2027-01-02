@@ -8,6 +8,15 @@ import { parseStorageObjectKey, storageAdapter, StorageError } from "./storage";
 const presets = new Set(catalog.map(row => String(row[0])));
 const identity = (key: string, preset: boolean) => (preset ? "preset:" : "object:") + key;
 
+// Older R2 objects enter the search index on the first library visit.
+// Search indexing must never turn a successful upload into a failed upload.
+export async function indexOriginals(env:Env,rows:{key:string;originalName:string;uploaded:string}[]){
+  const r2=rows.filter(row=>!row.key.startsWith("_")&&row.key.length<=512);
+  if(!r2.length)return;
+  await env.DB.prepare(`INSERT OR IGNORE INTO storage_media(key,original_name,uploaded)
+    SELECT value->>'$.key',value->>'$.originalName',value->>'$.uploaded' FROM json_each(?)`)
+    .bind(JSON.stringify(r2.map(r=>({key:r.key,originalName:r.originalName.slice(0,180),uploaded:r.uploaded})))).run().catch(()=>{});
+}
 export async function mediaNames(env: Env, keys: string[], preset = false) {
   if (!keys.length) return new Map<string, string>();
   const ids = keys.map(key => identity(key, preset));
@@ -66,5 +75,6 @@ export async function renameMedia(env: Env, input: unknown) {
 }
 
 export async function forgetMediaName(env: Env, key: string) {
-  await env.DB.prepare("DELETE FROM media_names WHERE object_id=?").bind(identity(key, false)).run();
+  await env.DB.batch([env.DB.prepare("DELETE FROM media_names WHERE object_id=?").bind(identity(key, false)),
+    env.DB.prepare("DELETE FROM storage_media WHERE key=?").bind(key)]);
 }

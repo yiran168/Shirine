@@ -1,5 +1,6 @@
 // Additive migration, also shipped in schema.sql for first installs and deployment.
 // The schema parity test checks the complete fragment, including trigger bodies.
+import { upgradeToolsSchema } from "./upgrade-tools-schema";
 export const editionSchema = [
   `CREATE TABLE IF NOT EXISTS content_trash (
   kind TEXT NOT NULL CHECK(kind IN ('post','moment','album','page')),
@@ -231,4 +232,5 @@ END`,
   `CREATE TRIGGER IF NOT EXISTS invalidate_photo_recovery_delete AFTER DELETE ON album_photos BEGIN
   DELETE FROM recovered_public_drafts WHERE kind='album' AND target_id=OLD.album_id;
 END`,
+  ...upgradeToolsSchema,
 ];

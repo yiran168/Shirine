@@ -109,6 +109,7 @@ export async function finishUpload(env: Env, row: UploadSession, thumbnail: unkn
       customMetadata: { originalName },
     });
     if (!stored) throw new StorageError("上传失败，请重试");
+    await indexOriginals(env,[{key,originalName,uploaded:stored.uploaded.toISOString()}]);
     const savedPreview = preview ? await savePreview(env, adapter, key, preview) : undefined;
     return {
       success: true,
@@ -177,3 +178,5 @@ export async function sweepUploads(env: Env) {
     throw e;
   }
 }
+
+import { indexOriginals } from "./media-names";

@@ -75,6 +75,7 @@ export async function streamAudio(env: Env, body: ReadableStream<Uint8Array>, si
         transfer,
       ]);
       if (!stored) throw new StorageError("文件未能写入存储桶，请重试");
+      await indexOriginals(env,[{key,originalName,uploaded:stored.uploaded.toISOString()}]);
       return { success: true, key, type: mime, url: "/api/blob/" + key, size, originalName, uploaded: stored.uploaded.toISOString() };
     } finally {
       aborter.abort();
@@ -83,3 +84,5 @@ export async function streamAudio(env: Env, body: ReadableStream<Uint8Array>, si
     await reader.cancel().catch(() => {});
   }
 }
+
+import { indexOriginals } from "./media-names";

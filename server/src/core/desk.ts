@@ -17,6 +17,7 @@ export const inventory = Object.entries(tables)
 export async function inspect(env: Env, url: string, kind: Kind, id: number) {
   const db = env.DB;
   let doc: PublicationInput | undefined;
+  let prior:PublicationIssue[]=[],version=0,cursor=0,scanned=0,next=0;
   if (kind === "post" || kind === "moment") doc = (await storedPublication(db, kind, id))?.doc;
   if (kind === "page") {
     const page = await db
@@ -26,42 +27,47 @@ export async function inspect(env: Env, url: string, kind: Kind, id: number) {
     if (page) doc = { kind, id, ...page };
   }
   if (kind === "album") {
-    const album = await db
-      .prepare(
-        `SELECT title,cover,description,permission_type!='public' OR encrypted=1 OR coalesce(password,'')!='' restricted FROM albums WHERE id=?`,
-      )
-      .bind(id)
-      .first<{ title: string; cover: string; description: string; restricted: number }>();
-    const media = await db
-      .prepare("SELECT url FROM album_photos WHERE album_id=? ORDER BY sort_order LIMIT 501")
-      .bind(id)
-      .all<{ url: string }>();
-    if (album)
-      doc = {
-        kind,
-        id,
-        ...album,
-        content: "",
-        restricted: !!album.restricted,
-        media: media.results.slice(0, 500).map((r) => r.url),
-      };
-    if (doc && media.results.length > 500) doc.invalidAttachments = true;
+    const album=await db.prepare(`SELECT title,cover,description,updated_at,permission_type!='public' OR encrypted=1 OR coalesce(password,'')!='' restricted FROM albums WHERE id=?`)
+      .bind(id).first<{title:string;cover:string;description:string;updated_at:number;restricted:number}>();
+    if(!album)return;
+    version=album.updated_at;
+    const partial=await db.prepare("SELECT cursor,scanned,issues FROM album_audits WHERE album_id=? AND version=?").bind(id,version)
+      .first<{cursor:number;scanned:number;issues:string}>();
+    if(partial){cursor=partial.cursor;scanned=partial.scanned;prior=JSON.parse(partial.issues)}
+    const media=await db.prepare("SELECT id,url FROM album_photos WHERE album_id=? AND id>? ORDER BY id LIMIT 19").bind(id,cursor).all<{id:number;url:string}>();
+    const page=media.results.slice(0,18);
+    scanned+=page.length;
+    if(media.results.length>page.length)next=page.at(-1)!.id;
+    doc={kind,id,...album,content:"",description:cursor?"":album.description,restricted:!!album.restricted,media:page.map(r=>r.url)};
   }
   if (!doc) return;
   const { issues } = await checkPublication(env, url, doc);
   // Retain the check code with a short, redacted filename only.
-  const codes = Array.from(new Set(issues.map((i: PublicationIssue) => i.code)));
-  const located = issues
+
+  const labels = issues
     .slice(0, 100)
     .map((i) => ({
       code: i.code,
       target: i.target && /^[\p{L}\p{N} _.-]{1,96}$/u.test(i.target) ? i.target : undefined,
     }));
-  await db
-    .prepare("INSERT OR REPLACE INTO desk_scans(kind,target_id,issues) VALUES(?,?,?)")
-    .bind(kind, id, JSON.stringify(located))
-    .run();
-  return codes;
+  const merged=new Map<string,PublicationIssue>();
+  for(const i of [...prior,...labels])merged.set(i.code+"|"+(i.target||""),i);
+  const located=[...merged.values()].slice(0,300);
+  if(merged.size>300){
+    for(const {code} of merged.values())if(!located.some(i=>i.code===code))located.push({code});
+    if(!located.some(i=>i.code==="tooMany"))located.push({code:"tooMany"});
+  }
+  const details=JSON.stringify(located),codes=[...new Set(located.map(i=>i.code))];
+  if(kind==="album"){
+    // Manual and scheduled passes may overlap. Only advance the cursor read by this page.
+    const guard="EXISTS(SELECT 1 FROM albums WHERE id=? AND updated_at=?) AND coalesce((SELECT cursor FROM album_audits WHERE album_id=? AND version=?),0)=?";
+    const args=[id,version,id,version,cursor];
+    const update=next?db.prepare(`INSERT OR REPLACE INTO album_audits(album_id,version,cursor,scanned,issues) SELECT ?,?,?,?,? WHERE ${guard}`)
+      .bind(id,version,next,scanned,details,...args):db.prepare(`INSERT OR REPLACE INTO desk_scans(kind,target_id,issues) SELECT 'album',?,? WHERE ${guard}`).bind(id,details,...args);
+    const [result]=await db.batch(next?[update]:[update,db.prepare("DELETE FROM album_audits WHERE album_id=? AND changes()=1").bind(id)]);
+    if(!result.meta.changes)return;
+  }else await db.prepare("INSERT OR REPLACE INTO desk_scans(kind,target_id,issues) VALUES(?,?,?)").bind(kind,id,details).run();
+  return {codes,details,scanned,more:!!next};
 }
 export async function simulate(
   db: D1Database,

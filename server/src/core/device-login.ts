@@ -42,10 +42,16 @@ export async function issueSession(c: Context<App>, user: UserPayload, via: stri
     db
       .prepare(
         `INSERT INTO login_devices(user_id,version,jti,label,via,expires,unfamiliar)
-      VALUES(?,?,?,?,?,unixepoch()+604800, EXISTS(SELECT 1 FROM login_devices WHERE user_id=?)
-      AND NOT EXISTS(SELECT 1 FROM login_devices WHERE user_id=? AND label=?))`,
+      VALUES(?,?,?,?,?,unixepoch()+604800, CASE
+      WHEN (SELECT count(*) FROM login_devices WHERE user_id=? AND created>unixepoch()-600)>=3 THEN 2
+      WHEN NOT EXISTS(SELECT 1 FROM login_devices WHERE user_id=?) THEN 0
+      WHEN NOT EXISTS(SELECT 1 FROM login_devices WHERE user_id=? AND label=?) THEN 1
+      WHEN NOT EXISTS(SELECT 1 FROM login_devices WHERE user_id=? AND
+        CASE WHEN via IN ('register','setup','password') THEN 'login' ELSE via END=?) THEN 3
+      ELSE 0 END)`,
       )
-      .bind(user.id, session.sessionVersion, session.jti, label, via, user.id, user.id, label),
+      .bind(user.id, session.sessionVersion, session.jti, label, via, user.id, user.id, user.id, label, user.id,
+        ["register","setup","password"].includes(via) ? "login" : via),
   ]);
   return token;
 }
@@ -54,13 +60,20 @@ devices.use("*", requireAuth);
 devices.get("/", async (c) => {
   const u = c.get("user")!;
   const result = await c.env.DB.prepare(
-    `SELECT id,label,via,created,unfamiliar,jti=? AS current,
+    `SELECT id,label,via,created,unfamiliar,(unfamiliar>0 AND NOT EXISTS(SELECT 1 FROM device_notice_reads n WHERE n.device_id=d.id)) unread,jti=? AS current,
     (version=? AND expires>unixepoch() AND NOT EXISTS(SELECT 1 FROM revoked_tokens WHERE jti=d.jti)) AS active
     FROM login_devices d WHERE user_id=? ORDER BY current DESC, active DESC, id DESC LIMIT 60`,
   )
     .bind(u.jti, u.sessionVersion, u.id)
     .all();
   return c.json({ success: true, data: result.results });
+});
+devices.put("/:id/seen", async c=>{
+  const id=positiveId(c.req.param("id"));
+  if(!id)return c.json({success:false},400);
+  const row=await c.env.DB.prepare("INSERT OR REPLACE INTO device_notice_reads(device_id) SELECT id FROM login_devices WHERE id=? AND user_id=? AND unfamiliar>0 RETURNING device_id")
+    .bind(id,c.get("user")!.id).first();
+  return row?c.json({success:true}):c.json({success:false},404);
 });
 devices.delete("/:id", async (c) => {
   const u = c.get("user")!,

@@ -78,6 +78,7 @@ const menuModules = !isVisit && import.meta.env.PROD
 const sharedStyle = !isVisit && import.meta.env.PROD ? "@@SHIRINE_PUBLIC_CSS@@" : "";
 if (sharedStyle) Astro.response.headers.append("Link", "<" + url(sharedStyle) + ">; rel=preload; as=style");
 
+const readOnlyPreview = /^\/admin\/reader-preview\/?$/.test(Astro.url.pathname);
 const initialPage =
 	page ?? (pathsEqual(Astro.url.pathname, url("/")) ? "home" : undefined);
 
@@ -129,7 +130,8 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 ---
 
 <!DOCTYPE html>
-<html data-signals={policy?.performance?"1":undefined} data-search-analytics={policy?.searchAnalytics?"1":undefined} lang={siteLang} data-ui-lang={uiLang} data-count-reads={policy?.readingCountsEnabled === true ? "true" : undefined} data-registration-enabled={policy?.registrationEnabled?.toString()} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
+<html data-wallpaper-mode={readOnlyPreview?defaultWallpaperMode:undefined} data-theme={readOnlyPreview?lightTheme:undefined}
+  style={readOnlyPreview?"--hue:"+configHue+";--banner-height-extend:0px":undefined} data-signals={policy?.performance?"1":undefined} data-search-analytics={policy?.searchAnalytics?"1":undefined} lang={siteLang} data-ui-lang={uiLang} data-count-reads={policy?.readingCountsEnabled === true ? "true" : undefined} data-registration-enabled={policy?.registrationEnabled?.toString()} class="bg-[var(--page-bg)] transition text-[14px] md:text-[16px]">
 	<head>
 		<meta charset="UTF-8" />
 		{!isVisit && <>
@@ -252,7 +254,7 @@ const fontRoleStyle = createFontRoleStyle(resolvedFontOptions);
 		data-liquid-glass={siteConfig.liquidGlassMode || "none"}
 	>
 		{!isVisit && <>
-		{showSiteEntry(Astro.request) && <EntryLoader lang={uiLang} />}
+		{!readOnlyPreview && showSiteEntry(Astro.request) && <EntryLoader lang={uiLang} />}
 		{readerLanguage !== "zh_CN" && <script
 			is:inline type="application/json" data-reader-messages={readerLanguage}
 			set:html={JSON.stringify(getTranslation(readerLanguage)).replaceAll("<", "\\u003c")}

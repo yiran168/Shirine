@@ -1,9 +1,17 @@
 <script lang="ts">
   import { request } from "@services/api";
-  import { factorText } from "@services/second-factor";
+  import { factorText, securityText } from "@services/second-factor";
   import { onMount } from "svelte";
-  const t=factorText();
-  let devices=$state.raw<{id:number;label:string;current:number;active:number;unfamiliar:number;created:number}[]>([]);
+  const t=factorText(),security=securityText();
+  async function seen(id:number){
+    if(busy)return;
+    busy=true;
+    try{
+      const r=await request("/auth/devices/"+id+"/seen",{method:"PUT",body:"{}"});
+      if(r.success)await load();else error=t[20];
+    }finally{busy=false}
+  }
+  let devices=$state.raw<{id:number;label:string;current:number;active:number;unfamiliar:number;unread:number;created:number}[]>([]);
   let busy=$state(false), error=$state(""), allowed=$state(false), enabled=$state(false), saved=$state(false);
   let password=$state(""), code=$state(""), key=$state(""), id="", codes=$state<string[]>([]);
   async function load(){
@@ -38,13 +46,15 @@
   }
 </script>
 <div class="guard">
+  {#if devices.some(d=>d.unread)}<p role="status">{security[5]}</p>{/if}
   <details>
-    <summary>{t[0]}</summary>
+    <summary>{t[0]} {devices.some(d=>d.unread)?"●":""}</summary>
     <small>{t[4]}</small>
     {#each devices as d}
       <article><b>{d.label}</b>
         <small>{new Date(d.created*1000).toLocaleString()}</small>
-        {#if d.unfamiliar}<span>{t[3]}</span>{/if}
+        {#if d.unfamiliar}<span>{security[d.unfamiliar]}</span>{/if}
+        {#if d.unread}<button type="button" disabled={busy} onclick={()=>seen(d.id)}>{security[4]}</button>{/if}
         {#if d.current}<strong>{t[1]}</strong>{:else if d.active}<button type="button" disabled={busy} onclick={()=>revoke(d.id)}>{t[2]}</button>{:else}<small>{t[21]}</small>{/if}
       </article>
     {/each}

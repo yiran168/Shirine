@@ -17,7 +17,11 @@ studio.get("/", async (c) => {
   const [usage, results, runs] = await db.batch<Record<string, unknown>>([
     db
       .prepare(
-        "SELECT task,model,count(*) calls,sum(units) units,sum(cost) cost,sum(status='failed') failed FROM studio_spend WHERE month=? GROUP BY task,model ORDER BY cost DESC LIMIT 100",
+        `SELECT date(s.created,'unixepoch') day,task,model,count(*) calls,sum(units) units,sum(cost) cost,sum(status='failed') failed,
+        sum(u.input_tokens) input,sum(u.output_tokens) output,sum(u.total_tokens) tokens,sum(u.usd_micros) billed,
+        count(u.total_tokens) measured,count(u.usd_micros) priced
+        FROM studio_spend s LEFT JOIN studio_usage u ON u.spend_id=s.id WHERE month=?
+        GROUP BY day,task,model ORDER BY day DESC,cost DESC`,
       )
       .bind(month),
     db.prepare(
@@ -57,6 +61,10 @@ studio.put("/generate", authAttemptBudget(8, 60, "studio"), async (c) => {
   const b = await c.req.json();
   try {
     const id = await generate(c.env, c.get("user")!.id, b.task, b.language, b.sources, b.question, b.image);
+    if(b.task==="links"&&id){
+      const info=await c.env.DB.prepare("SELECT content,sources FROM studio_results WHERE id=? AND actor=?").bind(id,c.get("user")!.id).first<{content:string;sources:string}>();
+      if(info&&await validSources(c.env.DB,info.sources))return c.json({success:true,id,data:{content:info.content,sources:JSON.parse(info.sources)}});
+    }
     return c.json({ success: true, id });
   } catch (e) {
     return c.json(
@@ -83,7 +91,7 @@ studio.put("/review/:id", async (c) => {
     !["approved", "draft", "hidden"].includes(b.state) ||
     typeof b.content !== "string" ||
     !b.content.trim() ||
-    b.content.length > 24000 ||
+    b.content.length > (row.task==="translate"?160000:24000) ||
     (b.state === "approved" && !(await validSources(db, row.sources)))
   )
     return c.json(conflict, 409);

@@ -3,7 +3,7 @@ import type { Env, Variables } from "../types";
 import { verifyMediaSignature } from "./media-access";
 import { storageAdapter, parseStorageObjectKey, StorageError, StorageRangeError, mediaMimeType } from "./storage";
 import { inBackground } from "./background";
-import { optionsFor, sample, mediaTicket } from "./signals";
+import { cachedPolicy, optionsFor, sample, mediaTicket } from "./signals";
 import { digest } from "./crypto";
 import { transferPrefix } from "./media-transfer";
 import { mediaDenial } from "./media-permissions";
@@ -17,6 +17,18 @@ export async function handleBlobStream(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   rawKey?: string
 ): Promise<Response> {
+  const response=await fetchMedia(c,rawKey);
+  if(response.status>=400&&c.req.header("Sec-Fetch-Site")!=="cross-site"){
+    const status=String(response.status);
+    // Never log addresses, credentials or media keys. Invalid signatures do not
+    // cause fresh D1 reads when the monitoring option hasn't been loaded.
+    const policy=await (response.status===403?cachedPolicy(c.env):optionsFor(c.env).catch(()=>null));
+    if(policy?.traffic)await inBackground(c,sample(c.env.DB,"denied",status,1).run().then(()=>{}));
+  }
+  return response;
+}
+
+async function fetchMedia(c:Context<{Bindings:Env;Variables:Variables}>,rawKey?:string):Promise<Response>{
   try {
     const key = rawKey || c.req.path.replace(/^(?:\/api)?(?:\/upload)?\/blob\/?/, "");
     if (!key) {
@@ -42,7 +54,6 @@ export async function handleBlobStream(
     if(!settings)return c.text("Media policy unavailable",503);
     if(!adminPreview&&settings.limit&&!await mediaTicket(c.env,c.req.header("CF-Connecting-IP")||"",settings.limit)){
       c.header("Retry-After","60");
-      if(settings.traffic)await inBackground(c,sample(c.env.DB,"denied","429",1).run().then(()=>{}));
       return c.text("Too many requests",429);
     }
     // Fetch only after checking access. Forward one byte range, never client credentials.

@@ -11,7 +11,7 @@ import { permittedUpload, prepareMedia } from "../core/media-payload";
 import { resumeRouter } from "./resume";
 import { handleBlobStream } from "../core/blob-handler";
 import { encodeMediaKey } from "../core/media-access";
-import { mediaNames, presetNames, renameMedia, forgetMediaName } from "../core/media-names";
+import { indexOriginals, mediaNames, presetNames, renameMedia, forgetMediaName } from "../core/media-names";
 import { previewMap, previewUrl, removePreview, reservedPreview, savePreview } from "../core/thumbnails";
 import { inspectMedia, mediaReferences, unreferenced } from "../core/media-references";
 
@@ -43,6 +43,7 @@ uploadRouter.get("/", requireReader, matchReader, async (c) => {
       originalName: obj.customMetadata?.originalName || obj.key.split("/").pop() || obj.key,
       url: `/api/blob/${encodeMediaKey(storageObjectKey(adapter.id,obj.key))}`,
     }));
+    if(adapter.id==="r2")await indexOriginals(c.env,objects);
     return c.json({ success: true, objects, cursor: listed.truncated ? listed.cursor : null });
   } catch (err) {
     return c.json({ success: false, error: err instanceof StorageError ? err.message : "读取媒体库失败" }, err instanceof StorageError ? err.status : 500);
@@ -215,6 +216,7 @@ async function upload(c:Context<{ Bindings:Env; Variables:Variables }>,replace:b
         await adapter.bucket.delete(rawKey);
         return { status: "changed" } as const;
       }
+      await indexOriginals(c.env,[{key,originalName,uploaded:stored.uploaded.toISOString()}]);
       const thumbnail = preview ? await savePreview(c.env, adapter, key, batch ? preview.slice(0) : preview) : undefined;
       return { status: "updated", key, stored, thumbnail } as const;
     }

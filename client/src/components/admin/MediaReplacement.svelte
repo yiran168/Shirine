@@ -134,7 +134,7 @@
 <dialog use:showModalDialog out:dialogExit class="media-confirm media-replacement" aria-labelledby="replace-title"
   oncancel={event=>{event.preventDefault();if(!busy)onclose();}}>
   <h2 id="replace-title">{reviewing ? t.confirm : t.replace}</h2>
-  <div class="choices"><img alt="" src={src}/><b>{name}</b></div>
+  <div class="choices">{#if src}<img alt="" src={src}/>{/if}<b>{name}</b></div>
   <p>{t.kept}</p>
   <fieldset disabled={busy || reviewing}>
     <StoragePicker {lang} bind:value={destination} bind:canUpload uploadOnly label={ui.library.bucket} onchange={()=>{}}/>

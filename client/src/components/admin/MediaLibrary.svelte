@@ -71,6 +71,12 @@
   const duplicates=$derived(duplicateImages(bucketFiles));
   let mediaFilter = $state<"duplicates" | "all" | "image" | "audio" | "preset" | "uploaded">("all");
   let mediaSearch = $state("");
+  export function findFile(key:string){
+    const bucket=key.startsWith("_storage/")?key.split("/")[1]:"r2";
+    if(bucket!==mediaStorage){mediaStorage=bucket;changeMediaStorage()}
+    mediaSearch=key;mediaFilter="all";mediaVisibleCount=100;
+    document.getElementById("media-find")?.focus();
+  }
   let mediaOrder = $state<MediaOrder>("recent");
   let mediaUploading = $state(false);
   let mediaInspection = $state<{ key: string; name: string; destination: string; bucket: string; inspectOnly: boolean } | null>(null);
@@ -639,7 +645,7 @@
       <div class="relative w-full sm:w-64">
         <input
           type="search" aria-label="搜索文件名或路径"
-          bind:value={mediaSearch}
+          id="media-find" bind:value={mediaSearch}
           placeholder="搜索文件名或路径..."
           class="w-full px-3 py-1.5 pl-8 rounded-xl border border-[var(--outline-variant)]/30 bg-[var(--surface-container-low)] text-xs outline-none focus:border-primary"
         />

@@ -3,7 +3,9 @@ import type { Env, Variables } from "../types";
 import { articles } from "../core/studio";
 import { target } from "../core/reader-target";
 import { actor } from "../core/interaction";
-import { matchReader, requireAuth, requireEditor } from "../core/middleware";
+import { compareArticle,applyReport } from "../core/reader-revisions";
+import {digest} from "../core/crypto";
+import { requireAdmin,matchReader, requireAuth, requireEditor } from "../core/middleware";
 import { authAttemptBudget } from "../core/auth-attempt-budget";
 import { positiveId } from "../core/positive-id";
 import { publishedPublicSql } from "../core/content-policy";
@@ -62,7 +64,7 @@ readerTools.get("/messages", requireAuth, async (c) => {
       .bind(u, "user:" + u),
     db
       .prepare(
-        "SELECT id,created,unfamiliar,label FROM login_devices WHERE user_id=? AND unfamiliar=1 ORDER BY id DESC LIMIT 5",
+        "SELECT id,created,unfamiliar,label,NOT EXISTS(SELECT 1 FROM device_notice_reads n WHERE n.device_id=d.id) unread FROM login_devices d WHERE user_id=? AND unfamiliar>0 ORDER BY unread DESC,id DESC LIMIT 8",
       )
       .bind(u),
     db
@@ -89,6 +91,20 @@ readerTools.get("/reports", requireEditor, async (c) => {
     ORDER BY r.id LIMIT 40`,
   ).all();
   return c.json({ success: true, data: rows.results });
+});
+readerTools.get("/reports/:id/version", requireAdmin, async c=>{
+  const id=positiveId(c.req.param("id"));
+  const row=id&&await c.env.DB.prepare("SELECT p.content FROM reader_marks m JOIN posts p ON p.id=m.post_id WHERE m.id=? AND m.kind='report' AND m.status='open'").bind(id).first<{content:string}>();
+  return row?c.json({success:true,data:await digest(row.content)}):c.json(invalid,409);
+});
+readerTools.put("/reports/:id/adopt",requireAdmin,async c=>{
+  const id=positiveId(c.req.param("id"));
+  const b=await c.req.json();
+  return id&&typeof b?.version==="string"?applyReport(c,id,b.version):c.json(invalid,400);
+});
+readerTools.put("/compare/:id",requireAuth,async c=>{
+  const id=positiveId(c.req.param("id")), b=await c.req.json();
+  return id&&["compare","save","forget"].includes(b?.action)?compareArticle(c,id,b.action):c.json(invalid,400);
 });
 readerTools.put("/reports/:id", requireEditor, async (c) => {
   const id = positiveId(c.req.param("id"));
@@ -127,8 +143,9 @@ readerTools.get("/post/:id", async (c) => {
     db
       .prepare(
         `SELECT p.id,p.title,p.slug FROM posts p JOIN posts dest ON dest.id=? WHERE ${publishedPublicSql("p.")}
-      AND p.id!=dest.id AND (instr(p.content,'/posts/'||dest.slug||'/')>0 OR instr(p.content,'/posts/'||?||'/')>0)
-      AND instr(p.content,':::')=0 ORDER BY p.id DESC LIMIT 12`,
+      AND p.id!=dest.id AND (instr(p.content,'/posts/'||dest.slug||'/')>0 OR instr(p.content,'/posts/'||?||'/')>0 OR EXISTS(SELECT 1 FROM post_redirects r WHERE r.post_id=dest.id AND instr(p.content,'/posts/'||r.path||'/')>0))
+      AND instr(p.content,':::')=0 AND NOT EXISTS(SELECT 1 FROM content_trash tr WHERE tr.kind='post' AND tr.target_id=p.id)
+      ORDER BY p.id DESC LIMIT 12`,
       )
       .bind(
         id,

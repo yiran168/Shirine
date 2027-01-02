@@ -13,6 +13,7 @@
   type Config={performance:boolean;traffic:boolean;search:boolean;limit:number;model:string;maintenance:boolean};
   type Stat={metric:string;segment:string;count:number;total:number;peak:number};
   let options=$state<Config>(),previous=$state.raw<Config>(),rows=$state<Stat[]>([]),saving=$state(false);
+  const explanations:Record<string,string>={"400":"请求无效","401":"需要登录","403":"权限不足或签名失效","404":"资源不存在或不可见","416":"播放范围无效","429":"访问频率过高","500":"读取失败","502":"上游存储异常","503":"存储或权限服务不可用"};
   const names:Record<string,number>={page:18,ttfb:19,image:20,mascot:21,denied:22,dns:26};
   export const changed=()=>JSON.stringify(options)!==JSON.stringify(previous);
   export const busy=()=>saving;
@@ -45,8 +46,8 @@
     </fieldset>
     <h3>{text[12]}</h3><small>{text[25]}</small>
     {#each rows as row}
-      <div class="measure"><b>{row.metric==="query"?text[15]:row.metric==="media"?"Media":text[names[row.metric]]||"DNS"} · {row.segment==="mobile"?text[16]:row.segment==="desktop"?text[17]:row.segment}</b>
-        <small>{text[13]} {row.count}</small><span>{row.metric==="media"?(row.total/1048576).toFixed(2)+" MiB":row.metric==="query"?String(row.total):text[14]+" "+Math.round(row.total/row.count)+" / "+row.peak}</span></div>
+      <div class="measure"><b>{row.metric==="query"?text[15]:row.metric==="media"?"Media":row.metric==="denied"?"HTTP":text[names[row.metric]]||"DNS"} · {row.segment==="mobile"?text[16]:row.segment==="desktop"?text[17]:row.segment}</b>
+        <small>{text[13]} {row.count}</small><span>{row.metric==="denied"?(explanations[row.segment]||"请求失败")+(row.count>=20?" · 建议复查":""):row.metric==="media"?(row.total/1048576).toFixed(2)+" MiB":row.metric==="query"?String(row.total):text[14]+" "+Math.round(row.total/row.count)+" / "+row.peak}</span></div>
     {/each}
   </section>
 {/if}
